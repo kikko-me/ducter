@@ -38,7 +38,7 @@ test("the backstory is the Log's facts: the person's words, the task's gists, th
   } });
   clock.advance(60_000);
   log.append({ stream: "task:t10545", origin: "partner", kind: "task_open", body: {
-    taskId: "t10545", title: "细审 Mem #10545：关键设计、改动前后与影响", project: "", place: { kind: "none" }, harness: "codex", brief: "…", language: "zh",
+    taskId: "t10545", cause: { said: [user.seq] }, title: "细审 Mem #10545：关键设计、改动前后与影响", project: "", place: { kind: "none" }, harness: "codex", brief: "…", language: "zh",
   } });
   clock.advance(30 * 60_000);
   const rep = log.append({ stream: "task:t10545", origin: "task", kind: "report", body: {
@@ -111,7 +111,7 @@ test("a long subject keeps the newest four steps and counts the middle, never si
   const user = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "这是一个大 feature，先别动手，我想先看看设计和影响。" } });
   clock.advance(60_000);
   log.append({ stream: "channel", origin: "system", kind: "subject_card", body: { card: { key: "task:t1", msgSeq: user.seq, title: "整理大 feature 的设计", state: "working", line: "", taskId: "t1", at: new Date(clock.now()).toISOString() } } });
-  log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "整理大 feature 的设计", project: "", place: { kind: "none" }, harness: "codex", brief: "…" } });
+  log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", cause: { said: [user.seq] }, title: "整理大 feature 的设计", project: "", place: { kind: "none" }, harness: "codex", brief: "…" } });
   for (let i = 0; i < 7; i++) {
     clock.advance(60_000);
     log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "progress", summary: `第 ${i + 1} 步：整理关键设计`, questions: [], evidence: [] } });
@@ -150,7 +150,7 @@ test("the partner's relay of this very card is not history; an earlier relay is"
   const user = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "先看看设计，再细审。" } });
   clock.advance(60_000);
   log.append({ stream: "channel", origin: "system", kind: "subject_card", body: { card: { key: "task:t2", msgSeq: user.seq, title: "细审", state: "working", line: "", taskId: "t2", at: new Date(clock.now()).toISOString() } } });
-  log.append({ stream: "task:t2", origin: "partner", kind: "task_open", body: { taskId: "t2", title: "细审", project: "", place: { kind: "none" }, harness: "codex", brief: "…", language: "zh" } });
+  log.append({ stream: "task:t2", origin: "partner", kind: "task_open", body: { taskId: "t2", cause: { said: [user.seq] }, title: "细审", project: "", place: { kind: "none" }, harness: "codex", brief: "…", language: "zh" } });
   clock.advance(60_000);
   log.append({ stream: "task:t2", origin: "task", kind: "report", body: { taskId: "t2", state: "needs_input", summary: "旧问题", questions: [{ id: "q1", text: "旧问题", default: "好", blocking: true, reversible: true }], evidence: [] } });
   await Bun.sleep(20);
@@ -186,9 +186,26 @@ test("a second partner's card quotes its own conversation, never another partner
   const own = log.append({ stream: "channel:p2", persona: "p2", origin: "user", kind: "user_msg", body: { text: "用手机看看附近几点关门。" } } as never);
   clock.advance(60_000);
   log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "这封信在原稿上扩充。" } });
-  log.append({ stream: "task:ph1", persona: "p2", origin: "partner", kind: "task_open", body: { taskId: "ph1", persona: "p2", title: "看关门时间", project: "", place: { kind: "none" }, harness: "codex", brief: "…", language: "zh" } } as never);
+  log.append({ stream: "task:ph1", persona: "p2", origin: "partner", kind: "task_open", body: { taskId: "ph1", cause: { said: [own.seq] }, persona: "p2", title: "看关门时间", project: "", place: { kind: "none" }, harness: "codex", brief: "…", language: "zh" } } as never);
   const b = computeBackstory(log, "ph1")!;
   expect(b.origin.text).toBe("用手机看看附近几点关门。");
   expect(b.origin.seq).toBe(own.seq);
   expect(JSON.stringify(b)).not.toContain("原稿");
+});
+
+// D1266 (hel, 2026-12-31): a research task they opened from New task quoted the message about another matter
+// they had just sent, as how it began.
+test("a task they opened themselves quotes what they typed in it, never what they said last elsewhere", async () => {
+  const { core, clock } = await home();
+  const log = core.log;
+  const other = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "每天早上看一下花店网站还开着没有。" } });
+  clock.advance(60_000);
+  log.append({ stream: "task:own1", origin: "user", kind: "task_open", body: { taskId: "own1", title: "比较三种越冬绣球的养法", project: "", place: { kind: "none" }, harness: "codex", brief: "…", language: "zh", origin: "you", own: "比较三种越冬绣球的养法，给我一页结论。", cause: { own: true } } });
+  clock.advance(60_000);
+  log.append({ stream: "task:own1", origin: "task", kind: "report", body: { taskId: "own1", state: "needs_input", summary: "你家在南方还是北方？", questions: [{ id: "q", text: "你家在南方还是北方？", default: "南方", blocking: true, reversible: true }], evidence: [] } });
+  await Bun.sleep(20);
+  const b = lastDecision(core).backstory!;
+  expect(b.origin).toMatchObject({ seq: 0, own: true, text: "比较三种越冬绣球的养法，给我一页结论。" });
+  expect(b.thread).not.toContain(other.seq);
+  expect(JSON.stringify(b)).not.toContain("花店");
 });

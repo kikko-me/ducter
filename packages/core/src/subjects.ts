@@ -14,6 +14,7 @@ import { channelOf, subjectKey, subjectLine, subjectStateOf, words } from "@duct
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { HandoffBody } from "@ducter/protocol/src/handoff.ts";
 import { leftStopped } from "@ducter/protocol/src/truth.ts";
+import { answeredOn, replyToOf, startedBy } from "./cause.ts";
 import { langOfText } from "./lang.ts";
 import { neverStarted } from "./registry.ts";
 
@@ -65,14 +66,12 @@ export interface SubjectsDeps {
   tasks: TaskRegistry;
   /** D609's records, read lazily (the store is made after this one at core start). */
   handoffs?: () => { all(): HandoffBody[] } | undefined;
-  /** D1055: whether this task is a round of an Auto (read lazily, as handoffs). */
-  autoRound?: (taskId: string) => boolean;
 }
 
 export function createSubjects(d: SubjectsDeps): Subjects {
   const { log, tasks } = d;
   const byKey = new Map<string, SubjectCard>();
-  const starts = new Map<string, { key: string; msgSeq: number; title: string; taskId: string }>();
+  const starts = new Map<string, { key: string; msgSeq: number; title: string; taskId: string; /** Its task_open was there to read. */ opened?: boolean }>();
   const pendingWake = new Map<number, boolean>();
   const decisionTask = new Map<string, string>();
   // D1021 (5): a finished task taken up again for a new question from the person (a second job on
@@ -80,15 +79,10 @@ export function createSubjects(d: SubjectsDeps): Subjects {
   // task still watches its earlier PR or wait (2026-12-14: a question continued onto an Auto's
   // finished run was answered in its report and never said). A task's first job keeps D653's rule.
   const jobbed = new Set<string>();
-  /** D1055: tasks a partner's job started or took up (said in a turn, never by a clock). */
-  const partnerOpened = new Set<string>();
-  /** D1082: the message each of the partner's jobs answers (its ack's replyTo). */
-  const ackOf = new Map<string, number>();
   const awaited = new Set<string>();
   const onJob = (e: LogEvent): void => {
     const b = e.body as Bodies["job_status"];
     if (e.origin !== "partner" || !b.taskId) return;
-    partnerOpened.add(b.taskId);
     if (b.state === "running") {
       if (jobbed.has(b.taskId)) awaited.add(b.taskId);
     } else {
@@ -144,16 +138,6 @@ export function createSubjects(d: SubjectsDeps): Subjects {
     return e ? { body: e.body as Bodies["task_open"], seq: e.seq } : undefined;
   };
 
-  /** The message that started the work: the person's latest, else the partner's own start line. */
-  const startMsg = (openSeq: number, persona?: string): number => {
-    // D312: in the conversation of the partner the task belongs to, never the default's.
-    const before = { stream: channelOf(persona), beforeSeq: openSeq };
-    const theirs = log.read({ ...before, limit: 1, kinds: ["user_msg"] })[0]?.seq;
-    // Two hundred lines of the partner's later, what the person said is not what started it.
-    if (theirs && log.read({ ...before, limit: 200, kinds: ["ai_msg", "ack"], fromSeq: theirs }).length < 200) return theirs;
-    return log.read({ ...before, limit: 1, kinds: ["ai_msg", "ack"] })[0]?.seq ?? 0;
-  };
-
   const handoffOf = (taskId: string): HandoffBody | undefined => {
     const all = d.handoffs?.()?.all() ?? [];
     // The helper's task (it took the work) or the giver's task: both read the one item's card.
@@ -161,31 +145,23 @@ export function createSubjects(d: SubjectsDeps): Subjects {
     return mine.sort((a, b) => b.at.localeCompare(a.at))[0];
   };
 
-  /** D1096: someone else handed it in (a Slack thread, another agent), and no job of the partner's took it up. */
-  const fromOutside = (taskId: string): boolean =>
-    !partnerOpened.has(taskId) && (d.handoffs?.()?.all() ?? []).some((h) => h.taskId === taskId && !h.from.task && !!(h.from.binding || h.from.chat || h.from.agent));
-
   const prOf = (c: TaskCard | undefined): string | undefined => {
     const prs = (c?.prs ?? []).filter((p) => p.state === "open" && !p.letGo).sort((a, b) => a.at.localeCompare(b.at));
     return prs[0]?.pr?.toLowerCase() ?? refsInReport(c?.lastReport)[0];
   };
 
-  function startOf(taskId: string, at: string): { key: string; msgSeq: number; title: string; taskId: string } {
+  function startOf(taskId: string, at: string): { key: string; msgSeq: number; title: string; taskId: string; opened?: boolean } {
     const was = starts.get(taskId);
-    // D1055: a round its own clock opened keeps no message until a job of the partner's takes it up.
-    if (was && (was.msgSeq || (!partnerOpened.has(taskId) && d.autoRound?.(taskId)) || fromOutside(taskId) || !openOf(taskId))) return was;
+    if (was && (was.msgSeq || was.opened)) return was;
     const c = tasks.get(taskId);
     const open = openOf(taskId);
     const h = handoffOf(taskId);
     const ref = h ? githubRef(h.item.ref) ?? (h.item.kind === "pr" || h.item.kind === "issue" ? h.item.ref : undefined) : prOf(c);
     const key = subjectKey({ taskId, ...(h ? { handoffKey: h.key } : {}), ...(ref ? { ref } : {}) });
     const title = h?.item.title?.trim() || c?.title || open?.body.title || taskId;
-    // D1055 (hel, 2026-12-16): a round an Auto's own clock opened was started by no one's message:
-    // it never hangs under the person's latest one (a later round and another Auto's round sat
-    // under a message about the first). The partner's own line about it carries it. A round the
-    // person asked for (the partner's job) stays under their message; msgSeq 0 is looked at again.
-    const ownClock = (!!d.autoRound?.(taskId) && !partnerOpened.has(taskId)) || fromOutside(taskId);
-    const start = { key, msgSeq: open && !ownClock ? startMsg(open.seq, c?.persona) : 0, title, taskId };
+    // D1266: under the message its own record names, or under none (an Auto's round, a hand-off, a task they
+    // opened themselves, work a report started), until a line of the partner's about it answers one.
+    const start = { key, msgSeq: open ? startedBy(log, taskId) : 0, title, taskId, opened: !!open };
     starts.set(taskId, start);
     return start;
   }
@@ -436,15 +412,12 @@ export function createSubjects(d: SubjectsDeps): Subjects {
     log.append({ stream: channelOf(persona), origin: "system", kind: "subject_card", body: { card: c, removed: true }, ...(persona ? { persona } : {}) } as never);
   };
 
-  // D1082: a round of an Auto drawn under the person's message by the race above (an older Log) leaves
-  // it, once; only rounds whose open is recent enough to know no job of the partner's took them up.
-  const recent = Math.max(0, log.head() - 20_000);
+  // D1266: a card an older Ducter hung under whatever was said last leaves it, once: it stays only under the
+  // message its task's record names, or one a line of the partner's about it answered.
   for (const c of [...byKey.values()]) {
-    if (!c.msgSeq || !c.taskId || partnerOpened.has(c.taskId) || !d.autoRound?.(c.taskId)) continue;
-    const open = openOf(c.taskId);
-    if (!open || open.seq < recent) continue;
-    starts.set(c.taskId, { key: c.key, msgSeq: 0, title: c.title, taskId: c.taskId });
-    put({ ...c, msgSeq: 0 });
+    if (!c.msgSeq || !c.taskId || !openOf(c.taskId) || answeredOn(log, c.taskId).includes(c.msgSeq)) continue;
+    const from = startedBy(log, c.taskId);
+    if (from !== c.msgSeq) put({ ...c, msgSeq: from });
   }
   const onEvent = (e: LogEvent): void => {
     switch (e.kind) {
@@ -484,12 +457,6 @@ export function createSubjects(d: SubjectsDeps): Subjects {
         put(cardFor(id, e.ts));
         break;
       }
-      case "ack": {
-        const b = e.body as Bodies["ack"];
-        ackOf.set(b.jobId, b.replyTo);
-        if (ackOf.size > 500) ackOf.delete(ackOf.keys().next().value!);
-        break;
-      }
       case "job_status": {
         onJob(e);
         // D1082: a job of the partner's that takes up a task already on a card (the person's reply
@@ -497,7 +464,7 @@ export function createSubjects(d: SubjectsDeps): Subjects {
         // opens the task (hel 2026-12-20: Mem Wrapped stayed under its first message of 12-03).
         const b = e.body as Bodies["job_status"];
         if (e.origin !== "partner" || b.state !== "running" || !b.taskId) break;
-        const at = ackOf.get(b.jobId);
+        const at = replyToOf(log, b.jobId);
         const was = [...byKey.values()].find((c) => c.taskId === b.taskId);
         if (!at || !was || was.msgSeq === at) break;
         const s = starts.get(b.taskId);
@@ -523,19 +490,6 @@ export function createSubjects(d: SubjectsDeps): Subjects {
         put(cardFor(b.taskId, e.ts, undefined, true));
         break;
       }
-      case "routine_run": {
-        // D1082: a round's task is opened before its run is recorded, so its first card took the
-        // person's latest message (hel 2026-12-20: hourly review rounds stacked under a reply about
-        // another task). Once the run names the task, a round no job of the partner's took up leaves
-        // the message (D1055).
-        const r = e.body as { state?: string; taskId?: string };
-        if (r.state !== "started" || !r.taskId || partnerOpened.has(r.taskId)) break;
-        const s = starts.get(r.taskId);
-        if (!s?.msgSeq || !tasks.get(r.taskId)) break;
-        s.msgSeq = 0;
-        put({ ...cardFor(r.taskId, e.ts), msgSeq: 0 });
-        break;
-      }
       case "handoff": {
         const h = e.body as HandoffBody;
         // Both ends read the one item's card: a helper's task joins the giver's subject.
@@ -552,12 +506,7 @@ export function createSubjects(d: SubjectsDeps): Subjects {
             if (old && old.taskId === id) byKey.delete(s.key);
             s.key = key;
           }
-          // D1096: the task opens before its hand-off names it, so its first card took the person's
-          // latest message (hel 2026-12-20: a release asked for in Slack sat under words about a letter).
-          if (id === h.taskId && s.msgSeq && fromOutside(id)) {
-            s.msgSeq = 0;
-            put({ ...cardFor(id, e.ts), msgSeq: 0 });
-          } else put(cardFor(id, e.ts));
+          put(cardFor(id, e.ts));
         }
         break;
       }

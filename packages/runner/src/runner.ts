@@ -5233,6 +5233,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // D1135: whose words this work goes back to, by record. Shown nowhere; the task isn't told.
     const goal = core.goalFor?.(id, input);
     if (goal) body.goal = goal;
+    const cause = core.causeFor?.(input);
+    if (cause) body.cause = cause;
     const opened = core.log.append({ persona, stream: stream(id), origin: "system", kind: "task_open", body });
     core.log.append({ persona, stream: stream(id), origin: "system", kind: "body_selected", body: { taskId: id, harness: h, ...(agentNameOf(h) ? { name: agentNameOf(h) } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), why: pick?.why ?? { kind: input.harness ? (you ? "you" : "partner") : "default" } } });
     // D1226: its name goes with it, so no list ever draws the title first. Guarded where it was written.

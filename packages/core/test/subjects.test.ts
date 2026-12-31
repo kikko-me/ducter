@@ -46,7 +46,7 @@ test("one fix through hand-off, helper, PR, CI and merge is four lines, not thir
   const { log, handoffs, woke, msg, subjects } = setup();
   // The start: the partner's one ack, then the task that does it.
   log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "我去看看下载按钮，修好了告诉你。" } });
-  openTask(log, "fix", "修官网下载页的下载按钮");
+  openTask(log, "fix", "修官网下载页的下载按钮", "Fix it.", { said: [msg.seq] });
   // The work: progress is the card's, never a new line.
   for (const s of ["下载链接指到了一个已删除的文件", "改好了，开了 PR #578", "在等 CI"]) report(log, "fix", { state: "progress", summary: s });
   // Before the result the card keeps the newest progress gist.
@@ -180,7 +180,7 @@ test("with no PR the card's result line is the report's evidence, not its summar
 test("a second partner's task card is in its own conversation, and says the fact", () => {
   const { log, subjects } = setup();
   const u = log.append({ stream: "channel:codex", persona: "codex", origin: "user", kind: "user_msg", body: { text: "Fix the shop's order page." } });
-  log.append({ stream: "task:shop", persona: "codex", origin: "partner", kind: "task_open", body: { taskId: "shop", title: "Fix the shop's order page.", place: { kind: "none" }, harness: "claude-code", brief: "Fix it." } });
+  log.append({ stream: "task:shop", persona: "codex", origin: "partner", kind: "task_open", body: { taskId: "shop", title: "Fix the shop's order page.", place: { kind: "none" }, harness: "claude-code", brief: "Fix it.", cause: { said: [u.seq] } } });
   report(log, "shop", { state: "done", summary: "Merged. The order page works now.", evidence: [{ kind: "diff", label: "order.ts changed", ref: "a.ts", check: "verified" }] });
   const card = subjects.cardOf("shop")!;
   expect(card).toMatchObject({ msgSeq: u.seq, state: "done", line: "order.ts changed", taskId: "shop" });
@@ -192,7 +192,7 @@ test("a second partner's task card is in its own conversation, and says the fact
 
 test("a restart rebuilds the card and keeps an already-said done quiet", () => {
   const { log, tasks, msg } = setup();
-  openTask(log, "a", "Fix the checkout");
+  openTask(log, "a", "Fix the checkout", "Go.", { said: [msg.seq] });
   report(log, "a", { state: "done", summary: "Fixed the checkout.", evidence: [{ kind: "test", label: "checkout tests pass", ref: "4/4" }] });
   const again = createSubjects({ log, tasks, handoffs: () => ({ all: () => [] }) });
   expect(again.cardOf("a")).toMatchObject({ key: "task:a", msgSeq: msg.seq, state: "done", line: "checkout tests pass" });
@@ -364,7 +364,7 @@ test("direct done on a reopened task updates the card without waking the partner
   expect(subjects.cardOf("dir")).toMatchObject({ state: "done", line: "Done directly." });
 });
 
-test("startMsg anchors cards to the latest user message after more than 200 channel messages", () => {
+test("a card hangs under the message its task's record names, whatever was said since; with no record, under none", () => {
   const { log, subjects } = setup();
   for (let i = 0; i < 220; i++) {
     log.append(
@@ -373,22 +373,28 @@ test("startMsg anchors cards to the latest user message after more than 200 chan
         : { stream: "channel", origin: "partner", kind: "ai_msg", body: { text: `Older reply ${i}` } },
     );
   }
-  const latest = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "Start this task now" } });
-  openTask(log, "after200", "Task opened past 200 messages");
-  expect(subjects.cardOf("after200")?.msgSeq).toBe(latest.seq);
+  const asked = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "Start this task now" } });
+  log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "And what's for lunch?" } });
+  openTask(log, "after200", "Task opened past 200 messages", "Go.", { said: [asked.seq] });
+  expect(subjects.cardOf("after200")?.msgSeq).toBe(asked.seq);
 
   log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "On it." } });
-  openTask(log, "after200b", "Task opened after partner reply");
-  expect(subjects.cardOf("after200b")?.msgSeq).toBe(latest.seq);
+  openTask(log, "after200b", "Task nobody's record explains");
+  expect(subjects.cardOf("after200b")?.msgSeq).toBe(0);
+  // Opened by them in New task, by a clock, from a thread, on a Go: under no message of theirs.
+  for (const [id, cause] of [["own", { own: true }], ["round", { routine: "rt_1" }], ["thread", { message: "m_1" }], ["go", { turn: [asked.seq + 1, asked.seq] }]] as const) {
+    openTask(log, id, `Opened: ${id}`, "Go.", cause as never);
+    expect([id, subjects.cardOf(id)?.msgSeq]).toEqual([id, 0]);
+  }
 });
 
-test("startMsg resolves a secondary partner's latest user message past 200 channel messages", () => {
+test("a second partner's task hangs under the message in its own conversation", () => {
   const { log, subjects } = setup();
   for (let i = 0; i < 210; i++) {
     log.append({ stream: "channel:codex", persona: "codex", origin: i % 2 === 0 ? "user" : "partner", kind: i % 2 === 0 ? "user_msg" : "ai_msg", body: { text: `Codex msg ${i}` } });
   }
   const latestCodex = log.append({ stream: "channel:codex", persona: "codex", origin: "user", kind: "user_msg", body: { text: "Run on codex persona" } });
-  log.append({ stream: "task:codex200", persona: "codex", origin: "partner", kind: "task_open", body: { taskId: "codex200", title: "Codex past 200", place: { kind: "none" }, harness: "codex", brief: "Go." } });
+  log.append({ stream: "task:codex200", persona: "codex", origin: "partner", kind: "task_open", body: { taskId: "codex200", title: "Codex past 200", place: { kind: "none" }, harness: "codex", brief: "Go.", cause: { said: [latestCodex.seq] } } });
   expect(subjects.cardOf("codex200")?.msgSeq).toBe(latestCodex.seq);
 });
 
@@ -469,8 +475,7 @@ test("an Auto's round opened by its own clock never hangs under the person's lat
   const clock = new FakeClock(Date.parse(AT));
   const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default", clock });
   const tasks = createRegistry(log, clock);
-  const rounds = new Set(["asked", "clock1", "clock2"]);
-  const subjects = createSubjects({ log, tasks, autoRound: (id) => rounds.has(id) });
+  const subjects = createSubjects({ log, tasks });
   log.subscribe((e) => subjects.onEvent(e));
   cleanups.push(() => {
     log.close?.();
@@ -478,40 +483,38 @@ test("an Auto's round opened by its own clock never hangs under the person's lat
   });
   const msg = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "「Mem Vault/App 本周维护」现在就开下一轮。" } });
   // The round they asked for: the partner's job opens it.
-  openTask(log, "asked", "12月16日 13:10的Mem Vault/App 本周维护");
+  openTask(log, "asked", "12月16日 13:10的Mem Vault/App 本周维护", "Go.", { said: [msg.seq] });
   log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId: "j1", text: "13:10 的本周维护", state: "running", taskId: "asked" } });
   report(log, "asked", { state: "progress", summary: "在查 #14319" });
   expect(subjects.cardOf("asked")?.msgSeq).toBe(msg.seq);
   // Two rounds the clocks opened later, with no word from the person between.
   for (const id of ["clock1", "clock2"]) {
-    openTask(log, id, `${id} round`);
+    openTask(log, id, `${id} round`, "Go.", { routine: "rt_1" });
     report(log, id, { state: "progress", summary: "working" });
     expect(subjects.cardOf(id)?.msgSeq ?? 0).not.toBe(msg.seq);
   }
   // An ordinary task the partner opened still goes under the message that started it.
-  openTask(log, "plain", "修下载按钮");
+  openTask(log, "plain", "修下载按钮", "Go.", { said: [msg.seq] });
   report(log, "plain", { state: "progress", summary: "在看" });
   expect(subjects.cardOf("plain")?.msgSeq).toBe(msg.seq);
 });
 
 // D1082 (hel, 2026-12-20): a round's task is opened before its run names it, so its first card took
 // the person's latest message; hourly review rounds stacked under a reply about another task.
-test("a round known only once its run starts leaves the person's message; an old Log's are moved on start", () => {
+test("a round opened before its run is recorded hangs under no message; an old Log's cards are moved on start", () => {
   const t = tempDir();
   const clock = new FakeClock(Date.parse(AT));
   const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default", clock });
   const tasks = createRegistry(log, clock);
-  const rounds = new Set<string>();
-  const subjects = createSubjects({ log, tasks, autoRound: (id) => rounds.has(id) });
+  const subjects = createSubjects({ log, tasks });
   const unsub = log.subscribe((e) => subjects.onEvent(e));
   cleanups.push(() => {
     log.close?.();
     t.cleanup();
   });
   const msg = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "接着做 Mem Wrapped。" } });
-  openTask(log, "r1", "12月20日 21:51的自动 PR 评审");
-  expect(subjects.cardOf("r1")?.msgSeq).toBe(msg.seq);
-  rounds.add("r1");
+  openTask(log, "r1", "12月20日 21:51的自动 PR 评审", "Go.", { routine: "rt_1" });
+  expect(subjects.cardOf("r1")?.msgSeq).toBe(0);
   log.append({ stream: "routine:rt_1", origin: "schedule", kind: "routine_run", body: { routineId: "rt_1", runId: "run_1", scheduledFor: AT, state: "started", taskId: "r1" } } as never);
   expect(subjects.cardOf("r1")?.msgSeq ?? 0).toBe(0);
   report(log, "r1", { state: "done", summary: "没有新邀评" });
@@ -520,8 +523,7 @@ test("a round known only once its run starts leaves the person's message; an old
   unsub();
   openTask(log, "r2", "12月20日 22:51的自动 PR 评审");
   log.append({ stream: "channel", origin: "system", kind: "subject_card", body: { card: { key: "task:r2", msgSeq: msg.seq, title: "r2", state: "done", line: "", taskId: "r2", at: AT } } } as never);
-  rounds.add("r2");
-  const again = createSubjects({ log, tasks, autoRound: (id) => rounds.has(id) });
+  const again = createSubjects({ log, tasks });
   expect(again.cardOf("r2")?.msgSeq ?? 0).toBe(0);
   expect(again.cardOf("r1")?.msgSeq ?? 0).toBe(0);
 });
@@ -531,7 +533,7 @@ test("a round known only once its run starts leaves the person's message; an old
 test("a job of the partner's that takes up a task moves its card under the message it answers", () => {
   const { log, subjects } = setup();
   const m1 = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "做一下 Mem Wrapped。" } });
-  openTask(log, "w1", "重做 Mem Wrapped");
+  openTask(log, "w1", "重做 Mem Wrapped", "Go.", { said: [m1.seq] });
   report(log, "w1", { state: "done", summary: "做好了" });
   expect(subjects.cardOf("w1")?.msgSeq).toBe(m1.seq);
   const m2 = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "设计师给了新版，接着改。" } });
@@ -547,8 +549,8 @@ test("a job of the partner's that takes up a task moves its card under the messa
 test("a task a Slack thread handed in never hangs under the person's latest message; one the partner took up does", () => {
   const { log, handoffs, subjects, msg } = setup();
   const give = (id: string, thread: string) => {
-    openTask(log, id, "Siwei 在 #release：发 0.10.143");
-    expect(subjects.cardOf(id)?.msgSeq).toBe(msg.seq); // the hand-off isn't known yet
+    openTask(log, id, "Siwei 在 #release：发 0.10.143", "Go.", { message: `m_${id}` });
+    expect(subjects.cardOf(id)?.msgSeq).toBe(0); // before the hand-off is known, too
     const h: HandoffBody = { handoffId: `h_${id}`, key: `bound:${thread}|helper:rel`, from: { agent: "Slack #release", name: "Siwei", binding: thread }, to: { helper: "rel", name: "rel" }, item: { kind: "text", ref: thread, title: "发 0.10.143" }, said: "发 0.10.143", state: "taken", taskId: id, givenAt: AT, at: AT };
     handoffs.push(h);
     log.append({ stream: "channel", origin: "system", kind: "handoff", body: h });

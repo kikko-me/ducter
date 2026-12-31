@@ -294,6 +294,8 @@ type BackstoryOrigin struct {
 	Seq  int64  `json:"seq"`
 	At   string `json:"at"`
 	Text string `json:"text"`
+	// Own (D1266): typed when they opened the task themselves: no bubble to go to (Seq 0).
+	Own bool `json:"own,omitempty"`
 }
 
 type BackstoryStep struct {

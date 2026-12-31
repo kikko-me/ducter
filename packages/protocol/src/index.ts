@@ -878,6 +878,8 @@ export interface Bodies {
     readyCheck?: true;
     /** D939 (A): opened for this Auto (its helper id) by the channel door. */
     forAuto?: string;
+    /** D1266: what started it, as the door that opened it knew: the one source for its card's place and whose words it goes back to. */
+    cause?: import("./cause.ts").TaskCause;
   };
   task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** Written by a Ducter before D1229, read by nobody: whether a Stop stands is read from the Stop itself (stands.ts). */ left?: boolean };
   // D662 (private research, 2026-11-27 §3.5): one bulk action on a selection, logged once as a batch, with what

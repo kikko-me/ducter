@@ -189,6 +189,7 @@ import { holdingWords } from "./ask-gate.ts";
 import { approvePr, earlierCommits, finishFacts, glance, mergeWay, unapprovePr } from "@ducter/protocol/src/pr-finish.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
+import { recordCause, saidOf as startedOn } from "./cause.ts";
 import { createGoals } from "./goals.ts";
 import { createWriteGoes } from "./write-goes.ts";
 import { createOwnWords, peopleOfLedger } from "./own-words.ts";
@@ -1318,16 +1319,6 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
   const wordsHeld = (id: string) => whatHolds(keepsRef?.wordsOf(id, { atReport: true }) ?? []).map(({ at, text, seq }) => ({ at, text, seq })).reverse();
-  /** The person's messages a task was opened on: its goal's, else the one the partner's line about it answered. Work handed over by an agent, or a Go, has none. */
-  const openedOn = (id: string, goal: string | undefined, before: number): LogEvent[] => {
-    const root = goal ? goals.get(goal)?.root : undefined;
-    const stream = conversationOfTask(id);
-    const seqs = new Set(root && "said" in root ? root.said : []);
-    if (!root)
-      for (const j of new Set(log.read({ stream, kinds: ["job_status"], text: id, limit: 50 }).flatMap((e) => ((b) => (b.taskId === id ? [b.jobId] : []))(e.body as Bodies["job_status"]))))
-        for (const e of log.read({ stream, kinds: ["ack"], text: j, limit: 5 })) if ((e.body as Bodies["ack"]).jobId === j) seqs.add((e.body as Bodies["ack"]).replyTo);
-    return [...seqs].flatMap((seq) => (seq < before ? log.read({ fromSeq: seq, limit: 1 }).filter((e) => e.seq === seq && e.kind === "user_msg") : []));
-  };
   /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
   const ownSaid = (id: string): OwnSaid[] => {
     const of = whose.ofTask(id);
@@ -1349,7 +1340,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (b.origin === "you") ((l) => l && add(l.text, Date.parse(e.ts)))(personsLines.line(e, of));
       else if (readMarks(b.brief ?? "")) passed(e, b.brief);
       // A brief the partner wrote in one voice (before D1198): what it was opened on is in the Log all the same.
-      else if (b.brief && !b.from && !b.outside) for (const m of openedOn(id, b.goal, e.seq)) ((l) => l && add(l.text, Date.parse(m.ts)))(personsLines.line(m, of));
+      else if (b.brief && !b.from && !b.outside) for (const m of startedOn(log, id)) ((l) => l && add(l.text, Date.parse(m.ts)))(personsLines.line(m, of));
     }
     const events = log.read({ stream, kinds: ["task_event"], text: '"role":"user"', limit: Number.MAX_SAFE_INTEGER });
     const notHere = new Set(events.flatMap((e) => ((x) => (x ? [x] : []))(((e.body as Bodies["task_event"]).raw as { notHere?: string } | undefined)?.notHere))); // D1194
@@ -2093,7 +2084,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D653 (research/244 rules 1 and 8): one living card per subject, and who speaks. The card
   // is kept before the wake below decides, so a repeated done/progress only revises it.
   let handoffsForSubjects: ReturnType<typeof createHandoffs> | undefined;
-  const subjects = createSubjects({ log, tasks, handoffs: () => handoffsForSubjects, autoRound: (taskId) => !!work.routines.ofTask(taskId) });
+  const subjects = createSubjects({ log, tasks, handoffs: () => handoffsForSubjects });
   log.subscribe((e) => subjects.onEvent(e));
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line per report for the task's row. The
   // asker is set once the runner exists (below); until then reports wait in its queue.
@@ -3058,7 +3049,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const askRead = (await read?.(r?.askRead)) ?? r?.askRead;
     const b = askRead ? (log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as Bodies["ask_read"]).id === askRead)?.body as Bodies["ask_read"] | undefined) : undefined;
     return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
-  }, goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
+  }, goalFor: (id, input) => goals.forOpen(id, input), causeFor: (input) => recordCause(log, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's
   api.taskAgentCheck = taskAgentCheck; // D763 phase 2: partner tools name installed & consented ACP agents
