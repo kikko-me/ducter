@@ -315,3 +315,17 @@ test("trimReplies on: the seed's window shows long replies cut, the person's own
   expect(seed).toContain("问题 0");
   await w.partner.close();
 });
+
+test("while condensing is owed the oldest long lines keep less of themselves; none goes, and short ones stay whole (D1262)", () => {
+  const long = (i: number) => `第 ${i} 句的开头 ${"长".repeat(900)} 第 ${i} 句的结尾`;
+  const lines = Array.from({ length: 60 }, (_, i) => ({ seq: i + 1, text: i % 2 ? `第 ${i} 条短话，一字不少` : long(i) }));
+  const out = renderYourWords(lines, new Set([3]), undefined, 16_000);
+  for (const l of lines) expect(out).toContain(`\n#${l.seq} 第 ${l.seq - 1} `);
+  for (const l of lines.filter((_, i) => i % 2)) expect(out).toContain(l.text);
+  const of = (seq: number) => out.split("\n").find((x) => x.startsWith(`#${seq} `))!.length;
+  expect(of(1)).toBeLessThan(260);
+  expect(of(3)).toBeGreaterThan(800); // a pinned one is exact
+  expect(of(59)).toBeGreaterThan(800); // the newest are the last to be shortened
+  expect(out).toContain("第 0 句的结尾");
+  expect(estTokens(out)).toBeLessThan(16_500);
+});

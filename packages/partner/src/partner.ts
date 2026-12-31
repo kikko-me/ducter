@@ -2878,7 +2878,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   function yourWordsBlock(beforeSeq: number, skip?: ReadonlySet<number>): string | undefined {
     if (yourWordsCap <= 0) return undefined;
     const got = earlierWords(beforeSeq, skip);
-    return renderYourWords(got.lines, got.protect, holding(lastingWords, new Set(got.lines.map((l) => l.seq)))) || undefined;
+    return renderYourWords(got.lines, got.protect, holding(lastingWords, new Set(got.lines.map((l) => l.seq))), yourWordsCap) || undefined;
   }
   /** D1262: condenses what no longer fits, after the digests, a stretch at a time. A failure leaves the words exact and is tried again at the next poke. */
   let condensing: Promise<void> | undefined;

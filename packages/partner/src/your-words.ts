@@ -81,12 +81,30 @@ export interface HeldWords {
   to: number;
 }
 
+/** How much of a long line's start and end stays while its condensing is owed. */
+const OWED = [60, 40] as const;
+/**
+ * The exact lines, one each. Over `cap` they are waiting to be condensed (it runs behind a turn, and may
+ * fail): until then the oldest long ones keep less of their start and end. Every line stays, a short one whole.
+ */
+function shorten(own: WordLine[], exact: ReadonlySet<number>, cap: number): string[] {
+  const out = own.map((l) => wordLine(l));
+  let over = out.reduce((n, t) => n + estTokens(t) + 1, 0) - cap;
+  for (let i = 0; i < own.length && over > 0; i++) {
+    if (exact.has(own[i]!.seq)) continue;
+    const less = wordLine(own[i]!, ...OWED);
+    const won = estTokens(out[i]!) - estTokens(less);
+    if (won > 0) (out[i] = less), (over -= won);
+  }
+  return out;
+}
+
 /**
  * The `<your_words>` block, or "" when no line is left. Every line of theirs is in it: exactly, or, once
  * they no longer fit, the older ones as what lasts of each. None goes for its age (D1262; until then the
  * oldest yielded past a cap, and a rule nobody sees is one nobody looks up).
  */
-export function renderYourWords(lines: WordLine[], exact: ReadonlySet<number>, held?: HeldWords): string {
+export function renderYourWords(lines: WordLine[], exact: ReadonlySet<number>, held?: HeldWords, cap = YOUR_WORDS_CAP): string {
   if (!lines.length) return "";
   const safe = (t: string) => t.replace(/<\/your_words/gi, "‹/your_words").replace(/<your_words/gi, "‹your_words");
   const to = held?.to ?? 0;
@@ -99,7 +117,7 @@ export function renderYourWords(lines: WordLine[], exact: ReadonlySet<number>, h
   const older = old.length || held?.once
     ? `What they said earlier that lasts, each shortened from the line it names; all of it still holds.${held!.once ? ` ${held!.once} other lines asked for one piece of work only and are not here.` : ""}\n\n${every.length ? `How they want you to answer and work, whatever it is about. Go through these for every reply before you send it:\n\n${every.map(say).join("\n")}\n\nThe rest of it:\n\n` : ""}${rest.map(say).join("\n")}\n\nTheir newer lines, and the ones to keep exactly:\n\n`
     : "";
-  return `<your_words>\nThe person's own words from earlier in this conversation, ${older ? "" : "copied exactly, "}oldest first; a very long one keeps its start and end and is cut where it says so. ${intro} What they say here about how you answer or work holds in every reply, the next one too, until they take it back.\n\n${older}${own.map((l) => safe(wordLine(l))).join("\n")}\n</your_words>`;
+  return `<your_words>\nThe person's own words from earlier in this conversation, ${older ? "" : "copied exactly, "}oldest first; a very long one keeps its start and end and is cut where it says so. ${intro} What they say here about how you answer or work holds in every reply, the next one too, until they take it back.\n\n${older}${shorten(own, exact, cap).map(safe).join("\n")}\n</your_words>`;
 }
 
 // ---------- the trimmed window (D762, an experiment behind a setting) ----------

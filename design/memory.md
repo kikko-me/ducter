@@ -130,7 +130,9 @@ is written again.
   its question. **None of it gives way for room** (D1262). While it fits 16K tokens
   (`Settings.windows.partner.yourWords`) it is exact. Past that the model that writes the digests condenses the
   oldest lines, once, behind the turn, until the exact ones are half (`held-words.ts`): what each line
-  said that lasts, under its `#seq`, or that it asked for one piece of work only. Code holds it to
+  said that lasts, under its `#seq`, or that it asked for one piece of work only. While that is
+  owed (it runs behind a turn, and may fail) the oldest long lines keep only their first 60 and last 40
+  characters; every line stays, a short one whole. Code holds it to
   that: every line needs an answer, one without stays word for word, what was called one piece of work is
   read a second time, what it marks as holding for every reply comes first in the block, only a later line of theirs replaces an earlier one, and a line that leaves the Log
   leaves here too. Pins and lines Ducter kept a rule from (`said.keptFrom`) are always exact. It changes only at a cut. `packages/partner/src/your-words.ts` builds it for the partner
