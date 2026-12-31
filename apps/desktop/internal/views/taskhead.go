@@ -51,14 +51,12 @@ func (a *App) prChipWord(s store.PRSaid) string {
 	return a.L.T("head.pr." + s.Phase)
 }
 
-// prChipInk is the chip word's ink: done for merged and ready, the failed
-// ink for what needs fixing, muted while it waits.
+// prChipInk is the chip word's ink: done for merged and ready, else
+// quiet: red is for what really failed (D1260).
 func prChipInk(t *theme.Tokens, phase string) ui.Color {
 	switch phase {
 	case store.PRMerged, store.PRReady:
 		return t.Done.Ink
-	case store.PRFailing, store.PRChanges, store.PRConflict:
-		return t.Failed.Ink
 	}
 	return t.InkSoft
 }
@@ -269,14 +267,23 @@ func (a *App) headPRRows(c *ui.Context, task *store.Task) {
 	a.infoRow(c, "prs", "pr", a.L.T("head.pr.label"), func() {
 		for i, p := range task.Card.PRs {
 			s := store.SayPR(p)
+			names := failedChecks(&task.Card.PRs[i])
+			words, beside := a.prStandsWords(s, task.Place().BaseBranch, p.PR), ""
+			if len(names) == 0 {
+				beside = words
+			}
 			ui.Row(c.Key(fmt.Sprintf("pr:%d", i))).Gap(t.S2).AlignItems(ui.Center).Children(func() {
 				uiText(c, headPRNum(p.PR)).FontSize(t.SM).FontWeight(700).TextColor(t.Ink).FontFeatures("tnum").SingleLine()
-				uiText(c, a.prWords(task, s)).FontSize(t.SM).TextColor(prChipInk(t, s.Phase)).SingleLine().Grow(1).MinWidth(0)
+				uiText(c, beside).FontSize(t.SM).TextColor(prChipInk(t, s.Phase)).SingleLine().Grow(1).MinWidth(0)
 				if a.quietLink(c.Key("see"), fmt.Sprintf("info-pr:%d", i), a.L.T("onhand.prs.see"), spoken(a.L, a.L.T("onhand.prs.see"), p.PR)) {
 					a.infoOpen = false
 					c.OpenURL(firstNonEmpty(p.URL, prLink(p.PR)))
 				}
 			})
+			if len(names) > 0 { // D1260: what happens next, whole, and which ones failed, only here
+				uiText(c.Key(fmt.Sprintf("next:%d", i)), words).FontSize(t.SM).LineHeight(1.45).TextColor(t.Ink).MinWidth(0)
+				uiText(c.Key(fmt.Sprintf("failed:%d", i)), a.L.T("onhand.prs.failed", strings.Join(names, a.L.T("onhand.prs.sep")))).FontSize(t.XS).LineHeight(1.45).TextColor(t.InkMuted).MinWidth(0)
+			}
 		}
 	})
 }

@@ -71,6 +71,8 @@ export interface TaskTruth {
   needs?: TruthNeed;
   /** needs_you: one line, in the task's language, of what it waits for. */
   waitsFor?: string;
+  /** D1260: waitsFor only says that it didn't say: a screen that knows more says that instead. */
+  unsaid?: true;
   /** waiting: the named thing that comes back by itself. working (D1214): its own program, still running while it rests. */
   wait?: TruthWait;
   /** stopped: the person left it stopped (D1164). A rest they chose: every surface says so in the quiet

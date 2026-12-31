@@ -43,9 +43,9 @@ describe("进行中 / In progress, one fixture on both clients", () => {
         const w = rowWords(r);
         return { id: r.id, carrier: r.carrier ? keeps.get(r.carrier) : "", project: rowSays(r.task!, { room: "board" }).facts.find((f) => f.kind === "where")?.words ?? "", words: w.second, tone: w.tone ?? "" };
       });
-      // D1152: a calm row, or one at work on what failed, is its title alone here.
-      const says = (r: Row) => r.tone === "failed" && r.mark !== "working";
-      expect(rows).toEqual(want.rows.map((r) => ({ id: r.id, carrier: r.carrier, project: r.project, words: says(r) ? r[lang] : "", tone: says(r) ? r.tone : "" })));
+      // D1152, D1260: a calm row is its title alone here, one whose pull request is in trouble too.
+      expect(rows).toEqual(want.rows.map((r) => ({ id: r.id, carrier: r.carrier, project: r.project, words: "", tone: "" })));
+      for (const id of ["docs", "refunds"]) expect(rowSays(A.S.tasks.get(id)!, { room: "board" }).sentence).toBe(want.rows.find((r) => r.id === id)![lang]);
       expect(o.headLine("")).toBe({ en: "6 at work, 6 waiting, 1 still going. One thing needs you.", zh: "6 个在做，6 个等结果，1 个还在进行。有一个待你处理。" }[lang]);
       // The overview counts all of it; the sidebar's part counts its own rows (D1245), the pinned and the groups' above it.
       expect([way().n, way().rows.length, o.wayCount("")]).toEqual([want.beside, want.beside, want.count]);
@@ -111,8 +111,7 @@ describe("进行中 / In progress, one fixture on both clients", () => {
     home();
     const { rowSays } = await import("../src/row-says.ts");
     expect(rowSays(A.S.tasks.get("checkout")!, { room: "list" })).toMatchObject({ sentence: "The payment step is next.", ink: "" });
-    expect(rowSays(A.S.tasks.get("refunds")!, { room: "list" })).toMatchObject({ mark: "failed", ink: "failed" });
-    expect(rowSays(A.S.tasks.get("refunds")!, { room: "list" }).sentence).toStartWith("CI failed");
+    expect(rowSays(A.S.tasks.get("refunds")!, { room: "list" })).toMatchObject({ mark: "waiting", ink: "", sentence: "Some checks failed; nobody is on it yet" });
   });
 });
 

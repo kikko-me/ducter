@@ -29,7 +29,7 @@
 // The links are folded as events come; a task's thing is worked out when it is asked for and kept until a
 // link changes. Nothing here decides anything but how the page is drawn.
 import type { Bodies, HandoffBody, LogEvent, OnHandTruth, TaskCard, ThingAsk, ThingCounts, ThingFailing, Things, ThingState, ThingView, ThingWait } from "@ducter/protocol";
-import { failedChecks, workerOn } from "@ducter/protocol/src/failing-checks.ts";
+import { checksNext, failedChecks, workerOn } from "@ducter/protocol/src/failing-checks.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { KeepBody } from "@ducter/protocol/src/keeps.ts";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
@@ -428,7 +428,8 @@ export function thingsOf(i: ThingsInput): Things {
         const names = failedChecks(p);
         if (!names.length || failing.some((x) => x.pr === p.pr)) continue;
         const on = workerOn(p.pr, tasks);
-        failing.push({ pr: p.pr, failed: names, ...(on ? { on } : {}) });
+        const next = checksNext(p.pr, tasks);
+        failing.push({ pr: p.pr, failed: names, ...(on ? { on } : next === "again" || next === "look" ? { next } : {}) });
       }
     const wait =
       state === "waiting" || state === "stopped"

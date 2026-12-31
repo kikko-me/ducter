@@ -19,12 +19,13 @@ export interface ThingAsk {
   decisionId?: string;
 }
 
-/** A pull request of the thing with failed checks. on: a task at work on it; none: nobody is on it yet. */
+/** A pull request of the thing with failed checks. on: a task at work on it; next: what is set to go on with it (TaskPR.next); neither: nobody is on it yet. */
 export interface ThingFailing {
   pr: string;
   /** The checks that failed, by name. */
   failed: string[];
   on?: string;
+  next?: "again" | "look";
 }
 
 /**

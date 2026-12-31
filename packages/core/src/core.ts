@@ -76,6 +76,7 @@ import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
 import { chatFor, nextAsk, type NextAsk } from "./next-ask.ts";
+import { withChecksNext } from "./checks-next.ts";
 import { createNextSteps, type NextSteps, type OwnSaid } from "./next-step.ts";
 import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
 import { createPieces, giveWay, type Pieces } from "./pieces.ts";
@@ -1803,7 +1804,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return held ? { ...t, held: { ...held, ...(round ? { round } : {}), ...(away ? { away } : {}) } } : t;
     };
     const byTask = new Map(truth.needsYou.concat(truth.working, truth.waiting, truth.stopped, truth.done, truth.failed).filter((x) => x.taskId).map((x) => [x.taskId!, x]));
-    const tasks = withHolders.map((c) => {
+    const carded = withHolders.map((c) => {
       const it = byTask.get(c.taskId);
       if (!it) {
         // A row held under another (or a never-started task): its card still carries the derived
@@ -1820,9 +1821,10 @@ export function startCore(opts: CoreOptions = {}): Core {
         });
         return { ...c, truth: withHeld(c, t) };
       }
-      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
+      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.unsaid ? { unsaid: true as const } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
       return { ...c, truth: withHeld(c, t) };
     });
+    const tasks = withChecksNext(carded, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)); // D1260
     // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
     const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id) });
     const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (c.role ? c.title : c.name || c.title))(cardOf(id)) || undefined });

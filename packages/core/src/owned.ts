@@ -344,7 +344,10 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     if (sha && sha !== seen.head) next.failedTold = [];
     if (sha) next.head = sha;
     let checks = seen.standing?.head === sha ? seen.standing?.checks : undefined;
-    if (sha && next.ciFor !== sha) {
+    // D1260: checks that ended with a failure may be run once more on the same commit: looked at until they pass.
+    const before = seen.standing?.checks;
+    const reread = !!sha && next.ciFor === sha && !!checks?.failed.length;
+    if (sha && (next.ciFor !== sha || reread)) {
       const runs = ((await call(taskId, ["gh", "api", `repos/${repo}/commits/${sha}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {name, status, conclusion}]"])) as { name?: string; status?: string; conclusion?: string }[]) ?? [];
       const st = (await call(taskId, ["gh", "api", `repos/${repo}/commits/${sha}/status`, "--jq", '{state, n: (.statuses | length), failed: [.statuses[] | select(.state == "failure" or .state == "error") | .context], pending: [.statuses[] | select(.state == "pending") | .context]}'])) as { state?: string; n?: number; failed?: string[]; pending?: string[] };
       const statuses = Number(st?.n ?? 0);
@@ -352,10 +355,17 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       const failed = [...runs.filter((r) => bad.has(String(r.conclusion))).map((r) => String(r.name)), ...(st?.failed ?? [])];
       const waiting = [...runs.filter((r) => r.status !== "completed").map((r) => String(r.name)), ...(st?.pending ?? [])];
       const total = runs.length + statuses;
-      if (total) checks = { total, passed: Math.max(0, total - failed.length - waiting.length), failed, pending: waiting };
+      const again = waiting.filter((x) => before?.failed.includes(x) || before?.again?.includes(x));
+      if (total) checks = { total, passed: Math.max(0, total - failed.length - waiting.length), failed, pending: waiting, ...(again.length ? { again } : {}) };
       const runsDone = runs.every((r) => r.status === "completed");
       const statusDone = !statuses || st?.state !== "pending";
-      if (total > 0 && runsDone && statusDone) {
+      const done = total > 0 && runsDone && statusDone;
+      // It runs again: how that ends is news, and so is a check that fails in it once more.
+      if (reread && !done && waiting.length) delete next.ciFor, (next.failedTold = before!.failed.filter((x) => !again.includes(x)).slice(-40));
+      // The same failures as told: nothing new.
+      if (reread && done && failed.length === before!.failed.length && failed.every((x) => before!.failed.includes(x))) {
+        // still so
+      } else if (done) {
         const counts = fill(w.counts, { total: String(total), ok: String(total - failed.length) });
         lines.push(fill(w.ci, { head: sha.slice(0, 10), counts, failed: failed.length ? fill(w.failed, { names: failed.slice(0, 8).join(w.sep) }) : "" }));
         facts.push({ kind: failed.length ? "ci_failed" : "ci", passed: total - failed.length, total });

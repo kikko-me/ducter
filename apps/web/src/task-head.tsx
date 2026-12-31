@@ -6,6 +6,7 @@
 // there are changes to see (the workbench's Changes). 工作台 is its panel toggle again (beside the
 // conversation, wide; a sheet on a phone). The Mac draws the same (views/taskhead.go).
 import { nameWords } from "./task-name.tsx";
+import { failedChecks } from "@ducter/protocol/src/failing-checks.ts";
 import { prOf, prSaid, type PrPhase, type PrSaid, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
@@ -14,7 +15,7 @@ import { spoken } from "./format.ts";
 import { prWords } from "./onhand-pr.tsx";
 import { placeOf, title, type Task } from "./store.ts";
 import { mergeOffer } from "./refusal.tsx";
-import { TaskInfo } from "./task-info.tsx";
+import { PrMark, TaskInfo } from "./task-info.tsx";
 import { benchable, benchShown, BenchToggle, dataOf, openBenchAt } from "./workbench.tsx";
 import { walkOrder } from "./onhand.tsx";
 import { cutAtWord, isLent } from "@ducter/protocol";
@@ -37,22 +38,14 @@ export function prChipWord(s: PrSaid): string {
   return t(`head.pr.${s.phase}`);
 }
 
-/** The chip word's tone: done for merged and ready, bad for what needs fixing, else quiet. */
-export function prChipTone(phase: PrPhase): "done" | "bad" | "" {
+/** Every check that failed on the PR the head speaks of, by name: what a row leaves to the opened task (D1260). */
+export const headChecks = (task: Task): string[] => ((h) => (h ? failedChecks(h.pr) : []))(headPrs(task));
+
+/** The chip word's tone: done for merged and ready, else quiet: red is for what really failed (D1260). */
+export function prChipTone(phase: PrPhase): "done" | "" {
   if (phase === "merged" || phase === "ready") return "done";
-  if (phase === "failing" || phase === "changes" || phase === "conflict") return "bad";
   return "";
 }
-
-/** A pull request's drawn mark (D484): two branches meeting, never a font glyph. */
-const PrMark = () => (
-  <svg class="info-mk" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="4" cy="3.5" r="1.6" />
-    <circle cx="4" cy="12.5" r="1.6" />
-    <circle cx="12" cy="12.5" r="1.6" />
-    <path d="M4 5.1v5.8M12 10.9V6.5c0-1.1-.9-2-2-2H7.5" />
-  </svg>
-);
 
 /** The PR chip: the working-copy button (D220) in the branch's place, opening the same panel. */
 export function PrChip({ task }: { task: Task }) {

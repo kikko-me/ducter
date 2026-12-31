@@ -2414,10 +2414,7 @@ func (a *App) droppedBar(c *ui.Context, task *store.Task) {
 func (a *App) stoppedBar(c *ui.Context, task *store.Task) {
 	t := a.T
 	f := a.stuckFix(task)
-	why := f.clause()
-	if tr := task.Truth(); tr != nil && tr.Needs == "stopped" && strings.TrimSpace(tr.WaitsFor) != "" {
-		why = tr.WaitsFor
-	}
+	why := firstNonEmpty(a.stopSaid(task), f.clause())
 	a.aboveComposerAt(c, readMeasure, func() {
 		ui.Row(c.Key("stopped-bar")).MinHeight(52).Gap(t.S3).Padding(t.S2, t.S2, t.S2, t.S4).Radius(t.RadiusMD).
 			Background(t.NeedsYou.Surface).AlignItems(ui.Center).Role(ui.RoleGroup).Label(why).Children(func() {

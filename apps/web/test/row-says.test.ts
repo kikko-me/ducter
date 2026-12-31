@@ -31,7 +31,7 @@ const CASES: { id: string; over: Over; wait?: Over; seen?: boolean; want: Partia
   { id: "its own program still runs", over: { attention: "blocked", truth: { state: "working", wait: { name: "The program it waits for is still running, until the browser tests end" }, since: iso(-20 * MIN) } }, wait: { reason: "the browser tests end", check: { argv: ["pgrep", "x"] }, everyMs: 2 * MIN, nextLookAt: iso(MIN) }, want: { mark: "working", sentence: "The program it waits for is still running, until the browser tests end", factWords: [] } },
   { id: "waiting, nobody knows for how long", over: { attention: "done", prs: [pr(2229, { checks: { total: 14, passed: 11, failed: [], pending: ["e2e"] } })] }, want: { mark: "waiting", time: "", factWords: ["#2229 Checks 11/14"] } },
   { id: "in review, two asked", over: { attention: "done", prs: [pr(2230, { awaiting: ["mei", "lina"] })] }, want: { mark: "waiting", time: "", sentence: "Waiting for mei and lina to review", factWords: ["#2230"] } },
-  { id: "at work, nothing better to say", over: {}, want: { mark: "working", sentence: "", factWords: [] } },
+  { id: "at work, nothing better to say", over: {}, want: { mark: "working", sentence: "Nothing said yet", ink: "muted", factWords: [] } },
   { id: "needs you", over: { attention: "needs_you" }, want: { mark: "needs", ink: "needs" } },
   { id: "failed", over: { attention: "failed" }, want: { mark: "failed", ink: "failed" } },
   { id: "failed after it said done", over: { attention: "failed", lastReport: { taskId: "x", state: "done", summary: "Nightly build: done.", evidence: [], questions: [] } }, want: { mark: "failed", ink: "failed", sentence: "It stopped on an error I didn't recognise." } },
@@ -193,13 +193,13 @@ describe("a row with no news", () => {
   test("its whole title stands there, quietly, in the wide list only", () => {
     expect(named({})).toMatchObject({ title: "Slack connection", ink: "muted", titled: true });
     expect(named({}).sentence).toStartWith("Keep the Slack connection up");
-    for (const ctx of [{}, { room: "sidebar" }, { room: "phone" }, { room: "list" }] as Partial<RowCtx>[]) expect(named({}, ctx).sentence).toBe("");
+    for (const ctx of [{}, { room: "sidebar" }, { room: "phone" }, { room: "list" }] as Partial<RowCtx>[]) expect(named({}, ctx).sentence).toBe(ctx.room === "sidebar" ? "" : "Nothing said yet"); // D1260
   });
   test("news comes first; a name that says the same, or an Auto's round, says it once", () => {
     expect(named({ gist: { text: "Reading the socket code.", reportSeq: 1 } })).toMatchObject({ sentence: "Reading the socket code." });
     expect(named({ gist: { text: "Reading the socket code.", reportSeq: 1 } }).titled).toBeUndefined();
-    expect(named({ title: "Slack  connection" }).sentence).toBe("");
-    expect(named({ name: undefined }).sentence).toBe("");
-    expect(named({ role: { as: "round", at: iso(0) } }).sentence).toBe("");
+    expect(named({ title: "Slack  connection" }).sentence).toBe("Nothing said yet");
+    expect(named({ name: undefined }).sentence).toBe("Nothing said yet");
+    expect(named({ role: { as: "round", at: iso(0) } }).sentence).toBe("Nothing said yet");
   });
 });

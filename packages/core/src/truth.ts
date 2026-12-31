@@ -171,12 +171,12 @@ function namedQuestion(q: string, card: TaskCard, lang: LangTag, keepName?: stri
 }
 
 /** The fact a stopped task says, never a bare question: what its report said it is blocked on (D1171), else that it did not say. */
-function stoppedLine(card: TaskCard, now: number, lang: LangTag, w: (typeof W)["zh"] | (typeof W)["en"]): string {
+function stoppedLine(card: TaskCard, now: number, lang: LangTag, w: (typeof W)["zh"] | (typeof W)["en"]): Pick<TaskTruth, "waitsFor" | "unsaid"> {
   const said = card.lastReport?.state === "blocked" ? firstSentence(card.lastReport.summary ?? "", 120) : "";
-  if (said) return said;
+  if (said) return { waitsFor: said };
   const at = Date.parse(card.updatedAt || card.openedAt);
   // How long is the row's right edge (D471); the line says only the fact, never the time twice.
-  return Number.isFinite(at) && now - at >= 60_000 ? w.stopAgo : w.stopJust;
+  return Number.isFinite(at) && now - at >= 60_000 ? { waitsFor: w.stopAgo, unsaid: true } : { waitsFor: w.stopJust, unsaid: true };
 }
 
 /** What this task's one state is, from its facts. Never a model, never a client. */
@@ -358,12 +358,12 @@ export function truthOf(i: TruthInput): TaskTruth {
   //    (D467's 停下了, with 接着做 and 放下). D653's subject line is a fact of the same work and the
   //    task's own words when the card has no question of its own.
   if (card.attention === "needs_you") {
-    return { state: "needs_you", needs: "stopped", waitsFor: stoppedLine(card, i.now, lang, w), since };
+    return { state: "needs_you", needs: "stopped", ...stoppedLine(card, i.now, lang, w), since };
   }
   if (card.attention === "blocked") {
     const quiet = i.now - Date.parse(card.updatedAt || card.openedAt);
     if (Number.isFinite(quiet) && quiet < STOPPED_AFTER_MS) return { state: "stopped", since };
-    return { state: "needs_you", needs: "stopped", waitsFor: stoppedLine(card, i.now, lang, w), since };
+    return { state: "needs_you", needs: "stopped", ...stoppedLine(card, i.now, lang, w), since };
   }
   return { state: "stopped", since };
 }
