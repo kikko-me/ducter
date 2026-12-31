@@ -1300,7 +1300,7 @@ class AppState {
     // D238: the person's own phone (handset.tsx relays the home's calls to this phone's app).
     if (f.t.startsWith("handset_")) return void this.onHandsetFrame?.(f as import("@ducter/protocol").HandsetServerFrame);
     if (f.t === "task_agreed_done") return void (f.ok || this.toast(this.L.t("agreed.gone")));
-    if (f.t === "task_list_done") return void (f.ok || this.toast(this.L.t("pieces.gone")));
+    if (f.t === "task_list_done") return void (f.ok || this.toast(this.L.t(f.op === "rest" || f.op === "again" ? "pieces.untold" : "pieces.gone")));
     if (f.t === "browser_sites") {
       if (f.ok === false && f.message) this.toast(f.message);
       return void ((this.sites = f), this.changed());

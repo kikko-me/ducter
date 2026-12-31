@@ -367,7 +367,7 @@ async function installedAgents(dataDir: string): Promise<{ name: string; harness
     const found = await probeHarnesses({
       exec: async (argv, ms) => {
         const r = await host.run(argv, ms);
-        return { code: r.code, out: r.stdout };
+        return { code: r.code, out: r.stdout, ...(r.timedOut ? { timedOut: true } : {}) };
       },
       which: (c) => host.which(c),
       dataDir,
@@ -956,7 +956,7 @@ export async function run(argv: string[]): Promise<number | "running"> {
           const hs = await probeHarnesses({
             exec: async (argv, ms) => {
               const r = await host.run(argv, ms);
-              return { code: r.code, out: r.stdout };
+              return { code: r.code, out: r.stdout, ...(r.timedOut ? { timedOut: true } : {}) };
             },
             which: (c) => host.which(c),
             dataDir,

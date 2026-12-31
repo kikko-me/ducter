@@ -340,6 +340,7 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
           },
         }
       : {}),
+    ...(core.agentsKnown ? { agentsKnown: () => (ownBrain() ? undefined : core.agentsKnown!()) } : {}),
     // D435: one hold per agent account, whichever partner's turn found it out (D536: seen from its own agent).
     ...(core.brainHold ? { brainHold: holdPort } : {}),
     ...(core.bodies ? { bodies: core.bodies } : {}),

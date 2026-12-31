@@ -161,6 +161,31 @@ describe("the person's Stop", () => {
     await r.dispose();
   });
 
+  test("it comes while a session opens for a call of Ducter's own: that call is looked at again and not said", async () => {
+    const a = new Agent();
+    let r = await open(a);
+    a.last.end();
+    core.log.append({ stream: `task:${ID}`, origin: "task", kind: "report", body: { taskId: ID, state: "progress", summary: "half", questions: [], evidence: [] } } as never);
+    core.tasks.setState(ID, "blocked", "warm");
+    await settle();
+    await r.dispose();
+    r = home(a);
+    await settle();
+    const n = a.read.length;
+    a.opening = 60;
+    const call = say(r, "GO ON", "next").catch(() => {});
+    await Bun.sleep(25); // its session is opening
+    await r.interrupt(ID);
+    await call;
+    await settle();
+    expect(a.live.length).toBe(2);
+    expect(a.read.slice(n).join()).not.toContain("GO ON");
+    await say(r, "W1", "person");
+    await settle();
+    expect(a.read.at(-1)).toContain("W1");
+    await r.dispose();
+  });
+
   test("with no Stop, a home that restarts goes on, and says why", async () => {
     const a = new Agent();
     let r = await open(a);

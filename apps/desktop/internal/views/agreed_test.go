@@ -138,15 +138,6 @@ func TestAgreedPage(t *testing.T) {
 	if hasText(tt, "你定过的") {
 		t.Error("the old section is still there")
 	}
-	// The one doing the work answers, unless the home says that Ducter does.
-	if hasPlaceholder(tt, app.L.T("front.place", "Ducter")) {
-		t.Error("the box says that Ducter answers, and it doesn't")
-	}
-	s.List.Front = true
-	tt.Frame()
-	if !hasPlaceholder(tt, app.L.T("front.place", "Ducter")) {
-		t.Error("the box doesn't say that Ducter answers")
-	}
 	l := s.List.Agreed.Lines[3]
 	if err := tt.Click(spoken(app.L, l.Text, app.L.T("agreed.edit"))); err != nil {
 		t.Fatal(err)
@@ -218,8 +209,8 @@ func TestAgreedTalkToMaker(t *testing.T) {
 
 // A home that knows no page: the list as it was, and nothing of this.
 func TestAgreedOlderHome(t *testing.T) {
-	app, tt, _, _ := pieceUp(t, i18n.ZH, "day4", 1400, 900, true)
-	if hasText(tt, "说好的") || hasPlaceholder(tt, app.L.T("front.place", "Ducter")) || !hasText(tt, "正在做") {
+	_, tt, _, _ := pieceUp(t, i18n.ZH, "day4", 1400, 900, true)
+	if hasText(tt, "说好的") || !hasText(tt, "正在做") {
 		t.Error("an older home's list isn't drawn as it was")
 	}
 }

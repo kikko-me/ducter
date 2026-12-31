@@ -1,5 +1,102 @@
 # Changelog
 
+## 0.1.358 - 2026-12-31
+
+<!-- whats-new
+zh: 停了的任务不再一直显示“进行中”
+en: A task that has stopped no longer says it is working
+-->
+
+**A task that has stopped says so**
+- A task could stand as working for hours because one helper in the background never said it had finished. Now, when nothing
+  has been heard from its background work for an hour, the task is asked to look at it. After another quiet hour it shows
+  what it waits for, or that it has stopped. Nothing in the background is closed for this, and a late result still counts.
+- A check that can't come true any more no longer keeps a repeating task from its rounds for days: after three hours, or three
+  rounds' time, one round comes and says which check has seen nothing new.
+- A task can end a check it set itself.
+
+## 0.1.357 - 2026-12-31
+
+<!-- whats-new
+zh: 大事自己有清单：做好几样、还剩几样，一眼看到
+en: Big work keeps its own list: what is done and what is left
+-->
+
+**Big work keeps its own list**
+- Say something large the way you always do. Once the work has gone on for a while and has five or more things in it, the
+  task shows a list by itself: what is done, what is under way, what comes next. There is nothing to turn on, and small
+  tasks look as they did. "Don't keep a list" takes it away.
+- When it stops with things of its own left to do, Ducter asks it to go on. If you were just talking to it, that waits four
+  hours. It never does so while something waits for you, for a review or for a date, or after you said stop.
+- Whenever it stands still, the line on top says so, with one button: "Do the rest".
+- It asks you once, at the end, about all of it. No ticking off thing by thing.
+- "What we agreed", on top of the list, holds what you said that counts for all of it. Every AI on the work reads it first,
+  and you can change it there.
+
+## 0.1.356 - 2026-12-31
+
+<!-- whats-new
+zh: 你和你的任务交给 Auto 的活，它直接接，不再来问
+en: An Auto takes what you and your tasks hand it, without asking
+-->
+
+**An Auto gets on with what is handed to it**
+- Past ten hand-overs a day, or with two at once, an Auto stopped to ask you whether it should take the work, and said
+  that nobody had. What you or your own tasks hand it is taken straight away now, one task for each thing.
+- If you set a limit for a day yourself, it asks once when it is reached. Say nothing and it takes the work when there is
+  room; its page says what waits and why.
+- What comes from a chat, a web page or somebody else's agent still asks you first, and never mixes with your own.
+- What you ended stays ended until you say something about it yourself.
+- Whoever handed the work over hears what came of it, also when it couldn't be finished.
+
+## 0.1.355 - 2026-12-31
+
+<!-- whats-new
+zh: 电脑断开一下，任务不再停下来找你
+en: A computer that drops out for a moment no longer stops a task
+-->
+
+**Fewer tasks that need you for nothing**
+- A task that was waiting for something on another computer stopped and asked for you when that computer lost its
+  connection for a moment. Now it looks again once the computer is back.
+- Finished work stays finished. When Ducter told a finished task one more thing and its AI couldn't start on it, because
+  its plan had run out for example, the task stood under "needs you" with nothing to say. It goes back to finished now,
+  unless a pull request of it is still open. What you wrote yourself always shows when it fails.
+- Tasks that already stand like that put themselves right after the update.
+
+## 0.1.354 - 2026-12-30
+
+<!-- whats-new
+zh: 任务用 Bazel 编译留下的大文件，用不着了会自己清掉
+en: What tasks built with Bazel is cleared once nobody needs it
+-->
+
+**Room on the disk again**
+- Ducter clears the copies of your code that finished tasks leave. Bazel keeps what it built from them somewhere else, and
+  that stayed for ever: 95 GB on one computer. It now goes an hour after the copy does, or after a day without a build, sooner
+  when the disk is nearly full.
+- Only what was built from a task's own copy goes, never while something uses it. Your own projects and Bazel's shared
+  caches stay.
+
+## 0.1.353 - 2026-12-30
+
+<!-- whats-new
+zh: 电脑一时太慢，AI 没启动起来？Ducter 会接着再启动
+en: AI slow to start on a busy computer? Ducter starts it again by itself
+-->
+
+**When the computer is too slow to start an AI**
+- On a NAS or an old hard disk that is busy with something else, an AI agent can take longer to start than it is given.
+  Ducter took that for the AI's own fault, tried others on the same slow disk, and then went quiet for ten minutes. Now it
+  starts the same one again at once, which is usually much faster the second time, and the conversation says it is still
+  starting. This goes for tasks too.
+- If it still doesn't start, Ducter says the computer is slow, not that the AI is broken, and tries again two minutes later.
+- An AI that is too slow to say its version or its sign-in no longer looks uninstalled or signed out, and right after
+  you signed it in, Ducter says it can't tell yet.
+- A message sent right after Ducter starts now waits until it knows which AI agents are on the computer. On a slow disk it could
+  answer that Claude Code isn't working, where Claude Code was never installed.
+- Ducter no longer turns to an AI that has a key but isn't installed.
+
 ## 0.1.352 - 2026-12-30
 
 <!-- whats-new

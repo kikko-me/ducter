@@ -18,7 +18,7 @@ import type { T } from "./i18n.ts";
 import * as runnerMod from "@ducter/runner";
 import { scriptedHarness } from "./scripted.ts";
 import { localDeviceKind } from "@ducter/core/src/devices.ts";
-import { bundledPiVersion, detectAgent, probeHarnesses as probeLocalHarnesses, signedInNow } from "@ducter/core/src/harness-probe.ts";
+import { agentsLast, bundledPiVersion, detectAgent, probeHarnesses as probeLocalHarnesses, signedInNow } from "@ducter/core/src/harness-probe.ts";
 import { agentSignature, captureLoginPath, saveLoginPath, widenAgentPath } from "@ducter/core/src/agent-path.ts";
 import { createAgentSetup, realAgentSetupSys, type AgentSetup } from "@ducter/core/src/agent-setup.ts";
 import { createAgentPlugins } from "@ducter/core/src/plugins/agent.ts";
@@ -124,10 +124,11 @@ async function probeHarnesses(_t: T, dataDir: string, setup?: AgentSetup): Promi
   const found = await probeLocalHarnesses({
     exec: async (argv, ms) => {
       const r = await host.run(argv, ms);
-      return { code: r.code, out: r.stdout, ...(r.stderr ? { err: r.stderr } : {}) };
+      return { code: r.code, out: r.stdout, ...(r.stderr ? { err: r.stderr } : {}), ...(r.timedOut ? { timedOut: true } : {}) };
     },
     which: (c) => host.which(c),
     dataDir,
+    last: agentsLast(dataDir),
     piBundled: bundledPiVersion,
   });
   // D156: each agent's version and how it was installed ride along; the main reads its latest.
@@ -155,9 +156,9 @@ function workerAgentUpdater(t: T, dataDir: string, held: () => boolean) {
   const host = realHost();
   const exec = async (argv: string[], ms?: number) => {
     const r = await realSys.run(argv, { timeoutMs: ms ?? 15_000 });
-    return { code: r.code, out: r.out };
+    return { code: r.code, out: r.out, ...(r.timedOut ? { timedOut: true } : {}) };
   };
-  const probe = { exec, which: (c: string) => host.which(c), env: process.env, dataDir };
+  const probe = { exec, which: (c: string) => host.which(c), env: process.env, dataDir, last: agentsLast(dataDir) };
   return createWorkerAgentUpdater({
     sys: realSys,
     detect: (h) => detectAgent(h, probe),
@@ -281,7 +282,7 @@ export async function cmdWorker(o: {
       widenAgentPath({ dataDir: o.dataDir });
       const host = realHost();
       // D523: both streams (agy may say "Please sign in" on either), and agy's "can't tell".
-      return signedInNow(h, { exec: async (argv, ms) => ((r) => ({ code: r.code, out: r.stdout, ...(r.stderr ? { err: r.stderr } : {}) }))(await host.run(argv, ms)), which: (c) => host.which(c), dataDir: o.dataDir });
+      return signedInNow(h, { exec: async (argv, ms) => ((r) => ({ code: r.code, out: r.stdout, ...(r.stderr ? { err: r.stderr } : {}), ...(r.timedOut ? { timedOut: true } : {}) }))(await host.run(argv, ms)), which: (c) => host.which(c), dataDir: o.dataDir });
     },
   });
   // D366: Nowledge Mem on this computer for tasks: where it stands (Mem's own doctor), putting its
@@ -653,7 +654,7 @@ async function stayConnected(
       });
       ws.onopen = () => {
         opened();
-        ws.send(JSON.stringify({ ...hello, link: runnerMod.LINK, parts: PARTS, held: [...new Set([...link.held(hold.held(host.held())), ...(holders?.held() ?? [])])] }));
+        ws.send(JSON.stringify({ ...hello, link: runnerMod.LINK, life: true, parts: PARTS, held: [...new Set([...link.held(hold.held(host.held())), ...(holders?.held() ?? [])])] }));
         pinger.start();
       };
       ws.onmessage = (m) => {

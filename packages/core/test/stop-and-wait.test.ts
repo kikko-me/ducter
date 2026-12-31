@@ -1,6 +1,8 @@
 // D1229, with the real core and the real runner together: a wait and the person's Stop (word-after-stop.test.ts
 // has the rest, with a runner that only asks the door).
 import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { openLog } from "../src/log.ts";
 import { Agent, held, ID, MIN, ongoing, OUT, own, real, rests, start, truth, waits, type Home } from "./stop-home.ts";
 
 for (const restart of [false, true])
@@ -329,3 +331,23 @@ test("a newer Stop holds what that message asked for too", async () => {
   expect(s.world.agent.read.length).toBe(n);
   expect(truth(h)).toMatchObject({ state: "stopped", left: true });
 });
+
+// D1251: what an older Ducter cut short is put right as this one starts, and a Stop is known by then.
+for (const stopped of [false, true])
+  test(`a wait its computer's dropped link had ended, and an update${stopped ? ": under the person's Stop it stays as it is" : ": it looks on"}`, async () => {
+    const s = await start(); let h = s.h;
+    await rests(h, s.world.agent);
+    const armed = h.core.log.read({ kinds: ["waiter"], limit: 10 }).at(-1)!.body;
+    if (stopped) await h.runner.interrupt(ID);
+    await real(); await h.stop();
+    // As the older one left it: the wait ended with the link's words, and the person asked.
+    const log = openLog({ path: join(s.dir, "ducter.db"), persona: h.core.persona.id, clock: h.clock });
+    log.append({ stream: "channel", origin: "waiter", kind: "waiter", body: { ...armed, state: "cancelled", cantTell: "the look can't run: book is not connected" } } as never);
+    log.append({ stream: `task:${ID}`, origin: "system", kind: "task_state", body: { taskId: ID, attention: "needs_you", residency: "parked" } });
+    log.close();
+    const n = s.world.agent.read.length;
+    h = await s.again(h); await real();
+    expect(waits(h)).toEqual(stopped ? [] : ["CI is green"]);
+    expect(h.card().attention).toBe(stopped ? "needs_you" : "blocked");
+    expect(s.world.agent.read.length).toBe(n);
+  });

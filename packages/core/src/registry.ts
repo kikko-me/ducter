@@ -181,6 +181,13 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         if (!b?.from?.task) break;
         const line = handoffLine(b);
         const prev = handoffOf.get(b.from.task);
+        if (b.settledBy === "covered") {
+          // D1252: another hand-over of the item was taken: this one is nobody's news.
+          if (prev?.id !== b.handoffId) break;
+          handoffOf.delete(b.from.task);
+          delete cards.get(b.from.task)?.handoff;
+          break;
+        }
         if (prev && prev.at > line.at) break;
         handoffOf.set(b.from.task, line);
         const c = cards.get(b.from.task);

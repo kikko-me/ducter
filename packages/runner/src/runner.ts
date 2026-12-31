@@ -5,7 +5,7 @@ import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
 import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { empties, Memory } from "./told.ts";
-import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, type BackgroundEnd, askLost, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterClear, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
+import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, jobsQuiet, type BackgroundEnd, askLost, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterClear, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
 import { inPlaceOfRetired } from "./pi-default.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
@@ -15,7 +15,9 @@ import { autoFreshClone, cwdOf, expandHome, moveProblem, startProblem, type Prov
 import { warmWords } from "./warm-copy.ts";
 import { wordId } from "./word-id.ts";
 import { keepAwake } from "./awake.ts";
-import { RESUME_OPEN_MS, slowOpen } from "./open-wait.ts";
+import { RESUME_OPEN_MS, startUnanswered } from "./open-wait.ts";
+import { anOpening, isMarkedSlow, slowStartLine, START_AGAIN_WITHIN_MS, startAgain, type Opening, type SlowTry } from "@ducter/protocol/src/start-again.ts";
+import { pressureNow } from "@ducter/protocol/src/pressure.ts";
 import { TIDY_DROPPED_MS, TIDY_FINISHED_MS, copyVerdict, taskVerdict, type CopyFacts, type TaskTidyFacts, type TidyPlan, type TidyRow, type TidyVerdict, type TidyWhy, type TidyWindows } from "@ducter/protocol/src/tidy.ts";
 import { codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
 import { PREVIEW_MAX, preview } from "./normalize.ts";
@@ -51,6 +53,7 @@ import { fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { directTurn, withDirectNote } from "./direct.ts";
 import { slashKeepsFirst } from "./slash-first.ts";
 import { questionFor, turnEndAttention } from "@ducter/protocol/src/turn-end.ts";
+import { finishedAgain } from "@ducter/protocol/src/finished-again.ts";
 import { causeOf, heldAtDoor, isOnlyDucter, isTheirs, isTurnCause, type HeldWhy, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
 
 /** D1094: how many files one message's words bring ahead, and how big each may be: the link to a worker carries its work too. */
@@ -140,6 +143,9 @@ export interface RunnerOptions {
   heldWaitMs?: number;
   /** D1161: how long a start waits for the task's last session to close before it lets go and goes on later (tests). */
   closeWaitMs?: number;
+  /** D1247: the clock a start's own time is told by, and what the computer is short of (tests). */
+  startNow?: () => number;
+  pressure?: () => string | undefined;
   /** Between two questions to a computer that didn't say whether a session there has ended (tests). */
   closeAskMs?: number;
   /** The same for a cancelled task (tests). */
@@ -167,6 +173,12 @@ export interface RunnerOptions {
    * env DUCTER_BACKGROUND_CEILING_MS.
    */
   backgroundCeilingMs?: number;
+  /**
+   * D1253: background work holds its task at work only while it shows life. After this long with none (from
+   * its last sign, or the last turn's end) the task is asked about it once; after as long again it holds
+   * nothing. The session stays open for it all the same, up to the ceiling. Default 1 h; env DUCTER_BACKGROUND_QUIET_MS.
+   */
+  backgroundQuietMs?: number;
 }
 
 /** Runner plus test/ops helpers that are not part of the contract. */
@@ -302,12 +314,16 @@ class UnshutError extends Error {
     super("its last session on this computer may still be open");
   }
 }
+/** D1247: it was the start that ran out of time (marked as it opened, never read from words said later), or its computer never answered it. */
+const wasSlow = (err: unknown): boolean => isMarkedSlow(err) || startUnanswered(String((err as Error)?.message ?? err));
 /** The session itself is all there: never a new one from its record beside it. */
 const isKept = (err: unknown): boolean => isLentError(err) || isClosing(err) || (err as { unshut?: unknown } | undefined)?.unshut === true;
 
 interface TaskRt {
   /** D1161: session starts asked for and not answered; sessions on their way out; those whose computer hasn't said they ended. */
   starting?: number;
+  /** D1247: a start too slow while a move already waited, for this agent there: said only if nothing moved. */
+  slowLeft?: { err: unknown; harness: string; ops: PlaceOps };
   shutting?: Set<Promise<void>>;
   unshut?: Set<Pick<HarnessSession, "shut" | "linkKey">>;
   /** Asks now, rather than at the next look, whether its last session has ended. */
@@ -425,7 +441,9 @@ interface TaskRt {
    * background subagents), by its task id: what it is and when the harness last said anything
    * of it. Counted from the events, so a worker's session counts the same.
    */
-  bg?: Map<string, { what?: string; seen: number }>;
+  bg?: Map<string, Job>;
+  /** D1253: the look at background work that shows no life. */
+  bgQuiet?: ReturnType<typeof setTimeout>;
   /** D1216: when each of the agent's own tool calls under way began, by call id. */
   calls?: Map<string, number>;
   /** D1216: one of its commands took long, or what it was told of its computer is gone: how busy that is, looked at with its next step. */
@@ -691,6 +709,20 @@ const WHERE_WORDS = {
   },
 };
 
+/**
+ * D266: one background job of the session's own. seen: its last sign of life. D1253: since: the last turn's
+ * end (the hour is counted from the later of the two); asked: the task was asked about it and it showed no
+ * life after; quiet: it holds its task no more (wasWork: the task read as at work until then).
+ */
+interface Job {
+  what?: string;
+  seen: number;
+  since?: number;
+  asked?: true;
+  quiet?: true;
+  wasWork?: true;
+}
+
 const FINISHED: Attention[] = ["done_claimed", "done", "failed", "dropped"];
 /** D585: where a card goes back to after the person's own turn in the task ends with no report. */
 const BACK_AFTER_ASKED = new Set<Attention>(["done", "done_claimed", "failed", "blocked", "needs_you"]);
@@ -771,6 +803,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   const bgSettleMs = opts.backgroundSettleMs ?? 60_000;
   const bgCeilingMs = opts.backgroundCeilingMs ?? Number(process.env.DUCTER_BACKGROUND_CEILING_MS || 12 * 3600_000);
   // D142: copies of non-git folders, kept 7 days after their task finished. Swept hourly.
+  const bgQuietMs = opts.backgroundQuietMs ?? Number(process.env.DUCTER_BACKGROUND_QUIET_MS || 3600_000);
   const folders = createFolderStore({ root: join(core.dataDir, "snapshots"), now: () => now().getTime() });
   const sweepFolders = () => {
     try {
@@ -952,7 +985,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       // D437: the report went to another AI's look first (core logs it after): it was reported.
       const look = lookStepOf((e.body as { taskId: string; raw?: unknown }).raw);
       const t = look && (look.phase === "looking" || look.phase === "checking") ? tasks.get((e.body as { taskId: string }).taskId) : undefined;
-      if (t) t.reportedThisTurn = true;
+      if (t) wasReported(t);
       return;
     }
     if (e.kind === "task_state") {
@@ -968,7 +1001,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const body = e.body as Bodies["report"];
     const t = tasks.get(body.taskId);
     if (!t) return;
-    t.reportedThisTurn = true;
+    wasReported(t);
     if (t.dropped || currentAttention(t) === "dropped") return; // it stays put down
     t.attention = body.state === "done" && core.askedAside?.(body.taskId) ? "needs_you" : (REPORT_ATTENTION[body.state] ?? t.attention);
   });
@@ -1194,7 +1227,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   /**
    * D266: the harness's background work still running in this session. A task the harness has
    * said nothing of for bgCeilingMs stops counting (said once in the task's log): a background
-   * job that never ends must not keep a harness process forever.
+   * job that never ends must not keep a harness process forever. Closing the session would kill these;
+   * whether they still make the task one at work is bgHolds.
    */
   function bgLive(t: TaskRt): number {
     if (!t.bg?.size) return 0;
@@ -1205,6 +1239,83 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
         logEvent(t, { role: "system", from: "runner", text: `background work quiet for ${Math.round(bgCeilingMs / 3600_000)} h${b.what ? ` (${b.what})` : ""}; no longer keeping the session open for it`, raw: { backgroundCeiling: true, bgId: id, ...(b.what ? { bgWhat: b.what } : {}) } });
       }
     return t.bg.size;
+  }
+
+  // ---------- D1253: a background job holds its task only while it shows life ----------
+  const holding = (t: TaskRt) => (bgLive(t) ? [...t.bg!.values()].filter((b) => !b.quiet) : []);
+  const bgHolds = (t: TaskRt): number => holding(t).length;
+  const quietFrom = (b: Job) => Math.max(b.seen, b.since ?? 0);
+
+  /** Looked at again when the last of its jobs to show life has been quiet for bgQuietMs. */
+  function watchQuiet(t: TaskRt) {
+    clearTimeout(t.bgQuiet);
+    t.bgQuiet = undefined;
+    // A computer whose Ducter is from before D1253 says nothing of life: its jobs hold as they did.
+    if (t.ops.device && !t.ops.device.life?.()) return;
+    const jobs = holding(t);
+    if (!(bgQuietMs > 0) || !jobs.length || t.dropped || disposed) return;
+    const due = Math.max(...jobs.map(quietFrom)) + bgQuietMs - now().getTime();
+    t.bgQuiet = setTimeout(() => goneQuiet(t), Math.max(due, Math.min(5_000, bgQuietMs))); // what comes in as it is taken up again is heard first
+    t.bgQuiet.unref?.();
+  }
+
+  function goneQuiet(t: TaskRt) {
+    t.bgQuiet = undefined;
+    // A turn's end, and its computer coming back, look again.
+    if (t.dropped || disposed || isBusy(t) || !t.session || t.awaySince !== undefined) return;
+    const jobs = holding(t);
+    const at = now().getTime();
+    if (!jobs.length) return;
+    if (at - Math.max(...jobs.map(quietFrom)) < bgQuietMs) return watchQuiet(t);
+    const att = currentAttention(t);
+    const fresh = jobs.filter((b) => !b.asked);
+    if (att === "working" && fresh.length) {
+      const text = jobsQuiet(fresh.map((b) => ({ ...(b.what ? { what: b.what } : {}), minutes: Math.round((at - b.seen) / 60_000) })), core.waitsStuck?.(t.id, bgQuietMs));
+      for (const b of jobs) (b.asked = true), (b.since = at);
+      t.bgOwed = false; // kept with the turn this opens
+      watchQuiet(t);
+      return void byItself(t, text, "background", "asking about its background work failed");
+    }
+    // Asked, and nothing since: it may run on, but nobody can say that it does.
+    for (const b of jobs) (b.quiet = true), att === "working" && (b.wasWork = true);
+    const card = core.tasks.get(t.id);
+    const end = card ? turnEndAttention(card) : undefined;
+    setState(t, end?.attention ?? att, "warm", undefined, end?.waitsFor);
+    armPark(t);
+    const owed = t.bgOwed;
+    t.bgOwed = false;
+    keepTurn(t);
+    if (owed && !end?.waitsFor && !t.waits?.size) stalled(t);
+  }
+
+  /** Signs of life (normalize.ts): not logged. One that had gone quiet holds its task again. */
+  function jobsAlive(t: TaskRt, ids: readonly string[]) {
+    const held = bgHolds(t);
+    let back = false;
+    for (const id of ids) {
+      const b = t.bg?.get(id);
+      if (!b) continue;
+      if (b.wasWork) back = true;
+      b.seen = now().getTime();
+      delete b.asked;
+      delete b.quiet;
+      delete b.wasWork;
+    }
+    if (isBusy(t) || t.dropped || stood(t) || !bgHolds(t)) return; // after their Stop it stays stopped
+    if (!held && core.tasks.get(t.id)?.residency === "warm") setState(t, back && currentAttention(t) === "blocked" ? "working" : currentAttention(t), "hot");
+    if (!t.bgQuiet) watchQuiet(t);
+  }
+
+  /** It said itself where it stands: a step of a job that had gone quiet doesn't put it back to work. */
+  function wasReported(t: TaskRt) {
+    t.reportedThisTurn = true;
+    for (const b of t.bg?.values() ?? []) delete b.wasWork;
+  }
+
+  /** What is kept beside the session's number, written now: no event of it says so (D1100). */
+  function keepTurn(t: TaskRt) {
+    const row = t.session?.linkKey ? links?.get(t.id) : undefined;
+    if (row) links!.advance(t.id, row.key, row.n, () => turnOf(t));
   }
 
   /**
@@ -1225,7 +1336,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   function onBackground(t: TaskRt, ev: HarnessEvent) {
     const b = (ev.raw as { background?: { id?: string; act?: string; what?: string; type?: string; tool?: string; stop?: boolean } & Omit<BackgroundEnd, "act" | "what"> }).background;
     if (!b?.id) return;
-    const wasLive = bgLive(t);
+    bgLive(t); // one past the ceiling is let go of first
+    const itsEnd = b.act !== "started" && !!t.bg?.has(b.id);
     if (b.act === "started") (t.bg ??= new Map()).set(b.id, { ...(b.what ? { what: b.what } : {}), seen: now().getTime() });
     else if (t.bg?.has(b.id)) {
       if (now().getTime() - t.bg.get(b.id)!.seen >= SLOW_STEP_MS) t.loadLook = true; // D1216
@@ -1242,10 +1354,11 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // tail, so core folds the task's background list from the Log (protocol background.ts).
     const said = typeof b.output === "string" && b.output.trim() ? { output: tailLines(b.output) } : typeof b.summary === "string" && b.summary.trim() ? { summary: b.summary.slice(0, 500) } : {};
     logEvent(t, { role: "system", text: preview(ev.text ?? "", 500), raw: { background: { id: b.id, act: b.act, ...(b.type ? { type: b.type } : {}), ...(b.tool ? { tool: b.tool } : {}), ...(b.what ? { what: b.what } : {}), ...(typeof b.exitCode === "number" ? { exitCode: b.exitCode } : {}), ...said, ...(b.stop ? { stop: true } : {}), ...(by ? { by } : {}) } } });
-    const live = bgLive(t);
-    if (live > 0 || wasLive === 0 || t.dropped || isBusy(t)) return;
+    if (t.dropped || isBusy(t)) return;
+    if (bgHolds(t) > 0) return watchQuiet(t);
+    if (!itsEnd) return;
     // The last one ended between turns: the session may idle and park again.
-    if (t.archiveWhenQuiet) {
+    if (t.archiveWhenQuiet && !bgLive(t)) {
       const place = t.archiveWhenQuiet;
       t.archiveWhenQuiet = undefined;
       void archiveAfterMerge(t, place);
@@ -1270,7 +1383,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     t.bgSettle = setTimeout(
       () => {
         t.bgSettle = undefined;
-        if (t.dropped || isBusy(t) || bgLive(t) > 0 || !t.session) return;
+        if (t.dropped || isBusy(t) || bgHolds(t) > 0 || !t.session) return;
         t.bgOwed = false;
         const ends = t.bgDone ?? [];
         t.bgDone = undefined;
@@ -1508,7 +1621,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   // that may answer the person's open decision; a wake, a watcher's news and Ducter's notes do not.
   /** answer (#363): the person's answer Ducter carries (a Go, a reply on the card): not the person at work in the task. */
   /** kept (D974): words nobody hears a throw for (a word in an Auto's thread): held, never lost. */
-  const logInput = (t: TaskRt, text: string, from: From, mode: string, cause?: TurnCause, clientId?: string, media?: MediaRef[], conversation: boolean | "once" = false, answer = false, kept = false, owed = false, more: { held?: HeldWhy; wanted?: boolean; opening?: boolean; front?: boolean; thing?: string } = {}) =>
+  const logInput = (t: TaskRt, text: string, from: From, mode: string, cause?: TurnCause, clientId?: string, media?: MediaRef[], conversation: boolean | "once" = false, answer = false, kept = false, owed = false, more: { held?: HeldWhy; wanted?: boolean; opening?: boolean; thing?: string } = {}) =>
     logEvent(t, { role: "user", from, text: preview(text, SAID_MAX), ...(clientId ? { clientId } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation: true as const } : {}), ...(conversation === "once" ? { once: true as const } : {}), raw: { delivered: mode, ...(cause ? { cause } : {}), ...more, ...(answer ? { answer: true } : {}), ...(kept ? { kept: true } : {}), ...(owed ? { owed: true, ...(text.length > SAID_MAX ? { whole: text } : {}) } : {}) } });
 
   /**
@@ -1573,7 +1686,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // has to stay the message's first word to be a command; it waits for the words after.
     // D585: the person's own words, exactly as typed, then one line saying who wrote them and where
     // they read the reply (the agent's input only: the Log keeps their words alone).
-    const said = from === "user" ? withDirectNote(text, owed.some((o) => o.front) && owed.every((o) => o.front || o.from !== "user") ? { front: true } : conversation ? { shown: core.taskShown?.(t.id) } : undefined) : text;
+    const said = from === "user" ? withDirectNote(text, conversation ? { shown: core.taskShown?.(t.id) } : undefined) : text;
     // `lead`: what Ducter said before these words, on the Log already as its own lines (D1229).
     let sent = lead ? slashKeepsFirst(said, lead, "\n\n---\n\n") : said;
     // D1220: what the person has said that still holds comes first of all, where the session lacks it.
@@ -1710,7 +1823,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
 
   function logAccepted(t: TaskRt, w: Omit<Owed, "seq">, clientId?: string, held?: HeldWhy): number {
     const mode = !isBusy(t) || t.stopping ? "turn" : w.queue || !t.session?.canSteer ? "queue" : "steer";
-    return logInput(t, w.text, w.from as From, mode, causeOf(w), clientId, w.media, w.conversation, w.answer, w.keep && w.from === "partner", true, { ...(held ? { held } : {}), ...(w.wanted ? { wanted: true } : {}), ...(w.opening ? { opening: true } : {}), ...(w.front ? { front: true } : {}), ...(w.thing ? { thing: w.thing } : {}) }).seq;
+    return logInput(t, w.text, w.from as From, mode, causeOf(w), clientId, w.media, w.conversation, w.answer, w.keep && w.from === "partner", true, { ...(held ? { held } : {}), ...(w.wanted ? { wanted: true } : {}), ...(w.opening ? { opening: true } : {}), ...(w.thing ? { thing: w.thing } : {}) }).seq;
   }
   /** On the Log before anything is tried with them. */
   function accept(t: TaskRt, w: Omit<Owed, "seq">, o: { clientId?: string; logged?: number } = {}): Owed {
@@ -2225,6 +2338,9 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     } finally {
       over();
       t.moving = t.moving > 1 ? t.moving - 1 : undefined;
+      const { slowLeft } = t;
+      if (!t.moving) t.slowLeft = undefined;
+      if (slowLeft && !t.moving && !t.session && !disposed && slowLeft.harness === t.base.harness && slowLeft.ops === t.ops) await cantGoOn(t, slowLeft.err);
       // It waits there with no session yet: what the last one hadn't read is back in line.
       if (!t.session && !t.moving) takeBack(t);
       if (t.owed.length || t.steers.length) void drain(t);
@@ -2539,8 +2655,15 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (now < ROOM_MIN) throw new Error(`the disk is full on ${t.ops.device?.name ?? "this computer"}: ${(now / 1024 ** 3).toFixed(1)} GB free`);
   }
 
-  /** `waitMs`: how long each of the open's readbacks may take (D804); a resume waits RESUME_OPEN_MS unless told. */
-  async function startSession(t: TaskRt, resume: boolean, waitMs?: number) {
+  /**
+   * `waitMs`: how long each of the open's readbacks may take (D804); a resume waits RESUME_OPEN_MS unless told.
+   * `opening`: the starts it shares with what else brings this session about (D1247): a resume leaves one of
+   * them for the new session that would follow it.
+   */
+  async function startSession(t: TaskRt, resume: boolean, o: { waitMs?: number; opening?: Opening } = {}) {
+    const opening = o.opening ?? anOpening();
+    const { stops } = t;
+    const moves = t.moving ? 1 : 0; // one it is opened by, never one that came since
     // D994: each step of the start timed here, and the worker's (or this runtime's) own
     // steps beside them, in one Log line; a slow one also in the home's own log (research/316).
     const t0 = performance.now();
@@ -2553,7 +2676,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     for (const end = Date.now() + 15 * 60_000; harnessHold.has(t.spec.harness) && !t.ops.device && Date.now() < end; ) await Bun.sleep(1000);
     let spec: SessionSpec = resume && t.sessionId ? { ...t.spec, resumeSessionId: t.sessionId } : t.spec;
     // D804: an agent loading a long session answers its opening readbacks late; a fresh open keeps the runtime's wait.
-    const wait = waitMs ?? (spec.resumeSessionId ? RESUME_OPEN_MS : undefined);
+    const wait = o.waitMs ?? (spec.resumeSessionId ? RESUME_OPEN_MS : undefined);
     if (wait) spec = { ...spec, openWaitMs: wait };
     // D539: the keys copied for this task, by name; the computer it runs on reads their values (the
     // home here, a worker there: worker-host.ts). Never kept in t.spec, never in the Log.
@@ -2570,37 +2693,47 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     const go = async () => {
       t.starting = (t.starting ?? 0) + 1;
-      let opening: Promise<HarnessSession>;
+      let coming: Promise<HarnessSession>;
       try {
         await lastClosed(t);
         if (disposed) throw new Error("Ducter is stopping");
         if (t.dropped) throw new Error("this task was dropped");
         if (lent(t)) throw new LentError(); // the last look, whoever asked for it and by whatever way
-        opening = harnessFor(t).start(refs.length && !t.ops.device && core.keyCopy ? core.keyCopy.withKeys(spec) : spec);
+        coming = harnessFor(t).start(refs.length && !t.ops.device && core.keyCopy ? core.keyCopy.withKeys(spec) : spec);
       } catch (err) {
         t.starting--;
         if (isKept(err)) t.starts!--; // nothing was opened
         throw err;
       }
       const over = () => void t.starting!--;
-      opening.then(over, over);
-      return orLeft(t, opening, (s) => onWhich.set(s, standsOn(t)) && shutting(t, s.close(), async () => void (await isShut(t, s))));
+      coming.then(over, over);
+      return orLeft(t, coming, (s) => onWhich.set(s, standsOn(t)) && shutting(t, s.close(), async () => void (await isShut(t, s))));
     };
     let session: HarnessSession;
     if (disposed) throw new Error("Ducter is stopping"); // the next home opens it
     const asked = performance.now();
+    // D1247: an agent that ran out of time as it started is started again at once, on what its computer has read
+    // by now. A Stop, a cancel or a move lets the start under way end as any does; only no other one begins.
+    const goAgain = () =>
+      startAgain(go, {
+        opening,
+        ...(resume && o.opening ? { keep: 1 } : {}),
+        ...(opts.startNow ? { now: opts.startNow } : {}),
+        wanted: () => !(opening.over = disposed || t.dropped || t.stops !== stops || (t.moving ?? 0) > moves || lent(t)),
+        slow: (s) => startWasSlow(t, s, opening),
+      });
     try {
-      session = await go();
+      session = await goAgain();
     } catch (err) {
-      openSlow(t, { resume: !!spec.resumeSessionId, prepare: prepared - t0, wait: asked - prepared, start: performance.now() - asked, error: String((err as Error)?.message ?? err) });
+      openSlow(t, { resume: !!spec.resumeSessionId, prepare: prepared - t0, wait: asked - prepared, start: performance.now() - asked, error: String((err as Error)?.message ?? err), said: isMarkedSlow(err) });
       // D985: its agent refused a session without Ducter's own tools (Codex's required
       // server didn't come up: a computer just restarted, its link to the home still settling). Once
       // more after a short wait; a second refusal is the start's failure, never a session run blind.
-      if (!toolsDown(String((err as Error)?.message ?? err)) || t.dropped || disposed) throw err;
+      if (!toolsDown(String((err as Error)?.message ?? err)) || t.dropped || disposed || opening.spent >= START_AGAIN_WITHIN_MS) throw err;
       logEvent(t, { role: "system", from: "runner", text: `Ducter's tools didn't come up in the session; starting it once more`, raw: { toolsDown: 1 } });
       await Bun.sleep(toolsRetryMs);
       if (t.dropped || disposed) throw err;
-      session = await go();
+      session = await goAgain();
     }
     if (disposed && !session.linkKey) {
       void session.close().catch(() => {}); // it would end with this home, unheard
@@ -2628,7 +2761,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     reported?: true;
     nudged?: true;
     stalled?: true;
-    bg?: [string, { what?: string; seen: number }][];
+    bg?: [string, Job][];
     bgOwed?: true;
     /** D1220: which brief its instructions hold (told.ts): the spec made again from the Log can't say. */
     brief?: string;
@@ -2705,7 +2838,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.heard = row.n;
     // Its computer kept count of what it was asked (SendOnce). Words this home accepted itself were never asked before.
     for (const o of t.owed) (o.reasked = !o.had && !!o.maybe), (o.maybe = o.had);
-    setState(t, currentAttention(t), t.running || got.more || bgLive(t) ? "hot" : "warm");
+    setState(t, currentAttention(t), t.running || got.more || bgHolds(t) ? "hot" : "warm");
+    watchQuiet(t);
     logEvent(t, { role: "system", from: "runner", text: `Ducter restarted; carrying on in the same session${d ? ` on ${d.name}` : ""}`, raw: { attached: { key: row.key, n: row.n } } });
     if (stood(t)) stopThere(t); // it ran on while its computer, or this home, was away
     void (async () => {
@@ -2756,17 +2890,26 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     session.onLink?.((s) => (t.session === session ? (s === "away" ? linkAway(t) : linkBack(t)) : undefined));
   }
 
+  /** D1247: one line in the home's log for each start that ran out of time, and one in the task's steps the first time it is started again. */
+  function startWasSlow(t: TaskRt, s: SlowTry, opening: Opening) {
+    const d = t.ops.device;
+    console.log(`[runner] ${t.id} ${slowStartLine(harnessName(t.spec.harness), s, d ? undefined : (opts.pressure ?? pressureNow)())}`);
+    if (!s.again || opening.said) return;
+    opening.said = true;
+    logEvent(t, { role: "system", from: "runner", text: `${harnessName(t.spec.harness)} was slow to start; starting it again`, raw: { startAgain: { harness: t.spec.harness, ms: s.ms } } });
+  }
+
   /**
    * D994: how a session start went, step by step: always in the task's Log (a raw line no
    * transcript shows), and in the home's own log when it took OPEN_SLOW_MS or more or failed.
    * `start` is the whole harness start as seen here (on a worker: the round trip, its steps inside).
    */
-  function openSlow(t: TaskRt, o: { resume: boolean; prepare: number; wait: number; start: number; steps?: OpenStep[]; error?: string }) {
+  function openSlow(t: TaskRt, o: { resume: boolean; prepare: number; wait: number; start: number; steps?: OpenStep[]; error?: string; said?: boolean }) {
     const ms = Math.round(o.prepare + o.wait + o.start);
     const here: OpenStep[] = [{ step: "prepare", ms: Math.round(o.prepare) }, ...(o.wait >= 1 ? [{ step: "agent update", ms: Math.round(o.wait) }] : []), { step: t.ops.device ? `start on ${t.ops.device.name}` : "start", ms: Math.round(o.start) }];
     const device = t.ops.device ? { device: t.ops.device.id } : {};
     logEvent(t, { role: "system", from: "runner", raw: { open: { ms, resume: o.resume, harness: t.spec.harness, steps: here, ...(o.steps?.length ? { inside: o.steps } : {}), ...device, ...(o.error ? { failed: preview(o.error, 300) } : {}) } } });
-    if (ms < OPEN_SLOW_MS && !o.error) return;
+    if ((ms < OPEN_SLOW_MS && !o.error) || o.said) return;
     const inside = o.steps?.length ? ` (${stepsText(o.steps)})` : "";
     console.log(`[runner] ${t.id} ${t.spec.harness}${o.resume ? " resume" : ""} session start ${o.error ? "failed after" : "took"} ${spanText(ms)}: ${stepsText(here)}${inside}${o.error ? `: ${preview(o.error, 200)}` : ""}`);
   }
@@ -2809,6 +2952,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (!t.dropped) setState(t, was && currentAttention(t) === "blocked" ? was : currentAttention(t), t.awayFrom ?? "hot");
     for (const o of t.owed) (o.maybe = o.had), (o.reasked = o.asked); // the same session, asked again under the same id
     if (t.owed.length) void drain(t);
+    // D1253: what they did meanwhile couldn't be heard: their hour counts from now.
+    for (const b of t.bg?.values() ?? []) b.since = now().getTime();
+    watchQuiet(t);
   }
 
   /** Every checkpoint the task saved, oldest first: what a new session is seeded with. */
@@ -2826,16 +2972,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * go before the next turn's text, or "" when the old session resumed.
    */
   /** Codex's own word that another process has the session open (D1161). One on its way out lets go within moments. */
-  async function reopened(t: TaskRt): Promise<void> {
+  async function reopened(t: TaskRt, opening: Opening): Promise<void> {
     for (let i = 0; ; i++)
       try {
-        return await startSession(t, true);
+        return await startSession(t, true, { opening });
       } catch (err) {
         if (i >= HELD_TRIES || !WRITTEN_ELSEWHERE.test(String(err))) throw err;
         await Bun.sleep(opts.heldWaitMs ?? HELD_WAIT_MS);
       }
   }
   async function resumeOrSeed(t: TaskRt): Promise<string> {
+    const opening = anOpening();
     let rejected: { why: string | undefined; sessionId: string; backFrom: TaskRt["backFrom"]; slow: boolean } | undefined;
     if (t.sessionId) {
       const back = t.backFrom;
@@ -2843,7 +2990,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         // D804: a resume waits RESUME_OPEN_MS for its opening readbacks (startSession).
         const first = t.carried;
         const since = back ? recordText(fit(stepsOf(eventsSince(t, t.spec.harness)), CARRY_TEXT_TOKENS), t.id) : "";
-        await reopened(t);
+        await reopened(t, opening);
         t.backFrom = undefined;
         if (first) {
           t.carried = t.movedFrom = t.was = undefined;
@@ -2852,12 +2999,12 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         // D282: back in this agent's own earlier session: it hears what happened since (D1146: every step of it).
         return back ? handedBack(harnessName(back), progressOf(t).slice(-CARRY_CHECKPOINTS), await carryOver(t)) + since : "";
       } catch (err) {
-        if (isOffline(err) || isKept(err)) throw err;
+        if (isOffline(err) || isKept(err) || opening.over) throw err;
         const why = preview(err instanceof Error ? err.message : String(err), 300);
         if (WRITTEN_ELSEWHERE.test(why ?? "")) throw err; // it is all there, in someone's hands: never a new one beside it
         // D804: the agent took too long to answer as it loaded the session. Nothing was sent
         // yet (the readbacks come before any turn); no second wait on the same session: a new one carries on.
-        rejected = { why, sessionId: t.sessionId, backFrom: t.backFrom, slow: slowOpen(why ?? "") };
+        rejected = { why, sessionId: t.sessionId, backFrom: t.backFrom, slow: wasSlow(err) };
         t.sessionId = undefined;
         t.backFrom = undefined;
         t.carried = undefined; // the record from the Log goes instead
@@ -2868,7 +3015,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         // D804: after an open that took too long, a new session of the same agent and model
         // (the brief, every checkpoint, the last report) gets the resume's wait too: the slowness
         // may be that computer's (its load) or that folder's, not only the session's.
-        const seed = await seedFresh(t, rejected.slow ? RESUME_OPEN_MS : undefined);
+        const seed = await seedFresh(t, opening, rejected.slow ? RESUME_OPEN_MS : undefined);
         // #363: said only once the new session is really there; before, the line read "started a
         // new one" even when the new one failed the same way (its agent not on that computer).
         logEvent(t, rejected.slow
@@ -2883,18 +3030,18 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         throw err;
       }
     }
-    return seedFresh(t);
+    return seedFresh(t, opening);
   }
 
   /** A new session in the same task, seeded from the brief (in the system prompt) and its saved progress. */
-  async function seedFresh(t: TaskRt, waitMs?: number): Promise<string> {
+  async function seedFresh(t: TaskRt, opening: Opening, waitMs?: number): Promise<string> {
     // D1146: the whole record from the Log, as this agent's own session where Ducter can write one,
     // else as text under the hand-over. A round that starts fresh on purpose (D394) stays small.
     const whole = !t.roundSeed && !t.outsideOver;
     const steps = whole ? stepsOf(core.log.read({ stream: stream(t.id), kinds: ["task_event"], limit: 200_000 })) : [];
     // An agent that was already slow to load a session isn't handed another one to load.
     if (steps.length && waitMs === undefined) {
-      const first = await startOnRecord(t, steps);
+      const first = await startOnRecord(t, steps, opening);
       if (first !== undefined) return first;
     }
     const record = recordText(fit(steps, CARRY_TEXT_TOKENS), t.id);
@@ -2917,7 +3064,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.was = undefined;
     t.outsideOver = undefined;
     try {
-      await startSession(t, false, waitMs);
+      await startSession(t, false, { opening, waitMs });
     } catch (err) {
       Object.assign(t, kept);
       throw err;
@@ -2992,7 +3139,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * D1146: the record of the task written as this agent's own session, on the computer it runs on,
    * and resumed there. Returns its first message; undefined when it can't be (the text goes instead).
    */
-  async function startOnRecord(t: TaskRt, steps: ReturnType<typeof stepsOf>): Promise<string | undefined> {
+  async function startOnRecord(t: TaskRt, steps: ReturnType<typeof stepsOf>, opening: Opening): Promise<string | undefined> {
     const h = t.spec.harness;
     if (!CARRIES.has(h) || !t.ops.carry) return undefined;
     const can = await t.ops.carry("can", {}).catch((err) => (isOffline(err) ? Promise.reject(err) : undefined));
@@ -3012,10 +3159,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     });
     t.sessionId = w.sessionId;
     try {
-      await startSession(t, true);
+      await startSession(t, true, { opening });
     } catch (err) {
       t.sessionId = undefined;
-      if (isOffline(err) || isKept(err)) throw err;
+      if (isOffline(err) || isKept(err) || opening.over) throw err;
       logEvent(t, { role: "system", from: "runner", text: `couldn't open the record as a session (${preview((err as Error).message, 200)}); it goes as text`, raw: { carried: { how: "text" } } });
       return undefined;
     }
@@ -3198,7 +3345,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     for (let i = evs.length - 1; i >= 0; i--) {
       const b = evs[i]!.body as Bodies["task_event"];
-      if (evs[i]!.kind === "task_event" && b.role === "assistant" && b.text?.trim() && !(b.raw as { front?: unknown } | undefined)?.front) {
+      if (evs[i]!.kind === "task_event" && b.role === "assistant" && b.text?.trim()) {
         out.lastWords = clip(b.text.trim(), 600);
         break;
       }
@@ -3466,9 +3613,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       } catch (err) {
         if (keptBack(t, err, { words })) return;
         if (t.started !== mine.start) return; // it was started again since (its process ended, a move): that one says how it went
-        const reason = preview(err instanceof Error ? err.message : String(err), 500);
-        logEvent(t, { role: "system", from: "runner", text: `failed to resume: ${reason}` });
-        setState(t, "failed", "parked", reason);
+        await cantGoOn(t, err, "failed to resume");
       }
     })();
     await mine.start;
@@ -3557,9 +3702,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (isOffline(err)) return deviceLost(t, true, !fromAlreadyOnline);
       // D472: one that never started says why it couldn't, with its fix, like any start that failed.
       if (neverStarted(t)) return startFailed(t, err);
-      const reason = preview(err instanceof Error ? err.message : String(err), 500);
-      logEvent(t, { role: "system", from: "runner", text: `failed to resume on ${d.name}: ${reason}` });
-      setState(t, "failed", "parked", reason);
+      await cantGoOn(t, err, `failed to resume on ${d.name}`);
     }
   }
 
@@ -3720,6 +3863,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     if (early === "tool_call_started" || early === "tool_call_title" || early === "tool_call_head") return; // the ended event logs the call
     if (early === "background") return onBackground(t, ev);
+    if (early === "job_alive") return jobsAlive(t, (ev.raw as { jobs: string[] }).jobs);
     // D325: the agent took words in (its own echo): a steer of the person's was read.
     if (early === "input_dropped" && own) inputDropped(t, ev.raw as { reason?: string; message?: string; inputId?: string });
     if (early === "user_echo") {
@@ -3853,9 +3997,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     } catch (err) {
       t.running = false;
       if (keptBack(t, err, { words: SWITCHED_TO_CUA })) return;
-      const reason = preview(err instanceof Error ? err.message : String(err), 500);
-      logEvent(t, { role: "system", from: "runner", text: `could not switch to Ducter's own browser: ${reason}` });
-      setState(t, "failed", "parked", reason);
+      await cantGoOn(t, err, "could not switch to Ducter's own browser");
     }
   }
 
@@ -3953,7 +4095,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return void drain(t);
     }
     // D266: its background shells and subagents still run: the session is at work, not idle.
-    const bg = busy ? 0 : bgLive(t);
+    if (!busy) for (const b of t.bg?.values() ?? []) b.since = now().getTime();
+    const bg = busy ? 0 : bgHolds(t);
+    if (bg) watchQuiet(t);
     // With no report tool, a completed turn's own conclusion is the done report. Settle it
     // before the generic unreported-turn rule, which would otherwise call this clean end blocked.
     if (!busy && !t.dropped && bg === 0 && !compactTurn && !asked && t.noReportTool && currentAttention(t) !== "needs_you" && outcome === "completed" && t.wordsThisTurn?.trim()) {
@@ -3964,6 +4108,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.stallNoted = false;
       setState(t, "done_claimed", t.session ? "warm" : "parked");
     }
+    // D1251: its agent's plan or sign-in had run out, and the work was finished before Ducter spoke: finished again
+    // at once, and it waits for neither. Any other failure is told to it once first (failedTurn).
+    const failure = outcome === "failed" ? (ev.raw as FailedOutcome).failure : undefined;
+    if (!busy && !stopped && (failure === "quota" || failure === "auth")) finishAgain(t);
     // D645 (private research, 2026-11-27 §3.7, B4): every turn end, not once at start. A task told to wait for
     // the person is needs-you (with the question) until the answer reaches it; a turn that ended with
     // nothing running is stopped, never 在做. A live waiter or background job keeps it at work.
@@ -4106,9 +4254,21 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     stalled(t);
   }
 
+  /** D1251: finished work that Ducter woke for a turn that failed before it did anything stands where it stood. */
+  function finishAgain(t: TaskRt): boolean {
+    const card = core.tasks.get(t.id);
+    const stood = card && !t.waits?.size ? finishedAgain((q) => core.log.read(q), card) : undefined;
+    if (stood) setState(t, stood, t.session ? "warm" : "parked");
+    return !!stood;
+  }
+
   /** It stopped and nothing more is tried here: the facts go to the partner, once. */
   function stalled(t: TaskRt, error?: string) {
     if (t.stallNoted) return;
+    if (finishAgain(t)) {
+      t.nudged = false;
+      return logEvent(t, { role: "system", from: "runner", text: `its turn failed twice; the work was finished before it: ${error}` });
+    }
     t.stallNoted = true;
     // D477: no threshold decides what this was (it ended at once, it gave up, it answered in words):
     // the facts go with it, and the partner judges them in its hand-over.
@@ -4320,7 +4480,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   async function sweepCopies(only?: string) {
     const on = process.env.DUCTER_TIDY_COPIES ?? "on";
     if (on === "off") return;
-    const at = new Map<string, { ops: PlaceOps; busy: string[] }>();
+    const at = new Map<string, { ops: PlaceOps; busy: string[] }>([["local", { ops: localOps, busy: [] }]]);
     for (const t of tasks.values()) {
       const id = t.ops.device?.id ?? "local";
       const c = at.get(id) ?? { ops: t.ops, busy: [] };
@@ -4331,8 +4491,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
       const r = await ops.copiesTidy({ busy, plan: on !== "on" }).catch(() => undefined);
-      if (!r || !r.looked) continue;
-      const kept = Object.entries(r.kept).map(([k, n]) => `${k} ${n}`).join(", ");
+      if (!r) continue;
+      const by = (kept: Record<string, number>) => Object.entries(kept).map(([k, n]) => `${k} ${n}`).join(", ");
+      const b = r.trees;
+      // D1248: said when something went, and whenever only a plan is asked for.
+      if (b && (b.gone.length || on !== "on")) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${b.looked} Bazel output folders; ${b.gone.length} of copies of tasks' own ${on === "on" ? "went" : "would go"} (${(b.bytes / 1024 ** 3).toFixed(1)} GB, ${b.gone.filter((x) => x.orphan).length} whose copy is gone)${by(b.kept) ? `; stay: ${by(b.kept)}` : ""}`);
+      if (!r.looked) continue;
+      const kept = by(r.kept);
       console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${r.looked} copies of tasks' own; ${r.unknown ? "can't tell what is in use, so none" : r.gone.length} ${on === "on" ? "went" : "would go"} (${(r.bytes / 1024 ** 3).toFixed(1)} GB, ${r.gone.filter((c) => c.commits || c.files).length} with work to save)${kept ? `; stay: ${kept}` : ""}`);
       if (on !== "on") continue;
       for (const c of r.gone) {
@@ -4939,9 +5104,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (t.started !== mine.start) return; // started again since: that one says how it went
         if (isOffline(err)) return deviceLost(t, true);
         if (neverStarted(t)) return startFailed(t, err); // D472: why it couldn't start, with its fix
-        const reason = preview(err instanceof Error ? err.message : String(err), 500);
-        logEvent(t, { role: "system", from: "runner", text: `failed to resume after restart: ${reason}` });
-        setState(t, "failed", "parked", reason);
+        await cantGoOn(t, err, "failed to resume after restart");
       }
     })();
   }
@@ -5192,8 +5355,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * the task's own record for whoever reads the steps.
    */
   async function startFailed(t: TaskRt, err: unknown): Promise<void> {
+    if (movesOn(t, err)) return;
     const raw = preview(err instanceof Error ? err.message : String(err), 500) ?? "";
-    const { reason, problem, tools } = startCause(t, raw);
+    const { reason, problem, tools } = startCause(t, raw, err);
     const device = t.ops.device?.id ?? "local";
     const fallback = (): CantStart & { line: string } => ({ why: problem.why, ...(problem.download ? { download: true } : {}), computer: t.ops.device?.name ?? "", what: "", ...(problem.path ? { path: problem.path } : {}), line: reason });
     const cant = (await core.places?.cantStart(t.id, { ...problem, device }).catch(() => undefined)) ?? fallback();
@@ -5221,7 +5385,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * its agent's failure (the D473 ladder hands it to the partner, who may pick another agent or
    * computer): never "signed out" for a 401 inside the agent's words, which was the home's link.
    */
-  function startCause(t: TaskRt, raw: string): { reason: string; problem: ReturnType<typeof startProblem>; tools: boolean } {
+  function startCause(t: TaskRt, raw: string, err: unknown): { reason: string; problem: ReturnType<typeof startProblem>; tools: boolean } {
+    if (wasSlow(err)) return { reason: raw, problem: { why: "slow", path: "" }, tools: false };
     if (!toolsDown(raw)) return { reason: raw, problem: startProblem(raw), tools: false };
     const where = t.ops.device?.name ? ` on ${t.ops.device.name}` : "";
     return { reason: `${harnessName(t.base.harness)} started twice${where} without Ducter's tools, so it couldn't report or ask: ${raw}`, problem: { why: "agent", path: "" }, tools: true };
@@ -5248,7 +5413,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * and is one line in its steps, not one per try (D1155): `said` is what the card said before this one.
    */
   async function cantCarryOn(t: TaskRt, err: unknown, batch: readonly Owed[] = [], said?: CantStart, refused?: string, unopened = false, why?: CantStart["why"]): Promise<void> {
-    const { reason, problem: read, tools } = startCause(t, preview(err instanceof Error ? err.message : String(err), 500) ?? "");
+    const { reason, problem: read, tools } = startCause(t, preview(err instanceof Error ? err.message : String(err), 500) ?? "", err);
     const problem = why ? { ...read, why } : read;
     const device = t.ops.device?.id ?? "local";
     const got = await core.places?.cantStart(t.id, { ...problem, device, resume: true }).catch(() => undefined);
@@ -5264,6 +5429,26 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.attention = "failed";
     t.residency = "parked";
     core.tasks.setState(t.id, "failed", "parked", line || reason, cant);
+  }
+
+  /** D1247: they chose somewhere else while it was slow: it goes there, and never reads as failed on the way (moved() says it if it doesn't). */
+  function movesOn(t: TaskRt, err: unknown, within = 0): boolean {
+    if ((t.moving ?? 0) <= within || !wasSlow(err)) return false;
+    t.slowLeft = { err, harness: t.base.harness, ops: t.ops };
+    return true;
+  }
+  /** It was starting to go on when they chose, and that start was too slow: its card may still say it waits for its computer. */
+  const wasGoingOn = (t: TaskRt): boolean => !!t.slowLeft && !stood(t);
+  /** It was to go on by itself (a restart, its computer back: `what`; else a move) and couldn't, with nobody's words to answer: failed, and why. Its reason. */
+  async function cantGoOn(t: TaskRt, err: unknown, what?: string): Promise<string | undefined> {
+    const reason = preview(err instanceof Error ? err.message : String(err), 500);
+    if (movesOn(t, err, what ? 0 : 1)) return reason;
+    if (wasSlow(err)) await (neverStarted(t) ? startFailed(t, err) : cantCarryOn(t, err)); // D1247: its card says it, with a way to go on
+    else {
+      if (what) logEvent(t, { role: "system", from: "runner", text: `${what}: ${reason}` });
+      setState(t, "failed", "parked", reason);
+    }
+    return reason;
   }
 
   /** Provision the place, start the session, and send the first turn (the brief, once written). */
@@ -5336,7 +5521,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       await startFailed(t, err);
       // D472: opened early (D120) and failed before its brief came: the brief is still kept, so
       // 再试一次 or 选一个文件夹 starts it with its brief, never with its title alone.
-      if (!briefed) void keepBrief(t, c);
+      if (briefed) return;
+      const kept = keepBrief(t, c);
+      if (t.moving) await kept; // where it goes, it goes with its brief
     }
     }
   }
@@ -5352,7 +5539,12 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const media = c.mediaIn ? await c.mediaIn.catch(() => []) : undefined;
     const last = core.log.read({ stream: stream(t.id), kinds: ["task_open"], limit: 50 }).at(-1)?.body as Bodies["task_open"] | undefined;
     if (!last || last.brief) return;
-    core.log.append({ persona: c.persona, stream: stream(t.id), origin: "system", kind: "task_open", body: { ...last, brief: text, ...(media?.length ? { media } : {}) } });
+    const full = { ...last, brief: text, ...(media?.length ? { media } : {}) };
+    core.log.append({ persona: c.persona, stream: stream(t.id), origin: "system", kind: "task_open", body: full });
+    // A move that waits for this goes on from what the task is now.
+    const { harness, model, effort } = t.base;
+    t.base = { ...specFor(t.id, { ...full, harness, model, effort }, t.base.cwd, true), cwd: t.base.cwd };
+    t.spec = withBrowser(t.base, t.sidecar, c.partnerName);
   }
 
   /** D395: the start again itself (restartAt's and reopen's), under t.restarting. */
@@ -5770,7 +5962,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         endStopping(t);
         if (!isBusy(t)) {
           t.running = t.midTurn = t.interruptRequested = false;
-          if (!t.dropped && currentAttention(t) === "working") setState(t, "blocked", bgLive(t) > 0 ? "hot" : "warm");
+          if (!t.dropped && currentAttention(t) === "working") setState(t, "blocked", bgHolds(t) > 0 ? "hot" : "warm");
         }
         void drain(t);
       }, STOP_TICK_MS);
@@ -5819,8 +6011,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // them again. A command of theirs isn't words, and is refused then.
     const words = (from !== "user" || cause === "answer" || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
     const wanted = opts?.wanted === true;
-    const front = from === "user" && opts?.front === true;
-    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(front ? { front: true as const } : {}), ...(opts?.thing ? { thing: opts.thing } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
+    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(opts?.thing ? { thing: opts.thing } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
     const logged = opts?.logged ?? (keep && words && !opts?.asksNothing ? logAccepted(t, { ...w, text }, clientId) : undefined);
     const on = { ...(clientId ? { clientId } : {}), ...(logged !== undefined ? { logged } : {}) };
     const asked: AtDoor = {};
@@ -5828,7 +6019,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // D325: the person's After this, or a steer its agent can't take mid-turn: Ducter holds
     // it (never the agent's own queue), so it can be changed, taken back or said now.
     // D1194: said in the conversation, they wait in Ducter's line like anything passed on from there.
-    const holds = () => from === "user" && !conversation && !front && !!t.session && isBusy(t) && !t.stopping && !t.gated && !openPermission(t) && (mode === "queue" || !t.session.canSteer);
+    const holds = () => from === "user" && !conversation && !!t.session && isBusy(t) && !t.stopping && !t.gated && !openPermission(t) && (mode === "queue" || !t.session.canSteer);
     const ready = async () => {
       await t.started.catch(() => {});
       if (holds() && (await isOver(t))) await t.started.catch(() => {}); // nothing would end that turn (D1155)
@@ -5846,12 +6037,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       throw it.err;
     }
     const slash = from === "user" && !media?.length ? slashOf(text, t.base.harness) : undefined;
-    // Ducter answers them: they are on the record now, and start nothing until it says that they ask for work (core/src/front.ts).
-    const why = front && opts?.asksNothing && !isBusy(t) ? "asks_nothing" : atDoor(t, cause, opts?.asksNothing, wanted);
+    const why = atDoor(t, cause, opts?.asksNothing, wanted);
     if (!asked.stopped) {
       // Another model or effort isn't something to do: what a Stop holds stays held.
-      if (front && why === "asks_nothing") mayOpen(t);
-      else if (!slash && why !== "stop") askedToRun(t);
+      if (!slash && why !== "stop") askedToRun(t);
       else mayOpen(t);
     }
     const held = !!asked.stopped || why === "stop"; // it waits with what the person stopped
@@ -6239,7 +6428,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           t.spec = withBrowser(t.base, t.sidecar, partnerNameOf(t.persona));
           // Something left to do: carry on there now. A finished or waiting task keeps its state;
           // its next message starts it there from the brief and saved progress.
-          if (!wasRunning && !t.limitStopped && att !== "working" && att !== "queued") return setState(t, att, "parked");
+          if (!wasRunning && !t.limitStopped && !wasGoingOn(t) && att !== "working" && att !== "queued") return setState(t, att, "parked");
           await goOn(att);
         })();
         try {
@@ -6247,8 +6436,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         } catch (err) {
           if (isOffline(err)) return deviceLost(t, true), { ok: true };
           if (keptBack(t, err, {})) return { ok: true };
-          const reason = preview(err instanceof Error ? err.message : String(err), 500);
-          setState(t, "failed", "parked", reason);
+          const reason = await cantGoOn(t, err);
           return { ok: false, message: reason };
         }
         return { ok: true };
@@ -6303,7 +6491,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         // otherwise waiting task keeps its state; the next message (a follow-up) starts the new
         // session from the brief + saved progress (send -> resumeOrSeed). Not one whose last turn
         // ended on a usage limit: its card reads blocked since D645, and the move is how it goes on.
-        if (!wasRunning && !t.limitStopped && att !== "working" && att !== "queued" && att !== "needs_you") {
+        if (!wasRunning && !t.limitStopped && !wasGoingOn(t) && att !== "working" && att !== "queued" && att !== "needs_you") {
           setState(t, att, "parked");
           return { ok: true };
         }
@@ -6312,8 +6500,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           await t.started;
         } catch (err) {
           if (keptBack(t, err, {})) return { ok: true };
-          const reason = preview(err instanceof Error ? err.message : String(err), 500);
-          setState(t, "failed", "parked", reason);
+          const reason = await cantGoOn(t, err);
           return { ok: false, message: reason };
         }
         return { ok: true };
@@ -6373,7 +6560,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (!carried) t.sessionId = undefined;
         for (const x of [t.base, t.spec]) to ? (x.account = to) : delete x.account;
         logEvent(t, { role: "system", from: "runner", text: `moved to another ${harnessName(h)} account${who ? ` (${who})` : ""}`, raw: { accountMoved: { harness: h, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(who ? { who } : {}), carried: carried > 0 } } });
-        if (!wasRunning && !t.limitStopped && att !== "working" && att !== "queued" && att !== "needs_you") {
+        if (!wasRunning && !t.limitStopped && !wasGoingOn(t) && att !== "working" && att !== "queued" && att !== "needs_you") {
           setState(t, att, "parked");
           return { ok: true };
         }
@@ -6382,8 +6569,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           await t.started;
         } catch (err) {
           if (keptBack(t, err, { words: ON_ANOTHER_ACCOUNT })) return { ok: true };
-          const reason = preview(err instanceof Error ? err.message : String(err), 500);
-          setState(t, "failed", "parked", reason);
+          const reason = await cantGoOn(t, err);
           return { ok: false, message: reason };
         }
         return { ok: true };

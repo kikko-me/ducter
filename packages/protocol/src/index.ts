@@ -662,7 +662,7 @@ export interface Bodies {
     // (a budget, a sign-in). Go is the first choice, Hold the second; the Keep's page is the third.
     // D788 (#379): a stall ask carries the round it is about (`round`): what that round did in
     // one line, its report and evidence behind Details, and its task, so End is never chosen blind.
-    keep?: { id: string; title: string; ask: "stall" | "paused" | "file" | "fileBroken" | "writes" | "rule" | "words" | "set"; /** D1221 ("words"): what its Go puts in. */ words?: import("./keeps.ts").KeepWordsWait; /** D1221 ("set"): how its Go has it run, and each setting from and to. */ set?: { change: import("./keeps.ts").KeepChange; edits: import("./keeps.ts").KeepEdit[] }; /** D1114 ("rule"): the one line its Go adds to the words. */ rule?: string; /** D1130 ("rule"): the words in force `rule` takes the place of, verbatim. */ old?: string; /** D1130 ("rule"): no rule would free it: its Go pauses it. */ pause?: true; round?: KeepAskRound };
+    keep?: { id: string; title: string; ask: "stall" | "paused" | "file" | "fileBroken" | "writes" | "rule" | "words" | "set" | "cap"; /** D1252 ("cap"): the hand-offs over its cap that its Go takes all the same (auto-take.ts). */ handoffs?: string[]; /** D1221 ("words"): what its Go puts in. */ words?: import("./keeps.ts").KeepWordsWait; /** D1221 ("set"): how its Go has it run, and each setting from and to. */ set?: { change: import("./keeps.ts").KeepChange; edits: import("./keeps.ts").KeepEdit[] }; /** D1114 ("rule"): the one line its Go adds to the words. */ rule?: string; /** D1130 ("rule"): the words in force `rule` takes the place of, verbatim. */ old?: string; /** D1130 ("rule"): no rule would free it: its Go pauses it. */ pause?: true; round?: KeepAskRound };
     // D831: an Auto file's ask (keep-specs.ts): what its Go means, carried out by code where the file
     // is read (D891: it wakes no partner turn).
     auto?: { kind: string; [k: string]: unknown };
@@ -676,8 +676,6 @@ export interface Bodies {
     // happened, for a row that has the task's title; `ask`: the question with no title, for its own page and
     // under a notification's title; `leave`: what leaving it stopped does to the Auto whose round it is; `said`: its last words, the question's last paragraph.
     stalled?: { n: number; to?: { harness: string; model?: string }; what: string; ask: string; leave?: string; said?: string };
-    /** Work with a list that stopped, or closes nothing, though it was told to go on: Go starts it again. */
-    pieces?: { taskId: string; /** Unanswered, Ducter doesn't rest: it tries again every hour, or goes on once its computer is back. */ tries?: "hour" | "back" };
     rulePr?: import("./auto-stop.ts").AutoRuleChange & { pr: number; url: string; title: string };
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
@@ -979,7 +977,7 @@ export interface Bodies {
     ui?: import("./rich.ts").RichUi[];
   };
   /** D483: owns: what the task declared it owns outside ("owner/repo#123"), so news about it wakes it (core/src/owned.ts). */
-  checkpoint: { taskId: string; text: string; gitRef?: string; owns?: string[] };
+  checkpoint: { taskId: string; text: string; gitRef?: string; owns?: string[]; };
   /**
    * D483: news about a PR a task owns, as told to it (its comments, reviews, CI's end, a push, merged
    * or closed, another task's report naming it), and what was told up to then (`seen`: the cursor a
@@ -1081,6 +1079,8 @@ export interface Bodies {
     everyMs?: number; // how often it looks (check/event); backs off on errors
     until?: string; // ISO deadline
     observed?: string; // fired/expired: what it saw last (<= 200 chars)
+    /** D1253: the task set it itself, so it may end it (absent: the partner, Ducter, or from before). */
+    setBy?: "task";
     held?: boolean; // a routine's watch re-armed while the condition still holds: fires only once it stops and holds again
     // D144: a wait that ended without its condition says why, in the user's words (有一项检查挂了 /
     // a check failed). unmetSays is given at arm time for failWhen; unmet is set when it ends
@@ -1169,7 +1169,7 @@ export interface Bodies {
     stuck?: true;
     /** With stuck (D1237): it said done, and its report names a step nobody has; it was told nothing. */
     left?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number>; /** D1237: a step its done report names was told: seq, that report's; at, the person's last own words then (ms). */ done?: { at: number; seq: number } };
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number; /** D1249: at its last call, how many things its list had and how many of them were ever made. */ was?: { among: number; n: number } }; handed?: Record<string, number>; /** D1237: a step its done report names was told: seq, that report's; at, the person's last own words then (ms). */ done?: { at: number; seq: number }; /** D1249: where the Log was at the one call for what a done report left open on its list. */ last?: number; /** D1249: told to set a wait, when its list stood so. */ waited?: string };
   };
   /**
    * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
@@ -1181,17 +1181,6 @@ export interface Bodies {
   pieces: import("./pieces.ts").PiecesEvent;
   /** 说好的 / What we agreed: a line Ducter suggests for the page, or the person's no to it (agreed.ts). */
   agreed: import("./agreed.ts").AgreedEvent;
-  /**
-   * The check on such work (core/src/piece-check.ts) did something about it. told: words to the task doing it,
-   * about `piece`; asked: the one card. moved: what stood closed then, so a restart counts on from here.
-   */
-  piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again" | /** Its session never moved: a new one of the same agent takes over. */ "renewed" | /** Nor did that one move on this thing. */ "stuck" | /** Somebody who made none of it was asked to look at a thing: `by`. */ "look" | /** A thing its maker can't begin now was opened as a task of its own: `by`. */ "opened"; by?: string; why: "stopped" | "round" | "away" | /** Their last words to it can't be read. */ "unread"; piece?: string; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
-  /**
-   * What the check on big work would do at this moment while nothing of it is switched on (core/src/pieces-shadow.ts):
-   * only ever in its own file, never in the Log. rest: it would leave it as it is, and why. read: one reading ran.
-   * ceiling: the day's readings are used up, `until`.
-   */
-  piece_shadow: { taskId: string; act: "told" | "asked" | "look" | "opened" | "over" | "rest" | "read" | "ceiling"; why?: "stopped" | "round" | "away" | "unread"; rest?: string; piece?: string; by?: string; until?: string; moved: string; /** Which stop it is said of: once each, also after a restart. */ once?: string };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).
@@ -1315,7 +1304,8 @@ export interface Bodies {
     // posted into that thread, it never wakes the partner.
     // D883, in: "auto" = a bound channel's post the home handed straight to the Auto's
     // task (the binding is the owner's go); "not_work" = a post there the reader found asks the Auto
-    // for nothing (thanks, chit-chat): no item. Neither wakes the partner.
+    // for nothing (thanks, chit-chat): no item. Neither wakes the partner. D1252: "auto" is also
+    // the person's own work, or one of their tasks', that an Auto of theirs takes by itself.
     state?: "pending" | "held" | "sending" | "sent" | "failed" | "unknown" | "unconfirmed" | "followed" | "early" | "set_aside" | "muted" | "ping" | "task" | "bound" | "auto" | "not_work";
     // D448, out: the task `taskId` wrote it (agent_message: a task on an agent with no Bridge of its
     // own) and Ducter carried it, under the partner's identity with the task named. Never a claim or
@@ -2183,7 +2173,7 @@ export interface TaskLoopBody {
   /** Who set the rhythm last: the task's own waits, or the person ("改成每小时"), which the task's waits then follow. */
   rhythmBy?: "task" | "user";
   /** A condition loop: the wait it re-arms between rounds (a check, an event, a judge, how often to look). */
-  look?: { check?: CheckSpec; event?: EventSpec; judge?: string; everyMs?: number };
+  look?: { check?: CheckSpec; event?: EventSpec; judge?: string; everyMs?: number; /** D1253: the task set it itself */ setBy?: "task" };
   /** An end condition the person gave ("直到 #10473 合并"), in their words: a done report then ends it. */
   until?: string;
   since: string;
@@ -2460,8 +2450,9 @@ export type ClientFrame =
   // The list of a task with many things in it (pieces.ts). Answered with a task_list frame, and with a fresh one whenever it
   // changes while the socket stays; asking for another task's ends that.
   | { t: "task_list"; taskId: string }
-  // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id).
-  | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string }
+  // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id); good without one: all that was made is good, taken only when nothing is left unmade.
+  // rest: its maker says it is done and some of it was never made: those are to be made now.
+  | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again" | "rest"; id?: string }
   // 说好的 / What we agreed. edit: `id` the line it replaces (none: a new line), `text` its new words (none: it comes off). yes, no: to a line Ducter suggests.
   | { t: "task_agreed"; taskId: string; op: "edit" | "yes" | "no" | /** of two lines that may be one (AgreedLine.unsure; `id` their `both`): both stay */ "both"; id?: string; text?: string; clientId?: string }
   // Devices and abilities (D43, D51): "devices" answers with a devices frame and keeps the
@@ -3092,8 +3083,8 @@ export type ServerFrame =
   | { t: "task_index"; taskId: string; index: import("./session.ts").SessionIndex; fromSeq?: number }
   // list absent: this task has none (any more).
   | { t: "task_list"; taskId: string; list?: import("./pieces.ts").TaskListView }
-  // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more).
-  | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string; ok: boolean }
+  // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more); of rest and again also: its maker couldn't be told, and the tap is there still.
+  | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again" | "rest"; id?: string; ok: boolean }
   // The answer to a task_agreed, to the socket that sent it, after the fresh page. not ok: that line is not there, or it says nothing.
   | { t: "task_agreed_done"; taskId: string; op: "edit" | "yes" | "no" | "both"; id?: string; clientId?: string; ok: boolean }
   | { t: "mention_list"; id: string; items: import("./mentions.ts").MentionItem[] } // D534
@@ -3424,6 +3415,7 @@ export interface PartnerActivity {
    * D425: the step's object in the person's own words, when they already know it: the task's
    * title (checking_task, messaging_task, opening_task), the question of a quick web look (web).
    * Never a tool's name, a path, or what was read. Older clients ignore it.
+   * D1247: with `thinking`, the agent's name: its first start ran out of time and it is still starting.
    */
   about?: string;
   /** D425: where a `looking` step looks, named without what it finds. */
@@ -3627,8 +3619,8 @@ export interface AgentLoginState {
   key?: boolean;
   app?: string;
   /** wrong_key: DeepSeek didn't take the key; no_balance: it did, with nothing left; offline: DeepSeek couldn't be reached from there. */
-  /** D416: signout_failed: its own sign-out ran and it still reads signed in. */
-  reason?: "device_off" | "wrong_code" | "wrong_key" | "no_balance" | "offline" | "failed" | "signout_failed" | "not_seen" | "no_answer";
+  /** D416: signout_failed: its own sign-out ran and it still reads signed in. D1247: slow: its own check didn't answer in time. */
+  reason?: "device_off" | "wrong_code" | "wrong_key" | "no_balance" | "offline" | "failed" | "signout_failed" | "not_seen" | "slow" | "no_answer";
   command?: string;
   until?: number;
 }

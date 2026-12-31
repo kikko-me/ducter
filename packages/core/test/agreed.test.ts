@@ -6,12 +6,10 @@ import type { Bodies } from "@ducter/protocol";
 import { blocksOf } from "@ducter/protocol/src/transcript.ts";
 import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { createRunner } from "../../runner/src/index.ts";
-import { FRONT_NOTE } from "../../runner/src/direct.ts";
 import { pageText } from "../src/agreed.ts";
+import { LARGE_WORK } from "@ducter/protocol/src/large-work.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
-import { FRONT_MS } from "../src/front.ts";
-import { frontPrompt, type FrontAnswer, type FrontFacts } from "../src/front-ask.ts";
 import type { PiecesHoldsAsk } from "../src/pieces-holds-ask.ts";
 import { wordId } from "../src/said-so-far.ts";
 import type { PieceRead, PiecesFacts } from "../src/pieces-ask.ts";
@@ -79,7 +77,7 @@ afterEach(async () => {
 const flush = async (n = 40) => {
   for (let i = 0; i < n; i++) await tick();
 };
-type World = { agent: Agent; facts: FrontFacts[]; front?: (f: FrontFacts) => Promise<FrontAnswer> | FrontAnswer; holds: PiecesHoldsAsk; on: boolean; noFront?: true; /** What a reading of the reports says of the list. */ read?: (f: PiecesFacts) => PieceRead[] };
+type World = { agent: Agent; holds: PiecesHoldsAsk; on: boolean; /** What a reading of the reports says of the list. */ read?: (f: PiecesFacts) => PieceRead[] };
 
 function boot(dir: string, at: number, w: World) {
   const clock = new FakeClock(at);
@@ -87,7 +85,7 @@ function boot(dir: string, at: number, w: World) {
   const core = startCore({
     decide: { backend: () => ({ id: "model", read: async () => ({ pick: "A" }) }) },
     dataDir: dir, port: 0, batchMs: 5, push: false, browser: false, clock, holdsAsk: w.holds,
-    pieces: { on: w.on, ask: async (f: PiecesFacts) => ({ things: w.read?.(f) ?? [] }), ...(w.noFront ? {} : { front: async (f: FrontFacts) => (w.facts.push(f), w.front ? w.front(f) : { answer: "Two of six are done." }) }) },
+    pieces: { on: w.on, ask: async (f: PiecesFacts) => ({ things: w.read?.(f) ?? [] }) },
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
   } as never);
   core.setPartner({ onTrigger: () => {} });
@@ -101,22 +99,21 @@ function boot(dir: string, at: number, w: World) {
   return {
     core, runner, clock, stop, say, events, agreed: core.agreed!,
     /** What the task's composer sends (ws.ts task_send). */
-    person: (text: string, clientId?: string) => runner.send(T, text, undefined, "user", clientId, undefined, { cause: "person", ...(core.front?.has(T) ? { front: true, asksNothing: true } : {}) }),
-    answers: (id = T) => events(id).filter((b) => b.role === "assistant" && b.from === "ducter").map((b) => b.text),
+    person: (text: string, clientId?: string) => runner.send(T, text, undefined, "user", clientId, undefined, { cause: "person" }),
     lines: () => core.agreed!.lines(T).map((l) => l.text),
     list: () => core.taskListOf!(T)!,
   };
 }
 type Home = ReturnType<typeof boot>;
 const settle = async (h: Home) => {
-  for (let i = 0; i < 3; i++) await flush(), await Bun.sleep(10), await h.core.front?.idle();
+  for (let i = 0; i < 3; i++) await flush(), await Bun.sleep(10);
 };
 async function start(o: Partial<World> & { list?: boolean; harness?: string } = {}) {
   const t = tempDir();
   stops.push(t.cleanup);
   // Every sentence of theirs holds (a quoted line is none, as holds-ask.ts reads it), and "pale" ends "dark".
   const holds: PiecesHoldsAsk = async (q) => ({ holds: [[q.message.text.startsWith("> ") ? q.message.text.indexOf("\n\n") + 2 : 0, q.message.text.length]], ...(q.message.text === PALE ? { over: q.list.filter((l) => l.text === DARK).map((l) => ({ word: l.word, part: l.part })) } : {}) });
-  const w: World = { agent: new Agent(), facts: [], holds, on: true, ...o };
+  const w: World = { agent: new Agent(), holds, on: true, ...o };
   const h = boot(t.dir, Date.parse("2026-12-29T08:00:00Z"), w);
   await h.runner.openTask({ persona: h.core.persona.id, title: "The site", brief: WANT, origin: "you", own: WANT, place: { kind: "none" }, harness: o.harness ?? "codex" } as never);
   await h.runner.whenStarted(T);
@@ -276,14 +273,56 @@ test("of two that may be one, keeping the later takes the earlier off, and nothi
   expect(h.lines()).toContain(QUIET);
 });
 
-test("without its own switch Ducter doesn't answer in the work's talk: the maker does, as in any task, and the page is there", async () => {
-  const { h, w, s } = await start({ noFront: true });
-  h.person("Is Home done?");
+const HOW = LARGE_WORK.split("\n")[1]!;
+test("a list Ducter found brings how to go about large work, once, to the one who does it, and again where it was lost", async () => {
+  const { h, w, s } = await start({ harness: "claude-code" });
+  const times = (x: Sess) => x.read.join("\n").split(HOW).length - 1;
+  expect(times(s())).toBe(1);
+  await h.person(DARK);
+  await h.person("Prices are per person.");
   await settle(h);
-  expect([w.facts, h.answers(), h.core.front, h.list().front]).toEqual([[], [], undefined, undefined]);
-  expect(s().read.at(-1)).toContain("Is Home done?");
-  expect(s().read.join("\n")).not.toContain(FRONT_NOTE);
-  expect(h.lines()).toContain(WANT);
+  expect(times(s())).toBe(1); // the page is another one now, and this isn't said again with it
+  expect(times(await helper(h, w))).toBe(0);
+  await compact(h, s());
+  expect(times(s())).toBe(3); // it lost it twice
+});
+
+test("a list found while its maker rests wakes nobody: the page and how to go about it come with its next turn", async () => {
+  const { h, s } = await start({ list: false });
+  h.say("report", T, { state: "blocked", summary: "Waiting for prices.", questions: [], evidence: [] });
+  s().end();
+  await settle(h);
+  const n = s().read.length;
+  h.core.pieces!.give(T, NAMES.map((name) => ({ name })));
+  await settle(h);
+  expect(s().read.length).toBe(n);
+  await h.runner.send(T, "Prices are here.", undefined, "partner");
+  await settle(h);
+  expect([last(s(), n).includes(HOW), last(s(), n).includes(`- ${WANT}`)]).toEqual([true, true]);
+});
+
+test("what its last words say counts only once it had heard what was said to it: the runner's own record of that, for the brief, words that open a turn, and words said into one", async () => {
+  const { h, s } = await start();
+  const due = () => h.core.pieceCheck!.due(T);
+  const quiet = async () => {
+    s().end();
+    await settle(h);
+    h.core.tasks.setState(T, "blocked", "warm");
+    await h.core.pieces!.fresh(T);
+    return due() !== undefined;
+  };
+  expect(await quiet()).toBe(true); // the brief, and "On it."
+  await h.person("Off to bed, go on without me.");
+  await settle(h);
+  expect(await quiet()).toBe(true);
+  // Said into a turn that never showed it had read them: what it writes there answers something else.
+  await h.runner.send(T, "Next, the basket.", undefined, "partner");
+  await settle(h);
+  s().deaf = true;
+  await h.person("Leave Search alone.");
+  s().emit({ role: "assistant", text: "The basket is next." });
+  await settle(h);
+  expect(await quiet()).toBe(false);
 });
 
 const LARGE = "Search has to find words inside pictures too, and show the picture beside the hit.";
@@ -300,7 +339,7 @@ const report = (h: Home, id: string, summary: string, state = "progress") => h.s
 const SEARCH = NAMES.indexOf("Search") + 1;
 
 test("a session that lost what was asked for in a thing can't report it done: it gets the words whole and says it again", async () => {
-  const { h, s } = await start({ noFront: true, harness: "claude-code", read: reading((l, i) => [
+  const { h, s } = await start({ harness: "claude-code", read: reading((l, i) => [
     ...(l.text === LARGE ? [{ n: SEARCH, note: "pictures too", state: "open" as const, see: [i] }] : []),
     ...(l.who === "maker" && l.text.includes("Search is finished") ? [{ n: SEARCH, state: "made" as const, see: [i] }] : []),
   ]) });
@@ -320,7 +359,7 @@ test("a session that lost what was asked for in a thing can't report it done: it
 });
 
 test("a session that lost nothing is believed at once; one that says which thing it is on gets that thing's words with it", async () => {
-  const { h, s } = await start({ noFront: true, harness: "claude-code", read: reading((l, i) => [
+  const { h, s } = await start({ harness: "claude-code", read: reading((l, i) => [
     ...(l.text === LARGE ? [{ n: SEARCH, note: "pictures too", state: "open" as const, see: [i] }] : []),
     ...(l.who === "maker" ? NAMES.flatMap((name, k) => (l.text.includes(`${name} is finished`) ? [{ n: k + 1, state: "made" as const, see: [i] }] : l.text.includes(`on ${name}`) ? [{ n: k + 1, state: "doing" as const, now: true, see: [i] }] : [])) : []),
   ]) });
@@ -343,7 +382,7 @@ test("a session that lost nothing is believed at once; one that says which thing
 });
 
 test("what the person asked for is not put another way by a session: neither what counts as done, nor their page", async () => {
-  const { h } = await start({ noFront: true, read: reading((l, i) => (l.who === "maker" ? [{ n: SEARCH, name: "Titles search", done: "titles are found", see: [i] }] : [])) });
+  const { h } = await start({ read: reading((l, i) => (l.who === "maker" ? [{ n: SEARCH, name: "Titles search", done: "titles are found", see: [i] }] : [])) });
   const before = h.lines();
   report(h, T, "Pictures are too slow to search, so Search now means titles only, and I wrote that into RULES.md.");
   await look(h);
@@ -355,7 +394,7 @@ test("what the person asked for is not put another way by a session: neither wha
 });
 
 test("a look that never had the page ticks nothing; with the page it does", async () => {
-  const { h, w, s } = await start({ noFront: true, read: reading((l, i) => [
+  const { h, w, s } = await start({ read: reading((l, i) => [
     ...(l.who === "maker" && l.text.includes("Prices is finished") ? [{ n: NAMES.indexOf("Prices") + 1, state: "made" as const, see: [i] }] : []),
     ...(l.who === "other" ? [{ n: NAMES.indexOf("Prices") + 1, state: "checked" as const, see: [i] }] : []),
   ]) });
@@ -407,19 +446,14 @@ test("after a compaction it is given again, whole; until then it counts as not r
   expect(h.agreed.hasRead(T, T)).toBe(true);
 });
 
-test("over a restart everything stands: the lines, who read them, a suggestion, and words nobody answered yet", async () => {
-  let hold = true;
-  const x = await start({ front: () => (hold ? new Promise(() => {}) : { answer: "It holds." }) });
+test("over a restart everything stands: the lines, who read them, a suggestion", async () => {
+  const x = await start();
   await x.h.person(DARK);
   await flush();
   x.h.agreed.suggest(T, { text: "Stories have a picture each." });
   const before = x.h.agreed.lines(T);
-  expect(x.h.answers()).toEqual([]);
-  hold = false;
   const h = await x.again(x.h);
   await settle(h);
-  for (let i = 0; i < 100 && !h.answers().length; i++) await Bun.sleep(10);
-  expect(h.answers()).toEqual(["It holds."]);
   expect(h.agreed.lines(T).slice(0, before.length)).toEqual(before);
   expect(h.agreed.view(T).asks?.map((a) => a.text)).toEqual(["Stories have a picture each."]);
 });
@@ -438,78 +472,28 @@ test("a maker replaced by a new session has the page before its first word", asy
   expect(fresh.read.join("\n").split(`- ${DARK}`).length - 1).toBe(1);
 });
 
-test("their words are with the one at work before Ducter has answered, whole, and it is told not to answer", async () => {
-  let give!: (a: FrontAnswer) => void;
-  const { h, w, s } = await start({ front: () => new Promise((r) => (give = r)) });
-  await h.person("Can I use it yet?");
-  await flush();
-  expect(s().read.find((t) => t.includes("Can I use it yet?"))).toContain(FRONT_NOTE);
-  expect(h.answers()).toEqual([]);
-  give({ answer: "Two of six are done." });
+test("the work is over and all of it is good: what was agreed is still there to read", async () => {
+  const { h, s } = await start();
+  await h.person(DARK);
   await settle(h);
-  expect(h.answers()).toEqual(["Two of six are done."]);
-  expect(w.facts[0]).toMatchObject({ said: [{ text: "Can I use it yet?" }], working: true });
-  expect(w.facts[0]!.page.map((l) => l.text)).toEqual([WANT]);
-});
-
-test("nobody at work: a question starts nobody, words that ask for work start it with those words first", async () => {
-  const { h, w, s } = await start({ front: (f) => (f.said.at(-1)!.text.startsWith("Make") ? { answer: "I'll have it made.", work: true } : { answer: "Two of six." }) });
-  h.say("report", T, { state: "blocked", summary: "Waiting.", questions: [], evidence: [] });
+  const before = h.lines();
+  expect(before).toContain(DARK);
+  h.say("pieces", T, { by: "read", changes: h.core.pieces!.of(T).pieces.map((p) => ({ id: p.id, state: "made" })) }, "system");
+  h.say("report", T, { state: "done", summary: "All of it is there.", questions: [], evidence: [] });
   s().end();
   await settle(h);
-  const n = s().read.length;
-  await h.person("How far is it?");
-  await settle(h);
-  expect(h.answers()).toEqual(["Two of six."]);
-  expect(s().read.length).toBe(n);
-  await h.person("Make the basket next.");
-  await settle(h);
-  const seen = last(s(), n);
-  expect(seen.indexOf("Make the basket next.")).toBeGreaterThan(-1);
-  expect(seen.indexOf("How far is it?")).toBeLessThan(seen.indexOf("Make the basket next."));
-  expect(seen.indexOf("Make the basket next.")).toBeLessThan(seen.indexOf("Do what they ask for."));
-  expect(w.facts.at(-1)!.working).toBe(false);
+  h.core.pieces!.allGood(T);
+  for (let i = 0; i < 6; i++) h.clock.advance(3 * 60_000), await settle(h);
+  expect([h.core.pieces!.isShown(T), h.lines(), h.list().agreed!.lines.length]).toEqual([false, before, before.length]);
 });
 
-for (const how of ["fails", "never answers"])
-  test(`Ducter ${how}: the one building it answers, with the person's words in front of it`, async () => {
-    const { h, s } = await start({ front: () => (how === "fails" ? Promise.reject(new Error("no")) : new Promise(() => {})) });
-    h.say("report", T, { state: "blocked", summary: "Waiting.", questions: [], evidence: [] });
-    s().end();
-    await settle0(h);
-    const n = s().read.length;
-    await h.person("How far is it?");
-    await flush();
-    if (how !== "fails") h.clock.advance(FRONT_MS + 1);
-    await settle(h);
-    expect(last(s(), n)).toContain("How far is it?");
-    expect(last(s(), n)).toContain("Answer them yourself now");
-    expect(h.answers()).toEqual([]);
-  });
-const settle0 = async (_h: Home) => (await flush(), await Bun.sleep(20));
-
-test("what only the maker knows is asked of it; reports, checks and a merge wake Ducter for nothing", async () => {
-  const { h, w, s } = await start({ front: () => ({ answer: "I asked the one building it.", ask: "Which library draws the menu?" }) });
-  const n = s().read.length;
-  await h.person("Which library draws the menu?");
-  await settle(h);
-  expect(last(s(), n)).toContain("Ducter asks for the user");
-  const k = w.facts.length;
-  h.say("report", T, { state: "progress", summary: "Home is done.", questions: [], evidence: [] });
-  h.say("report", T, { state: "blocked", summary: "Waiting for the review.", questions: [], evidence: [] });
-  await settle(h);
-  expect(w.facts.length).toBe(k);
-});
-
-test("no list, or put away: the one doing the work answers, and nothing of this is said to it", async () => {
+test("the list put away: the page goes with it", async () => {
   const { h, w, s } = await start();
   h.core.pieces!.setList(T, false);
   const n = s().read.length;
   await h.person("How far is it?");
   await settle(h);
-  expect(w.facts).toEqual([]);
-  expect(h.answers()).toEqual([]);
-  expect(last(s(), n)).not.toContain(FRONT_NOTE);
+  expect(last(s(), n)).toContain("How far is it?");
   expect(h.core.record!(T).text).not.toContain("What was agreed");
   expect(h.agreed.edit(T, { text: "x" })).toEqual({ ok: false });
 });
@@ -522,11 +506,10 @@ test("the switch off: what a session reads and what the Log holds are what they 
     await settle(h);
     h.core.record!(T);
     const seqless = (t: string) => t.replace(/\d{4}-\d\d-\d\d[ T][\d:.]+Z?/g, "").replace(/#\d+/g, "#");
-    return { read: s().read.map(seqless), kinds: h.core.log.read({ stream: `task:${T}`, limit: 1000 }).map((e) => e.kind), front: w.facts.length, has: [!!h.core.agreed, !!h.core.front, !!h.core.pieces] };
+    return { read: s().read.map(seqless), kinds: h.core.log.read({ stream: `task:${T}`, limit: 1000 }).map((e) => e.kind), has: [!!h.core.agreed, !!h.core.pieces] };
   };
   const off = await run(false);
-  expect(off.has).toEqual([false, false, false]);
-  expect(off.front).toBe(0);
+  expect(off.has).toEqual([false, false]);
   const on = await run(true); // on, and no list yet: the same
   expect(on.read).toEqual(off.read);
   expect(on.kinds).toEqual(off.kinds);
@@ -551,33 +534,17 @@ test("its computer away: the edit and the words are kept, and the page is what i
   expect(heard).toContain("And no banners.");
 });
 
-test("an app from before the page reads the same talk: an edit is a message with the old line quoted, Ducter's answer is an answer, and the list still says what they decided", async () => {
+test("an app from before the page reads the same talk: an edit is a message with the old line quoted, and the list still says what they decided", async () => {
   const { h } = await start();
   await h.person("How far is it?");
   await settle(h);
   h.agreed.edit(T, { id: h.agreed.lines(T)[0]!.id, text: "Under two seconds." });
   await settle(h);
   const blocks = blocksOf("codex", h.core.log.read({ stream: `task:${T}`, limit: 1000 }), true);
-  expect(blocks.filter((b) => b.k === "you" || b.k === "voice").map((b) => ("text" in b ? b.text : "")).filter((t) => t !== "On it.")).toEqual(["How far is it?", "Two of six are done.", "Under two seconds."]);
+  expect(blocks.filter((b) => b.k === "you" || b.k === "voice").map((b) => ("text" in b ? b.text : "")).filter((t) => t !== "On it.")).toEqual(["How far is it?", "Under two seconds."]);
   expect(blocks.findLast((b) => b.k === "you")).toMatchObject({ agreed: { was: WANT } }); // the old line is a fact beside the words, never a ">" on screen
   expect(h.events().findLast((e) => e.role === "user" && e.from === "user")!.text).toBe(`> ${WANT}\n\nUnder two seconds.`); // what an app from before shows
   expect(h.list().decided!.map((d) => d.text)).toContain("Under two seconds.");
-});
-
-test("asked in the main conversation: the same record answers there, Ducter's voice, once; its builder's next words are not taken for the answer", async () => {
-  const { h, s } = await start();
-  await h.person(DARK);
-  await settle(h);
-  const m = h.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "How far is the site?" } } as never);
-  await settle(h);
-  s().emit({ role: "assistant", text: "Moving the menu now, to see how it fits." });
-  s().end();
-  await settle(h);
-  const said = h.core.log.read({ stream: "channel", limit: 100, kinds: ["ai_msg"] }).map((e) => e.body as Bodies["ai_msg"]);
-  expect(said).toEqual([{ text: "Two of six are done.", replyTo: m.seq, aboutTask: T }]);
-  const read = (await h.core.mcp.call({ role: "partner" } as never, "task_read", { taskId: T })) as { work: { agreed: { text: string }[]; left: number } };
-  expect(read.work.agreed.map((l) => l.text)).toEqual(expect.arrayContaining([WANT, DARK]));
-  expect(read.work.left).toBe(6);
 });
 
 test("over the wire: the page comes with the list and again when it changes; an edit and an answer are told to who sent them; one thing's page talks to its maker", async () => {
@@ -607,28 +574,13 @@ test("over the wire: the page comes with the list and again when it changes; an 
   expect(done).toEqual([["edit", true], ["edit", false], ["yes", true]]);
   await settle(h);
   send({ t: "task_send", taskId: T, text: "How far is it?", clientId: "c1" });
-  await until(() => done.length === 4 && h.answers().length === 1);
-  const n = w.facts.length;
+  await until(() => done.length === 4);
   send({ t: "task_send", taskId: T, text: "Larger pictures here.", clientId: "c2", piece: h.core.pieces!.of(T).pieces[0]!.id });
   await until(() => done.length === 5);
   await settle(h);
-  expect(w.facts.length).toBe(n);
   const to = s().read.find((t) => t.includes("> Home\n\nLarger pictures here."))!;
-  expect(to).not.toContain(FRONT_NOTE);
+  expect(to).toBeTruthy();
   // What they said on one thing's page means nothing without that thing: the page names it.
   const line = h.agreed.lines(T).find((l) => l.text === "Larger pictures here.")!;
   expect([line.about, pageText([line], T, "en").includes("- (Home) Larger pictures here.")]).toEqual(["Home", true]);
-});
-
-test("what Ducter reads says of a thing that was checked and then changed that it was both, and has the older reports too", async () => {
-  const item = { id: "p1", name: "Home", at: "begun", state: "made", changed: true } as const;
-  const facts = { title: "The site", now: "2026-12-29T08:00:00Z", page: [], asks: [], unread: [], list: { done: 0, left: 1, rest: "working", items: [item] }, reports: [], talk: [], said: [], working: true };
-  const { changed: _, ...plain } = item;
-  const line = (i: object) => frontPrompt({ ...facts, list: { ...facts.list, items: [i] } } as never).split("\n").find((l) => l.startsWith("- Home"))!;
-  expect([line(item).includes("nobody has looked at it since"), line(plain).includes("nobody has checked it")]).toEqual([true, true]);
-  const { h, w } = await start();
-  for (let i = 0; i < 30; i++) h.say("report", T, { state: "progress", summary: `Step ${i} is in.`, questions: [], evidence: [] });
-  await h.person("How far is it?");
-  await settle(h);
-  expect(w.facts.at(-1)!.reports.map((r) => r.text)).toContain("Step 0 is in.");
 });

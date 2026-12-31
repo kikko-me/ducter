@@ -509,12 +509,6 @@ type Decision struct {
 	// Stalled (D1164): the task stopped N turns in a row without a report and is paused; Go hands it
 	// to another agent (or lets it try once more), Hold leaves it stopped. Core carries both out.
 	Stalled *StalledAsk `json:"stalled,omitempty"`
-	// Pieces: work with a list that stopped, or closes nothing: Go starts it again.
-	Pieces *struct {
-		TaskID string `json:"taskId"`
-		// Tries: unanswered, Ducter goes on trying: "hour", every hour; "back", once its computer is back.
-		Tries string `json:"tries,omitempty"`
-	} `json:"pieces,omitempty"`
 	// Kinds this app draws no differently, kept so a row knows the card is more than its question and
 	// its Go (D1154): an app's outward ask (D405), files to bring (D1021), a sign-in moved (D505), a
 	// tunnel (D228), an Auto's file (D909), its stop with 改这条规则 (D946) and that rule's PR.
@@ -1460,7 +1454,7 @@ func (e LogEvent) Typed() (any, error) {
 		v = &TodoSet{}
 	case KindAsks:
 		v = &Asks{}
-	case KindPieces, KindPieceCheck:
+	case KindPieces:
 		v = &ListEvent{Said: ListSaidOf(e.Kind, e.Body)}
 		return v, nil
 	default:
@@ -3604,7 +3598,8 @@ type BrainHeld struct {
 }
 
 // AiTrouble is why an AI couldn't answer (#980): Kind "auth", "balance",
-// "model", "refused", "unreachable" or "silent"; Detail the provider's own
+// "model", "refused", "unreachable", "silent" or "slow" (its computer was
+// too slow to start it, D1247); Detail the provider's own
 // short words, shown behind See why; Status its HTTP status, never shown.
 type AiTrouble struct {
 	Kind     string `json:"kind"`
@@ -3810,7 +3805,8 @@ type AgentSetupNode struct {
 // key pasted here (URL: where one is made); App, the app Ducter just opened on
 // that Mac to sign in with the DeepSeek account. D518: done only once the
 // agent's own check says signed in; Reason not_seen (its sign-in ended, the
-// agent still says signed out) and no_answer (a pasted code got no answer);
+// agent still says signed out), slow (D1247: that check didn't answer in time)
+// and no_answer (a pasted code got no answer);
 // Until, when a waiting sign-in stops by itself (ms since the epoch).
 type AgentLoginState struct {
 	State   string `json:"state"`
@@ -5069,6 +5065,7 @@ type PartnerActivity struct {
 	// About is the step's object in the person's own words, when they
 	// know it already (a task's title, a web look's question); Source is
 	// where a looking step looks: calendar | todos | accounts (D425).
+	// With thinking, About is the agent still starting (D1247).
 	About  string `json:"about,omitempty"`
 	Source string `json:"source,omitempty"`
 }

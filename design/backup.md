@@ -1,6 +1,6 @@
 # Backups
 
-> 2026-12-28 · **Agreed by the author with all five defaults, and the drives decided (D1212); the contract with the place rewritten (D-PENDING).** Phase 1's engine, doors and command line are built and
+> 2026-12-28 · **Agreed by the author with all five defaults, and the drives decided (D1212); the contract with the place rewritten (D1256).** Phase 1's engine, doors and command line are built and
 > tested on made-up data ("As built" below); its screens for the web, the phone and the Mac app too. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
 > measurements: [research/335](../research/335-off-site-backups.md), and for the drives [research/336](../research/336-backups-to-personal-drives.md). Restoring is the arrival of [box.md](box.md) and the
 > switch-over of [move.md](move.md) §5a, not a second way in. Labels: **VERIFIED**, **DOCUMENTED**, **INFERRED**.

@@ -434,6 +434,8 @@ export interface KeepPage extends KeepSheet {
   at?: Extract<RoutineTrigger, { kind: "time" }>;
   /** D533: pieces of work it takes in a day before it asks (a Keep with an address). */
   cap?: number;
+  /** D1252: the person set no cap: `cap` is only for work from elsewhere; what they and their tasks hand it is all taken. */
+  capElsewhere?: true;
   /** D533: the computer its rounds go to ("local": the home) and the agent, when one was named; absent: Ducter picks. */
   device?: string;
   agent?: string;
@@ -714,7 +716,7 @@ export interface KeepBellUrl {
 }
 
 /** D533: what a change did: each field from and to, and the change that puts it back (Undo). */
-export type KeepChanged = { ok: true; keep: KeepBody; edits: KeepEdit[]; undo?: KeepChange; bell?: KeepBellUrl; /** D837: the hand-off wasn't made: the teammate's ask went to the person's decision card (its id). */ asked?: string } | { ok: false; error: string; /** D829: refused because this rule lives in the Keep's file. */ file?: import("./keep-spec.ts").KeepSpecBinding; /** Experiment (research/277): not applied, because it would break these examples (keep_anyway applies it). */ breaks?: KeepExampleBreak[]; /** How many examples were replayed, and how many were left out by the cap. */ replayed?: { n: number; capped: number }; /** D1221: not applied: its words are no longer the ones this change was made from. */ moved?: true };
+export type KeepChanged = { ok: true; keep: KeepBody; edits: KeepEdit[]; undo?: KeepChange; bell?: KeepBellUrl; /** D837: the hand-off wasn't made: the teammate's ask went to the person's decision card (its id). */ asked?: string; /** D1252: what is true of work just handed: parts not handed over with why, and what the rest waits for. */ handed?: string } | { ok: false; error: string; /** D829: refused because this rule lives in the Keep's file. */ file?: import("./keep-spec.ts").KeepSpecBinding; /** Experiment (research/277): not applied, because it would break these examples (keep_anyway applies it). */ breaks?: KeepExampleBreak[]; /** How many examples were replayed, and how many were left out by the cap. */ replayed?: { n: number; capped: number }; /** D1221: not applied: its words are no longer the ones this change was made from. */ moved?: true };
 
 /** D533: the rules the cheap model read from the person's edited words, shown as a diff before one Go. */
 export type KeepProposal = { ok: true; said: string; change: KeepChange; edits: KeepEdit[]; /** Experiment (research/277): examples the edit would break, said before its Go. */ breaks?: KeepExampleBreak[] } |{ ok: false; said: string; error: string };

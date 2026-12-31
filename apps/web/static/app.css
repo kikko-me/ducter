@@ -31483,7 +31483,9 @@ html.kb body { touch-action: none; }
   color: var(--ink);
   text-align: start;
 }
-button.work-bar { cursor: pointer; }
+button.work-bar, button.wbar-open { cursor: pointer; }
+.work-bar.with-act { display: flex; align-items: center; gap: var(--s4); }
+.wbar-open { flex: 1; min-width: 0; display: block; padding: 0; color: var(--ink); text-align: start; }
 .wbar-l { display: flex; align-items: flex-start; gap: var(--s3); }
 .wbar-l > .rmark { margin-top: 3px; }
 .wbar-t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); line-height: 1.5; }
@@ -31496,6 +31498,10 @@ button.work-bar { cursor: pointer; }
 .beads .w { background: var(--working-dot); }
 .work-list { display: flex; flex-direction: column; gap: var(--s4); padding-bottom: var(--s4); }
 .work-list .sec-head { margin: 0 0 4px; }
+/* One place asks: the line over the talk; the list has it only where it covers that line. */
+.work-list .sec-head .end { display: none; }
+.bench.by-box .work-list .sec-head .end { display: block; }
+.bench.by-box .work-list .sec-head:has(.end) { margin-bottom: var(--s3); }
 .work-list > .bench-note { margin: 0; padding-inline: 4px; }
 .things { background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 var(--ledge) 0 var(--line-2); overflow: hidden; }
 .things > .thing + .thing, .things > .dc-fold { border-top: 1px solid var(--line-soft); }

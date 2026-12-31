@@ -211,6 +211,7 @@ export const CONTAINER_YES = "browser-in-container.json";
 export const NOT_CARRIED = new Set([
   "accounts",
   "agents-seen.json",
+  "agents-answered.json",
   "alive.json",
   "backup-next.json", // a new place nobody has said yes to (backup-home.ts): the one there is goes on
   "backup-work", // what a backup keeps on this computer for itself (backup-home.ts)
@@ -236,7 +237,7 @@ export const NOT_CARRIED = new Set([
   "phone",
   "scratch",
   "saved", // by its own way
-  "shadow.db", // what the check on big work would have done here (pieces-shadow.ts): notes beside this home, never part of it
+  "shadow.db", // what the check on big work would have done here, written by versions before D1249: notes beside this home, never part of it
   "task-keys",
   "tools",
   "updates",

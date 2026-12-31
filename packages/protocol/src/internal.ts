@@ -235,6 +235,8 @@ export interface CoreApi {
   owedWords?(taskId: string): string | undefined;
   /** Work with a list: that task says which thing it is on now, by its name. False: nothing open there is called that. */
   onThing?(taskId: string, name: string): boolean;
+  /** It has a list, or helps with work that does. */
+  hasList?(taskId: string): boolean;
   readyOnWords?(taskId: string, body: import("./index.ts").Bodies["report"]): Promise<{ said: string; left: import("./index.ts").Bodies["report"]["questions"] } | undefined>;
   /** D1222: the partner's own question, read before it is asked (core's ask-door.ts): what it hears instead, or what is new since it was last asked; undefined: ask. */
   beforeAsking?(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
@@ -250,6 +252,9 @@ export interface CoreApi {
    *  isn't signed in here: the first signed-in agent of PARTNER_FALLBACK, so a Codex-only (D143)
    *  or DeepSeek-only (D177) server just works. */
   partnerFallback?(): { harness: HarnessId; model?: string } | undefined;
+  /** D1247: undefined when partnerFallback can be believed (they chose, or this computer's agents were read:
+   *  devices.ts), else resolves when it can. Asked again while it is waited for: a choice ends the wait. */
+  agentsKnown?(): Promise<void> | undefined;
   /** D435: the partner's own agent held after a turn failed on it (core/src/brain-hold.ts); absent in tests and stubs (then: as before). */
   brainHold?: BrainHoldPort;
   /** D449: a free key's day (core/src/free-budget.ts): a partner turn's requests on its agent are counted. Absent in tests and stubs. */
@@ -538,6 +543,8 @@ export interface CoreApi {
   turnWords?: Map<string, (taskId?: string) => number | undefined>;
   /** D1229: the task has a wait of its own armed (waiters.ts wakesTask). */
   waitsItself?: (taskId: string) => boolean;
+  /** D1253: its own checks that have seen the same answer for at least this long, with what they last saw. */
+  waitsStuck?: (taskId: string, ms: number) => { id: string; reason: string; saw: string; hours: number }[];
   /** D1230: the reason on a task held until its computer's browser can start again (core browser/mend.ts). */
   browserHeld?: (taskId: string) => string | undefined;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
@@ -1108,6 +1115,8 @@ export interface WorkerLink {
   onSession(key: string, fn: (f: WorkerSessionFrame) => void, from?: number): () => void;
   /** D1100: it keeps a numbered journal of its sessions (false: one from before). */
   numbered?(): boolean;
+  /** D1253: it passes on that background jobs live (false: one from before). */
+  life?(): boolean;
   /** D1100: the home has written down everything up to `n` of that session. */
   ack?(key: string, n: number): void;
   /** Runs fn each time the worker (re)connects and says hello. */
@@ -1505,8 +1514,6 @@ export interface SendOpts {
   conversation?: boolean | "once";
   logged?: number;
   keep?: true;
-  /** Ducter answers these words of the person's in the work's talk (core/src/front.ts); with asksNothing they start no turn, and go first with the next one. */
-  front?: true;
   /** The thing of the list these words of theirs were said about, by its name (said_so_far's `thing`): a fact beside the words. */
   thing?: string;
 }

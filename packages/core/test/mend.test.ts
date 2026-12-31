@@ -311,3 +311,16 @@ test("D1127: another copy on that computer is tried at once, whatever part of th
   for (const why of ["other", "no_repo", "no_folder"] as const) expect(startLadder({ why, copy })).toEqual([{ how: "reopen", delayMs: 0 }]);
   expect(startLadder({ ...broke, copy })).toEqual([{ how: "reopen", delayMs: 0 }]);
 });
+
+test("D1247: stopped by them while its agent was starting, and then too slow to start: nobody else starts it, and no turn is spent on it", async () => {
+  const slow: CantStart = { why: "slow", computer: "hel", what: "DeepSeek Harness", harness: "deepseek-harness" };
+  for (const stopped of [false, true]) {
+    const s = setup();
+    s.open("tskslow1", "Look at it");
+    if (stopped) s.log.append({ stream: "task:tskslow1", origin: "system", kind: "task_event", body: { taskId: "tskslow1", role: "system", from: "runner", raw: { stands: true } } });
+    s.fail("tskslow1", slow);
+    await s.settle();
+    await s.settle(600_000);
+    expect([stopped, s.restarts.length + s.woke().length > 0]).toEqual([stopped, !stopped]);
+  }
+});

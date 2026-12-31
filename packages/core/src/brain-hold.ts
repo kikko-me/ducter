@@ -16,6 +16,8 @@ import { RESET_GRACE_MS, THROTTLE_RETRY_MS, UNKNOWN_RETRY_MS } from "./limits.ts
 
 /** Turns that fail for another reason (not a limit): tried again this soon. */
 export const ERROR_RETRY_MS = 10 * 60_000;
+/** D1247: its computer was too slow to start it: what it read is still in memory for a while, so soon. */
+export const SLOW_START_RETRY_MS = 2 * 60_000;
 /** A hit this soon after the last hold's time counts as the same time out (said once, not again). */
 const AGAIN_MS = 30 * 60_000;
 
@@ -199,7 +201,7 @@ export function createBrainHold(o: BrainHoldDeps): BrainHold {
     const now = clock.now();
     const order = [...PARTNER_FALLBACK, ...HARNESS_IDS.filter((h) => !PARTNER_FALLBACK.includes(h))];
     for (const id of order) {
-      if (!HARNESSES[id].partner || !home.find((x) => x.harness === id)?.loggedIn) continue;
+      if (!HARNESSES[id].partner || !home.find((x) => x.harness === id && x.installed !== false)?.loggedIn) continue; // a key kept for an agent that isn't here (D1247: pi, in a container)
       if (active(holds.get(id), now) || ruledOut(id)) continue;
       if ((spent.get(id) ?? 0) > now) continue;
       return id;
@@ -240,7 +242,7 @@ export function createBrainHold(o: BrainHoldDeps): BrainHold {
     const home = o.home() ?? [];
     await Promise.all(
       home
-        .filter((x) => x.loggedIn && isHarness(x.harness) && HARNESSES[x.harness].partner && !active(holds.get(x.harness as HarnessId), now))
+        .filter((x) => x.loggedIn && x.installed !== false && isHarness(x.harness) && HARNESSES[x.harness].partner && !active(holds.get(x.harness as HarnessId), now))
         .map(async (x) => {
           const u = await o.usage!.get(x.harness).catch(() => undefined);
           if (u?.usage?.limited) spent.set(x.harness, usageReset(u.usage.windows, now) ?? now + UNKNOWN_RETRY_MS);
@@ -339,7 +341,7 @@ export function createBrainHold(o: BrainHoldDeps): BrainHold {
       const r = usageReset(u?.usage?.windows, now);
       if (r) (until = r), (known = true);
     }
-    if (!known) until = now + (hit.failure === "rate_limited" ? THROTTLE_RETRY_MS : hit.failure === "quota" ? UNKNOWN_RETRY_MS : ERROR_RETRY_MS);
+    if (!known) until = now + (hit.failure === "rate_limited" ? THROTTLE_RETRY_MS : hit.failure === "quota" ? UNKNOWN_RETRY_MS : hit.trouble?.kind === "slow" ? SLOW_START_RETRY_MS : ERROR_RETRY_MS);
     const prev = holds.get(harness);
     const same = !!prev && now - tryAt(prev) < AGAIN_MS;
     // What was said stays said until an answer gets through; only a new time, long after the one promised, is news.

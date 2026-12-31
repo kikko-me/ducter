@@ -1,9 +1,10 @@
 // D85: detecting the four first-wave harnesses on a machine, from presence only.
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bubRuntimeAvailable, compareVersions, detectAgent, dimRuntimeAvailable, probeHarnesses } from "../src/harness-probe.ts";
+import { accountSignedInNow } from "../src/accounts.ts";
+import { agentsLast, bubRuntimeAvailable, compareVersions, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "../src/harness-probe.ts";
 
 const files = (m: Record<string, string>) => (p: string) => m[p];
 
@@ -260,4 +261,105 @@ test("D996: OAR 0.148.0 exports Bub; the row is ready when `bub` answers and has
   expect(noAcp).toEqual([{ harness: "bub", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false }]);
   const coming = await probeHarnesses({ ...base, bubRuntime: async () => false });
   expect(coming).toEqual([{ harness: "bub", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false, trouble: { kind: "coming" } }]);
+});
+
+// ---------- D1247 (#980): an agent too slow to answer is not one that isn't there ----------
+const SLOW = { code: -1, out: "", timedOut: true };
+const slowHost = (out: Record<string, string>, slow: () => boolean) => {
+  const asked: string[] = [];
+  return {
+    asked,
+    env: {
+      which: (c: string) => (out[c] !== undefined ? `/bin/${c}` : null),
+      exec: async (argv: string[]) => (asked.push(argv.join(" ")), slow() ? SLOW : { code: 0, out: out[argv[0]!.split("/").at(-1)!] ?? "" }),
+      env: { DEEPSEEK_API_KEY: "x" },
+      home: "/h",
+      read: () => undefined,
+      exists: () => false,
+      dangling: () => false,
+      uid: () => 1000,
+    },
+  };
+};
+
+test("D1247: too slow once is asked again at once; the second answer is the answer", async () => {
+  let n = 0;
+  const h = slowHost({ dsh: "0.2.2-rc.1" }, () => n++ === 0);
+  expect(await probeHarnesses({ ...h.env, dataDir: "/d", only: ["deepseek-harness"] })).toMatchObject([{ installed: true, loggedIn: true, version: "0.2.2-rc.1" }]);
+});
+
+test("D1247: too slow twice: what it last answered stands, through a restart too, and is never kept over", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "ducter-probe-slow-"));
+  let slow = false;
+  const h = slowHost({ claude: '{"loggedIn": true, "email": "a@b.c"}', codex: "Logged in using ChatGPT", dsh: "0.2.2-rc.1" }, () => slow);
+  const only = ["claude-code", "codex", "deepseek-harness"];
+  const good = await probeHarnesses({ ...h.env, dataDir, only, last: agentsLast(dataDir) });
+  expect(good.map((x) => [x.installed, x.loggedIn])).toEqual([[true, true], [true, true], [true, true]]);
+  slow = true;
+  for (let i = 0; i < 2; i++) expect(await probeHarnesses({ ...h.env, dataDir, only, last: agentsLast(dataDir) })).toEqual(good);
+  expect(JSON.parse(readFileSync(join(dataDir, "agents-answered.json"), "utf8"))["claude-code"]).toMatchObject({ installed: true, loggedIn: true });
+  // Signed out, said in time: that is the answer now.
+  slow = false;
+  const out = slowHost({ claude: '{"loggedIn": false}' }, () => false);
+  expect(await probeHarnesses({ ...out.env, dataDir, only: ["claude-code"], last: agentsLast(dataDir) })).toMatchObject([{ installed: true, loggedIn: false }]);
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test("D1247: too slow with nothing known before: it is there, signed in as far as its files and keys say", async () => {
+  const h = slowHost({ claude: "", dsh: "", kimi: "" }, () => true);
+  expect(await probeHarnesses({ ...h.env, dataDir: "/d", only: ["claude-code", "deepseek-harness", "kimi"] })).toMatchObject([
+    { harness: "claude-code", installed: true, loggedIn: false },
+    { harness: "deepseek-harness", installed: true, loggedIn: true },
+    { harness: "kimi", installed: true, loggedIn: false },
+  ]);
+  expect(await signedInNow("claude-code", { ...h.env, dataDir: "/d" })).toBe("slow");
+});
+
+test("D1247: only what ran out of time is filled in: never over a file or a key read in time, never \"not installed\" for a program that is there", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "ducter-probe-slow-"));
+  const last = agentsLast(dataDir);
+  let slow = false;
+  const only = ["claude-code", "deepseek-harness"];
+  const read = (out: Record<string, string>, env: Record<string, string>) => probeHarnesses({ ...slowHost(out, () => slow).env, env, dataDir, only, last });
+  await read({ dsh: "0.2.2-rc.1" }, { DEEPSEEK_API_KEY: "x" }); // no claude yet, dsh with a key
+  slow = true;
+  expect(await read({ claude: "", dsh: "" }, {})).toMatchObject([
+    { harness: "claude-code", installed: true, loggedIn: false },
+    { harness: "deepseek-harness", installed: true, loggedIn: false, version: "0.2.2-rc.1" },
+  ]);
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test("D1247: a sign-in asked just now is never answered from before: slow is its own answer", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "ducter-probe-slow-"));
+  let slow = false;
+  const h = slowHost({ claude: '{"loggedIn": true}' }, () => slow);
+  await probeHarnesses({ ...h.env, dataDir, only: ["claude-code"], last: agentsLast(dataDir) });
+  slow = true;
+  expect(await signedInNow("claude-code", { ...h.env, dataDir })).toBe("slow");
+  // A second account the same: signed out before, its check too slow now.
+  const now = (r: object) => accountSignedInNow({ harness: "claude-code", slot: 2, dataDir, exec: async () => r as never, env: {} });
+  expect([await now({ code: 1, out: '{"loggedIn": false}' }), await now(SLOW), await now({ code: 0, out: '{"loggedIn": true}' }), await now(SLOW)]).toEqual([false, "slow", true, "slow"]);
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test("D1247: the kept answers: a row that isn't whole is as none, the others stand; no email; written whole or not at all", async () => {
+  for (const bad of ["{", "null", "[]", '"x"', "7", '{"claude-code":5}', '{"claude-code":{"harness":"claude-code","installed":"yes","loggedIn":true}}', '{"claude-code":{"harness":"codex","installed":true,"loggedIn":true}}']) {
+    const dataDir = mkdtempSync(join(tmpdir(), "ducter-probe-slow-"));
+    const file = join(dataDir, "agents-answered.json");
+    writeFileSync(file, bad);
+    const last = agentsLast(dataDir);
+    const h = slowHost({ claude: '{"loggedIn": true, "email": "a@b.c"}' }, () => slow);
+    let slow = true;
+    expect([bad, (await probeHarnesses({ ...h.env, dataDir, only: ["claude-code"], last }))[0]!.loggedIn]).toEqual([bad, false]);
+    slow = false;
+    await probeHarnesses({ ...h.env, who: true, dataDir, only: ["claude-code"], last });
+    const kept = readFileSync(file, "utf8");
+    expect([JSON.parse(kept)["claude-code"].loggedIn, kept.includes("a@b.c"), readdirSync(dataDir)]).toEqual([true, false, ["agents-answered.json"]]);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+  const dataDir = mkdtempSync(join(tmpdir(), "ducter-probe-slow-"));
+  writeFileSync(join(dataDir, "agents-answered.json"), '{"codex":5,"pi":{"harness":"pi","installed":true,"loggedIn":true}}');
+  expect([agentsLast(dataDir).get("codex"), agentsLast(dataDir).get("pi")?.installed]).toEqual([undefined, true]);
+  rmSync(dataDir, { recursive: true, force: true });
 });

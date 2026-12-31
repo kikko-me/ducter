@@ -85,7 +85,7 @@ export type Block =
   // by "agent" (D813): in a subagent's own conversation, what the task's own agent asked it.
   | { k: "brief"; seq: number; text: string; full?: number; by: "you" | "partner" | "agent"; media?: MediaRef[]; /** D1198: what the partner added beside the person's words, in its own. */ note?: string }
   /** The agent's own words, said once; `saved` when its checkpoint said the same words. */
-  | { k: "voice"; seq: number; text: string; full?: number; saved?: boolean; /** Ducter's own answer, in the talk of work with a list (core/src/front.ts). */ front?: true }
+  | { k: "voice"; seq: number; text: string; full?: number; saved?: boolean }
   /**
    * D349: it saved its progress and the words were its own note (a checkpoint that isn't what it
    * just said): one quiet line, 保存了进度, never the note. A run of them in a row is one, the latest.
@@ -204,6 +204,8 @@ export function noteOf(text: string, raw: unknown): { say: NoteSay; name?: strin
   // D473: Ducter's own repair, one quiet line (never an error): what it does, and where.
   const md = o("mend");
   if (md && ["reopen", "clone_here", "start_at", "clear_lock", "rethink", "stall"].includes(String(md.how))) return { say: `mend_${String(md.how)}` as NoteSay, ...(str(md.name) ? { name: str(md.name) } : {}) };
+  // D1247: it was slow to start and was started again at once: the same line as Ducter's own second start.
+  if (r.startAgain) return { say: "mend_reopen" };
   if (r.stall) return { say: "stalled" };
   // D908: more words after the work was merged: from the latest base, or the copy kept as it was.
   const fb = o("freshBase");
@@ -695,8 +697,7 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
         else out.push({ k: "saved", seq: ev.seq });
         break;
       }
-      case "pieces":
-      case "piece_check": {
+      case "pieces": {
         const said = listSaid(ev);
         if (said) out.push({ k: "list", seq: ev.seq, said });
         break;
@@ -795,7 +796,7 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
           if (p) out.push(p);
           break;
         }
-        if (b.role === "assistant") out.push({ k: "voice", seq: ev.seq, ...words(text), ...((b.raw as { front?: unknown } | undefined)?.front ? { front: true as const } : {}) });
+        if (b.role === "assistant") out.push({ k: "voice", seq: ev.seq, ...words(text) });
         break;
       }
     }
@@ -815,7 +816,7 @@ export function latestVoice(blocks: Block[]): string {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i]!;
     if (b.k === "report") return "";
-    if (b.k === "voice" && !b.front) return b.text.split("\n")[0]!;
+    if (b.k === "voice") return b.text.split("\n")[0]!;
   }
   return "";
 }

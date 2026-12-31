@@ -82,8 +82,8 @@ import { jsonArg, jsonText, TAKEN_WITHOUT } from "../../protocol/src/tool-schema
 const PLAN_FIRST_LINE = { zh: "好，我先看一遍，出个方案给你，你点头再做。", en: "OK. I'll read them first and show you a plan; nothing starts until you say so." };
 import { pingOf } from "../../protocol/src/peer-self.ts";
 import { bridgeFor, bridgeKeyFor, createNmemBridge, MEM_TTL_MS, PLAN_LOOK_MS, type BridgeClient, type DocumentRef, type PlanView, type BridgeContact, type BridgeMessage, type BridgeOp, type BridgeResult, type OpRead } from "./bridge.ts";
-import { BOUND_MSG, HELPER_DAILY, HELPER_TAKE_MS, LOCAL_MSG, isHelperWork, type Helper } from "../../protocol/src/helpers.ts";
-import { helperQuestions } from "../../protocol/src/handoff.ts";
+import { BOUND_MSG, HELPER_DAILY, HELPER_TAKE_MS, LOCAL_MSG, handBackNote, isHelperWork, peerFrame, relayLocal, type Helper } from "../../protocol/src/helpers.ts";
+import { HANDOFF_TERMINAL, helperQuestions, partsNotTaken, waitsNote } from "../../protocol/src/handoff.ts";
 import { paneName } from "../../protocol/src/settings-panes.ts";
 import { CHANNEL_OUT_PREFIX, claimText, fixedOutcome, followCandidates, followGroup, followLine, foldOut, taskWaits, inQuiet, langOfRequest, lostLine, mayHaveGone, namesForUser, overAsks, peerAnswer, pingLine, recipientKey, whoForModel, whoForUser, PING_LATE_MS, PING_SAID_MS, AFTER_SEND_MS, CHECK_EVERY_MS, DAY_MS, FOLLOW_ACTIVE_MS, LIVE_CHECK_MS, LIVE_MS, WAIT_RETRY_MS, WATCH_BACKOFF_MAX_MS, WATCH_BACKOFF_MS, WATCH_TRIES, WAIT_S, WAITING_EVERY_MS, STUCK_EVERY_MS, READ_FAILING_MS, PEER_ASKS_OPEN, PEER_NOT_YET_MS, SENDER_DAILY, TRUST_AFTER, TRUST_WINDOW_MS, TRUSTED_DAILY, type OutKind, type OutOp, type OutState } from "./bridge-out.ts";
 import { createNmemClient, noMemory, SAVED_MAX, THREAD_LINES_MAX, THREADS_MAX, type MemoryClient, type MemoryHit, type MemThread, type MemWhy, type Replaced, type SavedHit, type ThreadHit, type ThreadOpts } from "./memory.ts";
@@ -93,7 +93,7 @@ import { buildSystemPrompt } from "./persona.ts";
 import { realFs, resolvePlace, type PlaceFs } from "./place.ts";
 import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folder.ts";
 import { FILE_INLINE_CHARS, helpLine, lasting, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
-import { namesAgent, relayAnswer, relayHead, relayLocal, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
+import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
 import { outwardChoice } from "../../protocol/src/outward-ask.ts";
 import { heldWords as writeHeldWords, retryWords, toldLine } from "../../protocol/src/write-told.ts";
@@ -118,6 +118,8 @@ import { detect, inYourLanguages, langName, languageOfTexts, normalizeTag, words
 import { clockWords, NO_WORDS_YET, said } from "./words.ts";
 import { limitHit, mergeLimits } from "../../protocol/src/limit-hit.ts";
 import { isConnectCode, redactWith } from "../../protocol/src/redact.ts";
+import { isSlowStart, isStartLeft, slowStartLine, startAgain, StartLeftError, anOpening, type Opening } from "../../protocol/src/start-again.ts";
+import { pressureNow } from "../../protocol/src/pressure.ts";
 import type { SpineStore } from "../../protocol/src/internal.ts";
 import { autoRecall, renderRecall } from "./spine/recall.ts";
 import type { CutOptions } from "./spine/segment.ts";
@@ -144,6 +146,9 @@ export interface PartnerOptions {
   ackWaitMs?: number; // how long the task_open handler waits for the streamed ack text, default 250
   settleMs?: number; // a turn woken only by reports/timers waits this long for more, default 1500
   onError?: (err: unknown) => void;
+  /** D1247: the clock a start's own time is told by, and what the computer is short of (tests). */
+  startNow?: () => number;
+  pressure?: () => string | undefined;
   prewarm?: boolean; // start/resume the session at creation, default true
   /** D312: its own folder (session state, Bridge mark); default <dataDir>/partner, another partner's <dataDir>/partners/<id>. */
   dir?: string;
@@ -1120,6 +1125,11 @@ function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** D1247: nothing on the home can think, found out as its agents were read. */
+class BlindError extends Error {}
+/** How soon a close, or a choice of what it thinks with, ends the wait for that reading. */
+const AGENTS_KNOWN_POLL_MS = 100;
+
 export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOptions = {}): PartnerHandle {
   const now = opts.now ?? (() => Date.now());
   const historyLimit = opts.historyLimit ?? 40;
@@ -1331,7 +1341,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   /** D1219: what a report showed that the partner sent back without a word: it comes with the task's next report. */
   const heldBack = new Map<string, { media: MediaRef[]; ui: RichUi[] }>();
-  let warming: Promise<void> | null = null; // pre-start of the session at boot
+  let warming: Promise<unknown> | null = null; // pre-start of the session at boot
   let unseeded = false; // the live session was started fresh and has not had its seed yet
   const jobs = new Map<string, Job>(); // taskId -> job
   const stats: PartnerHandle["stats"] = { turns: 0, freshStarts: 0, resumes: 0 };
@@ -1441,6 +1451,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
     },
     helperName: (id) => core.helpers?.get(id)?.name,
+    handoffsAsked: (messages) => messages.flatMap((m) => core.handoffs?.ofMessage?.(m) ?? []).filter((h) => !h.taskId && !HANDOFF_TERMINAL.has(h.state)).map((h) => ({ id: h.handoffId, item: h.item.title?.trim() || h.item.ref })),
     // Spike: an incoming message that answers one we sent renders as that answer.
     bridgeOut: (messageId) => {
       if (!messageId) return undefined;
@@ -2333,6 +2344,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     core.activity?.set({ step, since: shown.since, stepSince: new Date(now()).toISOString(), ...(about ? { about } : {}), ...(source ? { source } : {}) });
   };
 
+  /** D1247: whoever waits sees that its agent is still being started: thinking, about that agent (an older client says only that it thinks). */
+  function showStarting() {
+    if (!shown || shown.step !== "thinking") return;
+    shown = { since: shown.since, step: "thinking", ...(startingAgain ? { about: startingAgain } : {}) };
+    core.activity?.set({ step: "thinking", since: shown.since, stepSince: new Date(now()).toISOString(), ...(startingAgain ? { about: startingAgain } : {}) });
+  }
+
   // ---------- harness events ----------
   const onHarnessEvent = (ev: HarnessEvent) => {
     if (ev.role === "assistant" && ev.text) contextTokens += estTokens(ev.text);
@@ -2610,9 +2628,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     logSession({ event: "harness_compacted", harness: partnerRun().harness, ...(lastSessionId ? { sessionId: lastSessionId } : {}), contextTokens, ...(raw.outcome ? { outcome: raw.outcome } : {}), ...(raw.trigger ? { trigger: raw.trigger } : {}) });
     if (raw.outcome === undefined || raw.outcome === "completed") harnessCompacted = true;
   }
-  async function startSession(resumeSessionId?: string): Promise<void> {
+  /** D1247: the agent being started again now, by name: its first start ran out of time. */
+  let startingAgain: string | undefined;
+  /** `opening`: the starts a resume shares with the new session that follows it when it fails (D1247). */
+  async function startSession(resumeSessionId?: string, opening?: Opening): Promise<void> {
+    if (closed) throw new StartLeftError();
     const run = partnerRun();
-    const s = await runner.harness.start({
+    const key = JSON.stringify(run);
+    const open = () => runner.harness.start({
       harness: run.harness,
       ...(run.model ? { model: run.model } : {}),
       ...(run.effort ? { effort: run.effort } : {}),
@@ -2635,6 +2658,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       contextWindow,
       harnessCompactAt,
       ...(resumeSessionId ? { resumeSessionId } : {}),
+    });
+    const s = await startAgain(open, {
+      ...(opening ? { opening } : {}),
+      ...(resumeSessionId ? { keep: 1 } : {}),
+      ...(opts.startNow ? { now: opts.startNow } : {}),
+      wanted: () => !closed && JSON.stringify(partnerRun()) === key, // another agent or model chosen meanwhile is started instead, at once
+      slow: (t) => {
+        console.log(`[partner] ${slowStartLine(harnessName(run.harness), t, (opts.pressure ?? pressureNow)())}`);
+        if (t.again) (startingAgain = harnessName(run.harness)), showStarting();
+      },
+      leave: (late) => void late.close().catch(() => {}),
+    }).finally(() => {
+      if (startingAgain) (startingAgain = undefined), showStarting();
     });
     session = s;
     liveHarness = run.harness;
@@ -2691,11 +2727,22 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   /** Returns true when the session is fresh (needs the projection seed). */
   async function ensureSession(): Promise<boolean> {
+    for (;;)
+      try {
+        return await sessionNow();
+      } catch (err) {
+        if (!isStartLeft(err) || closed) throw err; // D1247: what it thinks with changed while the last one was slow to start: that one now
+      }
+  }
+  async function sessionNow(): Promise<boolean> {
     if (opts.ready) await opts.ready.catch(() => {});
     if (warming) {
-      await warming;
+      const waited = Bun.peek.status(warming) === "pending";
+      const slow = await warming;
       warming = null;
+      if (slow && waited) throw slow; // D1247: this turn waited through all its tries: never as many again
     }
+    if (!session) await agentsRead();
     if (session && liveHarness && staleHarnesses.delete(liveHarness)) {
       const wasUnseeded = unseeded;
       unseeded = false;
@@ -2732,18 +2779,33 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       await recut();
       return true;
     }
-    if (!session && warm && canResume()) {
+    return !(await resumeOrFresh(warm));
+  }
+  /** Resumed (true), or a new session. */
+  async function resumeOrFresh(warm: boolean): Promise<boolean> {
+    const opening = anOpening();
+    if (warm && canResume())
       try {
-        await startSession(lastSessionId);
+        await startSession(lastSessionId, opening);
         stats.resumes++;
-        return false;
+        return true;
       } catch (err) {
+        if (isStartLeft(err)) throw err;
         onError(err);
       }
-    }
-    await startSession();
+    await startSession(undefined, opening);
     stats.freshStarts++;
-    return true;
+    return false;
+  }
+  /**
+   * D1247: on a busy disk a message can come before this computer's agents were read, and an unread home is taken for
+   * one with Claude Code. Waited for before a start, never when a session is there; closing or a choice made meanwhile
+   * ends it.
+   */
+  async function agentsRead(): Promise<void> {
+    for (let known, read = false; !closed && !read && (known = core.agentsKnown?.()); ) read = await Promise.race([known.then(() => true), Bun.sleep(AGENTS_KNOWN_POLL_MS).then(() => false)]);
+    if (closed) throw new StartLeftError();
+    if (blindNow()) throw new BlindError();
   }
 
   const userActions: LogEvent[] = [];
@@ -3115,7 +3177,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * gone: its agent's process ended under it: once more right away. timed: it ran out of time, seen thinking or not. partway: something was already said or done.
    * spoke: the person heard the partner in it. again: the same triggers are to run once more.
    */
-  interface Unanswered { hit?: HoldHit; worked?: boolean; timed?: boolean; gone?: boolean; partway: boolean; spoke?: boolean; again: boolean }
+  interface Unanswered { hit?: HoldHit; worked?: boolean; timed?: boolean; gone?: boolean; partway: boolean; spoke?: boolean; again: boolean; /** It reached no agent, and none failed: as if it had not begun (D1247). */ unread?: true }
   // D478: how the home browses (Ducter's own browser, or the user's own Chrome with their sign-ins),
   // a fact for [devices] (the OWN_ACCOUNT words are no longer read): read at a turn's start, briefly.
   let homeWeb: "chrome" | "ducter" | undefined;
@@ -3234,14 +3296,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       shown = { since: at, step: "web" };
       core.activity.set({ step: "web", since: at, stepSince: at });
     }
+    if (startingAgain) showStarting(); // begun before they wrote
     let fresh: boolean;
     try {
       fresh = await ensureSession();
     } catch (err) {
       // D435: the agent wouldn't even start (signed out under us, gone): held like a failed turn.
+      if (isStartLeft(err) || err instanceof BlindError) return endWaiting(), { partway: false, again: true, unread: true }; // D1247: Ducter is closing, or nothing here can think
       if (!holdable()) throw err;
       onError(err);
       endWaiting();
+      // D1247: its computer was too slow to start it: nothing is wrong with the AI, and its words say nothing more.
+      if (isSlowStart(err)) return { partway: false, again: true, hit: hitOf(partnerRun().harness, { failed: { failure: "slow" } }) };
       // OAR's RuntimeFailureError says why the open was refused (the sign-in, the model) as a failed turn would.
       const e = err as { message?: string; failure?: string; status?: number };
       return { partway: false, again: true, hit: hitOf(partnerRun().harness, { failed: { ...(e.failure ? { failure: e.failure } : {}), ...(e.status ? { status: e.status } : {}), reason: String(e.message ?? err) } }) };
@@ -3271,6 +3337,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     (core.mcp as typeof core.mcp & { setTurnPersonSaid?: (persona: string, said: boolean) => void }).setTurnPersonSaid?.(core.persona.id, personSaidOf(turn));
     core.goalTurn?.(core.persona.id, turn.triggers.map((e) => e.seq)); // D1135
     (core.mcp as typeof core.mcp & { setTurnOutside?: (persona: string, of: () => UntrustedFrom[] | undefined) => void }).setTurnOutside?.(core.persona.id, () => untrustedOfTurn(turn, { markOf: taskMark })?.from);
+    // D1252: work handed over opens a task with no question behind it, so its marks are read as a task's opened in this turn are.
+    (core.mcp as typeof core.mcp & { setTurnHands?: (persona: string, of: () => { outside?: UntrustedFrom[]; asked: boolean }) => void }).setTurnHands?.(core.persona.id, () => ({ outside: untrustedOfTurn(turn, { opening: true, markOf: taskMark })?.from, asked: personSaidOf(turn) || !!turn?.triggers.some((e) => e.kind === "decision_resolved" && ((b) => b.by === "user" && b.option !== "hold")(e.body as Bodies["decision_resolved"])) }));
     (core.mcp as typeof core.mcp & { setTurnTeammate?: (persona: string, on: boolean) => void }).setTurnTeammate?.(core.persona.id, !!teammateTurnOf(turn));
     const day = [...batch].reverse().find((e) => e.kind === "day_after");
     if (day) turn.dayAfter = { items: (day.body as Bodies["day_after"]).items };
@@ -3494,7 +3562,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const waitedWords = (t: AiTrouble, lang: LangTag) => (t.minutes ? said(lang, t.minutes === 1 ? "waitedOne" : "waited", { n: t.minutes }) : said(lang, "waitedLong"));
   /** D1224: what went wrong and the one thing to do. */
   const whyWords = (t: AiTrouble, from: HarnessId, lang: LangTag): string => {
-    const whys = { auth: t.provider ? "whyKey" : "whySignIn", balance: "whyBalance", model: t.model ? "whyModel" : "whyNoModel", refused: "whyRefused", unreachable: "whyUnreachable", silent: "whySilent" } as const;
+    const whys = { auth: t.provider ? "whyKey" : "whySignIn", balance: "whyBalance", model: t.model ? "whyModel" : "whyNoModel", refused: "whyRefused", unreachable: "whyUnreachable", silent: "whySilent", slow: "whySlow" } as const;
     return said(lang, whys[t.kind], { provider: whose(t, from, lang), model: t.model ?? "", waited: waitedWords(t, lang) });
   };
   const heldWords = (h: NonNullable<ReturnType<NonNullable<CoreApi["brainHold"]>["now"]>>): string => {
@@ -3507,7 +3575,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (h.why === "rate_limited") return said(lang, "waitFreeMinute", fv);
       return said(lang, h.to ? "heldFreeDay" : "waitFreeDay", fv);
     }
-    if (h.trouble) return said(lang, h.to ? "whyHeld" : h.trouble.kind === "silent" ? "whyOnce" : "whyWait", { ...vars, why: whyWords(h.trouble, h.from, lang) });
+    if (h.trouble) return said(lang, h.to ? "whyHeld" : h.trouble.kind === "silent" ? "whyOnce" : h.trouble.kind === "slow" ? "whySoon" : "whyWait", { ...vars, why: whyWords(h.trouble, h.from, lang) });
     if (h.to) return said(lang, h.why === "quota" ? (h.resetKnown ? "heldQuota" : "heldQuotaSoon") : h.why === "rate_limited" ? "heldThrottle" : "heldError", vars);
     return said(lang, h.why === "quota" ? (h.resetKnown ? "waitQuota" : "waitQuotaSoon") : h.why === "rate_limited" ? "waitThrottle" : "waitError", vars);
   };
@@ -3764,12 +3832,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       queue.splice(0, queue.length, ...first, ...then);
       behind = !marked && then.length > 0;
       try {
-        const end = await runTurn(batch, behind && batch[0]!.seq > 0 ? then : []).catch(async (err) => {
+        const end: Unanswered | undefined = await runTurn(batch, behind && batch[0]!.seq > 0 ? then : []).catch(async (err) => {
           if (!holdable()) throw err;
           onError(err); // its agent went away under the turn: nobody knows how far it came
           await dropSession();
           return { partway: true, again: false } satisfies Unanswered;
         });
+        if (end?.unread) {
+          queue.unshift(...batch);
+          continue;
+        }
         // D1236: what a task said meanwhile waited for this turn, however it ended.
         for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, !end);
         if (end) await heldTurn(batch, end, tries);
@@ -4137,7 +4209,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       let lead = "";
       const led = (text: string) => ((lead = `${text}\n`), `${lead}${raw.brief}`);
       if (raw && raw.brief === undefined) raw = { ...raw, brief: "" };
-      const handBackNote = (helper: string) => `If this is outside what ${helper} takes, or it cannot be done, report_to_main with state "blocked" and handoff {back: "declined" or "returned", why: "..."}: Ducter sends it back to whoever handed it over, with your reason.`;
       if (trustedFor && typeof raw?.brief === "string")
         raw = helperFor
           ? { ...raw, forMessage: trustedFor.messageId, brief: led(`${helperWho(trustedFor, helperFor.name) ?? said(userLang() ?? NO_WORDS_YET, "helperBrief", { agent: trustedFor.agent, helper: helperFor.name })}${fromLine(trustedFor)}\n${helperFor.brief ? `${helperFor.brief}\n\n` : ""}${handBackNote(helperFor.name)}`) }
@@ -4162,11 +4233,33 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ...(autoAt.device && (!p0 || !p0.kind || p0.kind === "none") ? { place: { kind: "none", device: autoAt.device } } : {}),
         };
       }
-      const goFor = turn?.triggers.map((e) => (e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).option === "go" ? askedFor.get((e.body as Bodies["decision_resolved"]).decisionId) : undefined)).find(Boolean);
+      const goFor = turn?.triggers
+        .map((e) => {
+          if (e.kind !== "decision_resolved") return undefined;
+          const d = e.body as Bodies["decision_resolved"];
+          const m = d.option === "go" || d.option === "reply" ? askedFor.get(d.decisionId) : undefined;
+          if (!m || d.option === "go") return m;
+          // D1252: an answer in words may be about something else ("no, look up flights"; "don't do #2, close it"). It
+          // ties a task to a helper's mail only when that task says so, by the hand-off's id the turn shows beside it.
+          return (core.handoffs?.ofMessage?.(m) ?? []).some((h) => !h.taskId && !HANDOFF_TERMINAL.has(h.state) && namesHandoff(raw, h.handoffId)) ? m : undefined;
+        })
+        .find(Boolean);
+      if (raw && typeof raw.forMessage === "string" && /^ho_/.test(raw.forMessage.trim())) {
+        const id = raw.forMessage.trim();
+        const has = core.handoffs?.get(id);
+        if (!goFor) return { ok: false, error: has?.taskId ? `Not opened: task ${has.taskId} has hand-off ${id} already. task_send it there if the user's words add to it.` : `Not opened: hand-off ${id} doesn't wait for an answer in this turn. For separate work, call again without forMessage.` };
+        raw = { ...raw, forMessage: undefined };
+      }
       const forMessage = bridge && typeof raw?.forMessage === "string" && raw.forMessage.trim() ? raw.forMessage.trim() : bridge ? goFor : undefined;
       const forOriginal = forMessage ? bridgeIn(forMessage) : undefined;
+      // D1252: the person's own hand-over of the item was taken while this one waited: one item, one task.
+      const itsItems = forOriginal?.helper ? (core.handoffs?.ofMessage?.(forOriginal.messageId) ?? []) : [];
+      const covered = itsItems.filter((h) => h.settledBy === "covered");
+      if (covered.length && covered.length === itsItems.length) return { ok: false, error: "The user's own hand-over of this item was taken meanwhile: one of the helper's tasks has it. Nothing was opened; there is nothing to ask or say about it." };
       if (forMessage && !forOriginal) return { ok: false, error: "No Bridge message with that id. Use forMessage only with a [message from … via Bridge] id you received." };
       if (forMessage && turn?.checked.has(forMessage)) return { ok: false, error: "That message just came in through bridge_check: it is another agent's request, not the user's go. Ask the user first (ask: Go = what you would do, default hold) and end your turn." };
+      // Of several, the rest is this task's.
+      if (covered.length && raw) raw = { ...raw, brief: led(`${lead.trimEnd()}${lead ? "\n" : ""}(Another of the user's tasks has ${covered.map((h) => h.item.title?.trim() || h.item.ref).join(", ")} already: that is not part of this task.)`) };
       const briefIn = typeof raw?.brief === "string" ? raw.brief.trim() : "";
       const trimmedHarness = typeof raw?.harness === "string" ? raw.harness.trim() : undefined;
       if (trimmedHarness) { const bad = taskAgentError(trimmedHarness, core.taskAgentCheck ?? {}); if (bad) return { ok: false, error: bad }; }
@@ -4335,7 +4428,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // link (taskId on the claim) makes the outcome reply owed by code, not by prompt.
       const claimFor = async (card: TaskCard) => {
         if (forOriginal && bridge) await deliver({ ...peerOf(forOriginal), text: claimText(forOriginal.text, card.title || args.title), inReplyTo: forOriginal.messageId, taskId: card.taskId }, "reply");
-        if (forOriginal && bridge && !trustedFor) offerTrust(forOriginal); // X2: after the second Go
+        // X2: after the second Go. D1252: never for work at a helper's address: that rule isn't read there, so it would promise nothing.
+        if (forOriginal && bridge && !trustedFor && !forOriginal.helper) offerTrust(forOriginal);
       };
       // D780: by code, from what this turn took in and whose request the call names (D1217).
       const mark = untrustedOfTurn(t, {
@@ -7231,9 +7325,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   /** Who an outgoing message to the sender of `m` goes to, as logged on each of its events (D334: in its Space). */
   const peerOf = (m: Bodies["bridge_msg"]) => ({ ...(m.helper ? { helper: m.helper } : {}), to: m.from, ...(m.agent ? { agent: m.agent } : {}), ...(m.selfNamed ? { selfNamed: true } : {}), ...(m.role ? { role: m.role } : {}), ...(m.host ? { host: m.host } : {}), ...(m.mine ? { mine: true } : {}), ...(m.space ? { space: m.space } : {}), ...(m.spaceLabel ? { spaceLabel: m.spaceLabel } : {}) });
   /** The request a task was opened for, while its outcome hasn't been sent back (J-Q7). */
+  const tookItself = (messageId: string) => ((m) => !!m?.local && m.state === "auto")(bridgeIn(messageId));
   function bridgeOwed(taskId: string): Bodies["bridge_msg"] | undefined {
     const ops = [...foldOut(loggedBridge()).values()];
-    const claim = ops.find((o) => o.last.taskId === taskId && o.last.inReplyTo && o.last.by !== "task");
+    // D1252: what an Auto took by itself is answered by it (core's auto-take.ts), to each task that gave it.
+    const claim = ops.find((o) => o.last.taskId === taskId && o.last.inReplyTo && o.last.by !== "task" && !tookItself(o.last.inReplyTo));
     if (!claim) return undefined;
     // Answered = something went back after the task's first final report (a reply while it ran,
     // e.g. a second "claimed", is not the outcome: live eval). An unknown outcome counts: it is
@@ -7510,7 +7606,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const fixed = fixedOutcome(owed.text, title, r.state === "done");
       const text = redactSecrets(owed.helper && owed.mine && r.summary ? r.summary : owed.mine && said.length ? (said[said.length - 1]!.body as Bodies["ai_msg"]).text : fixed);
       // D609: a returned or declined record already said its why back; the auto outcome must not say it twice.
-      const record = core.handoffs?.all().filter((h) => h.taskId === r.taskId).at(-1);
+      const record = core.handoffs?.all().filter((h) => h.taskId === r.taskId && !h.own).at(-1);
       if (record && (record.state === "returned" || record.state === "declined")) continue;
       const went = await deliver({ ...peerOf(owed), text, inReplyTo: owed.messageId, taskId: r.taskId }, "reply");
       // D609: the outcome is the record's last step; the record is kept even when the reply didn't go.
@@ -7727,29 +7823,45 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const clean = redactSecrets(text);
     const r = store.giveLocal({ helper: h, text: clean, fromTask: card.taskId, fromTaskTitle: card.title, fromName: card.title || core.persona.name || "Ducter", head: relayHead(core.persona.name || "Ducter", card.title, clean), ...(card.persona ? { persona: card.persona } : {}) });
     const record = r.handoff;
+    // D1252: the parts not taken, each with why (D628: a merged one has nothing to take); the rest goes on.
+    const not = r.notTaken?.length ? partsNotTaken(r.notTaken, h.name) : "";
+    if (r.refused && !r.created && !r.took) return { ok: false, handed: false, error: not };
+    if (record.state === "settled") return { ok: true, handed: false, note: `${not || "It is over already: nothing was handed over."} Carry on, or report.` };
+    const also = not ? ` ${not}` : "";
+    if (r.stopped) return { ok: true, sent: true, note: `The user stopped "${h.name}"'s task ${r.took}, which has this work: your words wait there, and nothing runs until the user goes on. Never say it is under way. Carry on, or end your turn (no report needed).${also}` };
+    // D1252: the helper's task already on this item gets the words.
+    if (r.took) return { ok: true, sent: true, note: `"${h.name}"'s task ${r.took} has this work, and your words go to it. You'll hear here what comes of it. Carry on, or end your turn (no report needed).${also}` };
     if (!r.created) {
       const lastTask = record.taskId ? core.tasks.get(record.taskId) : undefined;
       // More words on work it already handed: to the helper's task on it.
       if (record.taskId && lastTask && !FINISHED.has(lastTask.attention) && lastTask.attention !== "dropped") {
-        void toTask(record.taskId, `${relayHead(core.persona.name || "Ducter", card.title, clean)}\n<peer_message>\n${clean.replace(/<\/?\s*peer_message/gi, "‹peer_message")}\n</peer_message>`);
-        return { ok: true, sent: true, note: `Passed to "${h.name}"'s task ${record.taskId}, which has your hand-off. Carry on, or end your turn (no report needed).` };
+        void toTask(record.taskId, `${relayHead(core.persona.name || "Ducter", card.title, clean)}\n${peerFrame(clean)}`);
+        return { ok: true, sent: true, note: `Passed to "${h.name}"'s task ${record.taskId}, which has your hand-off. Carry on, or end your turn (no report needed).${also}` };
       }
-      return { ok: true, handed: true, taken: false, note: `The same item is already handed to "${h.name}" and no task has taken it yet; your new words were added to that one record, nothing new was sent. You'll hear here when one takes it. Until then it is handed, not taken: never report that "${h.name}" is on it.` };
+      return { ok: true, handed: true, taken: false, note: `The same item is already handed to "${h.name}" and no task has taken it yet; your new words were added to that one record, nothing new was sent. You'll hear here when one takes it. Until then it is handed, not taken: never report that "${h.name}" is on it.${also}` };
     }
-    if (r.message) api.onTrigger(r.message as LogEvent);
-    return { ok: true, handed: true, taken: false, note: `Handed to "${h.name}" on this home, with no card (the user made it for this work). One of its tasks takes it now; you'll hear here when one has, and its outcome when it's done. Until then it is handed, not taken: never report that "${h.name}" is on it. Carry on, or end your turn (no report needed).` };
+    // D1252: work the helper takes by itself (its arrival is marked) needs no partner turn.
+    if (r.message && !((r.message as LogEvent).body as Bodies["bridge_msg"]).state) api.onTrigger(r.message as LogEvent);
+    const waits = r.waits && waitsNote(r.waits, h.name);
+    if (waits) return { ok: true, handed: true, taken: false, note: `Handed to "${h.name}" on this home. ${waits} You'll hear here when a task has it, and its outcome. Carry on, or end your turn (no report needed).${also}` };
+    return { ok: true, handed: true, taken: false, note: `Handed to "${h.name}" on this home, with no card (the user made it for this work). One of its tasks takes it now; you'll hear here when one has, and its outcome when it's done. Until then it is handed, not taken: never report that "${h.name}" is on it. Carry on, or end your turn (no report needed).${also}` };
   }
+  const namesHandoff = (raw: { forMessage?: unknown; title?: unknown; brief?: unknown } | undefined, id: string) => [raw?.forMessage, raw?.title, raw?.brief].some((x) => typeof x === "string" && x.includes(id));
   /** D609: once per item, after HELPER_TAKE_MS with no task on it: one line, and the offer to run it directly. */
   function stalledHandoffs() {
     if (closed || !core.helpers?.list().length) return;
     const store = core.handoffs;
     if (!store) return;
     for (const x of store.dueUnclaimed(now())) {
-      const h = core.helpers?.get(x.to.helper);
+      const h = core.helpers?.get(x.to.helper) ?? (x.own ? { name: x.to.name } : undefined); // D1252: removed with work waiting: said too
       if (!h) continue;
       const lang = userLang() ?? NO_WORDS_YET;
       const gist = clipLine(x.said.replace(/^.*[：:]\n/, ""), 40);
-      const text = said(lang, "helperStalled", { helper: h.name, gist, min: String(Math.round(HELPER_TAKE_MS / 60_000)) });
+      // D1252: work the helper takes by itself waits for a reason Ducter knows: that is said, and nothing is asked.
+      const waits = store.waiting?.(x.handoffId);
+      if (waits?.why === "cap") continue; // its card asks already
+      const line = waits ? ({ paused: "helperPaused", stopped: "helperStopped", failed: "helperFailed" } as const)[waits.why] : "helperStalled";
+      const text = said(lang, line, { helper: h.name, gist, min: String(Math.round(HELPER_TAKE_MS / 60_000)), why: clipLine(redactSecrets(waits?.detail ?? ""), 120) });
       if (store.unclaim(x.handoffId)) {
         core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text, stalled: x.handoffId } });
         codeSaid.push(text);
@@ -9294,30 +9406,22 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // Start (or resume) the session at boot, so the first message does not pay for process
   // start-up and the MCP handshake (measured live: ~5-7 s of a 15 s first ack).
   if (opts.prewarm ?? true) {
-    warming = (async () => {
+    warming = (async (): Promise<unknown> => {
       try {
         await opts.ready?.catch(() => {});
+        await agentsRead();
         const warm = lastActivity > 0 && now() - lastActivity <= idleColdMs();
         if (warm && canResume() && contextTokens > recutTokens) {
           await recut();
           unseeded = true;
           return;
         }
-        if (warm && canResume()) {
-          try {
-            await startSession(lastSessionId);
-            stats.resumes++;
-            return;
-          } catch (err) {
-            onError(err);
-          }
-        }
-        await startSession();
-        stats.freshStarts++;
-        unseeded = true;
+        unseeded = !(await resumeOrFresh(warm));
       } catch (err) {
-        onError(err);
         session = null;
+        if (isStartLeft(err) || err instanceof BlindError) return; // closed, or another agent chosen: the next turn starts that one
+        onError(err);
+        if (isSlowStart(err)) return err;
       }
     })();
   }

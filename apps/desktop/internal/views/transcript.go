@@ -421,6 +421,9 @@ func noteOf(text string, raw json.RawMessage) (Block, bool) {
 	// D473: Ducter's own repair, one quiet line (never an error).
 	case obj("mend") != nil && mendHows[str(obj("mend")["how"])]:
 		return Block{Say: "mend_" + str(obj("mend")["how"]), Name: str(obj("mend")["name"])}, true
+	// D1247: slow to start, and started again at once.
+	case truthy(r["startAgain"]):
+		return Block{Say: "mend_reopen"}, true
 	case truthy(r["stall"]):
 		return Block{Say: "stalled"}, true
 	// D908: more words after the work was merged: from the

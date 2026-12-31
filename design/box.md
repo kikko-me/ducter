@@ -263,7 +263,7 @@ night on several computers restarts each. What can stand for days without being 
 | A call | no while it rings or talks |
 | An update, an install, a sign-in, a merge | no |
 | A move | no while something is on its way, or for 10 minutes from asking for a code; what rests on disk stands the same after |
-| A backup, a Try again, a look at a new place, a backup coming back (D-PENDING) | no while it is written, by Ducter or a terminal; none begins after a yes. It would only begin again, but a first one can have hours behind it |
+| A backup, a Try again, a look at a new place, a backup coming back (D1256) | no while it is written, by Ducter or a terminal; none begins after a yes. It would only begin again, but a first one can have hours behind it |
 
 Whatever can't be found out is a no.
 

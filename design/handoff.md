@@ -81,11 +81,49 @@ handoff  { id, from: {task | agent+Space}, to: helper, item: {kind: pr|issue|tas
   question *that helper* asked. That's a fact about our own outbox, not about the thread.
 - **The receiver wakes at once.** The hand-off is the first thing in the round's message, as
   D593's wake format does.
+- **The person's own work is taken by the Auto itself (D1252).** What the person hands over through the
+  partner, or one of their own tasks does, opens the Auto's task by code (`core/src/auto-take.ts`): its
+  words, computer and agent, the words handed over, who gave them and the way back. No partner turn and
+  no card; making the Auto was the go. The task judges, and hands back what isn't its work.
+  - *Whose:* no words from outside on it, and the giving task carries no mark. Anything else (a chat,
+    another agent, a page, a marked task, a partner someone else talks to) keeps its turn and its card, and
+    stands in a record of its own even while the Auto's task has the item. The partner's hand door reads the
+    turn's marks as `task_open` does (`setTurnHands`); the opener refuses any marked record, a second lock.
+  - *One taker:* a second hand-over of an item, by whichever of the person's tasks, joins the record;
+    its words go to the task that has it, and every giver hears who took it. Words are delivered once: each
+    batch carries the record and its count, looked for on the task's own Log after a restart. The outcome is
+    told to every giver, once, when the task has reported after it had all the words. An older record of the
+    item nobody took closes as `covered`, its question with it, its words unread by the task. An item
+    handed again within three days of being done goes on in the task that did it.
+  - *Without a report:* a task that stops with nothing said is told of as one that couldn't finish, a minute on
+    (another agent may be taking it up). Until then nobody who gave it is lost: handed again, the same record waits
+    for a new task with all its words and givers; when another task takes the failed one's place (`replaces`), the
+    record goes to that one, which hears the words. How much of the words a task was given is read from its own Log
+    (`ho_…/N` in its brief, `ho_…/N-M` in words sent since, less what was let go of unheard), never assumed.
+  - *In part:* each part not taken is named with its reason (`partsNotTaken`); the rest goes on.
+  - *A question about several* closes once each is settled. One covered since leaves it open for the others;
+    Go takes those, and the task is told which one isn't its.
+  - *How many:* past the cap the person set, the record stays the Auto's own and waits (`cap`), and one card by
+    code asks for it (`keep.ask: "cap"`, a hand-over's items on one card). Go, 让它现在接 / Take it now on the
+    page, and the person's own words again take it past the cap; no or silence leaves it for when there is room,
+    and the card closes by itself then. Words typed on the card go to the partner with the hand-offs' ids. Handed back, the ids alone are the yes, and
+    what the person typed goes onto the record by code; an id among other words is just part of that work, never a
+    yes. The record remembers its card and the Go is read from the Log, so a restart asks nothing twice and loses
+    no Go. With none set there is none for their
+    own work, only a guard against a loop (`HELPER_OWN_DAILY`, 60); work from elsewhere keeps its 10.
+  - *Held:* a paused Auto takes it when it goes on. One that didn't open is tried again, never twice at once,
+    and finds the task an opening cut half way had already made. A cap set while work waits holds for it.
+  - *Ended or stopped:* what the person ended stays so; a task's mention opens nothing and is told so. Words
+    for a task they stopped wait at its door (D1229). Only the person's own words go on with either.
+  - *Round and round:* the Auto's own task handing it its own item, and an item coming back to an Auto it
+    came through, are refused and told why. Words other
+    tasks add have a guard of 60 a day too: past it they are refused and their giver told; the person's own never.
 - **Answers go back where they came from.** Taken, done and returned are each said to the
   sender: to the task by `task_send`, to a teammate's agent in the same Space with Bridge's
   `reply_args_prefix`.
 - **Unclaimed is said once, after 10 minutes,** to the person. It comes with the choice to run
-  the work directly. A hand-off is never left silent.
+  the work directly. A hand-off is never left silent. The person's own work waits for a reason Ducter
+  knows (the Auto is paused, its task didn't open; over the cap, its card says it already): that is what is said, with nothing asked (D1252).
 - **One truth for a PR (D628).** A hand-off whose subject is a PR settles by itself when that
   PR merges or closes: `settled`, why `merged` or `closed`, never a reminder to anyone. The fact is
   Ducter's own owned look (`owned_news`), not a phrase in anyone's words. A task whose work was that
@@ -177,6 +215,7 @@ left alone.
 | **One key per item, merging duplicates** | built (D614): a `handoff` record in the Log, `core/src/handoffs.ts`; the four doors all call it, and a resend adds to the open record, never a second one |
 | **Declined and returned as states, said back to the sender in its Space** | built (D614): `report_to_main` `handoff` from a helper's task; a task is told by `task_send`, an agent answered in the Space its message came from (D595's route); done is the record's last step |
 | **The sending task's one line, and 手上的事 grouped by state** | built (D616): the task's one line under its last report follows the record; the helper's page draws one card grouped by state on the web and the Mac, with 让它现在接 / 不用跟了 on a waiting row and the withdrawn state said back |
+| **The person's own work taken by the Auto itself, one taker for an item, a wait said with its reason** | built (D1252), not tried live: `core/src/auto-take.ts`; `core/test/auto-takes-d1252.test.ts` (two days of hand-overs by shape), `partner/test/auto-takes-d1252.test.ts`, `runner/test/auto-takes-d1252.test.ts` (the real door: stopped, and a computer away) |
 | **Bridge mail classified by our outbox (did this helper ask?), never by `inReplyTo`** | built (D614), replacing D598's "a reply under the helper's own old message counts as new": `helperQuestions` reads the messages one of the helper's tasks sent |
 | A replay test over hel's real 11-24→26 sequence: every row of §1 ends taken or said | built (D614): `packages/partner/test/handoff-d609-replay.test.ts` (the muted dev-team hand-off, the two 3× resends, the 11-25 one, and the 10-minute line) |
 | **A PR's hand-off settles when the PR merges or closes; the task that gave it is done, its timers cancelled** | built (D628, now the one path in D633's `core/src/holdings.ts`): `core/test/waits-truth.test.ts`, the `settled` state and words on both clients |

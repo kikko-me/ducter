@@ -10,7 +10,8 @@ import type { UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
 import type { Bodies, Helper, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
-import { helperQuestions, handoffItem, handoffItems, handoffKey, handoffStateWord, HANDOFF_TERMINAL, HANDOFF_WORDS, type HandoffBody, type HandoffFrom, type HandoffItem, type HandoffSettle, type HandoffTo } from "@ducter/protocol/src/handoff.ts";
+import { helperQuestions, handoffIds, handoffItem, handoffItems, handoffKey, handoffStateWord, HANDOFF_TERMINAL, HANDOFF_WORDS, type HandoffBody, type HandoffFrom, type HandoffItem, type HandoffSettle, type HandoffTo, type HandoffWaits, type HandPart, type HandRefused } from "@ducter/protocol/src/handoff.ts";
+import type { AutoTake } from "./auto-take.ts";
 import { HELPER_TAKE_MS, isHelperWork, localHandoff, LOCAL_MSG } from "@ducter/protocol/src/helpers.ts";
 
 export interface Handoffs {
@@ -22,7 +23,21 @@ export interface Handoffs {
   ofTask(taskId: string): HandoffBody | undefined;
   ofHelper(helperId: string): HandoffBody[];
   /** A local door handed work to a helper: writes the record and (when it is new) the arrival that wakes it. */
-  giveLocal(a: { helper: Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread. */ fromChat?: import("@ducter/protocol").HandoffFromChat; /** D1217 */ outside?: readonly UntrustedFrom[] }): { handoff: HandoffBody; created: boolean; message?: LogEvent<"bridge_msg"> };
+  giveLocal(a: { helper: Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread. */ fromChat?: import("@ducter/protocol").HandoffFromChat; /** D1217 */ outside?: readonly UntrustedFrom[]; /** D1252: the person's own words this turn ask for it. */ asked?: boolean }): { handoff: HandoffBody; created: boolean; message?: LogEvent<"bridge_msg">; /** D1252: the Auto's task that has it already, told these words. */ took?: string; /** D1252: the person stopped that task: the words wait there. */ stopped?: true; /** D1252: nothing was opened or passed on. */ refused?: HandRefused; /** The parts that weren't, each with why. */ notTaken?: HandPart[]; /** Handed, and waiting for this. */ waits?: HandoffWaits };
+  /** D1252: why the person's own work has not been taken yet, when Ducter knows. */
+  waiting(handoffId: string): HandoffWaits | undefined;
+  /** D1252: the Auto's task that did this item before and can go on with it. */
+  before(helperId: string, item: HandoffItem): string | undefined;
+  /** D1252: the record that says the person ended this one's item at the Auto. */
+  endedByThem(h: HandoffBody): HandoffBody | undefined;
+  /** D1252: its task has the first `n` of its words; `after`: where the Log was as they went. */
+  reached(handoffId: string, n: number, after: number): void;
+  /** D1252: over the Auto's cap: which card asks about them. */
+  capAsked(ids: readonly string[], decisionId: string): void;
+  /** D1252: another task carries on for the one that had it; `all`: it is finished already, so nothing is said to it. */
+  moved(handoffId: string, taskId: string, all: boolean): void;
+  /** D924: every record one message is the arrival of. */
+  ofMessage(messageId: string): HandoffBody[];
   /** Bridge mail to a helper, already logged as bridge_msg: records it as work or merges it. */
   givenAgent(a: { body: Bodies["bridge_msg"]; at: string; persona?: string; /** D856: the item's title when the words aren't it. */ title?: string }): HandoffBody | undefined;
   /** A helper's task took the record one of its messages is the arrival of. */
@@ -48,6 +63,8 @@ const newId = () => `ho_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 const boundItem = (b: Bodies["bridge_msg"], title?: string): HandoffItem => ({ kind: "text", ref: `bound:${b.binding!.conversation}`, title: title ?? handoffItem({ text: b.text }).title ?? b.binding!.via.channel });
 const iso = (ms: number) => new Date(ms).toISOString();
 const DAY = 86_400_000;
+/** D1252: the person's own words and anybody else's on one item are two records, even from one sender. */
+const keyOf = (h: Pick<HandoffBody, "from" | "to" | "item" | "own">) => `${h.own ? "own|" : ""}${handoffKey(h.from, h.to, h.item)}`;
 
 export function createHandoffs(o: {
   log: LogStore;
@@ -64,11 +81,15 @@ export function createHandoffs(o: {
   lang?: () => string;
   /** A task's title, for the sender a view shows. */
   taskTitle?: (taskId: string) => string | undefined;
+  /** D1252: the person's own hand-over covers this one: what was asked about it is no longer asked. */
+  onCovered?: (h: HandoffBody) => void;
   onChange?: () => void;
   /** Read the bridge_msg events already in the Log into records (D609's migration). Default true. */
   backfill?: boolean;
   /** D1135: the person's goal a new hand-off carries: the giving task's, or a goal the door already read. */
   goalOf?: (a: { from: HandoffFrom; messageId?: string; item: HandoffItem; goal?: string }) => string | undefined;
+  /** D1252: how the person's own work is taken by the Auto itself (auto-take.ts); absent: every arrival wakes the partner. */
+  take?: () => AutoTake | undefined;
   /** D628: an issue's true state, read from GitHub once a PR in its repository merged. */
   issueState?: (ref: string) => Promise<HandoffSettle | undefined>;
 }): Handoffs {
@@ -119,19 +140,21 @@ export function createHandoffs(o: {
     };
   };
   {
-    const byNorm = new Map<string, HandoffBody[]>();
+    const byNorm = new Map<string, { h: HandoffBody; n: number }[]>();
+    let n = 0;
     for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["handoff"] })) {
       const h = e.body as HandoffBody;
-      const key = handoffKey(h.from, h.to, h.item);
+      const key = keyOf(h);
       const list = byNorm.get(key) ?? [];
       // Only the old issue:/pr: pair for one GitHub number is one item; a later re-give of the same
       // kind is a new ask and keeps its own record.
-      const i = list.findIndex((x) => x.item.kind !== h.item.kind);
-      if (i >= 0) list[i] = mergeOld(list[i]!, { ...h, key });
-      else list.push({ ...h, key });
+      const i = h.own ? -1 : list.findIndex((x) => x.h.item.kind !== h.item.kind);
+      if (i >= 0) list[i] = { h: mergeOld(list[i]!.h, { ...h, key }), n: n++ };
+      else list.push({ h: { ...h, key }, n: n++ });
       byNorm.set(key, list);
     }
-    for (const list of byNorm.values()) for (const h of list) remember(h);
+    // As they were written: the newest word on a record is the one that holds, whatever key it stood under.
+    for (const { h } of [...byNorm.values()].flat().sort((a, b) => a.n - b.n)) remember(h);
   }
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["owned_news"] })) {
     const b = e.body as Bodies["owned_news"];
@@ -151,6 +174,8 @@ export function createHandoffs(o: {
   const settle = (h: HandoffBody, by: HandoffSettle): HandoffBody =>
     HANDOFF_TERMINAL.has(h.state) ? h : put({ ...h, state: "settled", at: iso(o.now()), settledBy: by });
 
+  const giversOf = (h: HandoffBody): string[] => [...new Set([h.from.task, ...(h.adds ?? []).map((x) => x.task)].filter((x): x is string => !!x))];
+  const prOver = (item: HandoffItem) => GITHUB_REF.test(item.ref) && ["merged", "closed"].includes(byPr(item.ref)?.state ?? "");
   const GITHUB_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+$/;
   const settleIfOver = (h: HandoffBody): HandoffBody => {
     // D645 (private research, 2026-11-27 §3.7, B7): repo#n is one item, so either the PR's merge/close or the
@@ -190,16 +215,16 @@ export function createHandoffs(o: {
   /** D1217: asking for it now never makes someone else's words the person's. A record from before it was kept, by who gave it. */
   const outsideOf = (h: HandoffBody): readonly UntrustedFrom[] => h.outside ?? (h.from.chat ? ["chat"] : h.from.agent ? ["agent"] : []);
 
-  const join = (a: { from: HandoffFrom; to: HandoffTo; item: HandoffItem; said: string; ask?: string; messageId?: string; at: string; persona?: string; backfilled?: true; goal?: string; outside?: readonly UntrustedFrom[] }): { handoff: HandoffBody; created: boolean } => {
+  const join = (a: { from: HandoffFrom; to: HandoffTo; item: HandoffItem; said: string; ask?: string; messageId?: string; at: string; persona?: string; backfilled?: true; goal?: string; outside?: readonly UntrustedFrom[]; own?: true; asked?: true }): { handoff: HandoffBody; created: boolean } => {
     // Words with no reference (a follow-up on the work: "只差 /lgtm 了") are the same item as the one
     // open record from this sender to this helper; only a reference makes a second item.
     let item = a.item;
-    if (item.kind === "text") {
-      const prior = [...byId.values()].find((h) => h.to.helper === a.to.helper && !HANDOFF_TERMINAL.has(h.state) && sameFrom(h.from, a.from));
+    if (item.kind === "text" && !a.own) {
+      const prior = [...byId.values()].find((h) => h.to.helper === a.to.helper && !HANDOFF_TERMINAL.has(h.state) && !h.own && sameFrom(h.from, a.from));
       if (prior) item = prior.item;
     }
-    const key = handoffKey(a.from, a.to, item);
-    const prev = byKey(key);
+    const key = keyOf({ from: a.from, to: a.to, item, ...(a.own ? { own: true } : {}) });
+    const prev = a.own ? undefined : byKey(key); // the person's own joins its record in giveOwn
     if (openOf(prev)) {
       const at = a.at;
       const next: HandoffBody = {
@@ -232,10 +257,168 @@ export function createHandoffs(o: {
       ...(a.backfilled ? { backfilled: true as const } : {}),
       ...(goal ? { goal } : {}),
       ...(a.outside ? { outside: [...a.outside] } : {}),
+      ...(a.own ? { own: true as const } : {}),
+      ...(a.asked ? { asked: true as const } : {}),
     };
     const made = put(body);
     if (made.item.kind === "issue") void settleIssues(made.item.ref.split("#")[0]);
-    return { handoff: settleIfOver(made), created: true };
+    // D1252: what the person themself hands over about a pull request already merged is work on what came after: taken all the same.
+    return { handoff: a.own && !a.from.task ? made : settleIfOver(made), created: true };
+  };
+
+  // ---------- D1252: the person's own work, taken by the Auto itself ----------
+  // An own record holds only the person's words and their own unmarked tasks'. Anybody else's on the same item
+  // stand in a record of their own, with the question they always had.
+  const sameRef = (a: HandoffItem, b: HandoffItem) => a.kind !== "text" && b.kind !== "text" && a.ref.toLowerCase() === b.ref.toLowerCase();
+  const sameItem = (h: HandoffBody, helperId: string, item: HandoffItem) => h.to.helper === helperId && sameRef(h.item, item);
+  const oldest = (hs: HandoffBody[]) => hs.sort((a, b) => a.at.localeCompare(b.at));
+  /** The Auto's task that has this item, or did it before, and can go on with it: the newest one, never a marked one. */
+  const before = (helperId: string, item: HandoffItem) =>
+    oldest([...byId.values()].filter((h) => h.taskId && sameItem(h, helperId, item) && !outsideOf(h).length && o.take?.()?.goesOn(h.taskId, "again"))).at(-1)?.taskId;
+  /** Handed through this home by the person or a task, not mailed in or asked in a chat. */
+  const local = (h: HandoffBody) => !h.from.agent && !h.from.chat && !h.from.binding;
+  /** The person ended this item at the Auto (its task, or the hand-over of it): the record that says so. A task's mention of it starts nothing. */
+  const endedByThem = (helperId: string, item: HandoffItem, from: HandoffFrom, except?: string): HandoffBody | undefined => {
+    const last = oldest([...byId.values()].filter((h) => h.handoffId !== except && local(h) && (h.taskId || h.state === "withdrawn" || (h.own && openOf(h))) && (sameItem(h, helperId, item) || (item.kind === "text" && h.to.helper === helperId && h.item.ref === item.ref && sameFrom(h.from, from))))).at(-1);
+    return last && (last.state === "withdrawn" || (last.taskId && o.take?.()?.over(last.taskId) === "ended")) ? last : undefined;
+  };
+  /** The Autos an item came through on its way to this task: it doesn't go round them again. */
+  const cameThrough = (taskId: string, item: HandoffItem): Set<string> => {
+    const seen = new Set<string>();
+    const autos = new Set<string>();
+    for (const next = [taskId]; next.length; ) {
+      const id = next.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const h of byId.values()) {
+        if (h.taskId !== id || !(item.kind === "text" || h.item.kind === "text" || sameRef(h.item, item))) continue;
+        autos.add(h.to.helper);
+        next.push(...giversOf(h));
+      }
+    }
+    return autos;
+  };
+  /** Older words on the item nobody has taken (past the cap, somebody else's, from an older version): the own record covers them. Its task never reads them. */
+  const cover = (own: HandoffBody) => {
+    for (const h of [...byId.values()]) {
+      if (h.own || !local(h) || (h.state !== "given" && h.state !== "unclaimed")) continue;
+      if (!(sameItem(h, own.to.helper, own.item) || (own.item.kind === "text" && h.to.helper === own.to.helper && h.item.ref === own.item.ref && sameFrom(h.from, own.from)))) continue;
+      const next = put({ ...h, state: "settled", settledBy: "covered", at: own.at });
+      o.onCovered?.(next);
+      if (h.from.task && h.from.task !== own.from.task) void o.tellTask?.(h.from.task, HANDOFF_WORDS.en.taskCovered.replaceAll("{helper}", h.to.name).replaceAll("{item}", h.item.title?.trim() || h.item.ref)).catch(() => false);
+    }
+  };
+  /** Its task ended before this was done, and it is handed again: it waits for a new one, with everyone who gave it and all they said. */
+  const waitingAgain = ({ taskId: _t, reached: _r, after: _a, unclaimedAt: _u, ...h }: HandoffBody, at: string): HandoffBody => ({ ...h, state: "given", at, givenAt: at });
+  /**
+   * Hand-offs named by their ids alone: the person's yes to one that waits over the cap. What they typed on its
+   * card goes along, in their own words, so a "yes, but …" never depends on the partner passing the rest on.
+   */
+  const byIds = (take: AutoTake, ids: string[], a: { helper: Helper; from: HandoffFrom; at: string; asked: boolean }): ReturnType<Handoffs["giveLocal"]> => {
+    const recs = ids.map((id) => byId.get(id));
+    const live = recs.filter((h): h is HandoffBody => !!h?.own && h.to.helper === a.helper.id && openOf(h));
+    const notTaken = ids.filter((id) => !live.some((h) => h.handoffId === id)).map((item): HandPart => ({ item, why: "gone" }));
+    const parts = notTaken.length ? { notTaken } : {};
+    if (!live.length) return { handoff: { handoffId: ids[0]!, key: "", from: a.from, to: { helper: a.helper.id, name: a.helper.name }, item: { kind: "text", ref: ids[0]! }, said: "", state: "settled", at: a.at, givenAt: a.at }, created: false, refused: "gone", ...parts };
+    let created = false;
+    for (const h of a.asked ? live : []) {
+      const lost = h.state === "taken" && !take.goesOn(h.taskId!, "now");
+      const typed = h.capAsked ? (log.read({ stream: "channel", kinds: ["decision_resolved"], text: h.capAsked, limit: 5 }).map((e) => e.body as Bodies["decision_resolved"]).find((b) => b.decisionId === h.capAsked && b.option === "reply" && b.by === "user")?.text ?? "").trim() : "";
+      const fresh = !!typed && !(h.adds ?? []).some((x) => x.text === typed);
+      if (h.taskId && !lost && !fresh) continue;
+      const next = put({ ...(lost ? waitingAgain(h, a.at) : h), ...(fresh ? { adds: [...(h.adds ?? []), { at: a.at, text: typed, asked: true as const }] } : {}), ...(h.taskId && !lost ? {} : { asked: true as const, overCap: true as const }) });
+      if (next.taskId) take.joined(next);
+      else created = true;
+    }
+    if (created) take.look();
+    const now = live.map((h) => byId.get(h.handoffId)!);
+    const handoff = now.find((h) => !h.taskId) ?? now[0]!;
+    const waits = handoff.taskId ? undefined : take.waiting(handoff.handoffId);
+    return { handoff, created, ...parts, ...(waits ? { waits } : {}), ...(!created && handoff.taskId ? { took: handoff.taskId, ...(take.over(handoff.taskId) === "stopped" ? { stopped: true as const } : {}) } : {}) };
+  };
+  /**
+   * One item, one taker: whoever of the person's own hands it, it joins the own record of the item, and its
+   * words go to the task that has it. A new one waits for the Auto to open it, past its cap for the person's
+   * yes or for room. It never becomes anybody else's record. `asked`: the person's own words this very turn,
+   * which alone open again what they ended or stopped.
+   */
+  const giveOwn = (take: AutoTake, a: { helper: Helper; from: HandoffFrom; items: HandoffItem[]; text: string; head?: string; ask?: string; goal?: string; persona?: string; fromName: string; at: string; asked?: boolean }) => {
+    const to = { helper: a.helper.id, name: a.helper.name };
+    const arrive = (id: string) =>
+      log.append({
+        stream: "channel",
+        origin: "peer",
+        kind: "bridge_msg",
+        // "auto": taken by the Auto's own task, so it wakes no partner turn (D883's word for a channel's item).
+        body: { ...localHandoff({ id: id.slice(LOCAL_MSG.length), helper: a.helper.id, text: a.text, from: a.fromName, ...(a.from.task ? { fromTask: a.from.task } : {}), ...(a.head ? { head: a.head } : {}) }), state: "auto" },
+        ...(a.persona ? { persona: a.persona } : {}),
+      } as never) as LogEvent<"bridge_msg">;
+    const make = (item: HandoffItem, messageId?: string) => {
+      const h = join({ from: a.from, to, item, said: a.text, ...(a.ask ? { ask: a.ask } : {}), ...(messageId ? { messageId } : {}), at: a.at, ...(a.persona ? { persona: a.persona } : {}), ...(a.goal ? { goal: a.goal } : {}), own: true, ...(a.asked ? { asked: true as const } : {}) }).handoff;
+      if (openOf(h)) cover(h);
+      return h;
+    };
+    const all: HandoffBody[] = [];
+    const fresh: HandoffItem[] = [];
+    const notTaken: HandPart[] = [];
+    const part = (item: HandoffItem, why: HandPart["why"]) => void notTaken.push({ item: item.title?.trim() || item.ref, why });
+    let refused: { why: HandRefused; handoff: HandoffBody } | undefined;
+    let allowed = false;
+    let message: LogEvent<"bridge_msg"> | undefined;
+    let took: string | undefined;
+    let created = false;
+    for (const item of a.items) {
+      const ended = a.asked ? undefined : endedByThem(to.helper, item, a.from);
+      const back = a.from.task && cameThrough(a.from.task, item).has(to.helper);
+      if (ended || back) {
+        const why: HandRefused = ended ? "ended" : [...byId.values()].some((h) => h.taskId === a.from.task && h.to.helper === to.helper) ? "self" : "round";
+        part(item, why);
+        refused ??= { why, handoff: ended ?? [...byId.values()].reverse().find((h) => h.to.helper === to.helper && h.taskId && (sameRef(h.item, item) || item.kind === "text"))! };
+        continue;
+      }
+      const open = [...byId.values()].find((h) => h.own && openOf(h) && (sameItem(h, to.helper, item) || (item.kind === "text" && h.to.helper === to.helper && sameFrom(h.from, a.from))));
+      const lost = open?.state === "taken" && !take.goesOn(open.taskId!, "now");
+      if (!open) {
+        // D628: a task's hand-over of a pull request that is over is over with it.
+        if (a.from.task && prOver(item)) all.push(make(item)), part(item, byPr(item.ref)?.state === "merged" ? "merged" : "closed");
+        else fresh.push(item);
+        continue;
+      }
+      // Two tasks could add to one item for ever; the person's own words are no loop.
+      if (!a.asked && !lost && !take.mayJoin(a.helper)) {
+        part(item, "loop");
+        refused ??= { why: "loop", handoff: open };
+        continue;
+      }
+      const other = !sameFrom(open.from, a.from);
+      const messageId = other ? `${LOCAL_MSG}${randomUUID()}` : undefined;
+      if (messageId) message = arrive(messageId);
+      const next = put({ ...(lost ? waitingAgain(open, a.at) : open), ...(messageId ? { messages: [...new Set([...(open.messages ?? []), messageId])] } : {}), adds: [...(open.adds ?? []), { at: a.at, text: a.head ? `${a.head}\n${a.text}` : a.text, ...(messageId ? { messageId } : {}), ...(a.from.task ? { task: a.from.task } : {}), ...(a.asked ? { asked: true as const } : {}) }], ...(a.asked ? { asked: true as const } : {}), ...(a.asked && open.capAsked ? { overCap: true as const } : {}) });
+      allowed ||= !!next.overCap && !next.taskId;
+      cover(next);
+      all.push(next);
+      if (lost) created = true;
+      if (next.taskId) {
+        took ??= next.taskId;
+        take.joined(next, messageId);
+      }
+    }
+    const again = fresh.filter((item) => before(to.helper, item));
+    for (const item of again) {
+      const id = `${LOCAL_MSG}${randomUUID()}`;
+      message = arrive(id);
+      all.push(make(item, id));
+      created = true;
+    }
+    const rest = fresh.filter((item) => !again.includes(item));
+    if (rest.length) {
+      const id = `${LOCAL_MSG}${randomUUID()}`;
+      message = arrive(id);
+      for (const item of rest) all.push(make(item, id));
+      created = true;
+    }
+    if (created || allowed) take.look();
+    return { all, message, created, took, refused, notTaken };
   };
 
   const say = async (h: HandoffBody, state: "done" | "returned" | "declined" | "withdrawn", why: string): Promise<void> => {
@@ -243,11 +426,11 @@ export function createHandoffs(o: {
     const w = words(HANDOFF_WORDS, lang);
     const item = h.item.title?.trim() || h.item.ref;
     const line = `${w[state].replace("{helper}", h.to.name).replace("{item}", item)}${why ? w.why.replace("{why}", why) : ""}`;
-    if (h.from.task) {
+    if (giversOf(h).length) {
       const body = state === "done" ? w.taskDone : state === "withdrawn" ? w.taskWithdrawn : w.taskBack;
       const text = body.replaceAll("{helper}", h.to.name).replaceAll("{item}", item).replaceAll("{why}", why || line).replaceAll("{state}", handoffStateWord(lang ?? "en", state));
-      const p = o.tellTask?.(h.from.task, text);
-      if (p) await p.catch(() => false);
+      // D1252: every one of the person's tasks that handed it.
+      for (const id of giversOf(h)) await o.tellTask?.(id, text).catch(() => false);
       return;
     }
     if (h.from.agent || h.from.space) {
@@ -324,6 +507,19 @@ export function createHandoffs(o: {
           : { name: a.fromName };
       // D1217: a teammate's words stay theirs whoever said Go; what the partner's turn read comes along.
       const outside: UntrustedFrom[] = [...new Set<UntrustedFrom>([...(a.fromChat ? (["chat"] as const) : []), ...(a.outside ?? [])])];
+      const take = o.take?.();
+      // Nothing but the id of one that is here already: about that one, never a new item called "ho_…".
+      const ids = take && !a.item ? handoffIds(a.text) : undefined;
+      if (ids) return byIds(take!, ids, { helper, from, at, asked: !!a.asked });
+      const mine = take?.own({ helper, from, outside, ...(a.persona ? { persona: a.persona } : {}) }) ? giveOwn(take, { helper, from, items, text: a.text, ...(a.head ? { head: a.head } : {}), ...(a.ask ? { ask: a.ask } : {}), ...(a.goal ? { goal: a.goal } : {}), ...(a.persona ? { persona: a.persona } : {}), fromName: a.fromName, at, ...(a.asked ? { asked: true } : {}) }) : undefined;
+      if (mine) {
+        const notTaken = mine.notTaken.length ? { notTaken: mine.notTaken } : {};
+        if (!mine.all.length) return { handoff: mine.refused!.handoff, created: false, refused: mine.refused!.why, ...notTaken };
+        const held = mine.took && !mine.created && take!.over(mine.took) === "stopped";
+        const handoff = byId.get((mine.all.find(openOf) ?? mine.all[0]!).handoffId)!;
+        const waits = handoff.taskId ? undefined : take!.waiting(handoff.handoffId);
+        return { handoff, created: mine.created, ...notTaken, ...(waits ? { waits } : {}), ...(mine.message ? { message: mine.message } : {}), ...(mine.took && !mine.created ? { took: mine.took } : {}), ...(held ? { stopped: true as const } : {}) };
+      }
       const all = items.map((item) => join({ from, to: { helper: helper.id, name: helper.name }, item, said: a.text, ...(a.ask ? { ask: a.ask } : {}), messageId, at, ...(a.persona ? { persona: a.persona } : {}), ...(a.goal ? { goal: a.goal } : {}), ...(outside.length ? { outside } : {}) }));
       const r = { handoff: all[0]!.handoff, created: all.some((x) => x.created) };
       if (!r.created) return { handoff: r.handoff, created: false };
@@ -375,6 +571,11 @@ export function createHandoffs(o: {
       if (h.wakeAt && Date.parse(now) - Date.parse(h.wakeAt) < 60_000) return h;
       const helper = o.helper(h.to.helper);
       if (!helper) return h;
+      if (h.own && o.take?.()) {
+        const next = put({ ...h, wakeAt: now, overCap: true }); // the person's own tap: past a cap too
+        o.take()!.look(h.handoffId);
+        return next;
+      }
       const messageId = `${LOCAL_MSG}${randomUUID()}`;
       const from = h.from.taskTitle?.trim() || h.from.name?.trim() || h.from.agent?.trim() || "you";
       const next = put({ ...h, wakeAt: now, messages: [...new Set([...(h.messages ?? []), messageId])] });
@@ -386,14 +587,33 @@ export function createHandoffs(o: {
       } as never);
       return next;
     },
+    waiting: (id) => o.take?.()?.waiting(id),
+    before,
+    endedByThem: (h) => endedByThem(h.to.helper, h.item, h.from, h.handoffId),
+    reached(handoffId, n, after) {
+      const h = byId.get(handoffId);
+      if (h && !HANDOFF_TERMINAL.has(h.state)) put({ ...h, reached: n, after });
+    },
+    capAsked(ids, decisionId) {
+      for (const id of ids) ((h) => h && !HANDOFF_TERMINAL.has(h.state) && put({ ...h, capAsked: decisionId }))(byId.get(id));
+    },
+    moved(handoffId, taskId, all) {
+      const h = byId.get(handoffId);
+      if (h?.state === "taken") put({ ...h, taskId, reached: all ? 1 + (h.adds?.length ?? 0) : 0, after: 0 });
+    },
+    ofMessage: (id) => [...new Set([...(byMessage.has(id) ? [byMessage.get(id)!] : []), ...(allByMessage.get(id) ?? [])])].map((x) => byId.get(x)!),
     withdraw: (handoffId, opt) => finish(handoffId, "withdrawn", { why: "you stopped following it", ...(opt ?? {}) }),
     finishForTask: async (taskId, state, opt) => {
       // D924: a task that took several items from one message (one record per PR)
       // finishes them together; the sender hears it once, on the newest.
-      const h = api.ofTask(taskId);
-      if (!h) return undefined;
-      const first = await finish(h.handoffId, state, opt);
-      for (const x of [...byId.values()].filter((x) => x.taskId === taskId && x.handoffId !== h.handoffId && !HANDOFF_TERMINAL.has(x.state))) await finish(x.handoffId, state, { ...opt, say: false });
+      // D1252: the person's own work is answered to every task that gave it (auto-take.ts), never closed in silence here.
+      const mine = [...byId.values()].filter((x) => x.taskId === taskId && !HANDOFF_TERMINAL.has(x.state));
+      const own = opt?.say === false ? [] : mine.filter((x) => x.own);
+      let first: HandoffBody | undefined;
+      for (const x of own) first = (await finish(x.handoffId, state, opt)) ?? first;
+      const [h, ...others] = mine.filter((x) => !x.own).reverse();
+      if (h) first = (await finish(h.handoffId, state, opt)) ?? first;
+      for (const x of others) await finish(x.handoffId, state, { ...opt, say: false });
       return first;
     },
     unclaim(handoffId, at) {

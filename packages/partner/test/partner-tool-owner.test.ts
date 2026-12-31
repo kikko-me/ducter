@@ -22,7 +22,7 @@ afterEach(async () => {
 
 function home(script: Script) {
   const dir = mkdtempSync(join(tmpdir(), "ducter-tool-owner-"));
-  const core = startCore({ dataDir: dir, port: 0, push: false, platform: "darwin", partners: true, deviceProbes: { harnesses: async () => [] as never } });
+  const core = startCore({ dataDir: dir, port: 0, push: false, platform: "darwin", partners: true, deviceProbes: { harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true }] as never } });
   stops.push(() => rmSync(dir, { recursive: true, force: true }), () => core.stop());
   core.partners.add({ name: "小家" });
   const opts = { prewarm: false, spine: false, persistState: false, onError: () => {} } as const;

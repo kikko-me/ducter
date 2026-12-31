@@ -1365,7 +1365,7 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
         {q?.first && <QuietFold q={q} />}
         {ag?.first && (ag.waits ? <WaitsLine task={task} id={ag.id} n={ag.n} at={clockOf(ag.at)} /> : <AgainLine id={ag.id} n={ag.n} at={clockOf(ag.at)} />)}
         {/* D677: what Ducter told it, one line in the person's words; what it read opens under it. */}
-        {(p?.k === "wake" || (p?.k === "told" && !(p.say === "other" && turn.body.some((b) => b.k === "list" && b.said.say === "again")))) && <RelayLine line={waits ? t("relay.waits", A.nameOf(task.card?.persona)) : promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
+        {(p?.k === "wake" || p?.k === "told") && <RelayLine line={waits ? t("relay.waits", A.nameOf(task.card?.persona)) : promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
         {/* D1154: a brief that is only the title says nothing the head or the tab over it hasn't. */}
         {p?.k === "brief" && (!sameWords(p.text, title(task)) || !!p.note || !!p.media?.length) && <PromptCard task={task} b={p} label={p.by === "you" ? t("task.asked.you") : p.by === "agent" ? t("agent.asked", harnessName(harnessOf(task))) : t("task.asked", A.nameOf(task.card?.persona))} />}
         {p?.k === "brief" && <RecalledLine task={task} />}

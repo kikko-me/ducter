@@ -30,8 +30,9 @@ import { words } from "@ducter/protocol";
 
 /** D483: a task-less wait whose look can't be read ends unmet, said in the wait's language. */
 const CANT_TELL = { zh: { unmet: "查看的结果读不出来" }, en: { unmet: "its look couldn't be read" } };
-/** D483: a look that couldn't reach where it runs (a worker away): it looks again when that computer is back. */
-const AWAY = new Set(["offline"]);
+
+/** What Ducter before D1251 wrote when a link failed under a look: its own words, on records from then only. */
+const LINK_WORDS = /^the look can't run: .+ (is not connected|can't be reached|didn't answer check in \d+ s)$/;
 
 const FINISHED: Attention[] = ["done", "failed", "dropped", "superseded"];
 const MAX_DELAY = 2 ** 31 - 1;
@@ -63,6 +64,8 @@ export interface ArmInput {
   wakes?: "task";
   /** Where in the Log the person asked for it (D1229). */
   said?: number;
+  /** D1253: the task set it itself: it may end it. */
+  setBy?: "task";
   /** D297: the timer is a wait on the agent's usage limit (core/src/limits.ts). */
   limit?: Bodies["waiter"]["limit"];
   check?: CheckSpec;
@@ -80,6 +83,9 @@ export interface ArmInput {
   unmetSays?: string;
 }
 
+/** D1253: a check that has seen the same for `hours`. */
+export type StuckWait = { id: string; reason: string; saw: string; hours: number };
+
 export interface Waiters {
   /** Appends an armed waiter; core schedules it. Throws with a plain reason when it can't. */
   arm(input: ArmInput): Bodies["waiter"];
@@ -94,6 +100,13 @@ export interface Waiters {
   views(): WaiterView[];
   /** D145: task-less waits that ended unmet on the given day (toDateString), newest first. */
   missed(day?: string): (Bodies["waiter"] & { endedAt: string })[];
+  /**
+   * D1251: the last wait of each task, where it ended only because its computer dropped out for a moment (as Ducter
+   * before that took it), with its place in the Log. Read once, at the start.
+   */
+  cutShort(): { w: Bodies["waiter"]; seq: number }[];
+  /** D1253: a task's checks that have seen the same for at least `ms`: maybe they can't come true any more. */
+  stuck(taskId: string, ms: number): StuckWait[];
   setJudge(j: Judge | undefined): void;
   stop(): void;
 }
@@ -137,6 +150,7 @@ interface Entry {
   lastSummary?: string;
   lastReadable?: string; // D483: what the last look that could be evaluated saw
   lastKey?: string; // ok|met|summary of the last logged look
+  keyAt?: number; // D1253: since when a look sees that
   looks: number;
   changes: number;
   nextLookAt?: number;
@@ -245,6 +259,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   const record = (a: Entry, look: Omit<Bodies["waiter_look"], "waiterId" | "taskId">) => {
     const key = `${look.ok}|${look.met}|${look.summary}`;
     if (key === a.lastKey && look.checkpoint === undefined) return;
+    if (key !== a.lastKey) a.keyAt = clock.now();
     a.lastKey = key;
     a.changes++;
     const body: Bodies["waiter_look"] = { waiterId: a.w.waiterId, ...look };
@@ -253,11 +268,11 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   };
 
   /** Fetch what the condition is about: a check's result, or new items from an event. */
-  async function fetchOnce(w: Pick<Bodies["waiter"], "check" | "event" | "taskId">, checkpoint: unknown): Promise<{ ok: boolean; met: boolean; failed?: boolean; summary: string; data: string; checkpoint?: unknown; error?: string; unreadable?: string }> {
+  async function fetchOnce(w: Pick<Bodies["waiter"], "check" | "event" | "taskId">, checkpoint: unknown): Promise<{ ok: boolean; met: boolean; failed?: boolean; summary: string; data: string; checkpoint?: unknown; error?: string; unreadable?: string; away?: true }> {
     if (w.check) {
       if (!opts.check) return { ok: false, met: false, summary: "checks can't run here", data: "", error: "no check runner" };
       const r = await opts.check(w.check, { taskId: w.taskId });
-      return { ok: r.ok, met: r.met, ...(r.failed ? { failed: true } : {}), summary: r.summary, data: r.output ?? r.summary, ...(r.error ? { error: r.error } : {}), ...(r.unreadable ? { unreadable: r.unreadable } : {}) };
+      return { ok: r.ok, met: r.met, ...(r.failed ? { failed: true } : {}), summary: r.summary, data: r.output ?? r.summary, ...(r.error ? { error: r.error } : {}), ...(r.away ? { away: true } : {}), ...(r.unreadable ? { unreadable: r.unreadable } : {}) };
     }
     if (w.event) {
       if (!opts.readEvent) return { ok: false, met: false, summary: "no connections to watch", data: "", error: "no event source" };
@@ -376,8 +391,8 @@ export function createWaiters(opts: WaiterDeps): Waiters {
         a.lastSummary = got.summary;
         record(a, { ok: false, met: false, summary: clip(got.summary), ...(got.error ? { error: clip(got.error) } : {}) });
         // D483: a look that can't run is a fact for whoever waits, never a silent retry forever;
-        // only a computer that is away is looked at again (the wait goes on when it is back).
-        if (!w.routineId && !AWAY.has(got.error ?? "")) return cantTell(a, `the look can't run: ${got.summary}`);
+        // only a computer that can't be reached is looked at again (D1251: by what failed, never by its words).
+        if (!w.routineId && !got.away) return cantTell(a, `the look can't run: ${got.summary}`);
         a.backoff = Math.min(MAX_BACKOFF_MS, a.backoff ? a.backoff * 2 : every(w) * 2);
         return scheduleLook(a, a.backoff);
       }
@@ -462,13 +477,14 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     return kindOf(w) === "change" ? { baseline: seen.checkpoint as WatchBaseline } : { checkpoint: seen.checkpoint };
   };
 
+  let stagger = 0; // what a start brings back looks one after the other
   const onEvent = (e: LogEvent) => {
     if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
       if (w.state === "armed") {
         // Its first look is one period out: whoever armed it has just looked (wait_for's first
         // look, a routine's dry run or the run that just fired).
-        if (!armed.has(w.waiterId)) schedule(w, w.again ? (opts.restartLookMs ?? 2000) : every(w), { ...(w.again ? sawLast(w) : {}), armedAt: e.ts });
+        if (!armed.has(w.waiterId)) schedule(w, w.again ? (opts.restartLookMs ?? 2000) * (e.origin === "system" ? ++stagger : 1) : every(w), { ...(w.again ? sawLast(w) : {}), armedAt: e.ts });
       } else {
         const a = armed.get(w.waiterId);
         if (a) clear(a);
@@ -497,12 +513,14 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   const lastLook = new Map<string, { at: number; ok: boolean; summary: string; checkpoint?: unknown; key: string; changes: number }>();
   const finished = new Map<string, Attention>();
   const answered = new Set<string>();
+  const lastWait = new Map<string, { w: Bodies["waiter"]; seq: number }>();
   /** Set by a task that had finished already (D1213). */
   const late = new Set<string>();
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["waiter", "waiter_look", "task_state", "decision_resolved"] })) {
     if (e.kind === "decision_resolved") answered.add((e.body as Bodies["decision_resolved"]).decisionId);
     else if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
+      if (w.taskId && wakesTask(w)) lastWait.set(w.taskId, { w, seq: e.seq }); // a reminder about it says nothing of its wait
       if (w.state === "armed") (w.taskId && FINISHED.includes(finished.get(w.taskId)!) ? late.add(w.waiterId) : late.delete(w.waiterId)), open.set(w.waiterId, w), armedTs.set(w.waiterId, e.ts), ended.delete(w.waiterId);
       else {
         open.delete(w.waiterId);
@@ -528,11 +546,10 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     }
   }
   const unsubscribe = log.subscribe(onEvent);
-  let stagger = 0;
   for (const w of open.values()) {
     const a = w.taskId ? finished.get(w.taskId) : undefined;
     const l = lastLook.get(w.waiterId);
-    const seen: Partial<Entry> = l ? { lastLookAt: l.at, lastOk: l.ok, lastSummary: l.summary, checkpoint: l.checkpoint, lastKey: l.key, changes: l.changes } : {};
+    const seen: Partial<Entry> = l ? { lastLookAt: l.at, lastOk: l.ok, lastSummary: l.summary, checkpoint: l.checkpoint, lastKey: l.key, keyAt: l.at, changes: l.changes } : {};
     // D245: a change watch picks up from what it saw last, across a restart.
     if (kindOf(w) === "change" && l?.checkpoint) seen.baseline = l.checkpoint as WatchBaseline;
     schedule(w, (opts.restartLookMs ?? 2000) * ++stagger, { ...seen, armedAt: armedTs.get(w.waiterId) });
@@ -540,6 +557,13 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   }
 
   return {
+    stuck: (taskId, ms) =>
+      [...armed.values()].flatMap((a) =>
+        a.w.taskId === taskId && kindOf(a.w) === "check" && a.lastOk && a.keyAt !== undefined && clock.now() - a.keyAt >= ms
+          ? [{ id: a.w.waiterId, reason: a.w.reason, saw: a.lastSummary ?? "", hours: Math.round((clock.now() - a.keyAt) / 3_600_000) }]
+          : [],
+      ),
+    cutShort: () => [...lastWait.values()].filter(({ w }) => LINK_WORDS.test(w.cantTell ?? "")),
     arm(input) {
       const reason = input.reason?.trim();
       if (!reason) throw new Error("a wait needs its reason, in the user's words");
@@ -595,6 +619,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       if (input.limit && body.wakes === "task") body.limit = input.limit;
       if (input.held) body.held = true;
       if (input.said) body.said = input.said;
+      if (input.setBy) body.setBy = input.setBy;
       if (input.unmetSays?.trim()) body.unmetSays = clip(input.unmetSays.trim(), 160);
       log.append({ stream: "channel", origin: "waiter", kind: "waiter", body });
       return body;

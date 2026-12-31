@@ -9,6 +9,43 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Background jobs that show life, after D1253
+
+- [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.
+- [ ] **How often the turn about quiet jobs was needless.** Count, a week after it is out, the turns whose job ended by itself within the next hour. Trigger: that week; more than one in four, and the hour is too short.
+- [ ] **A silent command inside a subagent sends nothing until it ends**, so one over an hour is asked about once. Trigger: a harness that says a job still runs.
+
+## A call to carry on, for every task (after D1249, next for D1214)
+
+- [ ] **Main's rule needs what §14 of `one-work.md` asks of work with a list.** Measured on the author's home, 2026-12-28 to 12-30: 180 calls to
+  carry on; the turn after one lasted a median of 0.6 to 0.8 minutes, 144 of 180 under two minutes, 8 over ten. So most moved nothing. To do: a call
+  only when every step the reading finds is the task's own, and no second one after a call that moved nothing. Trigger: the next change to `next-step.ts`.
+- [ ] **A review out with work of its own after it.** With a list, one step that is somebody else's holds all of it, so other things that could go on beside a review stand until the
+  person taps. Trigger: the first work seen standing so for hours.
+- [ ] **A thing held two messages back** ("not the printing yet", then "go on") was missed by the small model in 1 of 3 tries; the call tells the maker to go by such words itself. Trigger: one call that names a thing they had held.
+- [ ] **A hold said more than ten messages back isn't seen** at a stop. Trigger: the first call for a thing they had held.
+- [ ] **"Legal has to confirm", said seven messages back, was missed** by the small model in 1 of 3 tries. Trigger: the next change to what `next-ask.ts` asks.
+- [ ] **An Auto's task has no list until the person speaks to it:** its Auto is a standing job, which never gets one, though each task of it has an end. Trigger: the author's word on whether that is meant.
+
+## Clearing what tasks built (after D1248)
+
+- [ ] **A copies' pass refused because scratch is a link says nothing.** One line in the home's log. A link that stays inside
+  the data folder is refused too. Trigger: the first person whose copies stop being tidied.
+- [ ] **A container that mounts `/` isn't counted as above a build tree** (`within(path, "/")`); usually a monitor, and counting
+  it would stop all clearing there. The words in `tidy.md` say "above it" without that exception.
+
+## Slow starts (after D1247)
+
+Found by its last check; none loses work. Trigger: the next change to how a session starts.
+
+- [ ] **A move that already waits when a task's first start begins doesn't stop that start's further tries** (`moves` in
+  `startSession`): up to three slow starts before the new agent opens. The move's own start should say it is the move's.
+- [ ] **A home that stops during a task's first start can leave the card failed** ("Ducter is stopping"), and the next home
+  doesn't take it up: `startFailed` and `cantCarryOn` should write nothing once disposed. On main before D1247 too.
+- [ ] **A task opened early, cancelled before its brief came, then put back** has no brief in its session. On main before too.
+- [ ] **Three guards have no test that fails without them:** `slowLeft` said when a move is refused, `opening.over` in
+  `startOnRecord`, a Stop during the repair ladder's delay.
+
 ## Names for tasks (D1226)
 
 - [ ] **Seen live:** the first start on a real home names what is under way and pinned, 18 at a time; read the names, how often two
@@ -42,7 +79,7 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [x] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`.
 - [x] **`docs/backup.md` has its `order`** and its line in `docs/README.md`, for the release that has the screens.
 - [ ] **A wider forget.** Only `log.forget` leaves the backups, and only for messages marked when they are written (`canForget`); only turning off *Read what they keep* or leaving a folder out calls it. Another kind has to be marked before it is written, or the old stretches sent once more. Forget on a memory hides the line and tells Mem; the Log keeps the words, and so do the backups. The user page says so. Trigger: a person asks for the words themselves to go, here or in the backups.
-- [x] **Forgotten words in a frozen digest** (D-PENDING): a digest leaves them out from now on, and one from before goes with them. What such a digest already gave the person's own Mem stays there.
+- [x] **Forgotten words in a frozen digest** (D1256): a digest leaves them out from now on, and one from before goes with them. What such a digest already gave the person's own Mem stays there.
 - [ ] **A second copy of the Log's stretches in a backup.** Not built (`backup.md`, *"Backed up" means it could come back*): a bad stretch costs that stretch. Trigger: a real restore that says entries are missing.
 - [x] **The screens say missing entries**: a day before it is chosen, and the arrival after (web, phone, Mac, terminal).
 - [x] **The screens for a new key at a new place, a region that isn't named, and "looking at it again"**, on the web, the phone and the Mac.
@@ -110,18 +147,15 @@ What the partner can still only answer with "open it and press". Each needs a do
   moved and the task steps back after three that moved none; a large piece of work shows its understanding and one
   thing to look at before depth): `design/one-work.md` §4, D1193. Agreed (D1193); after D1194. The record over several
   tasks and the look are drafted anew in §13 to §19 (D1240), with releases.
-- [ ] **Ducter answering in a big work's talk** (D1239): built, off (`DUCTER_PIECES_FRONT`), no better than the maker in its eval. Trigger: one real piece of work of several
-  days; put the same twenty questions to both, read beside each other by the author. Clearly better: switch it on. Not: take `front.ts` out.
 - [ ] **A replaced line that stays on the page** (D1239): mended in the list's own reading (`pieces-holds-ask.ts`), but the made-up cases held back never showed the fault, so only real work can say that it is gone.
   Trigger: a line the author took back stands beside the new one with no question. Add it to `packages/core/eval/ends`. Whether that reading is better for every task too is a decision of its own, with its own measurement: it asks a small model more often and ends more.
 - [ ] **A thing that goes against one of the person's rules** (`work-engine.md` §5): short sessions ask first (16 of 16, made up); one compacted many times isn't measured. Trigger: a session does it its own way on real work.
-- [ ] **Run the shadow beside the author's big work and decide by `one-work.md` §21**: `DUCTER_PIECES_SHADOW=on` alone, five days and 30 stops at least, then `bun scripts/pieces-shadow.ts <data folder>`, and the author reads the 20 of `--sample 20 --words`. Before `DUCTER_PIECES_CHECK` is on for anyone.
-- [ ] **A late-round question for work with a list whose computer is away** comes beside the check's own (`work-engine.md` §8, C).
+- [ ] **Read the calls to work with a list on real work** (D1249, `one-work.md` §21): `next_step` in the Log of a home, for tasks with `pieces`. Trigger: a week after it is out. How many calls, after how many something was done, any "stop" to one.
+- [ ] **A late-round question for work with a list whose computer is away** (`work-engine.md` §8, C).
 - [ ] **Count again in January how often a done report is followed by another wake** (`work-engine.md` §6): the last stretch measured was two days.
 - [ ] **What was made on a computer that is away** (`work-engine.md` §8, C): a thing that builds on it can't be begun elsewhere unless the work was pushed or copied out before. No setting covers whether Ducter may do that by itself. A question for the author.
 - [ ] **What is said to a helper and holds for the whole work** doesn't reach the page: with the decider, which knows whose session it is.
 - [ ] **A person's wish about a thing can count as their word that it is good** when the reading says "checked" (`pieces.ts`, the person as proof): seen once in the eval of §5a.
-- [ ] **Before `DUCTER_PIECES` is on for anyone:** the list of one real long task read beside its author (research/340).
 - [ ] **Count again two weeks after 0.1.312** (about 2027-01-10): the compactions that carried the newest correction (3 of
   122 before, research/331), and how often the partner uses `once`.
 - [ ] **An Auto's words are full at 6,000 characters**, and a correction is then refused with an ask to drop some. Now that
@@ -2748,6 +2782,11 @@ SSH-tunnel paths, desktop connect card, worker enrollment, presence and task pla
 
 ## Tidying working copies (D514, `tidy.md`)
 
+- [ ] **The Bazel output of a worktree Ducter archives (D1248).** Its path is on the task's record, so the output base named by
+      its MD5 is provably Ducter's at that moment. Not a few lines there: a merge archives minutes after the last build, with
+      Bazel's server still up, so it would mostly stay, and nothing comes back for it; the archive answers within a minute, and
+      a big one takes longer. It needs a short list of archived paths the hourly pass works through. Trigger: worktrees'
+      output bases over 10 GB on one computer (0.6 GB on 2026-12-30).
 - [ ] **Scratch folders of tasks with no place** (`<data>/scratch/<id>`): never tidied; on hel
       8.8 GB against 1.6 GB of worktrees (a live round task's 4.6 GB, a done one's 3.0 GB of a
       clone and a toolchain). They can hold what the task made for the person (D383), so a rule
@@ -5816,3 +5855,33 @@ A finished task on a worker left eight phone emulators and their helpers running
   Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
+
+## An Auto that takes the person's own work, after D1252
+
+- **Undoing a first cap leaves 10, not none.** Undo puts back the number the page showed, and a file that says `max-per-day: 10`
+  reads as the default. *Trigger:* someone sets a cap, undoes it, and is asked at the eleventh.
+- **What a paused Auto is handed by name** (`agent_message`) isn't matched to it, so the task hears it isn't there; only what was
+  handed before the pause waits. *Trigger:* a task's work is lost to a pause.
+- **A task that failed, was said so to its givers, and is then picked up again** tells them nothing more unless the item is
+  handed over again. *Trigger:* a giver goes on beside a task that came back.
+- **Ducter stopped between marking a hand-over as asked about and writing its card** leaves it waiting for room with no card; Take it now
+  on the page works. *Trigger:* one waits with no question.
+- **After "wait for room", the item handed again in a turn that another card opened** counts as the person's yes. *Trigger:* one is taken over
+  the cap that they had told to wait.
+- **With no cap set, a second card can come** for what is handed over after the first was answered. *Trigger:* it asks twice in a day.
+- **The guard of 60 on words added is for the whole Auto**, not each item: one chatty item can use it up. *Trigger:* a giver is refused as a loop on
+  an item of few words.
+- **A dropped task reads as ended by the person**, also when the partner dropped it. *Trigger:* a hand-over is refused as ended that
+  the person never ended.
+- **Records and cards from before D1252** stay with the partner until the item is handed over again. *Trigger:* one lingers.
+- **Two of a stranger's items in one turn still ask**, trusted or not: the turn reads one request at a time. *Trigger:* it happens
+  with an agent the person lets start work.
+
+## A wait that ends when nobody can hear it, after D1251
+
+- **Come true in the seconds before the runner is up, a wait's words are lost** and its card says it works, as before D1251; one that
+  ran out then asks the person. *Trigger:* a task found standing after a restart with a wait that had fired; then the end is found again
+  from the Log (ended, and no turn since that carries it), never kept in memory.
+- **Finished again, with rounds added after its last done report:** paused rounds leave it done instead of stopped, and a wait for
+  its agent's limit goes, so the next round may meet the limit again. Rare; when a real one is seen.
+- **The repair at the start can send one done notice for old work,** where done notices are on (off by default).

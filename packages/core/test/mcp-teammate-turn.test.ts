@@ -49,8 +49,9 @@ test("a second partner's turn is held to the same, and says whose words it holds
   own.setTurnTeammate!("p2", false);
   own.setTurnPersonSaid("p2", true);
   own.setTurnOutside("p2", () => ["account"]);
+  own.setTurnHands("p2", () => ({ outside: ["web"], asked: false })); // D1252
   expect(await hub.call({ role: "partner", persona: "p2" }, "keep_change", {})).toEqual({ ok: true });
-  expect(seen).toMatchObject({ personSaid: true, outside: ["account"] });
+  expect(seen).toMatchObject({ personSaid: true, outside: ["account"], hands: { outside: ["web"], asked: false } });
   await hub.call({ role: "partner" }, "keep_change", {}).catch(() => {});
   expect(seen).toMatchObject({ persona: "p2" }); // never the default partner's
 });

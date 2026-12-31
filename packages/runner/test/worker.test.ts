@@ -12,7 +12,8 @@ import type { WorkerLink, WorkerSessionFrame } from "@ducter/protocol/src/intern
 import { DEVICE_BACK, createOarHarnessPort, createRunner, createWorkerHost, registerTaskTools, rewriteMcp, unreachableReason } from "../src/index.ts";
 import { remoteHarness } from "../src/remote.ts";
 import { asleepReason } from "../src/runner.ts";
-import { remoteStartMs, slowOpen, startDeadlineMs } from "../src/open-wait.ts";
+import { remoteStartMs, startDeadlineMs, startUnanswered } from "../src/open-wait.ts";
+import { slowStartWords } from "@ducter/protocol/src/start-again.ts";
 import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
 
 let dir: string;
@@ -244,6 +245,40 @@ test("the worker drops mid-task: offline at once, waiting with a reason after th
   release();
   await runner.dispose();
 });
+
+for (const opens of [true, false])
+  test(`D1247: its computer is back after the grace, slow to start its agent; another agent chosen then: the work goes on with that one; the start under way ${opens ? "opens" : "is too slow too"}`, async () => {
+    const w = fakeWorker(async (t) => void (await new Promise((r) => t.signal.addEventListener("abort", r))), { options: [] });
+    const slow = () => Object.assign(new Error("DSH did not load the OAR bridge within 60000 ms: x"), { code: "slow_start" });
+    const plan: ("slow" | "hang")[] = [];
+    const agents: string[] = [];
+    let go: (() => void) | undefined;
+    const call = w.link.call.bind(w.link);
+    w.link.call = (async (op: string, args: any) => {
+      if (op !== "start") return call(op as never, args);
+      agents.push(args.spec.harness);
+      const now = plan.shift();
+      if (now === "hang") await new Promise<void>((r) => (go = r));
+      if (now === "slow" || (now && !opens)) throw slow();
+      return call(op as never, args);
+    }) as never;
+    core.workers = { link: (d) => (d === "vps-2" ? w.link : undefined), list: () => [] };
+    const taskId = "tsk00012";
+    const runner = createRunner(core, { newId: () => taskId, offlineGraceMs: 30 });
+    await runner.openTask({ persona: "p1", title: "Long build", brief: "make", place: { kind: "none", device: "vps-2" } });
+    await runner.whenStarted(taskId);
+    await w.drop();
+    await waitFor(() => core.tasks.get(taskId)?.attention === "blocked", "blocked after grace");
+    plan.push("slow", "hang");
+    w.back();
+    await waitFor(() => go, "the second start");
+    const moved = runner.switchBody!(taskId, "codex");
+    await Bun.sleep(5);
+    go!();
+    expect(await moved).toEqual({ ok: true });
+    expect([core.tasks.get(taskId)?.attention, agents]).toEqual(["working", ["claude-code", "claude-code", "claude-code", "codex"]]);
+    await runner.dispose();
+  });
 
 test("a worker can't answer plan with a browser place (that would start cua-driver on the main)", async () => {
   const w = fakeWorker(() => {}, { options: [] });
@@ -596,6 +631,63 @@ test("D521: a task on a worker stops one background job through its agent there;
   }
 });
 
+test("D1253: while its computer is away nobody is asked about a quiet job; back, its hour starts again", async () => {
+  type Ev = import("@ducter/protocol/src/internal.ts").HarnessEvent;
+  const buf: Ev[] = [];
+  const sent: string[] = [];
+  let wake: (() => void) | undefined;
+  let done = false;
+  const push = (...e: Ev[]) => (buf.push(...e), wake?.());
+  const session = {
+    id: "w-s1",
+    canSteer: true,
+    busy: () => false,
+    send: async (text: string) => void sent.push(text),
+    interrupt: async () => {},
+    close: async () => ((done = true), wake?.()),
+    events: () => ({
+      async *[Symbol.asyncIterator]() {
+        for (;;) {
+          while (!buf.length && !done) await new Promise<void>((r) => (wake = r));
+          const v = buf.shift();
+          if (!v) return;
+          yield v;
+        }
+      },
+    }),
+  };
+  const w = fakeWorker(async () => {}, { options: [] }, { harness: { start: async () => session as any, available: async () => [] } });
+  let life = false; // a Ducter there from before D1253, till it is back
+  w.link.life = () => life;
+  core.workers = { link: (d) => (d === "vps-2" ? w.link : undefined), list: () => [] };
+  let at = Date.parse("2027-01-01T08:00:00Z");
+  const runner = createRunner(core, { newId: () => "tsk00053", offlineGraceMs: 60_000, backgroundQuietMs: 150, now: () => new Date((at += 1)) });
+  const card = await runner.openTask({ persona: "p1", title: "Bench", brief: "b", place: { kind: "none", device: "vps-2" } });
+  await runner.whenStarted(card.taskId);
+  const asked = () => sent.filter((x) => x.includes("has gone quiet")).length;
+  push({ role: "system", text: "bench", raw: { kind: "background", background: { id: "b1", act: "started", type: "shell", what: "bench" } } }, { role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+  await waitFor(() => core.events.some((e) => e.kind === "task_event" && (e.body as any).raw?.turnEnd), "turn end");
+  at += 10_000;
+  await Bun.sleep(200);
+  expect(asked()).toBe(0); // it can't say that they live: they hold as they did
+  expect(core.tasks.get(card.taskId)?.residency).toBe("hot");
+  life = true;
+  w.blip(), w.reattach();
+  await Bun.sleep(20);
+  w.blip();
+  await waitFor(() => core.tasks.get(card.taskId)?.residency === "offline", "offline");
+  at += 10_000; // long past its time
+  await Bun.sleep(250); // the look that was due comes and finds the computer away
+  expect(asked()).toBe(0);
+  w.reattach();
+  await waitFor(() => core.tasks.get(card.taskId)?.residency === "hot", "back");
+  await Bun.sleep(250); // a look comes, and finds its hour has just begun
+  expect(asked()).toBe(0); // counted from now, not from before it left
+  at += 10_000;
+  await waitFor(() => asked() === 1, "asked once it is back and quiet");
+  await runner.dispose();
+});
+
 // D772: an ACP agent on a worker asks for permission: the question reaches the person on the
 // home like any other (needs you), and their words go down to the session there as its answer,
 // never as a new prompt.
@@ -871,7 +963,7 @@ test("a start past its deadline is given up on the worker and the late session c
   await host.handle({ t: "req", id: 9, op: "start", args: { key: "k9", spec: { harness: "codex", cwd: "/w/mem", mcp: [], resumeSessionId: "thr-9" } } });
   const res = sent.find((f) => f.id === 9);
   expect(res.ok).toBe(false);
-  expect(slowOpen(res.error)).toBe(true);
+  expect(slowStartWords(res.error)).toBe(true);
   open(session);
   await waitFor(() => closed === 1);
   expect(lines.at(-1)).toMatch(/^session start \(codex resume\) opened after .*, after this computer gave it up: closed$/);
@@ -881,8 +973,8 @@ test("a start past its deadline is given up on the worker and the late session c
 test("the worker gives a start up before the home does", () => {
   for (const w of [undefined, 180_000]) expect(startDeadlineMs({ openWaitMs: w })).toBeLessThan(remoteStartMs(w));
   // An older worker's start the home stopped waiting for reads as slow too.
-  expect(slowOpen("Macbook Pro M3 didn't answer start in 300 s")).toBe(true);
-  expect(slowOpen("Macbook Pro M3 didn't answer merge in 300 s")).toBe(false);
+  expect(startUnanswered("Macbook Pro M3 didn't answer start in 300 s")).toBe(true);
+  expect(startUnanswered("Macbook Pro M3 didn't answer merge in 300 s")).toBe(false);
 });
 
 // D1094: a linked file on a worker: gzipped on its way, never sent again while it is the same file,

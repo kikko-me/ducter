@@ -250,6 +250,26 @@ you've answered a task's result twice, it stays last under **In progress** betwe
 - Say so yourself with **Keep it going** in any task's **⋯** menu.
 - **Mark as finished** ends it. If you don't write to it for three days, it ends by itself.
 
+### Big work: a list that keeps itself
+
+Hand over something large the way you'd say it: *"redo the whole site"*, *"plan our ten days in Japan"*. When the
+work turns out to have many things in it and goes on for a while, the task says so in one line and shows
+**The list**: what is done, what is under way, what comes next. You turn nothing on, and a small task never gets one.
+
+- **You always see where it stands**: how far it is, what it is on, and whether it has stopped. When the AI stops though it had
+  more to do itself, Ducter asks it once to go on. It never does that while something waits for you, for a review or for a date.
+- **Say anything, any time.** Add a thing, drop one, or change how one should be, in the task or to your partner. The
+  list follows. **Stop** stops it, and it stays stopped until you say go on.
+- **What we agreed**, on top of the list, holds what you said that counts for all of it, in your words. Every AI on the work
+  reads it first. Change a line right there.
+- **It asks you once, at the end.** While work goes on, finished things just stand under **Done**. When the list says **All done,
+  ready for you to look at**, open what you want to see, then press **All good**, or just say "looks fine". Say what should be
+  different, and it goes back to work. If you say nothing, nothing chases you.
+- **If it stops with some things not done**, the line on top says so: **It has stopped**, or **26 done, 2 not done**, with the
+  reason in the list if there is one. Press **Do the rest** to have exactly those done, or leave it as it is.
+- **Who looked at it** is said on a thing when somebody did: another AI that didn't make it, or a merged pull request.
+- **Don't keep a list**, beside the line that brought it, puts everything back.
+
 ### Pinned: the work you keep coming back to
 
 **Pin** is in every task's **⋯** menu. What you pin stands at the top of the list on the left, in your order, and

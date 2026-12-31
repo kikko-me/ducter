@@ -2,11 +2,12 @@
 // worked on), the list beside the talk as the panel's first page, and the few lines the talk says of it. A
 // task without a list draws nothing here. The home sorts and orders it; nothing is worked out on a client.
 import type { AgreedLine, AgreedMark, AgreedPage, ListSaid, TaskListItem, TaskListLine } from "@ducter/protocol";
+import { isMade } from "@ducter/protocol/src/pieces.ts";
 import { A } from "./app.ts";
 import { Btn, Fold, ListLineRow, MarkRow, MoreButton, PageLine, SectionHead, TextBox } from "./controls.tsx";
 import { spoken } from "./format.ts";
 import { Menu, MenuItem } from "./menu.tsx";
-import { dur, goToTurn } from "./transcript.tsx";
+import { goToTurn } from "./transcript.tsx";
 import { RowMark } from "./row.tsx";
 import { type RowSign } from "./row-says.ts";
 import { type Task } from "./store.ts";
@@ -16,8 +17,17 @@ import { useRef, useState } from "preact/hooks";
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
 const named = (names: string[]) => names.join(t("list.sep"));
 
-/** 做完 10，还剩 18. */
-export const listLead = (l: Pick<TaskListLine, "done" | "left" | "begun">): string => (l.left && !l.done && l.begun ? t("pieces.begun", l.begun, l.left) : l.left ? t("pieces.line", l.done, l.left) : l.done === 1 ? t("pieces.over.one") : t("pieces.over", l.done));
+/** What is finished as a person says it. A home from before counts only what somebody checked. */
+const madeOf = (l: Pick<TaskListLine, "done" | "made">) => l.made ?? l.done;
+/** What nobody has finished yet. */
+export const leftOf = (l: Pick<TaskListLine, "done" | "left" | "made">) => l.done + l.left - madeOf(l);
+/** 做好 10 样，还剩 18 样. */
+export function listLead(l: Pick<TaskListLine, "done" | "left" | "made" | "begun" | "given">): string {
+  const [all, left] = [l.done + l.left, leftOf(l)];
+  if (left && l.given) return t("pieces.part", madeOf(l), left);
+  if (left) return !madeOf(l) && l.begun ? t("pieces.begun", l.begun, all) : t("pieces.line", madeOf(l), left);
+  return l.given && l.left ? t("pieces.given") : all === 1 ? t("pieces.over.one") : t("pieces.over", all);
+}
 /** What it is on, or why nothing moves. */
 export function listNow(l: TaskListLine): string {
   if (A.status === "offline") return t("pieces.offline");
@@ -25,7 +35,9 @@ export function listNow(l: TaskListLine): string {
   if (l.rest !== "working" && l.rest !== "waiting") return t(`pieces.${l.rest}`);
   return l.now.length ? t("pieces.now", named(l.now)) : t(l.rest === "waiting" ? "pieces.waiting" : "pieces.working");
 }
-const signOf = (l: TaskListLine): RowSign => (l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "working" || l.rest === "stopped" ? "working" : "waiting");
+/** Somebody is at it this moment, as far as anybody can tell: only then does anything wear the color of work. */
+const moves = (l: Pick<TaskListLine, "rest">) => A.status !== "offline" && (l.rest === "working" || l.rest === "waiting");
+const signOf = (l: TaskListLine): RowSign | "held" => (A.status === "offline" && ["working", "waiting"].includes(l.rest) ? "held" : l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "stopped" ? "held" : l.rest === "working" ? "working" : "waiting");
 
 /** The line on top of the talk. `open`: the list isn't beside it, so a tap opens it. */
 export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) {
@@ -33,25 +45,35 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
   if (!l) return null;
   // The list has the same numbers a moment sooner or later than the row: the newer whole list wins.
   const v = A.S.lists.get(task.id);
-  const at = v ? { done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest } : l;
+  const at = v ? { done: v.done, left: v.left, ...(v.made ? { made: v.made } : {}), ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now" && i.state !== "made").map((i) => i.name).slice(0, 3), rest: v.rest, ...(v.given ? { given: true as const } : {}) } : l;
   // Beside its open list the line is short while the work goes on: the list says what is worked on.
   const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && at.now.length > 0 && A.status !== "offline" ? "" : listNow(at)];
-  return <ListLineRow mark={<RowMark k={signOf(at)} />} lead={lead} sub={sub} done={at.done} now={at.begun ?? 0} total={at.done + at.left} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
+  const made = madeOf(at);
+  // Begun, on the wire, holds what is made and not checked too.
+  const under = !moves(at) ? 0 : Math.max(0, at.done + (at.begun ?? 0) - made);
+  return <ListLineRow mark={<RowMark k={at.given && leftOf(at) ? "held" : signOf(at)} />} lead={lead} sub={sub} done={made} now={under} total={at.done + at.left} act={asksAll(at) && <ForAll taskId={task.id} l={at} />} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
 }
+
+/** Handed over, or at rest with things left and nothing that brings it on: their one tap. */
+const asksAll = (l: Pick<TaskListLine, "rest" | "given" | "done" | "left" | "made">) => !!l.given || (l.rest === "stopped" && leftOf(l) > 0);
+/** The one place that asks for all of it: what was made is good; or, with some of it not done, those are to be done. */
+const ForAll = ({ taskId, l }: { taskId: string; l: Pick<TaskListLine, "done" | "left" | "made"> }) => ((op) => <Btn kind="primary" size="sm" label={t(op === "rest" ? "pieces.rest" : "pieces.all.good")} disabled={A.status === "offline"} onClick={() => A.send({ t: "task_list_act", taskId, op })} />)(leftOf(l) ? "rest" as const : "good" as const);
 
 const proofWords = (i: TaskListItem) => (i.proof?.kind === "merged" ? t("pieces.proof.merged") : i.proof?.kind !== "check" ? t("pieces.proof.person") : i.proof.who ? t("pieces.proof.by", i.proof.who) : t("pieces.proof.check"));
 /** Its one line: who saw it, what is tried now, or what it waits for. Not begun, the heading over it has said it all. */
-export function itemLine(i: TaskListItem): string {
-  if (i.at === "done") return i.changed ? t("pieces.changed.done") : proofWords(i);
+export function itemLine(i: TaskListItem, v?: { alone?: true; given?: true }): string {
+  if (i.at === "done") return i.changed ? t("pieces.changed.done") : i.proof?.kind === "person" ? "" : proofWords(i); // their own yes needs no telling, eight times over
+  // Finished: it asks for nothing. Whether somebody still looks is a fact beside it.
+  if (isMade(i)) return i.checking ? t("pieces.checking") : i.changed ? t("pieces.changed") : v?.alone || v?.given ? "" : t("pieces.made");
+  // Its maker is through and this was not done: why, when it said so. Nothing is tried now.
+  if (v?.given) return i.note ?? (i.unsure ? t("pieces.unsure") : "");
   if (i.state === "failed") return i.note ? t("pieces.failed.why", i.note) : t("pieces.failed");
   if (i.note) return i.note;
   if (i.unsure) return t("pieces.unsure");
-  if (i.changed && !i.checking) return t("pieces.changed");
-  if (i.state === "made") return t(i.checking ? "pieces.checking" : "pieces.made");
   if (i.state === "open") return i.after?.length ? t("pieces.after", i.after.join(t("list.sep"))) : "";
   return ""; // under way: its heading has said it
 }
-const markOf = (i: TaskListItem): RowSign | "held" => (i.at === "done" ? "done" : i.state === "failed" ? "failed" : i.at === "next" ? "held" : i.at === "begun" && i.state === "made" ? "waiting" : "working");
+const markOf = (i: TaskListItem, given?: true): RowSign | "held" => (isMade(i) ? "done" : i.state === "failed" ? "failed" : i.at !== "now" || given || A.status === "offline" ? "held" : "working");
 
 function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -60,7 +82,7 @@ function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: 
   const theirs = i.at !== "done" && !i.checking && (i.state === "made" || !!i.unsure);
   const by = i.proof?.by && A.S.tasks.has(i.proof.by) ? i.proof.by : undefined;
   return (
-    <MarkRow mark={<RowMark k={markOf(i)} still={i.at === "begun"} />} title={i.name} line={itemLine(i)} quiet={quiet} open={open} onClick={() => setOpen(!open)}>
+    <MarkRow mark={<RowMark k={markOf(i, A.S.lists.get(taskId)?.given)} />} title={i.name} line={itemLine(i, A.S.lists.get(taskId))} quiet={quiet} open={open} onClick={() => setOpen(!open)}>
       {i.done && (
         <p>
           <small>{t("pieces.need")}</small>
@@ -79,33 +101,42 @@ function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: 
 
 /** What moved since they last had it open. */
 export const sinceWords = (s: { done: number; begun: number }): string => (s.done && s.begun ? t("pieces.since.both", s.done, s.begun) : s.done ? t("pieces.since.done", s.done) : t("pieces.since.begun", s.begun));
-/** How many of the next and of the done things stand open; the rest is one fold. */
+/** How many of the next and of the finished things stand open; the rest is one fold. All handed over, more of them do. */
 const NEXT = 4;
-const DONE = 2;
+const MADE = 3;
+const MADE_ALL = 8;
 export function ListPage({ task }: { task: Task }) {
   const v = A.S.lists.get(task.id);
   if (!v) return <p class="bench-note quiet">{t("task.loading")}</p>;
-  const of = (at: TaskListItem["at"]) => v.items.filter((i) => i.at === at);
+  const of = (at: TaskListItem["at"]) => v.items.filter((i) => i.at === at && !isMade(i) && !v.given);
   const rows = (is: TaskListItem[], quiet?: boolean) => is.map((i) => <Thing key={i.id} taskId={task.id} i={i} quiet={quiet} />);
   // One left over is shown, not folded.
   const cut = (is: TaskListItem[], n: number): [TaskListItem[], TaskListItem[]] => (is.length > n + 1 ? [is.slice(0, n), is.slice(n)] : [is, []]);
-  const [now, begun, [next, later], [done, before]] = [of("now"), of("begun"), cut(of("next"), NEXT), cut(of("done"), DONE)];
+  const [now, begun, [next, later], [made, before]] = [of("now"), of("begun"), cut(of("next"), NEXT), cut(v.items.filter(isMade), v.rest === "over" ? MADE_ALL : MADE)];
+  const [not, others] = cut(v.items.filter((i) => v.given && !isMade(i)), MADE_ALL);
+  const forAll = v.given && <ForAll taskId={task.id} l={v} />;
   return (
     <div class="work-list">
       {v.since && <p class="bench-note quiet">{sinceWords(v.since)}</p>}
       {v.agreed && <Agreed taskId={task.id} page={v.agreed} />}
       {now.length > 0 && <Part label={t("pieces.sec.now")}>{rows(now)}</Part>}
       {begun.length > 0 && <Part label={t("pieces.sec.begun")}>{rows(begun)}</Part>}
-      {next.length > 0 && (
-        <Part label={t(A.status !== "offline" && ["working", "waiting"].includes(v.rest) ? "pieces.sec.next.auto" : "pieces.sec.next")}>
-          {rows(next, true)}
-          {later.length > 0 && <Fold title={t("pieces.next.more", later.length)}>{rows(later, true)}</Fold>}
+      {not.length > 0 && (
+        <Part label={t("pieces.sec.not")} end={forAll}>
+          {rows(not, true)}
+          {others.length > 0 && <Fold title={t("pieces.done.more", others.length)}>{rows(others, true)}</Fold>}
         </Part>
       )}
-      {done.length > 0 && (
-        <Part label={t("pieces.sec.done")}>
-          {rows(done, true)}
+      {made.length > 0 && (
+        <Part label={t("pieces.sec.made")} end={!not.length && forAll}>
+          {rows(made, true)}
           {before.length > 0 && <Fold title={t("pieces.done.more", before.length)}>{rows(before, true)}</Fold>}
+        </Part>
+      )}
+      {next.length > 0 && (
+        <Part label={t("pieces.sec.next")}>
+          {rows(next, true)}
+          {later.length > 0 && <Fold title={t("pieces.next.more", later.length)}>{rows(later, true)}</Fold>}
         </Part>
       )}
     </div>
@@ -254,9 +285,9 @@ function talkTo(taskId: string, own: string | undefined, i: TaskListItem) {
 }
 
 listPage.draw = (task) => <ListPage task={task} />;
-const Part = ({ label, children }: { label: string; children: preact.ComponentChildren }) => (
+const Part = ({ label, end, children }: { label: string; end?: preact.ComponentChildren; children: preact.ComponentChildren }) => (
   <section>
-    <SectionHead label={label} />
+    <SectionHead label={label} end={end || undefined} />
     <div class="things">{children}</div>
   </section>
 );
@@ -272,9 +303,7 @@ export function listSaidWords(s: ListSaid): string {
   }
   if (s.say === "back") return s.yours ? t("pieces.said.yours", named(s.names)) : back(s.names);
   if (s.say === "changed" || s.say === "dropped") return t(`pieces.said.${s.say}`, named(s.names));
-  if (s.say === "renewed") return s.name ? t("pieces.said.renewed", s.name) : t("pieces.said.renewed.bare");
-  if (s.say === "theirs") return t("pieces.said.theirs", named(s.names));
-  return s.name ? t("pieces.said.again", dur(s.ms), s.name) : t("pieces.said.again.bare", dur(s.ms));
+  return t("pieces.said.theirs", named(s.names));
 }
 export function ListSays({ task, s, at }: { task: Task; s: ListSaid; at: string }) {
   // The way back stands beside what happened, while it still can be taken back.

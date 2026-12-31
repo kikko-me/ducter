@@ -27,6 +27,8 @@ export interface RunResult {
   stdout: string;
   /** D523: stderr on its own (stdout falls back to it when stdout is empty). */
   stderr?: string;
+  /** D1247: killed at its limit. */
+  timedOut?: boolean;
 }
 
 export interface Host {
@@ -286,7 +288,7 @@ export async function runDoctor(host: Host, t: T, opts: DoctorOptions): Promise<
   const more = await probeHarnesses({
     exec: async (argv, ms) => {
       const r = await host.run(argv, ms);
-      return { code: r.code, out: r.stdout };
+      return { code: r.code, out: r.stdout, ...(r.timedOut ? { timedOut: true } : {}) };
     },
     which: (x) => host.which(x),
     env: host.env ?? {},
@@ -591,11 +593,12 @@ export function realHost(): Host {
     async run(cmd, timeoutMs = 5_000) {
       try {
         const proc = spawnNow(cmd, { env: probeEnv(cmd), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-        const timer = setTimeout(() => proc.kill(), timeoutMs);
+        let timedOut = false;
+        const timer = setTimeout(() => ((timedOut = true), proc.kill()), timeoutMs);
         const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
         const code = await proc.exited;
         clearTimeout(timer);
-        return { code: proc.signalCode ? -1 : code, stdout: stdout || stderr, stderr };
+        return { code: proc.signalCode ? -1 : code, stdout: stdout || stderr, stderr, ...(timedOut ? { timedOut } : {}) };
       } catch {
         return { code: -1, stdout: "" };
       }

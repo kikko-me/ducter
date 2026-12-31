@@ -37,7 +37,7 @@ const KINDS = new Set<string>([
   "ask_read", "asks", "body_selected", "bridge_msg", "bring", "checkpoint", "connection_call", "copy_tidied", "decision",
   "decision_back", "decision_later", "decision_resolved", "decision_seen", "finds", "folder_moved", "handoff", "handover",
   "import_removed", "import_run", "job_status", "keep", "keep_round", "living_msg", "mend", "next_step", "owned_news",
-  "phone_call", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
+  "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
   "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_state", "task_talk", "until",
   "until_try", "user_msg", "waiter", "waiter_look",
 ]);
@@ -62,9 +62,8 @@ beforeAll(async () => {
   before.close();
 }, 120_000);
 
-// The big work's list as it is for everyone (off), and with its check only writing beside the work (DUCTER_PIECES_SHADOW).
-for (const shadow of [false, true]) test(`a start reads little of the Log, and nobody reads it alone${shadow ? " (with the list's shadow)" : ""}`, async () => {
-  const dir = join(root, shadow ? "shadow" : "plain");
+test("a start reads little of the Log, and nobody reads it alone", async () => {
+  const dir = join(root, "plain");
   mkdirSync(dir);
   copyFileSync(join(root, "ducter.db"), join(dir, "ducter.db"));
   let starting = true;
@@ -74,7 +73,7 @@ for (const shadow of [false, true]) test(`a start reads little of the Log, and n
   const alone = new Set<string>();
   const whole = new Map<string, string>(); // a kind held, and who asked for it first
   watchReads.fn = (q, got, fromHeld, log) => {
-    if (log !== join(dir, "ducter.db")) return; // the shadow writes a small Log of its own
+    if (log !== join(dir, "ducter.db")) return;
     const who = caller();
     // Every task's steps are nine tenths of the Log: whoever looks through them all holds the start for seconds, however few it finds.
     const all = !q.kinds?.length && !q.has?.length && !q.text && !q.origin && (q.limit ?? 1000) <= 100; // a few events by their place: no walk
@@ -91,7 +90,7 @@ for (const shadow of [false, true]) test(`a start reads little of the Log, and n
     else s.rows += got.length;
     by.set(who, s);
   };
-  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, push: false, pieces: { shadow }, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" } });
+  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, push: false, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" } });
   const runner = createRunner(core, { harness: createOarHarnessPort({ dataDir: dir, loadRuntime: async () => scriptedRuntime({ id: "claude", turn: async () => {} } as never) }) });
   core.setRunner(runner);
   const partner = createPartner(core, runner, { prewarm: false, memory: noMemory, bridge: null, persistState: false, onError: () => {} });

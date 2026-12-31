@@ -164,7 +164,7 @@ func TestServerSignInFlow(t *testing.T) {
 	if !hasText(tt, "那个码不对，或者过期了。") {
 		t.Error("wrong code: not said")
 	}
-	for reason, want := range map[string]string{"not_seen": "Claude Code 说登录完了，但它自己查还是未登录。", "no_answer": "粘贴的码一分半钟没有回应，停了。"} {
+	for reason, want := range map[string]string{"not_seen": "Claude Code 说登录完了，但它自己查还是未登录。", "slow": "Claude Code 说登录完了。那台电脑这会儿太慢，还没查出登上没有，过一会儿再看。", "no_answer": "粘贴的码一分半钟没有回应，停了。"} {
 		set(&protocol.AgentLoginState{State: "failed", Reason: reason}, false)
 		if !hasText(tt, want) || !hasText(tt, "再试一次") {
 			t.Errorf("%s: not said with 再试一次", reason)
