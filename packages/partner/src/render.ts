@@ -444,6 +444,9 @@ export function questionsLine(all: readonly { question: string; taskId?: string 
   return `  (${all.length} questions were waiting for them: ${qs.map((q) => `"${clip(q.question, 120)}"${q.taskId ? ` (task ${q.taskId})` : ""}`).join("; ")}${more ? `; and ${more} more, older` : ""}. Read their words for which of these they answer. None (news, thanks, something new): answer just those words, and don't bring these up. One by name, or all in so many words: act on that. A bare "yes" or "do that" says neither which nor all: ask which, in one short line, and call nothing that answers or sends, for any of them)`;
 }
 const QUESTIONS_SHOWN = 6;
+/** One offer of the partner's left alone may stand before the window begins: unseen, it said "nothing needs you" over it (research/344). A task's question is in the live lines. */
+const offerLine = (q: { question: string }): string =>
+  `  (one offer of yours still stands: "${clip(q.question, 120)}". Words that take it up or turn it down answer it. Any others: answer just those words, don't bring it up, and never say that nothing needs them)`;
 
 /** D236: who said the message a reply answers, and what it was, as the head of the user's line. */
 function replyHead(r: ReplyRef, short: boolean): string {
@@ -721,7 +724,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       const said = quoted && !b.text.trim() ? "(no words: only the quotes below)" : b.text;
       // D1022: the first words in a while in a chat app's DM, read as for this partner (or an Auto it keeps).
       const rt = b.routed ? `\n${routedLine(b.routed, ctx)}` : "";
-      return `${b.thread ? `${threadBlock(b.thread)}\n` : ""}[user] ${said}${pics}${rt}${external}${quoted}${kept.length ? `\n${keptLine(kept)}` : ""}${tb.length ? `\n${takenBackLine(tb)}` : ""}${al}${f ? `\n${followsLine(f)}` : ""}${waiting.length > 1 ? `\n${questionsLine(waiting, before?.taskId)}` : ""}`;
+      return `${b.thread ? `${threadBlock(b.thread)}\n` : ""}[user] ${said}${pics}${rt}${external}${quoted}${kept.length ? `\n${keptLine(kept)}` : ""}${tb.length ? `\n${takenBackLine(tb)}` : ""}${al}${f ? `\n${followsLine(f)}` : ""}${waiting.length > 1 ? `\n${questionsLine(waiting, before?.taskId)}` : waiting[0] && !waiting[0].taskId ? `\n${offerLine(waiting[0])}` : ""}`;
     }
     case "report": {
       const r = e.body as Bodies["report"];

@@ -698,3 +698,16 @@ test("they still want it in their newer words: that turn opens it, once, and no 
   expect(s.fr.opened.map((o) => o.title)).toEqual(["登录超时"]);
   expect(order).toEqual(["turn", "turn", "turn"]);
 });
+
+test("one offer left alone: the partner knows it stands, whatever the window holds; a task's one question adds no line", async () => {
+  const s = setup((_i, x) => x.end());
+  const ask = (body: object) => s.fc.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { goLabel: "Draft a reply", defaultOption: "hold", reversible: true, ...body } } as never);
+  ask({ decisionId: "d1", question: "CamLi asked about large-file import" });
+  s.user("heading out for lunch");
+  await s.partner.idle();
+  expect(s.fr.sessions.at(-1)!.inputs.at(-1)).toContain('(one offer of yours still stands: "CamLi asked about large-file import".');
+  s.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "hold", by: "user" } } as never);
+  s.user("back now");
+  await s.partner.idle();
+  expect(s.fr.sessions.at(-1)!.inputs.at(-1)).not.toContain("still stands");
+});
