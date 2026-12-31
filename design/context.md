@@ -53,7 +53,7 @@
 
 *As built: a heuristic, not the expected-cost model below.* A session within its harness's own
 cache TTL counts as warm and is kept (or resumed by id after a restart); a colder one starts
-fresh from the projection; a warm one past 120K re-cuts (the size is the harness's own count,
+fresh from the projection; a warm one past its limit (120K, more after a large start: D1269) re-cuts (the size is the harness's own count,
 with the estimate as the fallback; "as built" below). The TTL follows the harness and the
 sign-in (D733): Claude Code 5 minutes on an API key, 1 hour on a subscription, 1 hour on an
 API key when the harness asks for it, Codex thread-cached, 55 minutes when unknown. P(warm) from
@@ -104,8 +104,11 @@ The design:
   tool inputs and thinking: a one-line hello measured 41K on Claude Code (haiku, the partner's
   prompt and tools) and 19K on Codex. The size is kept in `partner/state.json`, so a resumed
   session keeps it; a fresh one starts at zero.
-- **Re-cut.** Between turns, a warm session past 120K is dropped and a fresh one starts from
-  the projection. A restart that would resume a session already past 120K starts fresh
+- **The limit follows the start (D1269).** A session is cut past 120K, or 55K after what it began with where that is
+  more, never past 80% of the agent's window (the window it says it has, when smaller than ours). 55K is about fifteen turns at
+  the 3.6K a turn takes on a busy home. A limit the person set is always the limit (`cutLimit`, `start-size.ts`).
+- **Re-cut.** Between turns, a warm session past its limit is dropped and a fresh one starts from
+  the projection. A restart that would resume a session already past it starts fresh
   instead. With no digest (`DUCTER_DIGEST=off`, or a writer that is behind or failing), it
   re-cuts all the same. The spine's view gives the verbatim window and names the lines before
   it as not shown, with how to read them. With digests off, it gives the last 40 lines and the
@@ -130,7 +133,7 @@ The design:
   33/36; without the block 14/36), and the memory eval was even (D762).
 - **A small window (D135).** The partner runs on a 200K window with a standard-window model,
   never a 1M variant, and its harness's own compactor is capped at that window, so Ducter's
-  re-cut at 120K always comes first. Values come from `Settings.windows` (settings.json, env
+  re-cut always comes first. Values come from `Settings.windows` (settings.json, env
   `DUCTER_PARTNER_WINDOW` / `_RECUT_AT` / `_COMPACT_AT`); the per-harness knobs come from
   `packages/protocol/src/harness-facts.ts` (readable twin: `design/harnesses.md`):
   - Claude Code (2.1.319): `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` (without it every model name,
