@@ -44,8 +44,20 @@ export function sendLines(task: Task): boolean {
   A.openLineNote(undefined);
   if (!A.sendToTask(task.id, A.taskDrafts.get(task.id) ?? "")) return false;
   A.taskDrafts.set(task.id, "");
-  dataOf(task.id).told = true;
   A.changed();
+  return true;
+}
+
+/** Lines went to it, from here or the message box, and nothing has come back since: still on their way,
+ *  refused, or not begun on. told: the newest event it had when they were sent. */
+export function toldAndQuiet(task: Pick<Task, "events" | "lastReportSeq" | "sends">, told: number | undefined): boolean {
+  if (task.sends.some((s) => s.quotes?.length && !s.seq)) return true;
+  if (told === undefined) return false;
+  if ((task.lastReportSeq ?? 0) > told) return false;
+  for (let i = task.events.length - 1; i >= 0 && task.events[i]!.seq > told; i--) {
+    const e = task.events[i]!;
+    if (e.kind === "report" || (e.kind === "task_event" && ["assistant", "tool"].includes((e.body as { role?: string }).role ?? ""))) return false;
+  }
   return true;
 }
 

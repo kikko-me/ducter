@@ -1,6 +1,7 @@
 package views
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -36,6 +37,7 @@ type linesState struct {
 	open  string // the one whose note is open
 	focus bool   // the open note takes the keyboard
 	next  int
+	told  map[string]int64 // a task's newest event when lines last went to it (linesQuiet)
 	// seen and due: the task's last event when its lines were looked at, and when to look again.
 	seen map[string]int
 	due  map[string]time.Time
@@ -119,7 +121,45 @@ func (a *App) takeLineQuotes(id string) []protocol.LineQuote {
 		out = append(out, w)
 	}
 	a.setLineQuotes(id, nil)
+	if task := a.S.Task(id); task != nil && len(out) > 0 {
+		if a.lines.told == nil {
+			a.lines.told = map[string]int64{}
+		}
+		a.lines.told[id] = newestSeq(task)
+	}
 	return out
+}
+
+func newestSeq(task *store.Task) int64 {
+	if n := len(task.Events); n > 0 {
+		return task.Events[n-1].Seq
+	}
+	return 0
+}
+
+// linesQuiet: lines went to it, from its changes or the message box, and
+// nothing has come back since: still on their way, refused, or not begun on.
+func (a *App) linesQuiet(task *store.Task) bool {
+	told, ok := a.lines.told[task.ID]
+	if !ok {
+		return false
+	}
+	for i := len(task.Events) - 1; i >= 0 && task.Events[i].Seq > told; i-- {
+		ev := task.Events[i]
+		if ev.Kind == protocol.KindReport {
+			return false
+		}
+		if ev.Kind != protocol.KindTaskEvent {
+			continue
+		}
+		var b struct {
+			Role string `json:"role"`
+		}
+		if json.Unmarshal(ev.Body, &b) == nil && (b.Role == "assistant" || b.Role == "tool") {
+			return false
+		}
+	}
+	return true
 }
 
 // placeLineQuotes looks at a task's quoted lines again, each text once.

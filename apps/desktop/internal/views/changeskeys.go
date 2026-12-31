@@ -297,12 +297,8 @@ func (k *changesKeyboard) move(p *changesPage, by int, step, more bool) {
 func (a *App) changesEnd(c *ui.Context, task *store.Task) {
 	t := a.T
 	n := len(a.lines.by[task.ID])
-	p := &a.benchOf(task.ID).page
-	if !finished(task) {
-		p.told = false // at work on it: what it says next is a new result
-	}
 	// Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
-	if n == 0 && (p.told || !offersResult(task)) {
+	if n == 0 && (a.linesQuiet(task) || !offersResult(task)) {
 		return
 	}
 	ui.Column(c.Key("changes-end")).Gap(t.S2).Padding(t.S2, 0, t.S3, 0).AlignItems(ui.End).MinWidth(0).Children(func() {
@@ -333,6 +329,5 @@ func (a *App) sendLines(task *store.Task) {
 	a.closeLineNote(task.ID)
 	if a.SendToTaskMode(task.ID, a.taskDrafts[task.ID], a.steerMode(task)) {
 		a.taskDrafts[task.ID] = ""
-		a.benchOf(task.ID).page.told = true
 	}
 }

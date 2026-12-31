@@ -71,7 +71,6 @@ type changesPage struct {
 	still   int
 	picking *editor.DiffState // its numbers are being pressed
 	keys    changesKeyboard
-	told    bool // notes were sent from here, and it isn't at work on them yet
 }
 
 func newChangesPage() changesPage {

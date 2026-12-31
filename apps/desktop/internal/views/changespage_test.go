@@ -369,17 +369,79 @@ func TestChangesByKeyboard(t *testing.T) {
 		t.Error("not sent")
 	}
 	step()
-	merges := func() int { return strings.Count(texts(tt), app.L.T("result.merge", "main")) }
-	n := merges()
-	if b.page.told = false; true {
-		step()
-	}
-	if merges() <= n {
-		t.Error("Merge stands where Send was just pressed")
-	}
-	b.page.told = true
-	step()
 	saidShot(t, tt, "keys-4-sent")
+}
+
+// D1285: Merge never comes up where Send was pressed: not while the notes are on
+// their way, nor after they were refused, whichever way they went. It is back
+// once the task has worked on them.
+func TestSendTwiceNeverMerges(t *testing.T) {
+	for _, way := range []string{"end", "keys", "box"} {
+		ch, patch := changesFixture()
+		app, tt, step, _ := changesBench(t, i18n.EN, false, ch, patch)
+		var out []any
+		send := app.Send
+		app.Send = func(m any) error { out = append(out, m); return send(m) }
+		merged := func() bool {
+			for _, m := range out {
+				if x, ok := m.(protocol.TaskAction); ok && (x.Action == "merge" || x.Action == "open_pr") {
+					return true
+				}
+			}
+			return false
+		}
+		task, b := app.S.Task("t_tea"), app.benchOf("t_tea")
+		end := func() {
+			b.page.scroll.Y = b.page.scroll.MaxY
+			step()
+			b.page.scroll.Y = b.page.scroll.MaxY
+			step()
+		}
+		merges := func() int { return strings.Count(texts(tt), app.L.T("result.merge", "main")) }
+		end()
+		all := merges()
+		app.setLineQuotes("t_tea", []*lineDraft{{LineQuote: protocol.LineQuote{ID: "a", Lines: protocol.QuoteLines{Path: "src/api/trash.ts", Side: "new", From: 15, To: 15}, Part: "x", Note: "why?"}}})
+		end()
+		at, ok := tt.Access(app.L.T("lines.send.one", 1))
+		if !ok {
+			t.Fatalf("%s: no Send at the end: %q", way, texts(tt))
+		}
+		x, y := at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2
+		switch way {
+		case "end":
+			tt.ClickAt(x, y)
+		case "keys":
+			b.page.keys.here, b.page.keys.grab = changesHere{id: "made:lock", row: -1}, true
+			step()
+			tt.Key(ui.Cmd, ui.KeyEnter)
+		case "box":
+			app.SendToTaskMode("t_tea", "and this", "")
+		}
+		tt.Frame()
+		if len(app.lineQuotesOf("t_tea")) != 0 {
+			t.Fatalf("%s: not sent", way)
+		}
+		for range 3 { // the same place again, at once and as the page settles
+			tt.ClickAt(x, y)
+			tt.Advance(100 * time.Millisecond)
+			tt.Frame()
+		}
+		if merged() || merges() >= all {
+			t.Errorf("%s: the second press merges, or could", way)
+		}
+		for i := range task.Sends {
+			task.Sends[i].Failed = "no"
+		}
+		end()
+		if merges() >= all {
+			t.Errorf("%s: refused, and the old work is offered at the end", way)
+		}
+		app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{(&ascFixture{app: app, n: 9000}).at(time.Minute, protocol.TaskStream("t_tea"), protocol.OriginUser, protocol.KindTaskEvent, protocol.TaskEvent{TaskID: "t_tea", Role: "assistant", Text: "Fixed."})}})
+		end()
+		if merges() != all {
+			t.Errorf("%s: it answered, and Merge isn't back: %d, had %d", way, merges(), all)
+		}
+	}
 }
 
 // The page lays the grounds behind the viewer's lines: in the very frame a new

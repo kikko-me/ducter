@@ -219,8 +219,9 @@ and `apps/desktop/internal/views/changespage.go` draw it.
 - **A note stays until it is sent:** over a restart and a switch of task, on the web, the phone and the Mac, with its
   code. What looks like a key is not written down. Lines that changed meanwhile say so (D1160).
 - **The end of the scroll has what comes next:** 把 {n} 条发给它 / Send {n} notes, or, with none, the result's own
-  buttons. Just after sending there are none: Merge must not come up under a second press, for work they just said
-  isn't right. They are back once it has worked on it.
+  buttons. From the moment notes go out, by the button, ⌘Return or the message box, there are none, also while they are
+  on their way or were refused: Merge must not come up under a second press, for work they just said isn't right. They
+  are back once it has worked on it.
 - **On a phone** the foot says {n} 条，还没发 / Not sent yet: {n}, with 发给它 / Send, and the task opens on the
   message. With something begun in the message box it is 回去写 / Back to your message instead: words that can't be seen
   from here never go along.

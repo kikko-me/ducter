@@ -122,8 +122,6 @@ interface Data {
   /** The file to go to next. */
   jump?: string;
   /** The file whose lines take the keyboard once they are here, at the first or the last. */
-  /** Notes were sent and it isn't at work on them yet. */
-  told?: boolean;
   keyTo?: { path: string; last: boolean };
   diffs: Map<string, Extract<WbAnswer, { op: "diff" }> | { err: string }>;
   dirs: Map<string, Extract<WbAnswer, { op: "files" }> | { err: string }>;

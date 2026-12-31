@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { patchLines, type LineQuote } from "@ducter/protocol";
 import { keepLineQuotes, readLineQuotes } from "../src/follow.ts";
 import { frameOf } from "../src/outbox.ts";
-import { rowsOfLines } from "../src/line-quotes.tsx";
+import { rowsOfLines, toldAndQuiet } from "../src/line-quotes.tsx";
 import { quoteWords } from "../src/i18n-quotes.ts";
 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -33,6 +33,17 @@ test("a note stands under its own side's last line, and nowhere when they aren't
   expect(rowsOfLines(rows, { path: "a", side: "new", from: 2, to: 3 })).toEqual([3, 4]);
   expect(rowsOfLines(rows, { path: "a", side: "old", from: 2, to: 2 })).toEqual([2, 2]);
   expect(rowsOfLines(rows, { path: "a", side: "new", from: 40, to: 41 })).toBeUndefined();
+});
+
+test("just told what isn't right, its work isn't offered to merge until it has begun on it", () => {
+  const ev = (seq: number, kind: string, role?: string) => ({ seq, kind, body: { role } }) as never;
+  const task = (events: never[], sends: object[] = [], lastReportSeq = 5) => ({ events, sends, lastReportSeq }) as never;
+  expect(toldAndQuiet(task([ev(5, "report")]), undefined)).toBe(false);
+  expect(toldAndQuiet(task([ev(5, "report")], [{ quotes: [q("a")] }]), undefined)).toBe(true); // on its way, or kept over a reload
+  expect(toldAndQuiet(task([ev(5, "report")], [{ quotes: [q("a")], failed: "no" }]), 5)).toBe(true);
+  expect(toldAndQuiet(task([ev(5, "report"), ev(6, "task_event", "user"), ev(7, "task_event", "system")]), 5)).toBe(true);
+  expect(toldAndQuiet(task([ev(5, "report"), ev(6, "task_event", "user"), ev(7, "task_event", "tool")]), 5)).toBe(false);
+  expect(toldAndQuiet(task([], [], 9), 5)).toBe(false); // its page was closed meanwhile
 });
 
 test("one Quote: the shared chips and words, in the composer, the sent bubble and a held message", () => {

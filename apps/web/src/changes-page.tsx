@@ -11,11 +11,11 @@ import { benchTalk } from "./bench-talk.ts";
 import { copyAndSay } from "./conv-copy.ts";
 import { Btn, Chev, MoreButton, SectionHead } from "./controls.tsx";
 import { escHtml, hlLines } from "./hl.ts";
-import { CodeRows, sendLines } from "./line-quotes.tsx";
+import { CodeRows, sendLines, toldAndQuiet } from "./line-quotes.tsx";
 import { Menu, MenuItem } from "./menu.tsx";
 import { usePhone } from "./wide.ts";
 import { Ways } from "./refusal.tsx";
-import { attention, finished, placeOf, type Task } from "./store.ts";
+import { attention, placeOf, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
 import { Counts, dataOf, FileMark, loadDiff, openInFiles, revert, split } from "./workbench.tsx";
 import { markHtml, rowMarks } from "./word-marks.ts";
@@ -285,10 +285,8 @@ function toFile(page: HTMLElement, path: string | HTMLElement) {
 function End({ task, phone }: { task: Task; phone: boolean }) {
   const n = A.lineQuotes.get(task.id)?.length ?? 0;
   if (n && phone) return null; // the sheet's foot has it
-  const d = dataOf(task.id);
-  if (!finished(task)) d.told = false; // at work on it: what it says next is a new result
   // Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
-  const acts = n || d.told ? null : benchTalk.acts?.(task);
+  const acts = n || toldAndQuiet(task, A.linesTold.get(task.id)) ? null : benchTalk.acts?.(task);
   if (!n && !acts) return null;
   return (
     <div class="wb-end">

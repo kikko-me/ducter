@@ -683,6 +683,8 @@ class AppState {
   /** D1160: the lines quoted in each task's composer, not sent yet; and the one whose note is open. */
   lineQuotes = new Map<string, LineDraft[]>(readLineQuotes());
   lineNote?: string;
+  /** By task, its newest event when quoted lines last went to it (toldAndQuiet). */
+  linesTold = new Map<string, number>();
   /** D534: the home's answers to the composers' @ and / lists (mentions.ts sets this; no import cycle). */
   mentionFrame?: (f: Extract<ServerFrame, { t: "mention_list" } | { t: "slash_list" }>) => void;
   /** #378: the quotes and the reply this partner's composer held when the page last closed. */
@@ -5104,7 +5106,11 @@ class AppState {
     // D706 (#294, Phase 2): the pins leave the composer with the words; a resend carries them too
     // (they are the anchors the task lands the edit on, never left to dangle).
     if (points.length) (sd.points = points), this.previewPoints.delete(id);
-    if (quotes.length) (sd.quotes = quotes), this.setLineQuotes(id, []);
+    if (quotes.length) {
+      const had = this.S.tasks.get(id);
+      this.linesTold.set(id, Math.max(had?.events.at(-1)?.seq ?? 0, had?.lastReportSeq ?? 0));
+      (sd.quotes = quotes), this.setLineQuotes(id, []);
+    }
     const refs = liveRefs(text, this.refsFor.get(id) ?? []);
     this.refsFor.delete(id);
     if (refs.length) sd.refs = refs;
