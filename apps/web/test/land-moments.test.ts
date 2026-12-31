@@ -29,3 +29,22 @@ test("the first question outranks, its card says it, and the next ones wait thei
   expect([say(one), say(one, true), say(l)]).toEqual(["", "away(ask(Nb))", "done(Na); ask(Nb)"]);
   expect(say([])).toBe("");
 });
+
+test("a number stays on one line with its words; the line may break between two of them", () => {
+  const en = (k: string, ...a: unknown[]) => ({ "land.told.dones": `${a[0]} are done`, "land.told.comes": `${a[0]} new`, "land.told.and": ", ", "land.told.away": `While you were away: ${a[0]}` })[k] ?? k;
+  const l = happened({ a: "working", b: "working" }, [x("a", "done"), x("b", "done"), x("c", "working"), x("d", "working")]);
+  expect(told(l, en, true)).toBe("While you were away: 2\u00a0are\u00a0done, 2\u00a0new");
+});
+
+test("a question on the map is its task's own card, with every answer; what asks without one has the way to it", async () => {
+  const { AskBody } = await import("../src/land/land.tsx"), { DecisionBody } = await import("../src/views.tsx");
+  const inside = (a: object) => {
+    const out: { type?: unknown; props?: Record<string, unknown> }[] = [], walk = (v: any): void => void (Array.isArray(v) ? v.forEach(walk) : v && typeof v === "object" && (out.push(v), walk(v.props?.children)));
+    walk(AskBody({ a: { name: "Colour", ask: "Blue or green?", open() {}, ...a } as never }));
+    return out;
+  };
+  const d = { decisionId: "q", taskId: "t", question: "Blue or green?", goLabel: "Blue", defaultOption: "go", reversible: true, seq: 1 };
+  expect(inside({ d }).find((v) => v.type === DecisionBody)?.props).toMatchObject({ d, taskId: "t" });
+  expect(inside({ d }).some((v) => v.props?.onClick)).toBe(false);
+  expect(inside({}).filter((v) => v.props?.onClick)).toHaveLength(1);
+});

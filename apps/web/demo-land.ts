@@ -1,7 +1,7 @@
 // D1288: Tasks as a map, over a real core with a made-up board: three pieces of work, a loose errand or two, two Autos and what
 // was finished today. Nobody's own work, and never this machine's gh, oo or Mem.
 //   DUCTER_PORT=7971 DUCTER_DATA_DIR=$(mktemp -d) DEMO_LANG=zh bun apps/web/demo-land.ts
-// DEMO_STATE: full (default) | none | one | sixty | asks (everything waits for the person) | old (a home that knows no land)
+// DEMO_STATE: full (default) | calm (nothing asks) | none | one | sixty | asks (everything waits for the person) | old (a home that knows no land)
 import { join } from "node:path";
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
@@ -85,8 +85,8 @@ const ALL: [How, string, string?, Place?, Parameters<typeof thing>[4]?][] = [
 ];
 if (state === "one") await thing(...ALL[0]!);
 if (state === "asks") for (const [, t, p, pl, m] of ALL.slice(0, 12)) await thing("ask", t, p, pl, { ago: m?.ago, ask: m?.ask, or: m?.or });
-if (state === "full" || state === "sixty" || state === "old") {
-  for (const a of ALL) await thing(...a);
+if (["full", "calm", "sixty", "old"].includes(state)) {
+  for (const a of ALL) if (state !== "calm" || a[0] !== "ask") await thing(...a);
   auto("rt_news", w("每天早上看一眼竞品更新", "Look at rivals' news every morning"), "08:30", w("每天 08:30", "Every day at 08:30"));
   auto("rt_back", w("夜里备份照片", "Back up photos at night"), "02:00", w("每天 02:00", "Every day at 02:00"));
 }
@@ -112,6 +112,24 @@ core.setPartner({ onTrigger() {} });
 core.keeps?.sync();
 for (const [taskId, reason] of waits) core.work.waiters.arm({ reason, taskId, check: { argv: ["test", "-f", join(dataDir, `never-${taskId}`)], succeedWhen: { exitCode: 0 } }, everyMs: 10 * MIN, until: iso(24 * HOUR) });
 console.log(`[demo] land demo (${state}, ${zh ? "zh" : "en"}) at http://127.0.0.1:${core.port}/app#onhand/full (data: ${dataDir})`);
+// What happens while somebody looks, over the real home: a line on stdin with DEMO_PLAY=1, "done d0 d3" or "ask d3".
+if (process.env.DEMO_PLAY) void (async () => {
+  for await (const line of console) {
+    const [how, ...ids] = line.trim().split(" ");
+    for (const id of ids) {
+      const report = (r: Partial<Bodies["report"]> & Pick<Bodies["report"], "state" | "summary">) => core.log.append({ stream: `task:${id}`, origin: "task", kind: "report", body: { taskId: id, questions: [], evidence: [], ...r } });
+      if (how === "ask") {
+        const text = w("选中的颜色用蓝色还是绿色？", "Blue or green for the selection?");
+        report({ state: "needs_input", summary: text, questions: [{ id: "q1", text, blocking: true, default: w("用蓝色", "Blue"), reversible: true }] });
+        core.log.append({ stream: `task:${id}`, origin: "partner", kind: "decision", body: { decisionId: `q_${id}`, taskId: id, question: text, goLabel: w("用蓝色", "Blue"), defaultOption: "go", reversible: true } });
+        core.tasks.setState(id, "needs_you", "hot");
+      } else if (how === "done") {
+        report({ state: "done", summary: w("做完了。", "Done.") });
+        core.tasks.setState(id, "done", "parked");
+      }
+    }
+  }
+})();
 process.on("SIGINT", async () => {
   await core.stop();
   process.exit(0);

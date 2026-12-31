@@ -446,6 +446,8 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const say = asks.length ? t("land.say.needs", asks.length) : list?.length || land?.slope.length ? t("land.say.none") : t("land.say.empty");
   // The link is down: what stands here is the last that was known, and says so in the list's own words.
   const cut = ["back", "restarting", "lost"].includes(A.link()) ? A.summary() : "";
+  // On a phone what happened is said in the place of the counts, over no roof; further down the page, on a plate of its own.
+  const inHead = line.on && !!now?.narrow && !near && top < 60;
   const at = (x: number, y: number) => ({ left: css(cam.x + x * cam.k), top: css(cam.y + y * cam.k) });
   const first = asks[0];
   const pinned = !!now?.card.pinned && !!first && !(near && !edgeCard);
@@ -504,9 +506,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
             <span class="lc-more"><Btn kind="text" size="sm" label={t("land.more", asks.length - 1)} onClick={() => ((turned.current = true), setSkip(asks[1]!.key))} /></span>
           )}
         </p>
-        {/* The task's own card, whole: what it asks and every way to answer it, a field for a key included. */}
-        {first.d ? <div class="decision"><DecisionBody d={first.d} taskId={first.d.taskId} sm /></div> : <p class="lc-ask">{first.ask}</p>}
-        {!first.d && <Btn kind="primary" size="sm" label={t("land.open")} about={first.name} onClick={first.open} />}
+        <AskBody a={first} />
       </div>
     </div>
   );
@@ -597,9 +597,10 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 <p class="land-say" aria-live="polite">
                   <b>{say}</b>
                   {cut && <span>{cut}</span>}
-                  {!cut && !!counts.working && <span>{t("land.sub.working", counts.working)}</span>}
-                  {!cut && !!counts.waiting && <span>{t("land.sub.waiting", counts.waiting)}</span>}
-                  {!cut && !!counts.failed && <span>{t("land.sub.failed", counts.failed)}</span>}
+                  {!cut && inHead && <span class="ls-told" aria-hidden="true">{line.said}</span>}
+                  {!cut && !inHead && !!counts.working && <span>{t("land.sub.working", counts.working)}</span>}
+                  {!cut && !inHead && !!counts.waiting && <span>{t("land.sub.waiting", counts.waiting)}</span>}
+                  {!cut && !inHead && !!counts.failed && <span>{t("land.sub.failed", counts.failed)}</span>}
                 </p>
               </header>
             )}
@@ -608,14 +609,19 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
       </div>
       <div class={`land-light${near ? " on" : ""}`} aria-hidden="true" />
       <div ref={tint} class={`land-dusk${want === "day" ? " dawn" : ""}`} aria-hidden="true" />
-      <p class={`land-told${line.on && ready ? " on" : ""}${w < 1060 && w >= NARROW_LAND ? " aside" : ""}`} role="status">{line.on ? line.said : <span aria-hidden="true">{line.said}</span>}</p>
+      <p class={`land-told${line.on && ready && !inHead ? " on" : ""}${w < 1060 && w >= NARROW_LAND ? " aside" : ""}`} role="status">{line.on ? line.said : <span aria-hidden="true">{line.said}</span>}</p>
       {near && (
         <header class="land-head">
           <button type="button" class="land-back" onClick={home}>
             <BackGlyph />
             {t("land.back")}
           </button>
-          {!now?.narrow && <h2>{names.get(near)}</h2>}
+          {!now?.narrow && (
+            <div class="land-at">
+              <h2>{names.get(near)}</h2>
+              <p>{placeSays(inPlace(near)).map((x) => <span key={x}>{x}</span>)}</p>
+            </div>
+          )}
         </header>
       )}
       {!ready && (
@@ -641,6 +647,17 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     </main>
   );
 }
+
+/** The task's own card, whole: what it asks and every way to answer it, a field for a key included. What asks without a question (a step only they can take) has the way to it, as its row in the list. */
+export const AskBody = ({ a }: { a: Pick<Ask, "d" | "ask" | "name" | "open"> }) =>
+  a.d ? (
+    <div class="decision"><DecisionBody d={a.d} taskId={a.d.taskId} sm /></div>
+  ) : (
+    <>
+      <p class="lc-ask">{a.ask}</p>
+      <Btn kind="primary" size="sm" label={t("land.open")} about={a.name} onClick={a.open} />
+    </>
+  );
 
 const placeSays = (l: ThingView[]) => {
   const work = l.filter((x) => x.state === "working").length, rest = l.filter((x) => x.state === "waiting" || (x.state === "stopped" && !x.left)).length; // as the home counts them
