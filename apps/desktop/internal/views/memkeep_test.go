@@ -88,6 +88,13 @@ func TestMemFilesRow(t *testing.T) {
 	if !hasText(tt, app.L.T("memfile.trouble", "周报.pdf", app.L.T("memfile.why.unreachable"))) {
 		t.Fatalf("no trouble line: %q", tt.Texts())
 	}
+	// D1264: what waits for Mem, and what waited 30 days and never went, by name.
+	for state, want := range map[string]string{"waits": "「周报.pdf」和另外 2 份先放在这儿", "ended": "「周报.pdf」和另外 2 份等了 30 天也没存进去"} {
+		app.S.Mem.FileTrouble = &protocol.MemFileTrouble{Name: "周报.pdf", Why: "unreachable", State: state, Names: []string{"周报.pdf", "b.md", "c.md"}}
+		if got := app.memFileLine(app.S.Mem.FileTrouble); !strings.HasPrefix(got, want) {
+			t.Fatalf("%s: %q", state, got)
+		}
+	}
 	_ = sent
 }
 

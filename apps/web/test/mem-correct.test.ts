@@ -64,7 +64,7 @@ describe("a correction that sticks", () => {
       expect(A.memFailed).toEqual({ id: "codex-1", op: "forget", why: "unreachable" });
       expect(A.mem!.glance!.about).toEqual([row()]);
       expect(memoryWords.zh["mem.done.failed.forget"]).toBe("没忘掉：%s");
-      expect(memoryWords.en["mem.done.why.unreachable"]).toContain("isn't reachable");
+      expect(memoryWords.en["mem.done.why.unreachable"]).toContain("can't use");
       A.receive({ t: "mem_done", id: "codex-1", op: "forget", ok: true, title: "Deploy on Fridays is fine" });
       expect(saidFor("mem-about")).toBe("好，忘掉「Deploy on Fridays is fine」。");
     } finally {

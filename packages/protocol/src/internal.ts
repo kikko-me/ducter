@@ -1049,6 +1049,8 @@ export interface SettingsApi {
    */
   setMemHooks?(h: { undo(noted: { memoryId?: string; waiting?: string; replaced?: { id?: string; title: string } }): Promise<boolean>; waiting(): Set<string> }): void;
   memChanged?(): void;
+  /** D1264: a real search in Mem answered (true) or Mem couldn't (false): what may be said about looking back while it is in trouble. */
+  memSearched?(ok: boolean): void;
   /** The partner says whether Mem answers (connected) or not (missing), as it finds out. */
   setMemState(state: "connected" | "missing"): void;
   /** D170: the partner keeps the learned rules (trusted) and the muted senders here. */

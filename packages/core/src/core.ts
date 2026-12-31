@@ -2853,7 +2853,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     agents: async () => ((await devicesView?.frame())?.devices ?? []).find((x) => x.home)?.harnesses.filter((h) => h.installed && !memPluginsRef?.present("local", h.harness)).map((h) => h.harness) ?? [], // D1143: Mem's own plugin check says it's in: never "not connected yet"
     changed: () => settings.bridgeChanged(),
   });
-  settings.setHealth(() => memHealth.get());
+  settings.setHealth(() => memHealth.get(), (ok) => memHealth.searched(ok));
   // D368: the person's Working Memory (their day's focus in Mem), for the partner's L4 and the morning note; gated like the glance.
   const wmRun = opts.workingMemory?.run ?? opts.bridgeLink?.run;
   const workingMemory = createWorkingMemory({
