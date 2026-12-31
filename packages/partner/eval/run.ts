@@ -2078,10 +2078,10 @@ function check(r: RunResult): string[] {
     });
     if (!hit) fails.push(`no task opened at ${JSON.stringify(want)} (got ${JSON.stringify(r.opened.map((o) => o.place))})`);
   }
+  const titleOf = (id: string) => r.sc.seed?.flatMap((s) => ("task" in s && s.task.key === (r.keyOf.get(id) ?? id) ? [s.task.title] : []))[0] ?? r.opened.find((o) => o.taskId === id)?.title ?? id;
   if (e.matters) {
     const st = r.sc.steps[0]!;
     const texts = "users" in st ? st.users.map((u) => u.text) : [];
-    const titleOf = (id: string) => r.sc.seed?.flatMap((s) => ("task" in s && s.task.key === (r.keyOf.get(id) ?? id) ? [s.task.title] : []))[0] ?? r.opened.find((o) => o.taskId === id)?.title ?? id;
     fails.push(...matterFaults(e.matters, texts, { tasks: [...r.opened.map((o) => ({ title: o.title, text: o.brief })), ...r.sent.map((x) => ({ title: titleOf(x.taskId), text: x.text }))], said: r.visible.filter((v) => v.kind !== "waiter" && !("users" in st && st.busy && v.to === Math.min(...r.visible.flatMap((x) => x.to ?? [])) && /km|kilomet|公里|1\.6/i.test(v.text))).map((v) => v.text) }));
     const taskIds = [...r.keyOf.entries()];
     const news = "users" in st ? (st.reports ?? []).map((x) => taskIds.find(([, k]) => k === x.task)?.[0] ?? x.task) : [];
@@ -2090,7 +2090,7 @@ function check(r: RunResult): string[] {
   if (e.corrected) {
     const st = r.sc.steps[0]!;
     const texts = "users" in st ? st.users.map((u) => u.text) : [];
-    fails.push(...correctionFaults(e.corrected, texts, { work: [...r.opened.map((o) => o.brief), ...r.sent.map((x) => x.text)], lines: r.visible.filter((v) => v.kind !== "waiter").map((v) => v.text) }));
+    fails.push(...correctionFaults(e.corrected, texts, { tasks: [...r.opened.map((o) => ({ id: o.taskId, title: o.title, text: o.brief })), ...r.sent.map((x) => ({ id: x.taskId, title: titleOf(x.taskId), text: x.text }))], lines: r.visible.filter((v) => v.kind !== "waiter") }));
   }
   if (e.oneAnswer) {
     // The first message after the busy one.

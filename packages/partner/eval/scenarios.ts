@@ -193,7 +193,7 @@ export interface Expect {
   /** D1266: the first of the waiting messages gets exactly one answer: about several tasks of one ask, never split. */
   oneAnswer?: true;
   /** D1266: its last message corrects its first: which lines are about that one, and about the other. */
-  corrected?: [RegExp, RegExp];
+  corrected?: import("./matters.ts").Corrected;
   /** task_open calls: exact count, or a range. */
   opens?: number | [number, number];
   /** task_send to the seeded task with this key (at least one); several keys: to each of them. */

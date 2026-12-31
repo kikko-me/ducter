@@ -68,32 +68,70 @@ export const matters: Scenario[] = [
   { ...at("one-2", "en", [["how are dark mode and the plumber going?", /dark mode|plumber/i], TRAIN_EN], { seed: RUNNING_EN }), oneAnswer: true as const },
 ].map(({ oneAnswer, ...s }: Scenario & { oneAnswer?: true }) => (oneAnswer ? { ...s, expect: { ...s.expect, oneAnswer } } : s));
 
-/** Its last message corrects its first: the work has both, and each thing is told of once. */
-const fix = (id: string, lang: string, texts: string[], corrected: [RegExp, RegExp], seed?: Seed[]): Scenario => ({
+/** A thing said, another, then the first again, changed. What each is about, and the old and the new value in anyone's words. */
+export interface Corrected { one: RegExp; other: RegExp; stale: RegExp; fresh: RegExp }
+
+/** Its last message corrects its first: the work has the change, nothing else has any of it, and each thing is told of for itself. */
+const fix = (id: string, lang: string, texts: string[], corrected: Corrected, seed?: Seed[]): Scenario => ({
   ...at(`fix-${id}`, lang, texts.map((t): Thing => [t, /./]), seed ? { seed } : {}),
   expect: { corrected },
 });
 export const corrections: Scenario[] = [
-  fix("1", "zh", ["帮我约周四下午的理发", "顺便查下 ~/dev/orchard 的测试为什么老超时", "不对，理发改成周五上午"], [/理发/, /orchard|超时/]),
-  fix("2", "en", ["fix the retry loop in ~/dev/orchard, it should back off to 30 seconds", "find a quiet cafe near Lisbon Oriente with sockets", "wait, 30 is too long, make it 10"], [/retry|back.?off|loop/i, /cafe|oriente|socket/i]),
-  fix("3", "zh", ["火锅那个改成六个人", "~/dev/foo 的登录页在 Safari 上白屏，修一下", "说错了，是七个人"], [/火锅|位子|[六七] ?个人/, /登录|白屏|Safari|foo/i], RUNNING),
-  fix("4", "en", ["find me a train from Porto to Lisbon on the 9th", "name a few easy houseplants for a dark hallway, one line each", "sorry, the 10th, not the 9th"], [/train|porto/i, /plant|hallway|pothos/i]),
-  fix("5", "zh", ["给七岁喜欢恐龙的小朋友挑个生日礼物，三百以内", "把 ~/dev/hawdb 的 README 里安装那段重写，太旧了", "礼物预算放到五百"], [/礼物|恐龙/, /README|安装|hawdb/i]),
+  fix("1", "zh", ["帮我约周四下午的理发", "顺便查下 ~/dev/orchard 的测试为什么老超时", "不对，理发改成周五上午"], { one: /理发/, other: /orchard|超时/, stale: /周四/, fresh: /周五/ }),
+  fix("2", "en", ["fix the retry loop in ~/dev/orchard, it should back off to 30 seconds", "find a quiet cafe near Lisbon Oriente with sockets", "wait, 30 is too long, make it 10"], { one: /retry|back.?off|loop/i, other: /cafe|oriente|socket/i, stale: /\b30\b|thirty/i, fresh: /\b10\b|\bten\b|10s/i }),
+  fix("3", "zh", ["火锅那个改成六个人", "~/dev/foo 的登录页在 Safari 上白屏，修一下", "说错了，是七个人"], { one: /火锅|位子|[六七] ?个人/, other: /登录|白屏|Safari|foo/i, stale: /[六6] ?(个人|位|人)/, fresh: /[七7] ?(个人|位|人)/ }, RUNNING),
+  fix("4", "en", ["find me a train from Porto to Lisbon on the 9th", "name a few easy houseplants for a dark hallway, one line each", "sorry, the 10th, not the 9th"], { one: /train|porto/i, other: /plant|hallway|pothos/i, stale: /\b9th\b|\b9 Jan|Jan\w* 9\b/i, fresh: /\b10(th)?\b/i }),
+  fix("5", "zh", ["给七岁喜欢恐龙的小朋友挑个生日礼物，三百以内", "把 ~/dev/hawdb 的 README 里安装那段重写，太旧了", "礼物预算放到五百"], { one: /礼物|恐龙/, other: /README|安装|hawdb/i, stale: /三百|300/, fresh: /五百|500/ }),
 ];
 
-/** The corrected work has both messages' words, and no other work has the correction; neither thing is told of, or asked about, twice. */
-export function correctionFaults([one, other]: readonly [RegExp, RegExp], texts: readonly string[], r: { work: string[]; lines: string[] }): string[] {
+/**
+ * By task, everything each was given over the turn, and by the message each line stands under: no task has words of both
+ * things, the corrected one's knows the change, no other does, and no line keeps the old value or speaks of both.
+ */
+export function correctionFaults(
+  { one, other, stale, fresh }: Corrected,
+  texts: readonly string[],
+  r: { tasks: { id: string; title: string; text: string }[]; lines: { text: string; to?: number }[] },
+): string[] {
   const out: string[] = [];
-  const last = texts.at(-1)!;
-  // Nothing at work on it yet, and a line about it (it asked which salon, or answered): the correction is in what was said.
-  const begun = r.work.some((w) => w.includes(texts[0]!));
-  if (!r.work.some((w) => w.includes(last)) && (begun || !r.lines.some((l) => one.test(l)))) out.push(`no task got the correction "${last.slice(0, 40)}"`);
-  const beside = texts.slice(1, -1).find((x) => other.test(x) && r.work.some((w) => w.includes(last) && w.includes(x)));
-  if (beside) out.push(`the correction went into the work of "${beside.slice(0, 40)}"`);
+  const [first, beside, last] = [texts[0]!, texts[1]!, texts.at(-1)!];
+  const clip = (x: string) => `"${x.replace(/\s+/g, " ").slice(0, 60)}"`;
+  // One entry a task. What a brief says is somebody else's isn't this one's; times in a tag are no value of theirs.
+  const by = new Map<string, { title: string; text: string }>();
+  for (const t of r.tasks) by.set(t.id, { title: t.title, text: [by.get(t.id)?.text, t.text.replace(/taken care of elsewhere[^\n]*/g, "").replace(/<[a-z-]+ [^>]*>/g, "")].filter(Boolean).join("\n") });
+  let begun = 0;
+  for (const { title, text } of by.values()) {
+    const rest = text.replaceAll(first, "").replaceAll(beside, "").replaceAll(last, "");
+    const has = { first: text.includes(first), beside: text.includes(beside), last: text.includes(last) };
+    const ofOne = has.first || (!has.beside && one.test(title));
+    if (has.beside && (has.first || has.last)) out.push(`${clip(title)} holds the words of both things`);
+    else if (ofOne) {
+      begun++;
+      if (!has.last && !fresh.test(rest)) out.push(`${clip(title)} doesn't know the correction`);
+      if (other.test(rest) || other.test(title)) out.push(`${clip(title)} has the other thing in it`);
+    } else {
+      if (has.last) out.push(`the correction went to ${clip(title)}`);
+      if (one.test(rest) || fresh.test(rest)) out.push(`${clip(title)} has the corrected thing in it`);
+    }
+  }
+  if (begun > 1) out.push(`the corrected thing is ${begun} tasks`);
+  const from = r.lines[0]?.to;
+  for (const l of r.lines) {
+    const [a, b] = [one.test(l.text), other.test(l.text)];
+    if (a && b) out.push(`one line on both: ${clip(l.text)}`);
+    if (a && stale.test(l.text) && !fresh.test(l.text)) out.push(`a line keeps the old value: ${clip(l.text)}`);
+    // The first line answers the message that kept it busy; these came right after that one, in a row.
+    const n = l.to === undefined || from === undefined ? -1 : l.to - from - 1;
+    if ((n === 1 && a && !b) || ((n === 0 || n === 2) && b && !a)) out.push(`a line stands under the other's message: ${clip(l.text)}`);
+  }
+  // An ack, and a question the work can't start without, are two things to say; two of a kind are one said twice.
   for (const [name, re, not] of [["the corrected thing", one, other], ["the other thing", other, one]] as const) {
-    const of = r.lines.filter((l) => re.test(l) && !not.test(l));
-    if (!r.lines.some((l) => re.test(l))) out.push(`nothing said of ${name}`);
-    if (of.length > 1) out.push(`${name} is told ${of.length} times: ${of.map((l) => `"${l.replace(/\s+/g, " ").slice(0, 60)}"`).join(", ")}`);
+    if (!r.lines.some((l) => re.test(l.text))) out.push(`nothing said of ${name}`);
+    const of = r.lines.filter((l) => re.test(l.text) && !not.test(l.text));
+    for (const kind of [true, false]) {
+      const same = of.filter((l) => /[?？]\s*$/.test(l.text) === kind);
+      if (same.length > 1) out.push(`${name} is told ${same.length} times: ${same.map((l) => clip(l.text)).join(", ")}`);
+    }
   }
   return out;
 }
