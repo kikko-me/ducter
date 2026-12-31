@@ -59,7 +59,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { AliveSource } from "../../protocol/src/alive.ts";
-import { ASKS_MAX, ownGroup, SAME_CAUSE_WHYS, type AskLine, callWakes, STANDING_ACTIONS, type StandingAction, FREE_TIERS, runThreadWords, type RunThreadWord, fileView, harnessName, HARNESSES, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL, pickTag, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, isHarnessId, relaysBridge, isImage, isWorkKind, WORK_KINDS, type WorkKind, taskAgentError, MEDIA_LIMITS, viewText, type MediaRef, type ActivityStep, type Bodies, type BodyWhy, type Brain, type CalEvent, type CalGlance, type DayAfter, type EventKind, type HarnessId, type TaskAgentId, type LogEvent, type Place, type TaskBound, type TaskCard, type TaskGroupFrame, type TaskGroupView, type TaskNeeds } from "../../protocol/src/index.ts";
+import { ASKS_MAX, ownGroup, SAME_CAUSE_WHYS, type AskLine, callWakes, STANDING_ACTIONS, type StandingAction, FREE_TIERS, runThreadWords, type RunThreadWord, fileView, harnessName, tookLine, type ReplyTook, HARNESSES, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL, pickTag, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, isHarnessId, relaysBridge, isImage, isWorkKind, WORK_KINDS, type WorkKind, taskAgentError, MEDIA_LIMITS, viewText, type MediaRef, type ActivityStep, type Bodies, type BodyWhy, type Brain, type CalEvent, type CalGlance, type DayAfter, type EventKind, type HarnessId, type TaskAgentId, type LogEvent, type Place, type TaskBound, type TaskCard, type TaskGroupFrame, type TaskGroupView, type TaskNeeds } from "../../protocol/src/index.ts";
 import { readTrouble, type AiTrouble } from "../../protocol/src/ai-trouble.ts";
 import { keyName } from "../../protocol/src/api-keys.ts";
 import { FILE_REF, handFilled, mapFiles } from "../../protocol/src/connection-files.ts";
@@ -302,6 +302,13 @@ interface TurnState {
   failed?: { failure?: string; resetsAt?: string; reason?: string; status?: number; type?: string; minutes?: number };
   /** D1224: when it was sent, for how long no answer came. */
   sentAt?: number;
+  /** D1261: when this turn was taken up, and the first thing its agent wrote or did. */
+  begunAt?: number;
+  firstAt?: number;
+  /** D1261: the tools at work now, by name; since when one is; and the time with any, ms. */
+  toolsOpen?: Set<string>;
+  toolsSince?: number;
+  toolsMs?: number;
   /** D435: the limits the session said during the turn (Claude Code's rate_limit_event, Codex's rate limits). */
   limitsSeen?: HarnessEvent["limits"];
   /** D1224: anything at all came from the agent this turn, thinking included: it answered, however slowly. */
@@ -365,6 +372,8 @@ interface TurnState {
   subject?: string;
   /** D462, D490: the pending line waited across a call that does something: a line written after the call says it instead. */
   heldAcross?: boolean;
+  /** D1274: this turn has written its first line: only that one is shown while it is held. */
+  heldLine?: boolean;
   /** D490: a line this turn carried the partner's [[later]] mark (it promised to come back), and its words. */
   later?: string;
   /** D490: something this turn will bring the partner back (a task opened or sent to, a wait, a routine, a card). */
@@ -385,6 +394,10 @@ interface TurnState {
  * preamble, said by the line written after the call. Tool names, never the words.
  */
 const SHOWS_ITSELF_RE = /(^|__)(ask|routine_propose)$/;
+/** D1274: a held line longer than this is an answer, not a word before the work. */
+const SAYING_MAX = 120;
+/** D1274: and one gone sooner than this never showed. */
+const SAYING_AFTER_MS = 300;
 /** D490: calls after which something brings the partner back to the person by itself (what keeps a [[later]]). */
 /**
  * D1224: Ducter's own tools that only look something up and show the person nothing: a turn that stopped
@@ -2417,7 +2430,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // ---------- what the user sees while waiting (D104) ----------
   // Only a turn the user is waiting on (it answers their message) shows; each tool call becomes a
   // plain step; the tool's name never leaves this process.
-  let shown: { since: string; step: ActivityStep; about?: string; source?: AliveSource } | null = null;
+  let shown: { since: string; step: ActivityStep; about?: string; source?: AliveSource; saying?: string } | null = null;
   /** D380: quick web looks out now, by id: when each started, its question (D425), and the promise the eval and tests wait on. */
   const looks = new Map<string, { since: string; question: string; done: Promise<void> }>();
   function endWaiting() {
@@ -2442,8 +2455,25 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (same && (!obj.about || obj.about === shown.about) && (!obj.source || obj.source === shown.source)) return;
     const about = obj.about ?? (same ? shown.about : undefined);
     const source = obj.source ?? (same ? shown.source : undefined);
-    shown = { since: shown.since, step, ...(about ? { about } : {}), ...(source ? { source } : {}) };
-    core.activity?.set({ step, since: shown.since, stepSince: new Date(now()).toISOString(), ...(about ? { about } : {}), ...(source ? { source } : {}) });
+    shown = { since: shown.since, step, ...(about ? { about } : {}), ...(source ? { source } : {}), ...(shown.saying ? { saying: shown.saying } : {}) };
+    core.activity?.set({ ...shown, stepSince: new Date(now()).toISOString() });
+  };
+  /**
+   * D1274: the turn's first line, shown in the waiting row while it is held (a task_send may take it as its ack, the
+   * line after the call may say it instead). One short line of plain words; an answer comes as its message at once.
+   */
+  const showSaying = (t: TurnState, text: string) => {
+    const first = !t.heldLine;
+    t.heldLine = true;
+    if (!shown || !first || t.quiet || t.internal || t.owes || t.acked || t.saidLines?.size) return;
+    const line = text.trim();
+    if (!line || line.length > SAYING_MAX || /\n|```|^[#>|*-]|\]\(|https?:/.test(line)) return;
+    // An answer ends its turn at once: only a line that is really held is worth showing.
+    setTimeout(() => {
+      if (!shown || turn !== t || t.acked || t.saidLines?.size) return;
+      shown = { ...shown, saying: line };
+      core.activity?.set({ ...shown, stepSince: new Date(now()).toISOString() });
+    }, SAYING_AFTER_MS).unref?.();
   };
 
   /** D1247: whoever waits sees that its agent is still being started: thinking, about that agent (an older client says only that it thinks). */
@@ -2466,6 +2496,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D733: the first turn of a fresh session also logs the rebuild's size (the harness's own
     // context count: L0 + L1 + the seed), and `turn` carries the cache written too, so a cost
     // formula can be fitted offline.
+    if (turn && !turn.firstAt && !ev.turnEnd && ((ev.role === "assistant" && ev.text) || ev.tool)) turn.firstAt = now();
+    if (turn && ev.tool) {
+      const open = (turn.toolsOpen ??= new Set());
+      if (ev.tool.output === undefined && ev.tool.ok === undefined) {
+        if (!open.size) turn.toolsSince = now();
+        open.add(ev.tool.name);
+      } else if (open.delete(ev.tool.name) && !open.size) turn.toolsMs = (turn.toolsMs ?? 0) + now() - turn.toolsSince!;
+    }
+    const took = ev.turnEnd && turn ? tookOf(turn) : undefined;
+    if (took) console.log(`[partner] ${tookLine(took, harnessName(liveHarness ?? partnerRun().harness))}`);
     if (ev.turnEnd && ev.usage?.turn && (ev.usage.turn.input > 0 || ev.usage.turn.output > 0)) {
       const rebuildTokens = rebuildPending ? (ev.usage.contextTokens ?? contextTokens) : undefined;
       // D1262: what our count comes to on this model.
@@ -2478,6 +2518,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         harness: liveHarness ?? partnerRun().harness,
         ...(liveModel ? { model: liveModel } : {}),
         turn: ev.usage.turn,
+        ...(took ? { took } : {}),
         ...(rebuildTokens !== undefined && rebuildTokens > 0 ? { rebuildTokens } : {}),
         ...(ev.usage.contextTokens ? { contextTokens: ev.usage.contextTokens } : {}),
         ...(st ? { blocks: { time: st.time, ...st.sizes }, ...(st.held.length ? { blocksHeld: st.held } : {}) } : {}),
@@ -2554,6 +2595,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       turn.pending = words;
       turn.pendingMark = mark;
       turn.pendingList = list;
+      showSaying(turn, words);
       return;
     }
     if (ev.tool) {
@@ -3397,7 +3439,20 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     return titles.length ? `[news waiting] Something new has come from ${titles.slice(0, 8).join(", ")}${titles.length > 8 ? ` and ${titles.length - 8} more tasks` : ""}; you read it in the next turn, which comes by itself. If the user asks about one of these now, say its news has just come in and you'll have it in a moment (no [[later]], nothing to start). Otherwise don't mention it.` : "";
   };
 
+  /** D1261: where the time of this reply went, up to now; undefined when no message of the person's waited for it. */
+  function tookOf(t: TurnState): ReplyTook | undefined {
+    const said = [...t.triggers].reverse().find((e) => e.kind === "user_msg" && e.origin === "user" && e.seq > 0);
+    if (!said || !t.begunAt || !t.sentAt) return undefined;
+    // The read that asked whether it was a task's ends with its second `straight` (straight.ts).
+    const read = core.log.read({ stream: said.stream, fromSeq: said.seq, kinds: ["straight"], limit: 20 }).filter((e) => (e.body as Bodies["straight"]).msgSeq === said.seq && !(e.body as Bodies["straight"]).reading).at(-1);
+    const marks = [Date.parse(said.ts), read ? Date.parse(read.ts) : Date.parse(said.ts), t.begunAt, t.sentAt, t.firstAt ?? now(), now()];
+    for (let i = 1; i < marks.length; i++) marks[i] = Math.max(marks[i]!, marks[i - 1]!);
+    const [read_, behind, ready, first, rest] = marks.slice(1).map((m, i) => m - marks[i]!) as [number, number, number, number, number];
+    return { read: read_, behind, ready, first, rest, ...(t.toolsMs ? { tools: Math.min(t.toolsMs, rest) } : {}) };
+  }
+
   async function runTurn(batch: LogEvent[], behind: LogEvent[] = []): Promise<Unanswered | undefined> {
+    const begunAt = now();
     // research/244 rule 10: never say a report older than the subject's last result.
     // Nor answer a question its own task has answered by now, or that went to other work (D1236).
     const live = freshReports(batch).filter((e) => e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false);
@@ -3485,7 +3540,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const internal = batch.length > 0 && batch.every((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).local);
     const results = batch.filter((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "done").length;
     if (core.noticedSources) core.noticedSources.links = core.noticedSources.whys = undefined; // D388: only a noticed call of this turn counts
-    turn = { triggers: batch, subject: subjectOf(batch), userTexts, checked: new Set(), replyTo, pending: null, unboundAck: null, opensSeen: 0, opensHandled: 0, lang, quiet, internal, results, recalls: 0, noted: [], early: [], goneFor: askedAbout(batch) };
+    turn = { begunAt, triggers: batch, subject: subjectOf(batch), userTexts, checked: new Set(), replyTo, pending: null, unboundAck: null, opensSeen: 0, opensHandled: 0, lang, quiet, internal, results, recalls: 0, noted: [], early: [], goneFor: askedAbout(batch) };
     // D831: the hub stamps every partner call of this turn with who woke it (the person's own
     // message or not), so a rule change on a bound Auto knows it is the keeper's own word.
     (core.mcp as typeof core.mcp & { setTurnPersonSaid?: (persona: string, said: boolean) => void }).setTurnPersonSaid?.(core.persona.id, personSaidOf(turn));

@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.1.368 - 2026-12-31
+
+<!-- whats-new
+zh: 它先说的那句话，马上就能看到，不用等整件事做完
+en: See the first thing your partner says while it's still working
+-->
+
+**The first line comes while it works**
+
+- When your partner says what it's about to do and then goes and does it, you now see that line right away, where it said Thinking…. It makes way for the answer when that is ready. On the web, your phone and the Mac.
+- Only a short first line shows this way. It isn't a message, and it isn't kept.
+
+**The line under its name**
+
+- While your partner is answering you, it says Replying to you, no longer "Nothing on hand. Say anything."
+- On a narrow phone, the words there end before the search button instead of running under it.
+
+## 0.1.367 - 2026-12-31
+
+<!-- whats-new
+zh: 回复慢在哪儿，一眼就能看清；硬盘慢的机器也快了
+en: See where a slow reply's time went, and wait less on a slow hard disk
+-->
+
+**Replies on a slow hard disk**
+
+- On a computer with a slow or busy hard disk, a NAS for one, each reply now reads the disk about nine times less: 349 reads instead of 3,136, counted on a disk we slowed down on purpose, with nothing of the conversation in memory. A computer with little memory gives up less of it for this.
+- Opening Ducter there is quicker too: the first screen came in 0.3 seconds instead of 3 on that same disk. Starting Ducter itself takes as long as before.
+
+**With many pull requests open, Ducter keeps seeing what happens**
+
+- GitHub answers only so many questions an hour. With many pull requests open, Ducter could use them all up just by looking, and then for a while it saw no merge and no finished check, and your tasks couldn't reach GitHub either. It now asks once for everybody and asks again only for what changed, so waits and merges are noticed when they happen.
+- If GitHub does say to wait, Ducter waits too and looks again when it may. A wait never ends because of it.
+
+**See whose time it was**
+
+- `ducter usage` now says how long replies took, how much of it was the AI and how much was Ducter, and what Ducter spent it on. The log has the same, one line a reply, with no words of yours in it.
+- New in the docs: what to do when [replies are slow](https://ducter.ai/docs/troubleshooting#replies-are-slow), and how your devices at home can [skip the tunnel](https://ducter.ai/docs/install#in-the-same-network-go-direct).
+
 ## 0.1.366 - 2026-12-31
 
 <!-- whats-new

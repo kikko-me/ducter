@@ -43,10 +43,15 @@ const HELD_LOOK_MS = 60_000;
 const OTHER_SOON_MS = 5_000;
 const OTHER_GAP_MS = 4 * 60_000;
 
-/** D1260: how long checks that ended with a failure rest before each next read of the same commit; the last one holds from then on. */
-const RED_AGAIN_MS = [5, 10, 20, 30].map((m) => m * 60_000);
-/** A look comes a moment early or late: it still counts as the one five minutes on. */
-const LOOK_SLACK_MS = 60_000;
+/** Something was done to a PR from here: it is looked at this soon. */
+const DONE_LOOK_MS = 5_000;
+
+/** D1270: GitHub gives no answer until then: nothing is known, nothing is told, and it is looked at again. */
+class Limited extends Error {
+  constructor(readonly until: string) {
+    super(`GitHub gives no answer until ${until}`);
+  }
+}
 
 const OUTPUT_MAX = 512 * 1024;
 const SEEN_IDS = 300;
@@ -66,6 +71,8 @@ export interface Owned {
   on(ref: string): string[];
   /** One look at every owned PR now (tests; the timer otherwise). */
   sweep(): Promise<void>;
+  /** D1270: these PRs were just changed from here (a push, a merge, a comment): looked at again in a moment. */
+  lookSoon(prs: readonly string[]): void;
   /** D650 (B10): this task reviewed these PRs; they are never its own (nor a reason to keep waiting). */
   reviewed(taskId: string, refs: string[]): void;
   stop(): void;
@@ -282,7 +289,9 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       if (!m?.has(b.pr)) continue;
       // D924: a review's let-go of a PR the task held then (hel's three PRs) never
       // happens under this rule: the PR stays watched.
-      m.set(b.pr, b.seen.letGo && byReview(b.taskId, b.pr, b.seen.letGo) && holds(b.taskId, b.pr) ? without(b.seen) : b.seen);
+      const { untold, ...seen } = b.seen;
+      if (untold) delete seen.state; // D1270: known, and still to be told
+      m.set(b.pr, b.seen.letGo && byReview(b.taskId, b.pr, b.seen.letGo) && holds(b.taskId, b.pr) ? without(b.seen) : seen);
     }
   }
   for (; ri < reviews.length; ri++) noteReviewed(reviews[ri]!.taskId, notHeld(reviews[ri]!.taskId, reviews[ri]!.refs));
@@ -296,16 +305,21 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
 
   const call = async (taskId: string, argv: string[]): Promise<unknown> => {
     const r = await o.check({ argv, succeedWhen: { exitCode: 0 } }, { taskId }, OUTPUT_MAX);
+    if (r.limited) throw new Limited(r.limited);
     if (!r.ok || r.exitCode !== 0) throw new Error(r.error ?? r.summary);
     return JSON.parse(r.output ?? "");
   };
 
-  /** D1260: failed checks read again and still the same, by task and PR: how often, when last, and what GitHub said of the merge then. */
-  const stillRed = new Map<string, { sha: string; times: number; at: number; merge?: string }>();
-  /** Its task did something: what it did may have started them again, so the next look reads them. */
-  const readSoon = (taskId: string) => {
-    for (const pr of owns.get(taskId)?.keys() ?? []) stillRed.delete(`${taskId}|${pr}`);
+  /** From when this PR's comments are asked for: the earliest of all who hold it, so one answer serves them all (each takes only what is news to it). */
+  const sinceFor = (pr: string, own: string) => {
+    let at = Date.parse(own);
+    for (const [id, m] of owns) {
+      const s = m.get(pr);
+      if (s && !s.letGo && (!s.state || s.state === "open") && !GONE.has(tasks.get(id)?.attention ?? "dropped")) at = Math.min(at, Date.parse(s.since));
+    }
+    return `${new Date(at).toISOString().slice(0, 19)}Z`;
   };
+  const PAGE = 100;
 
   /** One look at one PR: the news since what was told, where it stands now, and what is told after it. */
   async function lookAt(taskId: string, pr: string, seen: OwnedSeen): Promise<{ lines: string[]; facts: OwnedFact[]; next: OwnedSeen; /** D1214: it came into conflict on this head: said in the middle of a turn too. */ conflict?: { line: string; id: string } }> {
@@ -329,8 +343,15 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       return true;
     };
     const fresh = (x: Item, kind: string) => !!x.at && x.at >= since && mark(`${kind}:${x.id}`);
-    const comments = (await call(taskId, ["gh", "api", `repos/${repo}/issues/${n}/comments?since=${since}&per_page=100`, "--jq", "[.[] | {id, by: .user.login, at: .created_at, text: .body[0:600]}]"])) as Item[];
-    const notes = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}/comments?since=${since}&per_page=100`, "--jq", "[.[] | {id, by: .user.login, at: .created_at, path, line, text: .body[0:600]}]"])) as Item[];
+    const all = sinceFor(pr, seen.since);
+    // The oldest come first: a full page may end before this one's news, which then asks for its own.
+    const items = async (path: string, jq: string): Promise<Item[]> => {
+      const ask = async (from: string) => ((await call(taskId, ["gh", "api", `${path}?since=${from}&per_page=${PAGE}`, "--jq", jq])) as Item[]) ?? [];
+      const got = await ask(all);
+      return got.length >= PAGE && all !== since ? ask(since) : got;
+    };
+    const comments = await items(`repos/${repo}/issues/${n}/comments`, "[.[] | {id, by: .user.login, at: .created_at, text: .body[0:600]}]");
+    const notes = await items(`repos/${repo}/pulls/${n}/comments`, "[.[] | {id, by: .user.login, at: .created_at, path, line, text: .body[0:600]}]");
     const reviews = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}/reviews?per_page=100`, "--jq", "[.[] | {id, by: .user.login, at: .submitted_at, state, on: .commit_id, text: .body[0:600]}]"])) as Item[];
     const sha = String(head?.head ?? "");
     // D496: each reviewer's latest decisive review, whenever it was written. A request for changes
@@ -356,14 +377,10 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     if (sha && sha !== seen.head) next.failedTold = [];
     if (sha) next.head = sha;
     let checks = seen.standing?.head === sha ? seen.standing?.checks : undefined;
-    // D1260: checks that ended with a failure may be run once more on the same commit: looked at until they
-    // pass, less and less often, and at once when their task did something or the merge stands differently.
+    // D1260: checks that ended with a failure may be run once more on the same commit: looked at until they pass
+    // (D1270: at every look, for an answer that is still the same costs nothing).
     const before = seen.standing?.checks;
-    const redKey = `${taskId}|${pr}`;
-    const red = stillRed.get(redKey);
-    const merge = head?.merge && head.merge !== "unknown" ? String(head.merge) : red?.merge;
-    const rested = !red || red.sha !== sha || merge !== red.merge || clock.now() - red.at >= RED_AGAIN_MS[Math.min(red.times, RED_AGAIN_MS.length - 1)]! - LOOK_SLACK_MS;
-    const reread = !!sha && next.ciFor === sha && !!checks?.failed.length && rested;
+    const reread = !!sha && next.ciFor === sha && !!checks?.failed.length;
     if (sha && (next.ciFor !== sha || reread)) {
       const runs = ((await call(taskId, ["gh", "api", `repos/${repo}/commits/${sha}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {name, status, conclusion}]"])) as { name?: string; status?: string; conclusion?: string }[]) ?? [];
       const st = (await call(taskId, ["gh", "api", `repos/${repo}/commits/${sha}/status`, "--jq", '{state, n: (.statuses | length), failed: [.statuses[] | select(.state == "failure" or .state == "error") | .context], pending: [.statuses[] | select(.state == "pending") | .context]}'])) as { state?: string; n?: number; failed?: string[]; pending?: string[] };
@@ -381,14 +398,12 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       if (reread && !done && waiting.length) delete next.ciFor, (next.failedTold = before!.failed.filter((x) => !again.includes(x)).slice(-40));
       // The same failures as told: nothing new.
       if (reread && done && failed.length === before!.failed.length && failed.every((x) => before!.failed.includes(x))) {
-        stillRed.set(redKey, { sha, times: red?.sha === sha && red.merge === merge ? red.times + 1 : 0, at: clock.now(), ...(merge ? { merge } : {}) });
+        // still so
       } else if (done) {
         const counts = fill(w.counts, { total: String(total), ok: String(total - failed.length) });
         lines.push(fill(w.ci, { head: sha.slice(0, 10), counts, failed: failed.length ? fill(w.failed, { names: failed.slice(0, 8).join(w.sep) }) : "" }));
         facts.push({ kind: failed.length ? "ci_failed" : "ci", passed: total - failed.length, total });
         next.ciFor = sha;
-        if (failed.length) stillRed.set(redKey, { sha, times: 0, at: clock.now(), ...(merge ? { merge } : {}) });
-        else stillRed.delete(redKey);
       } else {
         // D496: a check that failed is news before the others end (a merge bot's status can wait
         // on an approval and never end by itself).
@@ -532,25 +547,40 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
   }
 
   /** One sweep at a time: a sweep asked for during another runs after it (its timer, a first look, a test). */
-  async function sweep(): Promise<void> {
+  async function sweep(only?: ReadonlySet<string>): Promise<void> {
     while (running) await running;
     if (stopped) return;
-    running = sweepOnce().finally(() => (running = undefined));
+    running = sweepOnce(only).finally(() => (running = undefined));
     return running;
   }
 
-  async function sweepOnce() {
-    let held = false;
+  const heldNow = new Set<string>();
+  let heldTimer: unknown;
+  /** `only` (D1270): the PRs to look at ("task|pr", or a PR for all who hold it); without it, all. */
+  async function sweepOnce(only?: ReadonlySet<string>) {
+    const held = new Set<string>();
+    let limited: string | undefined;
+    // All who hold one PR, one after the other: they share its answers.
+    const round = [...owns].flatMap(([taskId, m]) => [...m.keys()].map((pr) => ({ taskId, pr }))).filter((x) => !only || only.has(x.pr) || only.has(`${x.taskId}|${x.pr}`));
+    const place = new Map([...new Set(round.map((x) => x.pr))].map((pr, i) => [pr, i]));
+    round.sort((a, b) => place.get(a.pr)! - place.get(b.pr)!);
     try {
-      for (const [taskId, m] of owns) {
-        const c = tasks.get(taskId);
-        if (!c || GONE.has(c.attention)) continue;
-        for (let [pr, seen] of m) {
+      for (const { taskId, pr } of round) {
+        {
+          const m = owns.get(taskId);
+          let seen = m?.get(pr);
+          const c = tasks.get(taskId);
+          if (!m || !seen || !c || GONE.has(c.attention)) continue;
           if ((seen.state && seen.state !== "open") || seen.letGo) continue; // D602: let go: never looked at again
           let got: Awaited<ReturnType<typeof lookAt>>;
           try {
             got = await lookAt(taskId, pr, seen);
           } catch (err) {
+            if (err instanceof Limited) {
+              limited = err.until;
+              if (only?.has(`${taskId}|${pr}`)) held.add(`${taskId}|${pr}`);
+              continue;
+            }
             // A look that can't read (gh signed out, the network) tells nothing and is tried next time.
             console.warn(`[owned] ${taskId} ${pr}: ${(err as Error).message}`);
             continue;
@@ -590,7 +620,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           // an unanswered card does not poll GitHub every minute.
           // D1225: nor does it lift the person's Stop: it waits until they go on with the task.
           if (busy || awaitingDecision(taskId) || couldnt(taskId) || waits(taskId)) {
-            if (busy) held = true;
+            if (busy) held.add(`${taskId}|${pr}`);
             if (got.next.standing) {
               // The news itself stays untold, over a restart too: how the checks ended is read again until it is told.
               const { ciFor, ...rest } = seen;
@@ -600,7 +630,9 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
               // D671: the standing is a fact of the card too, even while the news waits for the
               // turn to end — the partner's <tasks> line and task_read read it from the card, and a
               // stale report must not read as the PR's state in the meantime.
-              if (moved(seen, got.next)) log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen: { ...untold, ...(got.next.state ? { state: got.next.state } : {}) } } });
+              const over = got.next.state && got.next.state !== "open";
+              const body = { ...untold, ...(got.next.state ? { state: got.next.state } : {}), ...(over ? { untold: true as const } : {}) };
+              if (moved({ ...seen, ...((x) => (x?.untold ? { state: x.state } : {}))(lastSaid.get(`${taskId}|${pr}`)) }, got.next)) log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen: body } });
             }
             continue;
           }
@@ -611,18 +643,27 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
         }
       }
     } finally {
-      // D496: news held for a turn goes soon after it, not a whole round later.
-      if (held && !stopped) clock.setTimeout(() => void sweep(), HELD_LOOK_MS);
+      if (limited) console.warn(`[owned] GitHub gives no answer until ${limited}`);
+      // D496: news held for a turn goes soon after it, not a whole round later. D1270: only that PR is
+      // read again (each busy task's news had read every PR of every task once a minute), and one such look
+      // waits at a time (every round had started another).
+      for (const x of held) heldNow.add(x);
+      if (heldNow.size && heldTimer === undefined && !stopped)
+        heldTimer = clock.setTimeout(() => {
+          const now = new Set(heldNow);
+          heldNow.clear();
+          heldTimer = undefined;
+          if (!stopped) void sweep(now);
+        }, HELD_LOOK_MS);
     }
   }
 
   const onEvent = (e: LogEvent) => {
-    if (e.kind === "checkpoint" || e.kind === "report") readSoon((e.body as Bodies["checkpoint"]).taskId);
-    if (e.kind === "task_state" && (e.body as Bodies["task_state"]).attention !== "working") readSoon((e.body as Bodies["task_state"]).taskId);
     if (e.kind === "owned_news") {
       // D602: a PR the task (or the person, ending it) let go is never looked at again.
       const b = e.body as Bodies["owned_news"];
       const m = owns.get(b.taskId);
+      lastSaid.set(`${b.taskId}|${b.pr}`, b.seen);
       if (b.seen.letGo && m?.has(b.pr)) m.set(b.pr, b.seen);
       return;
     }
@@ -643,19 +684,19 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       for (const x of takenBack.splice(0)) log.append({ stream: `task:${x.taskId}`, origin: "system", kind: "owned_news", body: { taskId: x.taskId, pr: x.pr, news: [], seen: x.seen } });
       // D496: a PR just declared is looked at soon, so where it stands (a request for changes
       // from before) reaches the task with its next wake, not five minutes on.
-      if (fresh && !stopped) clock.setTimeout(() => void sweep(), FIRST_LOOK_MS);
+      if (fresh && !stopped) firstLook((e.body as { taskId: string }).taskId);
       return;
     }
     if (e.kind === "job_status") {
       fresh = false;
       adopt(e);
-      if (fresh && !stopped) clock.setTimeout(() => void sweep(), FIRST_LOOK_MS);
+      if (fresh && !stopped) firstLook((e.body as { taskId: string }).taskId);
       return;
     }
     if (e.kind !== "report") return;
     fresh = false;
     adopt(e);
-    if (fresh && !stopped) clock.setTimeout(() => void sweep(), FIRST_LOOK_MS);
+    if (fresh && !stopped) firstLook((e.body as { taskId: string }).taskId);
     // Another task's report whose evidence names an owned PR (its identity, parsed from the ref).
     const r = e.body as Bodies["report"];
     const named = new Set((r.evidence ?? []).map((x) => prIdentity(x.ref)).filter((x): x is string => !!x));
@@ -678,6 +719,23 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     const c = tasks.get(taskId);
     return c?.attention === "failed" && !!c.cant?.resume && clock.now() - Date.parse(c.updatedAt) < COULDNT_REST_MS;
   }
+  /** D496, D1270: only what this task holds: ten tasks opening theirs had each read everybody's. */
+  const firstLook = (taskId: string) =>
+    clock.setTimeout(() => {
+      if (!stopped) void sweep(new Set([...(owns.get(taskId)?.keys() ?? [])].map((pr) => `${taskId}|${pr}`)));
+    }, FIRST_LOOK_MS);
+  /** D1270: a PR just changed from here: all who hold it see it as it is now. */
+  const doneTo = new Set<string>();
+  const lookSoon = (prs: readonly string[]) => {
+    const was = doneTo.size;
+    for (const pr of prs) if ([...owns.values()].some((m) => ((s) => !!s && !s.letGo && (!s.state || s.state === "open"))(m.get(pr)))) doneTo.add(pr);
+    if (was || !doneTo.size) return;
+    clock.setTimeout(() => {
+      const now = new Set(doneTo);
+      doneTo.clear();
+      if (!stopped) void sweep(now);
+    }, DONE_LOOK_MS);
+  };
   const unsubscribe = log.subscribe(onEvent);
   let timer: unknown;
   const tick = () => {
@@ -728,11 +786,13 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           return { taskId, refs: open.map(([pr]) => pr), ...(Object.keys(said).length ? { said } : {}) };
         })
         .filter((x) => x.refs.length),
-    sweep,
+    sweep: () => sweep(),
+    lookSoon,
     stop() {
       stopped = true;
       unsubscribe();
       if (timer !== undefined) clock.clearTimeout(timer);
+      if (heldTimer !== undefined) clock.clearTimeout(heldTimer);
     },
   };
 }

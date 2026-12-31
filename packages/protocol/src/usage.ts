@@ -82,6 +82,41 @@ export interface UsageDay {
   turns: number;
 }
 
+/** D1261: where the time went between the person's message being kept and the reply being ready, in ms, one after another. */
+export interface ReplyTook {
+  /** Read first: whether it was for a task at work. */
+  read: number;
+  /** Waited for the turn before it to end. */
+  behind: number;
+  /** Ducter getting the turn ready: its session, and what the agent is told. */
+  ready: number;
+  /** The agent, until the first thing it wrote or did. */
+  first: number;
+  /** The agent, from there to its last word. */
+  rest: number;
+  /** Of `rest`: with a tool of its at work (reading, looking up, asking Ducter). What is left is the AI thinking and writing. */
+  tools?: number;
+}
+/** One line for the home's log, no words of theirs in it: `a reply took 14.2 s: Pi 13.9 s (first sign after 13.5 s), Ducter 0.3 s (…)`. */
+export function tookLine(t: ReplyTook, agent: string): string {
+  const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  const own = [t.read >= 50 ? `${s(t.read)} seeing whether it was for a task` : "", t.behind >= 50 ? `${s(t.behind)} behind the turn before it` : "", t.ready >= 50 ? `${s(t.ready)} getting ready` : ""].filter(Boolean);
+  return `a reply took ${s(tookAll(t))}: ${agent} ${s(t.first + t.rest)} (first sign after ${s(t.first)}${(t.tools ?? 0) >= 50 ? `, ${s(t.tools!)} looking things up` : ""}), Ducter ${s(t.read + t.behind + t.ready)}${own.length ? ` (${own.join(", ")})` : ""}`;
+}
+export const tookAll = (t: ReplyTook) => t.read + t.behind + t.ready + t.first + t.rest;
+
+/** D1261: how long the replies took, and whose time it was. */
+export interface UsageReplies {
+  n: number;
+  /** Half came within this, nine in ten within `most` (ms). */
+  half: number;
+  most: number;
+  /** The mean of each part (ms). */
+  parts: ReplyTook;
+  /** The newest first, at most five. */
+  last: { at: string; harness: string; model?: string; took: ReplyTook }[];
+}
+
 export interface UsageReport {
   /** The first moment counted (the start of the first day, at the person's offset) and now. */
   since: string;
@@ -100,10 +135,19 @@ export interface UsageReport {
   /** D591: the partner's own replies (every partner's), and Ducter's own looks. */
   talk: UsagePart;
   looks: UsagePart;
+  /** D1261: absent when none of these days' replies has its times (an older home). */
+  replies?: UsageReplies;
   /** The most used first; at most `top`. */
   tasks: UsageTask[];
   /** What this count leaves out, so a client can say so. */
   notCounted: ("partner_turns" | "ducter_looks" | "money")[];
+}
+
+function repliesOf(all: UsageReplies["last"]): UsageReplies {
+  const by = all.map((r) => tookAll(r.took)).sort((a, b) => a - b);
+  const at = (p: number) => by[Math.min(by.length - 1, Math.floor(p * by.length))]!;
+  const mean = (k: keyof ReplyTook) => Math.round(all.reduce((n, r) => n + (r.took[k] ?? 0), 0) / all.length);
+  return { n: all.length, half: at(0.5), most: at(0.9), parts: { read: mean("read"), behind: mean("behind"), ready: mean("ready"), first: mean("first"), rest: mean("rest"), tools: mean("tools") }, last: all.slice(-5).reverse() };
 }
 
 const zero = (): TokenSum => ({ input: 0, output: 0, cached: 0 });
@@ -202,6 +246,7 @@ export function usageReport(events: readonly LogEvent[], o: { now: number; days?
     }
   };
   const sorted = [...events].sort((a, b) => a.seq - b.seq);
+  const replies: UsageReplies["last"] = [];
   for (const ev of sorted) {
     if (ev.kind === "task_open") {
       const b = ev.body as Bodies["task_open"];
@@ -226,6 +271,7 @@ export function usageReport(events: readonly LogEvent[], o: { now: number; days?
     if (ev.kind === "partner_session") {
       const b = ev.body as Bodies["partner_session"];
       const at = within(ev.ts);
+      if (b.event === "turn_used" && b.took && at !== undefined) replies.push({ at: ev.ts, harness: b.harness, ...(b.model ? { model: b.model } : {}), took: b.took });
       if (b.event !== "turn_used" || !b.turn || at === undefined) continue;
       const turn = clean(b.turn);
       if (!turn.input && !turn.output) continue;
@@ -290,6 +336,7 @@ export function usageReport(events: readonly LogEvent[], o: { now: number; days?
     by,
     talk: { ...talk, share: of(talk.tokens) },
     looks: { ...looks, share: of(looks.tokens) },
+    ...(replies.length ? { replies: repliesOf(replies) } : {}),
     tasks: used
       .map(([taskId, t]): UsageTask => ({ taskId, title: t.title, harness: t.harness || "unknown", ...(t.model ? { model: t.model } : {}), by: t.by, tokens: t.tokens, turns: t.turns, lastAt: t.lastAt!, share: of(t.tokens) }))
       .sort(byWeight)

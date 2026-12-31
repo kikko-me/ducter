@@ -610,6 +610,9 @@ func (a *App) summary(b store.Board) string {
 	if parts := a.countParts(b); len(parts) > 0 {
 		return spoken(a.L, parts...)
 	}
+	if a.thinking() {
+		return a.L.T("header.summary.turn") // D1274: never "nothing on hand" while it works on what they just said
+	}
 	return a.L.T("header.summary.none")
 }
 
