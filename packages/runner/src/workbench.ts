@@ -5,7 +5,7 @@
 // the version it was opened at and is refused when the file changed since (the agent wrote it).
 import { closeSync, lstatSync, mkdtempSync, openSync, readlinkSync, rmSync, readdirSync, readSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync, chmodSync, existsSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { join, parse, relative, resolve, sep } from "node:path";
 import type { Place } from "@ducter/protocol";
 import { isDucterData } from "@ducter/protocol/src/ducter-folder.ts";
 import {
@@ -28,7 +28,7 @@ import { rank } from "@ducter/protocol/src/mentions.ts";
 import { patchesOf, readOrder, type WbAlike } from "@ducter/protocol/src/read-order.ts";
 import { forkPoint } from "./fork-point.ts";
 import { git } from "./places.ts";
-import { edit, editLook, editsIn, headAt } from "./edit-in-place.ts";
+import { edit, editLook, editsIn, headAt, writeWhole } from "./edit-in-place.ts";
 import { createSims, holdsApp, type Sims } from "./sim.ts";
 import { killTree } from "@ducter/protocol/src/which.ts";
 import { agentRoots, readAgent, type AgentRoots, type AgentSession } from "./subagent.ts";
@@ -228,7 +228,7 @@ function read(ctx: WbCtx, path: string): WbAnswer {
   return text === undefined ? { op: "read", path: rel, size: st.size, version: versionOf(bytes), binary: true } : { op: "read", path: rel, size: st.size, version: versionOf(bytes), text };
 }
 
-/** Writes the file the user edited, if it is still the version they opened. Atomic; mode kept. */
+/** From an app that doesn't say what was opened: writes the file the user edited, if it is still the version they opened. Atomic; mode kept. */
 async function write(ctx: WbCtx, path: string, text: unknown, base: unknown): Promise<WbAnswer> {
   if (typeof text !== "string" || typeof base !== "string") throw new WbFail("failed");
   const bytes = new TextEncoder().encode(text);
@@ -357,17 +357,19 @@ export async function repoChanges(root: string, base: string): Promise<{ files: 
   return { files: withVersions(root, all.slice(0, WB_CHANGES_CAP)), more: Math.max(0, all.length - WB_CHANGES_CAP), ...(alike.length ? { alike } : {}) };
 }
 
-/** git diff between two paths outside any repo (a folder against its copy); "" when git can't. */
+/** git diff between two paths outside any repo (a folder against its copy). It ends with 0 (the same) or 1 (they differ);
+ *  anything else is a git that failed, never "no changes". */
 export async function noIndex(a: string, b: string, args: string[] = []): Promise<string> {
-  const r = await git(process.cwd(), ["diff", "--no-index", "--no-color", ...args, "--", a, b]);
-  return r.out; // exit 1 means "they differ"
+  const r = await git(parse(process.cwd()).root, ["diff", "--no-index", "--no-color", ...args, "--", a, b]);
+  if (!r.ok && r.code !== 1) throw new WbFail("failed", r.err);
+  return r.out;
 }
 
 /** Line counts of one folder entry against its copy (git's numstat), or undefined. */
 async function folderStat(copy: string, root: string, rel: string, status: WbChange["status"]): Promise<{ adds?: number; dels?: number; binary?: boolean }> {
   const a = status === "added" ? "/dev/null" : join(copy, rel);
   const b = status === "deleted" ? "/dev/null" : join(root, rel);
-  const out = await noIndex(a, b, ["--numstat"]);
+  const out = await noIndex(a, b, ["--numstat"]).catch(() => ""); // the file is listed without its counts
   const m = /^(-|\d+)\t(-|\d+)\t/.exec(out);
   if (!m) return {};
   return m[1] === "-" ? { binary: true } : { adds: Number(m[1]), dels: Number(m[2]) };
@@ -396,6 +398,7 @@ export async function fileDiff(ctx: WbCtx, path: string, was?: string): Promise<
     // Renamed: against the file it was, or its few changed lines would read as a whole new file.
     const from = (await git(root, ["cat-file", "-e", `${mb}:./${clean}`])).ok ? undefined : await renamedFrom(root, mb, clean);
     const tracked = await git(root, ["--literal-pathspecs", "diff", "--no-color", "-M", mb, "--", ...(from ? [from] : []), clean]);
+    if (!tracked.ok) throw new WbFail("failed", tracked.err);
     patch = tracked.out;
     if (!patch) {
       const untracked = await git(root, ["ls-files", "--others", "--exclude-standard", "--", clean]);
@@ -623,7 +626,7 @@ export async function wbOp(
     case "read":
       return read(ctx, req.path);
     case "write":
-      return write(ctx, req.path, req.text, req.base);
+      return typeof req.was === "string" ? writeWhole(ctx, { ...req, was: req.was }) : write(ctx, req.path, req.text, req.base);
     case "edit":
       return edit(ctx, req);
     case "edit_look":

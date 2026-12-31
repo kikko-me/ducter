@@ -26,6 +26,9 @@ import { hlLines, escHtml } from "./hl.ts";
 import { ChangesPage, revealFile } from "./changes-page.tsx";
 import { AWAY_MS, movedOn } from "./changes-since.ts";
 import { CodeRows, LineFoot } from "./line-quotes.tsx";
+import { choose, keeps, saveFile, spotOf, startEdit, unsaved, type FileEdit } from "./file-edit.ts";
+import { Both, clashSaid, tell, wrong } from "./line-edit.tsx";
+import { haptic } from "./native.ts";
 import { markdownDoc } from "./markdown-doc.ts";
 import { MarkdownHtml } from "./mermaid-view.tsx";
 import { LiveView, liveSize } from "./live.tsx";
@@ -101,10 +104,8 @@ const setTab = (taskId: string, tab: BenchTab) => {
 interface FileView {
   path: string;
   answer?: Extract<WbAnswer, { op: "read" }>;
-  draft?: string;
+  edit?: FileEdit;
   source?: boolean;
-  saving?: boolean;
-  conflict?: boolean;
   err?: string;
 }
 interface Data {
@@ -142,6 +143,8 @@ interface Data {
   diffs: Map<string, Extract<WbAnswer, { op: "diff" }> | { err: string }>;
   dirs: Map<string, Extract<WbAnswer, { op: "files" }> | { err: string }>;
   expanded: Set<string>;
+  /** Files typed in and not saved, by path. */
+  typed: Map<string, FileView>;
   file?: FileView;
   ports?: WbPort[];
   preview?: {
@@ -167,7 +170,7 @@ interface Data {
 const store = new Map<string, Data>();
 export const dataOf = (id: string): Data => {
   let d = store.get(id);
-  if (!d) store.set(id, (d = { seq: 0, saw: new Map(), toldSeen: new Map(), past: new Map(), got: new Map(), folds: new Map(), groups: new Set(), tall: new Map(), diffs: new Map(), dirs: new Map(), expanded: new Set([""]) }));
+  if (!d) store.set(id, (d = { seq: 0, saw: new Map(), toldSeen: new Map(), past: new Map(), got: new Map(), folds: new Map(), groups: new Set(), tall: new Map(), diffs: new Map(), dirs: new Map(), expanded: new Set([""]), typed: new Map() }));
   return d;
 };
 
@@ -360,10 +363,12 @@ async function loadSims(task: Task) {
     // An older computer, one away, or no Xcode: no simulator, nothing said.
   }
 }
-async function openFile(task: Task, path: string, keepDraft = false) {
+async function openFile(task: Task, path: string) {
   const d = dataOf(task.id);
-  const prev = d.file?.path === path ? d.file : undefined;
-  d.file = { path, ...(keepDraft && prev?.draft != null ? { draft: prev.draft } : {}) };
+  // Typed there and not saved: as they left it.
+  const typed = d.typed.get(path);
+  if (typed) return (d.file = typed), A.changed();
+  d.file = { path };
   A.changed();
   try {
     d.file.answer = (await ask(task.id, { op: "read", path })) as Extract<WbAnswer, { op: "read" }>;
@@ -379,7 +384,7 @@ function load(task: Task, tab: BenchTab | undefined) {
   if (tab === "changes") return loadChanges(task);
   if (tab === "files") {
     for (const p of d.expanded) void loadDir(task, p);
-    if (d.file?.path && d.file.draft == null) void openFile(task, d.file.path);
+    if (d.file?.path && !d.file.edit) void openFile(task, d.file.path);
   }
 }
 
@@ -842,7 +847,8 @@ function FileView({ task }: { task: Task }) {
   const f = d.file!;
   const a = f.answer;
   const [dir, name] = split(f.path);
-  const editing = f.draft != null;
+  const e = f.edit;
+  const editing = !!e;
   const isMd = isMarkdownPath(f.path);
   const mdFormatted = isMd && !editing && !f.source && a?.text != null && !a.binary && !a.tooBig && !a.image;
   const html = useMemo(() => (a?.text != null ? hlLines(a.text, f.path) : []), [a?.text, f.path]);
@@ -850,29 +856,49 @@ function FileView({ task }: { task: Task }) {
   const mdHtml = useMemo(() => (mdFormatted && a?.text != null ? markdownDoc(a.text) : ""), [mdFormatted, a?.text]);
   const ta = useRef<HTMLTextAreaElement>(null);
   const pre = useRef<HTMLDivElement>(null);
-  const draftHtml = useMemo(() => (editing ? hlLines(f.draft!, f.path).join("\n") + "\n" : ""), [editing, f.draft, f.path]);
+  const draftHtml = useMemo(() => (e ? hlLines(e.draft, f.path).join("\n") + "\n" : ""), [e?.draft, f.path]);
   const working = attention(task) === "working";
-  const save = async (force = false) => {
-    if (!a || f.draft == null) return;
-    f.saving = true;
-    A.changed();
-    try {
-      // Keep mine: over the version it is now (read again just before).
-      const base = force ? ((await ask(task.id, { op: "read", path: f.path })) as Extract<WbAnswer, { op: "read" }>).version : a.version;
-      const w = (await ask(task.id, { op: "write", path: f.path, text: f.draft, base })) as Extract<WbAnswer, { op: "write" }>;
-      f.answer = { ...a, text: f.draft, version: w.version };
-      f.draft = undefined;
-      f.conflict = false;
-      A.toast(t("wb.saved"));
-      void loadChanges(task);
-    } catch (e) {
-      const err = e as { error: WbError };
-      if (err.error === "conflict") f.conflict = true;
-      else A.toast(errWords(err));
-    }
-    f.saving = false;
+  const clash = e?.clash;
+  // Kept for when they come back to it: another file, another page of the workbench, another task.
+  const typed = (v: string) => {
+    e!.draft = v;
+    if (keeps(e!)) d.typed.set(f.path, f);
+    else d.typed.delete(f.path);
     A.changed();
   };
+  const shut = () => (delete f.edit, d.typed.delete(f.path), A.changed());
+  const save = async () => {
+    if (!a || !e || e.saving || e.clash || !unsaved(e)) return;
+    e.saving = true;
+    delete e.err;
+    A.changed();
+    try {
+      const r = await saveFile(e, f.path, async (q) => (await tell(task.id, q)) as Extract<WbAnswer, { op: "write" }>);
+      if (r.to === "here") e.err = t("edit.here");
+      else if (r.to === "saved") {
+        f.answer = { ...a, text: r.text, version: r.version };
+        haptic("light");
+        // Typed on while it was on its way: that stays in the editor, and isn't saved.
+        if (!r.more && f.edit === e) {
+          shut();
+          A.toast(t(r.both ? "wb.saved.both" : "wb.saved"));
+        }
+        void loadChanges(task);
+      }
+    } catch (x) {
+      e.err = e.gone ? t("wb.gone") : wrong(x);
+    }
+    delete e.saving;
+    A.changed();
+  };
+  const pick = (i: number, who: "mine" | "its") => {
+    if (choose(e!, i, who)) {
+      if (unsaved(e!)) void save();
+      else (f.answer = { ...a!, text: e!.was, version: e!.base }), shut();
+    }
+    A.changed();
+  };
+  const first = clash?.picks.indexOf(undefined);
   return (
     <div class="wb-file">
       <div class="wb-crumb">
@@ -892,14 +918,20 @@ function FileView({ task }: { task: Task }) {
         <div class="wb-acts">
           {editing ? (
             <>
-              <Btn kind="primary" size="sm" label={f.saving ? t("wb.saving") : t("wb.save")} disabled={f.saving || f.draft === a.text} onClick={() => void save()} />
-              <Btn kind="text" size="sm" label={t("wb.cancel")} onClick={() => ((f.draft = undefined), (f.conflict = false), A.changed())} />
+              {clash ? (
+                <Btn kind="text" size="sm" label={t("edit.go.on")} onClick={() => (delete e.clash, A.changed())} />
+              ) : (
+                <>
+                  <Btn kind="primary" size="sm" label={e.saving ? t("wb.saving") : t(e.gone ? "wb.gone.back" : e.err ? "edit.again" : "wb.save")} disabled={e.saving || !unsaved(e)} onClick={() => void save()} />
+                  <Btn kind="text" size="sm" label={t("wb.cancel")} disabled={e.saving} onClick={() => (shut(), e.err && void openFile(task, f.path))} />
+                </>
+              )}
               <span class="grow" />
-              <span class="wb-unsaved">{f.draft !== a.text ? t("wb.unsaved") : ""}</span>
+              <span class="wb-unsaved">{unsaved(e) ? t("wb.unsaved") : ""}</span>
             </>
           ) : (
             <>
-              <Btn kind="secondary" size="sm" label={t("wb.edit")} about={name} onClick={() => ((f.draft = a.text), A.changed(), requestAnimationFrame(() => ta.current?.focus()))} />
+              <Btn kind="secondary" size="sm" label={t("wb.edit")} about={name} onClick={() => ((f.edit = startEdit({ text: a.text!, version: a.version })), A.changed(), requestAnimationFrame(() => ta.current?.focus()))} />
               {isMd && (
                 <Btn
                   kind="text"
@@ -913,16 +945,7 @@ function FileView({ task }: { task: Task }) {
           )}
         </div>
       )}
-      {editing && working && !f.conflict && <p class="bench-note warn">{t("wb.working")}</p>}
-      {f.conflict && (
-        <div class="card confirm wb-confirm" role="alert">
-          <div class="said">{t("wb.conflict")}</div>
-          <div class="btns">
-            <Btn kind="primary" label={t("wb.conflict.mine")} onClick={() => void save(true)} />
-            <Btn kind="text" label={t("wb.conflict.theirs")} onClick={() => ((f.conflict = false), (f.draft = undefined), A.changed(), openFile(task, f.path))} />
-          </div>
-        </div>
-      )}
+      {e?.err ? <p class="bench-note warn" role="status">{e.err}</p> : editing && working && !clash && <p class="bench-note warn">{t("wb.working")}</p>}
       {f.err ? (
         <p class="bench-note">{f.err}</p>
       ) : !a ? (
@@ -935,11 +958,19 @@ function FileView({ task }: { task: Task }) {
         <p class="bench-note">{t("wb.file.big", size(a.size))}</p>
       ) : a.binary || a.text == null ? (
         <p class="bench-note">{t("wb.file.binary")}</p>
-      ) : editing ? (
+      ) : clash ? (
+        <div class="wb-clashes">
+          {clash.list.map((c, i) => clash.picks[i] === undefined && (
+            <div class="line-edit" key={`${e.id}:${i}`}>
+              <Both focus={i === first} said={clashSaid(c.now)} at={spotOf(clash, i)} now={c.now} yours={c.yours} onTheirs={() => pick(i, "its")} onMine={() => pick(i, "mine")} />
+            </div>
+          ))}
+        </div>
+      ) : e ? (
         // The editor: a plain textarea over the same text in colour; both scroll as one.
         <div class="code editor">
           <div class="gutter" aria-hidden="true">
-            {f.draft!.split("\n").map((_, i) => (
+            {e.draft.split("\n").map((_, i) => (
               <span key={i}>{i + 1}</span>
             ))}
           </div>
@@ -952,17 +983,16 @@ function FileView({ task }: { task: Task }) {
               autoCapitalize="off"
               autoComplete="off"
               aria-label={name}
-              value={f.draft}
-              onInput={(e) => ((f.draft = e.currentTarget.value), A.changed())}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") return void (e.preventDefault(), save());
-                if (e.key === "Escape") e.stopPropagation();
-                if (e.key === "Tab" && !e.shiftKey && !e.metaKey) {
-                  e.preventDefault();
-                  const el = e.currentTarget;
+              value={e.draft}
+              onInput={(ev) => typed(ev.currentTarget.value)}
+              onKeyDown={(ev) => {
+                if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s") return void (ev.preventDefault(), save());
+                if (ev.key === "Escape") ev.stopPropagation();
+                if (ev.key === "Tab" && !ev.shiftKey && !ev.metaKey) {
+                  ev.preventDefault();
+                  const el = ev.currentTarget;
                   el.setRangeText("  ", el.selectionStart, el.selectionEnd, "end");
-                  f.draft = el.value;
-                  A.changed();
+                  typed(el.value);
                 }
               }}
             />

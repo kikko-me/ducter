@@ -240,6 +240,25 @@ test("a file they changed whole, and one they put back: touched all the same", a
   expect(await kinds()).toEqual({});
 });
 
+test("a whole file kept beside what the task wrote: touched when it is written, not while they choose; what the task wrote over is still said", async () => {
+  sent();
+  await edit("e1", 2, 2, "two");
+  const was = (await ask({ op: "read", path: "a.ts" })).text!;
+  file(was.replace("two\n", "TWO\n").replace("8\n", "eight\n"));
+  sent();
+  const a = (await ask({ op: "write", path: "a.ts", text: was.replace("8\n", "mine\n"), was, base: "", id: "w1" })) as any;
+  expect(a.clashes).toMatchObject([{ now: "eight", yours: "mine" }]);
+  expect(file()).toContain("eight\n");
+  expect(await kinds()).toEqual({ over: ["a.ts"] });
+  const b = (await ask({ op: "write", path: "a.ts", text: a.text.replace("5\n", "five\n"), was: a.text, base: a.version, id: "w2" })) as any;
+  expect(b.saved).toBe(true);
+  expect(file()).toContain("TWO\n");
+  expect(await kinds()).toEqual({ out: ["a.ts"] });
+  sent();
+  // In now as a file; the line of theirs that the task wrote over still isn't.
+  expect(await kinds()).toEqual({ over: ["a.ts"] });
+});
+
 test("written there, and the answer never came: held as theirs at once, and known in full when it is asked again", async () => {
   sent();
   lost = true;
