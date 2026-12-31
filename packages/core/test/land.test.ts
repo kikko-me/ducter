@@ -275,3 +275,42 @@ test("moved to another computer or put back from a backup, it opens as it was, t
     expect(now.tidied).toEqual(was.tidied);
   }
 });
+
+test("the day it was tidied never goes back: a clock behind and then right again is one morning, not two; one days ahead is let go", () => {
+  const h = boot();
+  const a = [thing("a", { place: site }), thing("b", { place: site })];
+  h.opens("2027-01-02");
+  h.of(a);
+  h.opens("2027-01-01");
+  h.of(a);
+  expect(JSON.parse(readFileSync(h.file, "utf8")).day).toBe("2027-01-02");
+  h.opens("2027-01-02");
+  h.of(a.slice(1)); // gone today: its spot is only closed up on a new morning
+  expect(h.of([...a.slice(1), thing("c", { place: site })]).tidied).toEqual(h.of([...a.slice(1), thing("c", { place: site })]).tidied);
+  expect(JSON.parse(readFileSync(h.file, "utf8")).day).toBe("2027-01-02");
+  h.opens("2026-12-20");
+  h.of(a.slice(1));
+  expect(JSON.parse(readFileSync(h.file, "utf8")).day).toBe("2026-12-20");
+});
+
+test("an Auto that was stopped stands no more, and the others keep their spots", () => {
+  const h = boot();
+  h.opens("2027-01-02");
+  const was = h.of([], ["k1", "k2", "k3"]).slope;
+  expect(h.of([], ["k1", "k3"]).slope).toEqual(was.filter((x) => x.keep !== "k2"));
+});
+
+test("a link that comes back under somebody's eyes just after midnight tidies nothing; looking away and back does", async () => {
+  const h = home();
+  h.open("a", "b");
+  const w = await h.window({ land: true });
+  const day = () => JSON.parse(readFileSync(h.file, "utf8")).day as string, was = day();
+  h.time.advance(24 * 3_600_000);
+  w.say({ t: "things_look", on: true, again: true });
+  h.open("c");
+  await w.until(() => w.held!.land!.seats.length === 3);
+  expect(day()).toBe(was);
+  w.say({ t: "things_look", on: false });
+  w.say({ t: "things_look", on: true });
+  await w.until(() => day() !== was);
+});

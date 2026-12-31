@@ -112,9 +112,18 @@ core.setPartner({ onTrigger() {} });
 core.keeps?.sync();
 for (const [taskId, reason] of waits) core.work.waiters.arm({ reason, taskId, check: { argv: ["test", "-f", join(dataDir, `never-${taskId}`)], succeedWhen: { exitCode: 0 } }, everyMs: 10 * MIN, until: iso(24 * HOUR) });
 console.log(`[demo] land demo (${state}, ${zh ? "zh" : "en"}) at http://127.0.0.1:${core.port}/app#onhand/full (data: ${dataDir})`);
-// What happens while somebody looks, over the real home: a line on stdin with DEMO_PLAY=1, "done d0 d3" or "ask d3".
+// What happens while somebody looks, over the real home: a line on stdin with DEMO_PLAY=1, "done d0 d3", "ask d3", or a new
+// question as JSON: { id, ask, go, title? (a new errand), floor? (one that can't be taken back), v? (another one of the same task) }.
 if (process.env.DEMO_PLAY) void (async () => {
   for await (const line of console) {
+    if (line.startsWith("{")) {
+      const q = JSON.parse(line) as { id: string; ask: string; go: string; title?: string; floor?: boolean; v?: string };
+      if (q.title) core.log.append({ stream: `task:${q.id}`, origin: "partner", kind: "task_open", body: { taskId: q.id, title: q.title, place: none, harness: "claude-code", model: "opus", brief: q.title } });
+      core.log.append({ stream: `task:${q.id}`, origin: "task", kind: "report", body: { taskId: q.id, state: "needs_input", summary: q.ask, evidence: [], questions: [{ id: `q${q.v ?? 1}`, text: q.ask, blocking: true, default: q.go, reversible: !q.floor }] } });
+      core.log.append({ stream: `task:${q.id}`, origin: "partner", kind: "decision", body: { decisionId: `q_${q.id}${q.v ?? ""}`, taskId: q.id, question: q.ask, goLabel: q.go, defaultOption: q.floor ? "hold" : "go", reversible: !q.floor } });
+      core.tasks.setState(q.id, "needs_you", "hot");
+      continue;
+    }
     const [how, ...ids] = line.trim().split(" ");
     for (const id of ids) {
       const report = (r: Partial<Bodies["report"]> & Pick<Bodies["report"], "state" | "summary">) => core.log.append({ stream: `task:${id}`, origin: "task", kind: "report", body: { taskId: id, questions: [], evidence: [], ...r } });

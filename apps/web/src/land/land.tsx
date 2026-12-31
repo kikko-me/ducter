@@ -8,6 +8,7 @@ import type { ThingView } from "@ducter/protocol";
 import { A } from "../app.ts";
 import { BackGlyph, Btn, Chev, IconBtn } from "../controls.tsx";
 import { spoken, when } from "../format.ts";
+import { askMark, STANDS } from "../ask-guard.ts";
 import { K, openKeep } from "../keep.tsx";
 import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
 import { openPast } from "../past.tsx";
@@ -19,10 +20,13 @@ import { Avatar, DecisionBody } from "../views.tsx";
 import { AWAY, BREATH, FX, type Happened, happened, keepSeen, lastSeen, leads, looks, Moments, type Seen, told } from "./moments.ts";
 import { fileOf, getFile, getPack, hasFile, packNow, type Env, type Pack } from "./pack.ts";
 import { holds, plan as planOf, type Plan, type PlanIn } from "./plan.ts";
-import { camFor, NARROW_LAND, panned, placeKey, scene, unitOf, type Cam, type Scene, type Sprite } from "./scene.ts";
+import { camFor, heldRows, NARROW_LAND, panned, placeKey, scene, unitOf, type Cam, type Scene, type Sprite } from "./scene.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A thing nobody has named yet is still somebody's to press. */
+const nameOf = (x: ThingView) => x.name.trim() || t("land.noname");
 
 /** How a thing stands, in a few words. */
 export function thingSays(x: ThingView): string {
@@ -62,6 +66,42 @@ export function LandSwitch({ words }: { words?: boolean }) {
 /** Whether Tasks shows as the land now. Narrowed to one project or group, or an Auto's page open, it is the list. */
 export const landShown = () => A.landOn && A.landKnown() && !lost && !K.open && !narrowedTo();
 let lost = false;
+
+/** Its pictures can't be had now: the list, with a word why, said once. Then it is tried again, quietly, until they are all here. */
+const PATIENCE = 8000, AGAIN = 20_000;
+let need: readonly string[] = [], toldLost = false, trying: (() => void) | undefined;
+function giveUp() {
+  if (lost) return;
+  lost = true;
+  if (!toldLost) A.toast?.(t("land.lost"));
+  toldLost = true;
+  trying?.();
+  const look = () => {
+    if (!lost || !A.landOn) return trying?.();
+    if (document.hidden || A.status !== "connected") return;
+    void getPack().then(async (p) => {
+      if (p) await Promise.all(need.map(getFile));
+      // Never while something is being typed: the list goes from under nobody's hands.
+      if (!p || !lost || !need.every(hasFile) || document.activeElement?.matches("input, textarea, [contenteditable]")) return;
+      trying?.();
+      lost = false;
+      A.changed();
+    });
+  };
+  const every = setInterval(look, AGAIN);
+  let up = A.status;
+  const off = A.onChange(() => up !== A.status && ((up = A.status), look()));
+  addEventListener("online", look);
+  document.addEventListener("visibilitychange", look);
+  trying = () => {
+    trying = undefined;
+    clearInterval(every);
+    off();
+    removeEventListener("online", look);
+    document.removeEventListener("visibilitychange", look);
+  };
+  A.changed();
+}
 
 interface Ask {
   /** The thing's id, an Auto's too; "" when it is no thing's: the partner's own. */
@@ -152,18 +192,19 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     void getPack().then((p) => {
       if (gone) return;
       if (p) return setPack(p);
-      lost = true; // the list, until the page is opened again
-      A.toast?.(t("land.lost"));
-      A.changed();
+      giveUp();
     });
     return () => void (gone = true);
   }, []);
+  const looked = useRef(false); // and has been since, though the link went and came back
   // The page is in front of the person: the first time in a day the home tidies the land.
   useEffect(() => {
     let on = false;
     const say = () => {
       const now = !document.hidden && A.status === "connected";
-      if (now !== on) A.send({ t: "things_look", on: (on = now) });
+      if (document.hidden) looked.current = false;
+      if (now !== on) A.send({ t: "things_look", on: (on = now), ...(now && looked.current ? { again: true as const } : {}) });
+      if (now) looked.current = true;
     };
     say();
     document.addEventListener("visibilitychange", say);
@@ -185,16 +226,17 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     for (const a of x.asks?.length ? x.asks : [undefined]) {
       const d = a?.decisionId ? A.S.decisions.get(a.decisionId) : undefined, task = a?.taskId ?? taskOf(x);
       if (d?.pending || d?.resolved) continue; // answered here, though the home has yet to say so
-      asks.push({ id: x.id, key: a?.taskId ? `t:${a.taskId}` : a?.decisionId ?? x.id, ...(x.auto ? { keep: x.auto } : {}), name: x.name, ask: d?.question || a?.short || d?.said || (a?.act ? t("land.st.act", a.act) : thingSays(x)), ...(d ? { d } : {}), open: () => open(x, task) });
+      asks.push({ id: x.id, key: a?.taskId ? `t:${a.taskId}` : a?.decisionId ?? x.id, ...(x.auto ? { keep: x.auto } : {}), name: nameOf(x), ask: d?.question || a?.short || d?.said || (a?.act ? t("land.st.act", a.act) : thingSays(x)), ...(d ? { d } : {}), open: () => open(x, task) });
     }
   }
   for (const a of askedOfNoThing(autosAsk)) ((d) => d?.pending || asks.push({ id: "", ...a, ...(d ? { d } : {}) }))(A.S.decisions.get(a.key));
   const turn = (a: Ask) => ((n) => (n < 0 && a.keep ? stops.findIndex((s) => s.keepId === a.keep) : n))(stops.findIndex((s) => s.key === a.key || (!!s.decisionId && (s.decisionId === a.d?.decisionId || s.decisionId === a.key))));
   const turns = new Map(asks.map((a) => [a, (turn(a) + 1 || Infinity) as number]));
   asks.sort((a, b) => (turns.get(a)! === turns.get(b)! ? 0 : turns.get(a)! - turns.get(b)!));
-  // The card's 还有 n 个 turns to the next one: each of them is one press away, whatever it stands on.
-  const [skip, setSkip] = useState("");
-  const from = asks.findIndex((a) => a.key === skip);
+  // The one that is up stays until it is answered, put off, gone or turned: one that comes meanwhile only raises 还有 n 个, which
+  // turns to the next, so each of them is one press away, whatever it stands on.
+  const up = useRef<string>(), [, turnTo] = useReducer((n: number) => n + 1, 0);
+  const from = asks.findIndex((a) => a.key === up.current);
   if (from > 0) asks.push(...asks.splice(0, from));
   const cause = (A.S.onHand?.truth?.causes ?? []).filter((c) => c.kind !== "limit").sort((a, b) => b.tasks.length - a.tasks.length)[0];
 
@@ -206,7 +248,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const text = Math.min(2, rootScale());
   // The scale and the columns are chosen when the page opens and when the window changes, never while someone looks.
   const rows = land ? 1 + Math.max(0, ...land.seats.map((s) => s.at[1])) : 0;
-  const fitted = useRef<{ w: number; h: number; rows: number; plan?: Plan; ids?: string }>();
+  const fitted = useRef<{ w: number; h: number; rows: number; plan?: Plan; held: ReadonlySet<string> }>();
   const askIds = asks.map((a) => a.id).join("\n");
   const [cardH, setCardH] = useState(210);
   const tallest = useRef(0), roomH = (tallest.current = Math.max(tallest.current, cardH));
@@ -214,13 +256,17 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const [down, setDown] = useState(false);
   const touched = useRef(-BUSY);
   const firstKey = asks[0]?.key;
-  const shownKey = useRef<string>();
-  const turned = useRef(false);
-  if (firstKey !== shownKey.current) {
-    if (!turned.current && (shownKey.current !== undefined || firstKey === undefined)) if (down !== (performance.now() - touched.current < BUSY && !!firstKey)) setDown(!down);
-    shownKey.current = firstKey;
+  const turned = useRef(false), was = useRef<DecisionState>(), since = useRef(-Infinity);
+  if (firstKey !== up.current) {
+    // Answered here, the next one comes up; else, with a hand on the page or on a card, it is a line.
+    const busy = !was.current?.pending && performance.now() - touched.current < BUSY;
+    if (!turned.current && (up.current !== undefined || firstKey === undefined)) if (down !== (busy && !!firstKey)) setDown(!down);
+    up.current = firstKey;
+    since.current = performance.now();
     turned.current = false;
   }
+  was.current = asks[0]?.d;
+  const hand = () => void (touched.current = performance.now());
   const edgeCard = w < NARROW_LAND;
   const folded = edgeCard && (down || !!near);
   const now = useMemo(() => {
@@ -234,9 +280,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
       const best = planOf(i), was = kept.get(key), again = was && best && planOf(i, was);
       p = again && holds(again, i) && best.S < again.S * 1.35 ? again : best;
     }
-    fitted.current = { w, h, rows: same ? f.rows : rows, plan: p };
+    fitted.current = { w, h, rows: same ? f.rows : rows, plan: p, held: same ? f.held : heldRows(land) };
     if (p) kept.set(key, p);
-    return scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: fitted.current.rows, folded, cardH, roomH, ...(p ? { plan: p } : {}) });
+    return scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: fitted.current.rows, held: fitted.current.held, folded, cardH, roomH, ...(p ? { plan: p } : {}) });
   }, [pack, land, things, autos, env, w, h, near, askIds, !!cause, text, folded, cardH]);
   // The place that was open has nothing left: back to the whole land.
   useEffect(() => {
@@ -255,7 +301,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const sheetsOf = (keys: readonly string[], e: Env) => [...new Set(keys.flatMap((k) => ((p) => (p ? [p.body, ...(p.shade ? [p.shade] : [])].map((x) => pack!.sheets[x.s]!.f) : []))(pack?.pieces[k]?.[e])))];
   const seen = useRef(false);
   const ready = seen.current || (files.length > 0 && files.every(hasFile));
-  if (ready) seen.current = true;
+  if (ready) (seen.current = true), (toldLost = false);
+  if (files.length) need = files;
+  useEffect(() => {
+    if (ready) return;
+    const late = setTimeout(giveUp, PATIENCE);
+    return () => clearTimeout(late);
+  }, [ready]);
   const nowRef = useRef<Scene>();
   nowRef.current = now;
   useEffect(() => {
@@ -264,7 +316,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const other = useRef<(e: Env) => string[]>();
   other.current = (e) => {
     if (!now || !pack || !land) return [];
-    const f = fitted.current!, s = scene({ land, things, pack, env: e, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: f.rows, folded, cardH, roomH, ...(f.plan ? { plan: f.plan } : {}) });
+    const f = fitted.current!, s = scene({ land, things, pack, env: e, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: f.rows, held: f.held, folded, cardH, roomH, ...(f.plan ? { plan: f.plan } : {}) });
     return [...new Set([...s.tiles.map((x) => x.f), ...[...s.sprites, ...s.peek].map((x) => pack.sheets[x.e.s]!.f)])];
   };
   useEffect(() => {
@@ -351,7 +403,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     stood.current = { at: new Map(now.sprites.map((s) => [s.key, s])), near, w, env };
     if (!was || was.w !== w || !world.current) return;
     let slip = 0;
-    if (now.narrow && was.near === near && roll.current && roll.current.scrollTop > 40) {
+    if (was.near === near && !(near && !now.narrow) && roll.current && roll.current.scrollTop > 40) {
       // A place above grew: what is being looked at stays under the eye.
       const y = roll.current.scrollTop;
       const eye = now.sprites.filter((s) => s.kind === "thing" && (was.at.get(s.key)?.y ?? -1) >= y).sort((a, b) => was.at.get(a.key)!.y - was.at.get(b.key)!.y)[0];
@@ -397,6 +449,8 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   useLayoutEffect(() => {
     if (moving || !focus.current) return;
     box.current?.querySelector<HTMLElement>(`[data-spot="${CSS.escape(focus.current)}"]`)?.focus({ preventScroll: true });
+    // Gone near by a key: the place's own button went with the whole land, so the first thing there has the keyboard.
+    if (near && !box.current?.querySelector(".land-spot:focus")) box.current?.querySelector<HTMLElement>(".land-spot, .land-back")?.focus({ preventScroll: true });
     focus.current = undefined;
   }, [moving, near]);
   const go = (p: string, key?: string) => {
@@ -466,6 +520,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     }
   }
 
+  // The words at the edge keep clear of the card: beside it, in the middle of what is left.
+  const beside = !first || edgeCard || near || !now ? 0 : pinned ? w - now.card.w - 36 : now.card.y < top + h && now.card.y + cardH > top + h - 90 ? now.card.x : 0;
+
   // The question can be answered on its card: today's own answers, where the list offers them; else only the way to it.
   const cardBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -504,20 +561,21 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
             <span class="lc-name">{first.name}</span>
           )}
           {asks.length > 1 && (
-            <span class="lc-more"><Btn kind="text" size="sm" label={t("land.more", asks.length - 1)} onClick={() => ((turned.current = true), setSkip(asks[1]!.key))} /></span>
+            <span class="lc-more"><Btn kind="text" size="sm" label={t("land.more", asks.length - 1)} onClick={() => ((turned.current = true), (up.current = asks[1]!.key), (since.current = performance.now()), turnTo(0))} /></span>
           )}
         </p>
-        <AskBody a={first} />
+        {/* It has only just come: by time, whatever moves. ask-guard.ts sees to one question in another's place. */}
+        <div class="lc-body" onClickCapture={(e) => performance.now() - since.current < STANDS && (e.preventDefault(), e.stopPropagation())}>
+          <AskBody a={first} />
+        </div>
       </div>
     </div>
   );
 
   return (
-    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}`} data-sky={env} aria-label={t("land.name")}>
+    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}`} data-sky={env} aria-label={t("land.name")} inert={!ready} onPointerDownCapture={hand} onTouchMove={hand} onInputCapture={hand}>
       <div
         class="land-roll"
-        onPointerDownCapture={() => (touched.current = performance.now())}
-        onTouchMove={() => (touched.current = performance.now())}
         ref={roll}
         onScroll={(e) => setTop(e.currentTarget.scrollTop)}
         onWheel={(e) => ((touched.current = performance.now()), near) && pan(-e.deltaX, -e.deltaY)}
@@ -553,10 +611,10 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 if (near && (s.kind !== "thing" || s.place !== near)) return null;
                 const x = s.kind === "thing" ? things.get(s.id) : undefined;
                 const keep = s.kind === "auto" ? A.S.onHand?.keeps?.find((k) => k.id === s.id) : undefined;
-                if (s.kind === "thing" && !x) return null;
+                if ((s.kind === "thing" && !x) || (s.kind === "auto" && !keep)) return null;
                 if (s.kind === "autos") return <li key={key}><button type="button" data-spot={key} class="land-spot" style={{ ...at(s.x, s.y), width: css(s.w), height: css(s.h) }} aria-label={t("land.autos", land!.slope.length)} onClick={() => openPast("", "ongoing")} /></li>;
                 const st = keep && autos.get(keep.id);
-                const name = x?.name ?? keep?.title ?? names.get(s.id) ?? "";
+                const name = x ? nameOf(x) : (keep?.title ?? names.get(s.id) ?? "");
                 const says = x ? thingSays(x) : st ? t(st === "working" ? "land.st.working" : "land.st.needs") : keep ? (keep.nextAt ? t("land.next", when(A.L, keep.nextAt)) : t("land.rest")) : spoken(A.L, ...placeSays(inPlace(s.id)));
                 const press = (e: MouseEvent) => {
                   if (keep) return openKeep(keep.id);
@@ -596,7 +654,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
             {!near && !now.empty && (
               <header class="land-head">
                 <p class="land-say" aria-live="polite">
-                  <b>{say}</b>
+                  <b role="heading" aria-level={2}>{say}</b>
                   {cut && <span>{cut}</span>}
                   {!cut && inHead && <span class="ls-told" aria-hidden="true">{line.said}</span>}
                   {!cut && !inHead && !!counts.working && <span>{t("land.sub.working", counts.working)}</span>}
@@ -617,6 +675,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
             <BackGlyph />
             {t("land.back")}
           </button>
+          {now?.narrow && <h2 class="sr">{names.get(near)}</h2>}
           {!now?.narrow && (
             <div class="land-at">
               <h2>{names.get(near)}</h2>
@@ -640,7 +699,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
       {(["up", "down"] as const).map((d) => {
         const l = edges[d];
         return l.length ? (
-          <button key={d} type="button" class={`land-edge ${d}`} onClick={() => roll.current?.scrollTo({ top: l[0]![1] - h / 2, behavior: still() ? "auto" : "smooth" })}>
+          <button key={d} type="button" class={`land-edge ${d}`} style={beside ? { left: css(beside / 2), maxWidth: css(beside - 24) } : undefined} onClick={() => roll.current?.scrollTo({ top: l[0]![1] - h / 2, behavior: still() ? "auto" : "smooth" })}>
             {t(`land.${d}`, "\n").split("\n").flatMap((x, n) => [...(n ? [<b>{l[0]![0].name}</b>] : []), <span>{x}</span>])}
           </button>
         ) : null;
@@ -652,7 +711,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
 /** The task's own card, whole: what it asks and every way to answer it, a field for a key included. What asks without a question (a step only they can take) has the way to it, as its row in the list. */
 export const AskBody = ({ a }: { a: Pick<Ask, "d" | "ask" | "name" | "open"> }) =>
   a.d ? (
-    <div class="decision"><DecisionBody d={a.d} taskId={a.d.taskId} sm /></div>
+    <div class="decision" {...askMark(a.d)}><DecisionBody d={a.d} taskId={a.d.taskId} sm /></div>
   ) : (
     <>
       <p class="lc-ask">{a.ask}</p>
@@ -750,7 +809,7 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
     </div>
   );
   const of = tip && now.spots.find((s) => `${s.kind}/${s.id}` === tip);
-  const about = of && (of.kind === "auto" ? ((a, st) => a && { name: a.title, says: st ? t(st === "working" ? "land.st.working" : "land.st.needs") : a.nextAt ? t("land.next", when(A.L, a.nextAt)) : t("land.rest"), asks: st === "needs_you" })(autos.find((a) => a.id === of.id), states.get(of.id)) : ((x) => x && { name: x.name, says: thingSays(x), asks: x.state === "needs_you" })(things.get(of.id)));
+  const about = of && (of.kind === "auto" ? ((a, st) => a && { name: a.title, says: st ? t(st === "working" ? "land.st.working" : "land.st.needs") : a.nextAt ? t("land.next", when(A.L, a.nextAt)) : t("land.rest"), asks: st === "needs_you" })(autos.find((a) => a.id === of.id), states.get(of.id)) : ((x) => x && { name: nameOf(x), says: thingSays(x), asks: x.state === "needs_you" })(things.get(of.id)));
   const next = autos.flatMap((a) => (a.nextAt && a.life === "on" ? [a.nextAt] : [])).sort()[0];
   return (
     <div class="land-words" ref={ref} aria-hidden="true">
@@ -774,9 +833,9 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
         const x = s.kind === "thing" && !s.done ? things.get(s.id) : undefined;
         if (!x) return null;
         const cls = x.state === "needs_you" ? "asks" : x.state === "working" ? "works" : x.state === "failed" ? "" : "rests", state = stateWord(x);
-        if (near) return s.place === near ? tag(s.id, s.mid, s.foot, s.room * k, x.name, thingSays(x), `two ${cls}`, state) : null;
-        if (s.named) return tag(s.id, s.mid, s.foot, s.room, x.name, s.named === "line" ? thingSays(x) : "", `two ${cls}`, state);
-        return s.lone ? <div key={s.id} class={`land-tag ${cls}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n">{x.name}</span></div> : null;
+        if (near) return s.place === near ? tag(s.id, s.mid, s.foot, s.room * k, nameOf(x), thingSays(x), `two ${cls}`, state) : null;
+        if (s.named) return tag(s.id, s.mid, s.foot, s.room, nameOf(x), s.named === "line" ? thingSays(x) : "", `two ${cls}`, state);
+        return s.lone ? <div key={s.id} class={`land-tag ${cls}${s.two ? " two" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n" data-cut={s.two ? nameOf(x) : undefined}>{nameOf(x)}</span></div> : null;
       })}
       {!near && now.autos && (
         <div class="land-sign mid" style={{ ...at(now.autos.x, now.autos.y), maxWidth: css(now.autos.x - 6) }}>

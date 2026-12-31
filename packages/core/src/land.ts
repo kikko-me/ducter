@@ -136,9 +136,10 @@ export function createLand(o: { dataDir: string }): Land {
       if (t.place[id] && rule.of(id).length) rule.gone(id);
       else if (rule.where(id) === undefined) rule.arrive(id, SLOPE);
     }
-    // A clock that went back (another computer, another time zone) is no new morning.
-    if (day < land.day) land.day = day;
-    const tidied = open && land.day !== day;
+    // The kept day never goes back: a clock behind (another computer, a time zone) is no new morning, neither then nor when it
+    // catches up. One kept from a clock that was wrong by days would hold every morning back: today's is taken, and nothing moves.
+    if (Date.parse(land.day) - Date.parse(day) > 2 * 86_400_000) land.day = day;
+    const tidied = open && day > land.day;
     if (tidied) {
       const here = new Set([...mine.map((x) => x.id), ...[...keeps].map((k) => `auto:${k}`)]);
       for (const x of Object.values(t.seat)) if (!here.has(x.id)) rule.gone(x.id);
@@ -173,9 +174,9 @@ export function createLand(o: { dataDir: string }): Land {
     }
   };
 
-  const view = ({ things }: LandInput): LandView => {
+  const view = ({ things, autos }: LandInput): LandView => {
     const { t } = rule, { looks, grounds, marks, signs, day, moved } = s!;
-    const here = new Map(things.filter((x) => !x.auto).map((x) => [x.id, x]));
+    const here = new Map(things.filter((x) => !x.auto).map((x) => [x.id, x])), on = new Set([...autos, ...things.flatMap((x) => x.auto ?? [])]);
     const seats = Object.entries(t.seat).flatMap(([k, x]) => {
       if (x.p === SLOPE || !here.has(x.id)) return [];
       const [c, r, i] = k.split(",").map(Number) as [number, number, number];
@@ -190,7 +191,8 @@ export function createLand(o: { dataDir: string }): Land {
     return {
       places,
       seats,
-      slope: Object.entries(t.seat).flatMap(([k, x]) => (x.p === SLOPE ? [{ keep: x.id.slice(5), i: +k.split(",")[2]! }] : [])),
+      // One that was stopped keeps its spot until the morning, undrawn, as a thing does.
+      slope: Object.entries(t.seat).flatMap(([k, x]) => (x.p === SLOPE && on.has(x.id.slice(5)) ? [{ keep: x.id.slice(5), i: +k.split(",")[2]! }] : [])),
       garden: t.garden.flatMap((g, i) => (g && here.get(g.id)?.state === "done" ? [{ id: g.id, i, look: looks[g.id]! }] : [])),
       ...(moved.length ? { tidied: { day, moved: moved.map(({ why, p, id }) => ({ why, ...(p !== NOPLACE ? { place: p.replace(/^(group|auto|work):/, "") } : {}), ...(id ? { id } : {}) })) } } : {}),
     };

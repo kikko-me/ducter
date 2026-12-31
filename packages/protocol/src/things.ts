@@ -157,8 +157,9 @@ export interface Things {
 /**
  * What a client sends. A home without them answers nothing.
  *   things_look   the page came in front of the person (visible, and its window in front), and `on: false` when it left.
- *                 A socket that closes has left.
+ *                 A socket that closes has left. `again`: the link came back under a page they never left, so nothing on it
+ *                 is tidied for a new day before they have looked away.
  *   thing_apart   单独放 / Show on its own: this task is a thing of its own from now on, and is never joined again;
  *                 `on: false` puts it back where its record says.
  */
-export type ThingsFrame = { t: "things_look"; on: boolean } | { t: "thing_apart"; taskId: string; on: boolean };
+export type ThingsFrame = { t: "things_look"; on: boolean; again?: true } | { t: "thing_apart"; taskId: string; on: boolean };
