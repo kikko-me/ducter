@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.363 - 2026-12-31
+
+<!-- whats-new
+zh: Nowledge Mem 自己出问题时，会直说不用你修，要记的先替你留着。
+en: Nowledge Mem in trouble? Ducter says so, and keeps what you asked it to remember
+-->
+
+**When Nowledge Mem itself has trouble, Ducter says so**
+
+- It used to read as if your computer couldn't reach it. Now it says Nowledge Mem is having trouble, that nothing is wrong on your side, and that there is nothing for you to do.
+- What you asked it to remember, and finished files on their way there, are kept for 30 days and go in by themselves once Nowledge Mem is back. If a file never makes it, you're told once, by name.
+- Settings no longer says "all's well" above a line about trouble, or while it can't reach the computer Ducter runs on.
+
 ## 0.1.362 - 2026-12-31
 
 <!-- whats-new

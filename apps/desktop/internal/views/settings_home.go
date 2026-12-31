@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
@@ -504,13 +505,19 @@ func (a *App) homePanel(c *ui.Context) {
 	a.homeMempSaid()
 	needs := a.setNeeds()
 	pose := theme.Done
+	// Never "all's well" over a line that says otherwise: this app can't reach the home, or Mem has
+	// been in trouble a while (D1264).
+	lead := a.L.T("home.lead.ok")
 	switch {
 	case len(needs) > 0:
 		pose = theme.NeedsYou
 	case a.Resting():
 		pose = theme.Napping
+	case a.Status == client.Disconnected:
+		pose, lead = theme.Napping, a.L.T("conn.offline", a.linkHome())
+	case a.memLasting():
+		pose, lead = theme.Idle, a.L.T("home.lead.here")
 	}
-	lead := a.L.T("home.lead.ok")
 	switch {
 	case a.S.Settings != nil && a.noBrain():
 		lead = a.L.T("home.lead.first")
@@ -678,6 +685,15 @@ func (a *App) homeReads() string {
 	return a.L.T("home.reads", a.listWords(titles), total)
 }
 
+// memLasting is Mem in trouble itself for half an hour or more, memory on (D1264).
+func (a *App) memLasting() bool {
+	if a.S.Settings == nil || !a.S.Settings.Memory {
+		return false
+	}
+	v := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), "")
+	return v != nil && v.Lasting
+}
+
 // homeMem is what it remembers, and where.
 func (a *App) homeMem() string {
 	st := a.S.Settings
@@ -693,7 +709,7 @@ func (a *App) homeMem() string {
 	if b := a.S.Bridge; b != nil {
 		why = a.failedWhy(b.Detail)
 	}
-	if v := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), why); v != nil && !v.Quiet {
+	if v := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), why); v != nil && (!v.Quiet || v.Lasting) {
 		peersOn := a.S.Settings.Peers != nil && peersSwitchOn(a.S.Settings.Peers.Reach, a.S.Bridge)
 		if v.NeedPage == "memory" || peersOn {
 			return a.memWord(v.Overview)

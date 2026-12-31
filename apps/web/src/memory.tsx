@@ -10,7 +10,7 @@
 // quiet line, a search, the week's check one tap away; other tools' working notes only as a count.
 // D470: 和你的其他 agent 通信 says who reaches whom as a picture per agent with each broken way's fix, the
 // exchanges as a thread per agent with what came of each, who may ask what, and the one switch first.
-import type { BridgeView, MemCheckAnswer, MemCheckItem, MemItem, PeersSettings } from "@ducter/protocol";
+import type { BridgeView, MemCheckAnswer, MemCheckItem, MemFileTrouble, MemItem, PeersSettings } from "@ducter/protocol";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
@@ -700,6 +700,14 @@ function MemLink({ b }: { b: BridgeView | undefined }) {
   );
 }
 
+/** The row's line about a file that isn't in Mem: it waits, it waited 30 days and never went (D1264), or why it wasn't taken. */
+export function fileLine(tr: MemFileTrouble): string {
+  const names = tr.names?.length ? tr.names : [tr.name];
+  if (!tr.state) return t("memfile.trouble", tr.name, keepWhy(tr.why));
+  if (names.length === 1) return t(`memfile.${tr.state}`, t("memfile.name", names[0]!));
+  return t(`memfile.${tr.state}.many`, t("memfile.name", names[0]!), names.length - 1);
+}
+
 /**
  * D566: 做好的文件也存进 Nowledge Mem / Also keep files I make in Nowledge Mem (off by default): a
  * finished task's reports and documents go to Mem's 「Ducter」 folder by themselves. The last one
@@ -711,7 +719,7 @@ function MemFilesRow() {
   const on = !!s.memFiles;
   return (
     <>
-      <GRow cls={tr && on ? "mem-files bad" : "mem-files"} title={t("memfile.row")} line={tr && on ? t("memfile.trouble", tr.name, keepWhy(tr.why)) : t("memfile.row.line")}>
+      <GRow cls={tr && on && tr.state !== "waits" ? "mem-files bad" : "mem-files"} title={t("memfile.row")} line={tr && on ? fileLine(tr) : t("memfile.row.line")}>
         <Switch label={t("memfile.row")} on={on} onChange={(v) => (A.setSettings({ memFiles: v }), say("memfiles", t(v ? "said.memfiles.on" : "said.memfiles.off")))} />
       </GRow>
       <Said k="memfiles" />

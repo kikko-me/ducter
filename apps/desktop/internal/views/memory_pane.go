@@ -795,7 +795,7 @@ func (a *App) memFilesRow(c *ui.Context) {
 	help := a.L.T("memfile.row.line")
 	if m := a.S.Mem; m != nil && m.FileTrouble != nil && st.MemFiles {
 		tr := m.FileTrouble
-		help = a.L.T("memfile.trouble", tr.Name, a.keepWhy(tr.Why))
+		help = a.memFileLine(tr)
 	}
 	// D582: a row of the group's own shape (the text edge its siblings keep), not a
 	// toggleRow, which sat 52 left of every other row in the card.
@@ -1020,4 +1020,21 @@ func memFailLine(a *App, op, why string) string {
 		return a.L.T("mem.done.why.copy_left")
 	}
 	return a.L.T("mem.done.failed."+op, a.L.T("mem.done.why."+why))
+}
+
+// memFileLine is the row's line about a file that isn't in Mem: it waits, it
+// waited 30 days and never went (D1264), or why it wasn't taken. The web's fileLine.
+func (a *App) memFileLine(tr *protocol.MemFileTrouble) string {
+	if tr.State != "waits" && tr.State != "ended" {
+		return a.L.T("memfile.trouble", tr.Name, a.keepWhy(tr.Why))
+	}
+	names := tr.Names
+	if len(names) == 0 {
+		names = []string{tr.Name}
+	}
+	first := a.L.T("memfile.name", names[0])
+	if len(names) == 1 {
+		return a.L.T("memfile."+tr.State, first)
+	}
+	return a.L.T("memfile."+tr.State+".many", first, len(names)-1)
 }

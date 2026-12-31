@@ -4,7 +4,8 @@
 // carries no English beyond product names.
 import { describe, expect, test } from "bun:test";
 import type { BridgeView, MemView } from "@ducter/protocol";
-import { memNeeds, memStateView } from "../src/mem-view.ts";
+import { memKeepReady } from "../src/mem-keep-state.ts";
+import { memNeeds, memStateView, memTrouble } from "../src/mem-view.ts";
 import { strings, TABLES } from "../src/i18n.ts";
 
 const b = (x: Partial<BridgeView> = {}): BridgeView => ({ state: "connected", identity: "ducter", home: "hel", ...x });
@@ -53,6 +54,32 @@ describe("Mem's states, one table (D646)", () => {
         }
       }
     }
+  });
+
+  test("D1264: Mem in trouble itself is no need, asks for no tap, and says only what was seen", () => {
+    const m = (h: object, waiting?: number[]): MemView => ({ state: "connected", health: { issue: "trouble", ...h }, noted: [], ...(waiting ? { waiting } : {}) });
+    const cloud = b({ where: "cloud" });
+    const v = memStateView(m({}), cloud, "hel")!;
+    expect(v).toMatchObject({ state: "trouble", quiet: true, action: "none", act: "" });
+    expect(v.facts!.key).toBe("mem.health.trouble.none");
+    expect(v.lasting).toBeUndefined();
+    expect(memNeeds(m({ lasting: true, finds: true }, [4]), cloud, "hel")).toEqual([]);
+    expect(memTrouble(m({ lasting: true }), cloud)).toBe(false);
+    expect(memStateView(m({ finds: true }), cloud)!.facts!.key).toBe("mem.health.trouble.finds");
+    expect(memStateView(m({}, [4]), cloud)!.facts!.key).toBe("mem.health.trouble.waits");
+    expect(memStateView(m({ finds: true }, [4]), cloud)!.facts!.key).toBe("mem.health.trouble.both");
+    expect(memStateView(m({ lasting: true }), cloud)!.lasting).toBe(true);
+    // Their own server or app, or not known: never "nothing wrong on your side".
+    for (const where of ["local", "server", undefined] as const) expect(memStateView(m({}), b(where ? { where } : {}))!.line.key).toBe("mem.health.trouble.own");
+    for (const lang of ["zh", "en"] as const) for (const k of ["mem.health.trouble", "mem.health.trouble.line", "mem.health.trouble.own", "mem.health.trouble.none", "mem.health.trouble.finds", "mem.health.trouble.waits", "mem.health.trouble.both", "home.mem.trouble"]) expect(strings(lang).t(k)).not.toBe(k);
+    // A file can still be kept by a tap: it goes, or says why it didn't.
+    expect(memKeepReady({ memory: true } as never, m({}))).toBe(true);
+  });
+
+  test("D1264: an older home says unreachable for both, so its words are true of both", () => {
+    const said = (lang: "zh" | "en") => { const v = memStateView(mem("unreachable"), b(), "hel")!; return [v.title, v.line, v.need].map((w) => words(w, lang)).join("\n"); };
+    expect(said("en")).not.toMatch(/can't reach|can't look back/);
+    expect(said("zh")).not.toMatch(/连不上|会儿翻不到/);
   });
 
   test("nothing wrong, a first sign-in, or a plugin offer is not a problem", () => {
@@ -136,6 +163,20 @@ describe("Overview says the same states (D646)", () => {
       expect([c.name, line?.text]).toEqual([c.name, strings("zh").t(v.overview.key, ...v.overview.args)]);
       // Mem closed is never said as 「还没连上」.
       expect([c.name, line?.text === strings("zh").t("home.mem.none")]).toEqual([c.name, false]);
+      expect([c.name, h.homeLead(h.setNeeds()) === strings("zh").t("home.lead.ok")]).toEqual([c.name, false]);
     }
+    // D1264: never "all's well" over a line of trouble, nor on a page that can't reach the home.
+    A.bridge = { state: "connected", where: "cloud", home: "hel" } as never;
+    A.mem = { state: "connected", noted: [], health: { issue: "trouble" } } as never;
+    expect(h.homeLead([])).toBe("都好好的，我在这儿。");
+    A.mem = { state: "connected", noted: [], health: { issue: "trouble", lasting: true } } as never;
+    expect(h.homeLines().find((l) => l.key === "mem")?.text).toBe(strings("zh").t("home.mem.trouble"));
+    expect(h.homeLead([])).toBe("我在这儿。");
+    A.mem = { state: "connected", noted: [], health: {} } as never;
+    const was = A.status;
+    A.status = "offline";
+    expect(h.homeLead([])).toBe("连不上 hel，正在重试");
+    A.status = was;
+    expect(h.homeLead([])).toBe("都好好的，我在这儿。");
   });
 });
