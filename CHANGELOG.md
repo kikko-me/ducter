@@ -3,9 +3,15 @@
 ## 0.1.372 - 2026-12-31
 
 <!-- whats-new
-zh: 你点头的推送，只会去卡片上写的仓库和分支
-en: A push you say Go to goes only where its card says
+zh: 说了「先问我」，就一直等你回，不会到点自己做
+en: Said "ask me first"? Then it waits for you, however long
 -->
+
+**Said "ask me first"? Then it waits for you, however long**
+
+- When you asked to be asked before something was done, the question could still go ahead with the suggested answer after ten minutes. Now it waits until you answer, and says so. Asking for a default with it ("ask me first, and give me a default") only changes what it suggests.
+- If you also say what to do when you don't answer ("if I don't reply, go with your pick"), it may do that once the time on the question is up. When something else you said could mean "wait", it waits. The question always says which.
+- When you didn't say to be asked, a choice that can be undone and stays on your side still goes with the suggestion if you don't answer. If Ducter can't tell whether you asked to be asked, it asks and waits.
 
 **A push goes where its card says**
 
