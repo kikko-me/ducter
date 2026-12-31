@@ -455,7 +455,7 @@ async function mergeUnseen(repo: string, m: { base: string; branch: string; on: 
  * D157 (E3): before a repo task moves to another computer, its branch goes to origin. Only
  * committed work moves; uncommitted changes stop the move (the task commits first).
  */
-export async function pushForMove(place: Place, o: { open?: boolean; limit?: Limit; /** Only to this repository. */ to?: string } = {}): Promise<ActionResult> {
+export async function pushForMove(place: Place, o: { open?: boolean; limit?: Limit; /** Only to this repository. */ to?: string; /** Told that it is empty (one-push.ts). */ first?: boolean } = {}): Promise<ActionResult> {
   const p = repoOf(place);
   if (!p) return refuse("no_branch");
   const remote = await git(p.repoPath, ["remote", "get-url", "origin"]);
@@ -466,7 +466,7 @@ export async function pushForMove(place: Place, o: { open?: boolean; limit?: Lim
   const pending = await git(p.worktree!, ["status", "--porcelain", "--untracked-files=no"]);
   // D1146: with `open`, what isn't committed goes along by itself (carry-work.ts).
   if (pending.out && !o.open) return { ok: false, message: `The task has uncommitted changes on ${p.branch}. Ask it to commit first, then move it.`, branch: { ...at, uncommitted: true }, origin };
-  const sent: Sent = await sendBranch({ cwd: p.worktree!, branch: p.branch!, ...(p.baseBranch ? { base: p.baseBranch } : {}), ...(o.to ? { to: o.to } : {}), hooks: true, track: true, limit: o.limit ?? homeLimit() }).catch((err: Error) => ({ ok: false, why: "git", err: err.message }));
+  const sent: Sent = await sendBranch({ cwd: p.worktree!, branch: p.branch!, ...(p.baseBranch ? { base: p.baseBranch } : {}), ...(o.to ? { to: o.to } : {}), ...(o.first ? { first: true } : {}), hooks: true, track: true, limit: o.limit ?? homeLimit() }).catch((err: Error) => ({ ok: false, why: "git", err: err.message }));
   const host = /github\.com/i.test(remote.out) ? "GitHub" : /gitlab/i.test(remote.out) ? "GitLab" : "origin";
   if (!sent.ok) {
     if (sent.why === "elsewhere") return { ...notSent(p.branch!, sent.err), branch: at, origin };

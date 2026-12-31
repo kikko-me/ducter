@@ -61,9 +61,9 @@ export function createPlaceHost(o: PlaceHostOptions): PlaceHost {
     merge: (place, how) => mergeTaskBranch(place, { ...gh, ...how, ...limit() }),
     openPr: (place, pr) => openDraftPr(place, { ...gh, ...pr, ...limit() }),
     push: (place, how) => pushForMove(place, { ...how, ...limit() }),
-    async clonePush(taskId, at, pr, to) {
+    async clonePush(taskId, at, pr, to, first) {
       if (!/^[A-Za-z0-9_-]+$/.test(taskId)) return { ok: false, message: "That isn't a task of this computer's: nothing was pushed." };
-      return pushFromClone(at, { scratch: join(dataDir, "scratch", taskId), ...(pr ? { pr: {} } : {}), ...(to ? { to } : {}), ...gh, ...limit() });
+      return pushFromClone(at, { scratch: join(dataDir, "scratch", taskId), ...(pr ? { pr: {} } : {}), ...(to ? { to } : {}), ...(first ? { first } : {}), ...gh, ...limit() });
     },
     // D1277: from the clone the question named when the task has no such branch of its own.
     pushTarget: (taskId, place, at) => {

@@ -11,7 +11,8 @@ en: A push you say Go to goes only where its card says
 
 - When a task asks to push, the card now says which repository and branch it goes to. Your Go is for exactly that. If the task's git settings point somewhere else by then, nothing is pushed and you are asked again.
 - Your Go ends as soon as you say or do anything else to the task: "wait", Stop, moving it to another computer. Before, a push that had failed could still go out after you typed "wait".
-- A task's push never goes to the repository's main branch, and is never the first one into an empty repository, which would make it the main branch: do that one yourself.
+- A task's push never goes to the repository's main branch.
+- Into an empty repository, the card says that this branch becomes its first one, and your Go sends it.
 
 ## 0.1.371 - 2026-12-31
 

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Place } from "@ducter/protocol";
 import { pushForMove } from "../src/integrate.ts";
-import { goesTo, sendBranch } from "../src/one-push.ts";
+import { goesTo, pushTarget, sendBranch } from "../src/one-push.ts";
 
 type Repo = Extract<Place, { kind: "repo" }>;
 let dir: string;
@@ -185,6 +185,46 @@ test("the repository's own branch is refused, also when it isn't there yet", asy
   const was = refs(bare)[FIX];
   expect(await pushForMove(own)).toMatchObject({ ok: false });
   expect(refs(bare)).toEqual({ [FIX]: was! });
+});
+
+test("the first branch of an empty repository goes only when they were told so, and only while it is empty", async () => {
+  const { p, bare } = place();
+  const main = refs(bare)["refs/heads/main"]!;
+  // It has something in it: a Go to its first branch isn't for this.
+  expect(await pushTarget(p.worktree!)).toEqual({ to: bare });
+  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false, elsewhere: true });
+  sh(bare, "update-ref", "-d", "refs/heads/main");
+  expect(await pushTarget(p.worktree!)).toEqual({ to: bare, empty: true });
+  expect(await pushForMove(p, { to: bare })).toMatchObject({ ok: false, elsewhere: true });
+  expect(refs(bare)).toEqual({});
+  // No branch its HEAD names, but not empty: what goes would be taken for its own.
+  sh(p.repoPath, "push", "-q", bare, "main:refs/heads/other");
+  expect(await pushTarget(p.worktree!)).toEqual({ to: bare });
+  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false });
+  expect(refs(bare)).toEqual({ "refs/heads/other": main });
+  sh(bare, "update-ref", "-d", "refs/heads/other");
+  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: true, to: bare });
+  expect(refs(bare)).toEqual({ [FIX]: sh(p.worktree!, "rev-parse", "HEAD") });
+  // The try before went, and only its reading back failed.
+  sh(bare, "symbolic-ref", "HEAD", FIX);
+  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: true });
+  commit(p, "b.txt");
+  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false, elsewhere: true });
+});
+
+test("something put there while the hook ran: it isn't the first any more, and nothing goes", async () => {
+  const { p, bare } = place();
+  const main = refs(bare)["refs/heads/main"]!;
+  sh(bare, "update-ref", "-d", "refs/heads/main");
+  hook(p, `unset GIT_DIR\ngit -C ${p.repoPath} push -q --no-verify ${bare} main`);
+  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false, elsewhere: true });
+  expect(refs(bare)).toEqual({ "refs/heads/main": main });
+});
+
+test("a repository that can't be read is not called empty", async () => {
+  const { p, bare } = place();
+  rmSync(bare, { recursive: true });
+  expect(await pushTarget(p.worktree!)).toEqual({ to: bare });
 });
 
 test("branches named like something else go as what they are, or not at all", async () => {

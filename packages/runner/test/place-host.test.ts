@@ -363,7 +363,7 @@ const CASES: Record<string, Case> = {
       await s.ops.pushTarget("t1", { kind: "none" }, { dir: s.dir, branch: "fix/one" }),
       await s.ops.pushTarget("t1", { kind: "none" }),
     ];
-    expect(r).toEqual([s.origin!, "acme/widget", undefined, undefined]);
+    expect(r).toEqual([{ to: s.origin! }, { to: "acme/widget" }, undefined, undefined]);
     return r;
   },
   async remoteBranch(s) {

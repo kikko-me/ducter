@@ -15,7 +15,7 @@
 //   - its origin is a GitHub repository, and the push goes to that address itself (the person's
 //     own global git config still applies, as for any push of theirs);
 //   - the branch is a plain branch name that exists there, never `main`, `master`, `trunk` or
-//     `develop`, never the remote's default branch;
+//     `develop`, never the remote's default branch (into an empty repository, by a Go that said so, any: it has none);
 //   - the push itself is Ducter's one push (one-push.ts, D1277): that branch to that address, never
 //     forced, no tags, and no hooks at all.
 // A PR (step pr_open) is then opened by gh against that repository (`--repo`, `--head`), a draft.
@@ -29,7 +29,7 @@ import { isInside } from "@ducter/protocol/src/os-env.ts";
 import { git } from "./places.ts";
 import { notSent, type ActionResult } from "./integrate.ts";
 import { homeLimit, type Limit } from "./long-git.ts";
-import { placesOwn, pushTarget, sendBranch, settingsOf, type Sent } from "./one-push.ts";
+import { placesOwn, pushTarget, sendBranch, settingsOf, type PushTo, type Sent } from "./one-push.ts";
 
 /** Where a task's own clone is, as its question named it. */
 export interface CloneAt {
@@ -57,10 +57,10 @@ export function githubOrigin(url: string): { repo: string; address: string } | u
 }
 
 /** A branch name Ducter will push for a task: plain, never an option, never a shared branch. */
-export function plainBranch(b: string): boolean {
+export function plainBranch(b: string, /** Into an empty repository: it has no branch of its own yet. */ first = false): boolean {
   if (!/^[A-Za-z0-9._/-]+$/.test(b) || b.startsWith("-") || b.startsWith("/") || b.endsWith("/") || b.endsWith(".lock")) return false;
   if (b.includes("..") || b.includes("//") || b.split("/").some((s) => !s || s.startsWith("."))) return false;
-  return !SHARED_BRANCHES.has(b.toLowerCase());
+  return first || !SHARED_BRANCHES.has(b.toLowerCase());
 }
 
 const real = (p: string): string | undefined => {
@@ -82,8 +82,8 @@ async function gh(cmd: string[], cwd: string, bin: string): Promise<{ ok: boolea
 }
 
 /** The task's own clone, everything it wrote there checked, and the GitHub repository it is of; or why it isn't one Ducter pushes from. */
-async function ownClone(at: CloneAt, scratchDir: string): Promise<{ topReal: string; gh0: { repo: string; address: string } } | string> {
-  if (!plainBranch(at.branch)) return `${at.branch || "That branch"} isn't a branch of the task's own that Ducter pushes: nothing was pushed.`;
+async function ownClone(at: CloneAt, scratchDir: string, first?: boolean): Promise<{ topReal: string; gh0: { repo: string; address: string } } | string> {
+  if (!plainBranch(at.branch, first)) return `${at.branch || "That branch"} isn't a branch of the task's own that Ducter pushes: nothing was pushed.`;
   const scratch = real(scratchDir);
   const dir = real(resolve(scratchDir, at.dir));
   if (!scratch || !dir || !isInside(dir, scratch)) return "That folder isn't inside this task's own scratch folder: nothing was pushed.";
@@ -102,23 +102,25 @@ async function ownClone(at: CloneAt, scratchDir: string): Promise<{ topReal: str
 }
 
 /** D1277: the repository a push from the task's clone would go to; undefined: it isn't one Ducter pushes from. */
-export async function cloneTarget(at: CloneAt, scratch: string): Promise<string | undefined> {
-  const c = await ownClone({ ...at, branch: at.branch.trim() }, scratch);
-  return typeof c === "string" ? undefined : pushTarget(c.topReal, c.gh0.address);
+export async function cloneTarget(at: CloneAt, scratch: string): Promise<PushTo | undefined> {
+  const branch = at.branch.trim();
+  const c = await ownClone({ ...at, branch }, scratch, true);
+  const goes = typeof c === "string" ? undefined : await pushTarget(c.topReal, c.gh0.address);
+  return goes && plainBranch(branch, goes.empty) ? goes : undefined;
 }
 
 /**
  * Push the task's own clone's branch (and, with `pr`, open a draft PR for it), on the person's
  * Go. Refuses plainly, with nothing sent, when any check above fails.
  */
-export async function pushFromClone(at: CloneAt, o: { scratch: string; pr?: { title?: string; body?: string }; gh?: string; limit?: Limit; /** Only to this repository. */ to?: string }): Promise<ActionResult> {
+export async function pushFromClone(at: CloneAt, o: { scratch: string; pr?: { title?: string; body?: string }; gh?: string; limit?: Limit; /** Only to this repository. */ to?: string; /** Told that it is empty (one-push.ts). */ first?: boolean }): Promise<ActionResult> {
   const branch = at.branch.trim();
-  const c = await ownClone({ ...at, branch }, o.scratch);
+  const c = await ownClone({ ...at, branch }, o.scratch, o.first);
   if (typeof c === "string") return { ok: false, message: c };
   const { topReal, gh0 } = c;
   // D1277: the one push. Never the remote's default branch, no hook of the clone's; a branch already on GitHub at the
   // clone's commit (the task pushed a ref its Auto's file allows, D939 A) isn't pushed again: the PR is opened for it as it is.
-  const sent: Sent = await sendBranch({ cwd: topReal, branch, address: gh0.address, ...(o.to ? { to: o.to } : {}), limit: o.limit ?? homeLimit() }).catch((err: Error) => ({ ok: false, why: "git", err: err.message }));
+  const sent: Sent = await sendBranch({ cwd: topReal, branch, address: gh0.address, ...(o.to ? { to: o.to } : {}), ...(o.first ? { first: true } : {}), limit: o.limit ?? homeLimit() }).catch((err: Error) => ({ ok: false, why: "git", err: err.message }));
   if (!sent.ok) {
     if (sent.why === "elsewhere") return notSent(branch, sent.err);
     if (sent.why === "no_branch") return { ok: false, message: `The clone has no branch ${branch}: nothing was pushed. Commit on it first.` };

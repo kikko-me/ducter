@@ -28,6 +28,7 @@ import { scratchNote } from "./scratch-size.ts";
 import { RefusedError, refuse, refusalSaid, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import { markPrReady, readPrNow, type PrNow, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
 import type { CloneAt } from "./clone-push.ts";
+import type { PushTo } from "./one-push.ts";
 import { nameBranch } from "./branch-name.ts";
 import { createPlaceHost } from "./place-host.ts";
 import { DEVICE_BACK, DeviceOfflineError, deviceOf, isOffline, remoteOps, type PlaceOps } from "./remote.ts";
@@ -196,7 +197,7 @@ export interface RunnerExt extends Runner {
   openPr(taskId: string, pr?: PrOptions): Promise<ActionResult>;
   /** D780: push the task's own branch (never the base, never --force), as Ducter. */
   /** fromClone: the clone even when the task has its own branch (core's other way, D973). */
-  pushBranch(taskId: string, clone?: { at: CloneAt; pr?: boolean; fromClone?: boolean }, /** D1277: the repository it may go to, and no other. */ to?: string): Promise<ActionResult>;
+  pushBranch(taskId: string, clone?: { at: CloneAt; pr?: boolean; fromClone?: boolean }, /** D1277: the repository it may go to, and no other; first: the person was told it is empty. */ to?: string, first?: boolean): Promise<ActionResult>;
   /** D1065: mark a PR the task owns ready for review, as Ducter (the task's gate refuses it). */
   markReady(taskId: string, pr: string, head?: string): Promise<ActionResult>;
   readPr(pr: string): Promise<PrNow | undefined>;
@@ -204,7 +205,7 @@ export interface RunnerExt extends Runner {
   branchChanges(taskId: string): Promise<BranchChanges | undefined>;
   /** A done report's evidence with `check` set where it can be checked here (evidence.ts); a worker's task: unchecked. */
   /** D1277: the repository a push the task asks for would go to now. */
-  pushTarget(taskId: string, at?: CloneAt): Promise<string | undefined>;
+  pushTarget(taskId: string, at?: CloneAt): Promise<PushTo | undefined>;
   checkEvidence(taskId: string, evidence: EvidenceRef[]): Promise<EvidenceRef[]>;
   /** Archives finished tasks idle past the archive horizon now; returns their ids (the timer runs it too). */
   sweepArchive(): Promise<string[]>;
@@ -5842,7 +5843,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     return outside(t, pr?.commit === undefined ? go() : critical(taskId, { ok: false, message: criticalHold ?? "" }, () => integrating(t, go)), pr?.ready ? "pr" : "draft_pr");
   }
 
-  async function pushBranchNow(taskId: string, clone?: Parameters<NonNullable<Runner["pushBranch"]>>[1], to?: string): Promise<ActionResult> {
+  async function pushBranchNow(taskId: string, clone?: Parameters<NonNullable<Runner["pushBranch"]>>[1], to?: string, first?: boolean): Promise<ActionResult> {
     const t = get(taskId);
     if (setAside(t) === "lent") return refuse("in_terminal");
     const card = core.tasks.get(taskId) ?? t.card;
@@ -5854,11 +5855,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (clone && (clone.fromClone || card.place.kind !== "repo" || !card.place.branch)) {
       // On a worker the clone is checked and pushed there; a branch already on GitHub at the
       // clone's commit (the task pushed an allowed ref itself) is only given its PR (clone-push.ts).
-      return outside(t, t.ops.clonePush(taskId, clone.at, !!clone.pr, to), clone.pr ? "draft_pr" : "push");
+      return outside(t, t.ops.clonePush(taskId, clone.at, !!clone.pr, to, first), clone.pr ? "draft_pr" : "push");
     }
     if (card.place.kind !== "repo" || !card.place.branch) return { ok: false, message: "This task has no branch of its own to push. If you work in a clone in your scratch folder, ask again with its repo_dir and branch." };
     if (card.place.baseBranch && card.place.branch === card.place.baseBranch) return { ok: false, message: `${card.place.branch} is the repository's own branch, not this task's: nothing was pushed.` };
-    return outside(t, t.ops.push(card.place, to ? { to } : undefined), "push");
+    return outside(t, t.ops.push(card.place, to ? { to, ...(first ? { first } : {}) } : undefined), "push");
   }
 
   /**
@@ -6689,7 +6690,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return outside(get(taskId), markPrReady(pr, { ...(head ? { head } : {}), ...(opts.gh ? { gh: opts.gh } : {}), cwd: core.dataDir }), "pr");
     },
 
-    pushBranch: async (taskId, clone, to) => pushing(get(taskId), () => pushBranchNow(taskId, clone, to)),
+    pushBranch: async (taskId, clone, to, first) => pushing(get(taskId), () => pushBranchNow(taskId, clone, to, first)),
 
     async branchChanges(taskId) {
       const t = tasks.get(taskId);

@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { githubOrigin, plainBranch, pushFromClone } from "../src/clone-push.ts";
+import { cloneTarget, githubOrigin, plainBranch, pushFromClone } from "../src/clone-push.ts";
 import { normalizeReport } from "../src/tools.ts";
 import { createWorkerHost } from "../src/worker-host.ts";
 
@@ -85,6 +85,18 @@ test("never main or the remote's default branch, never a rewrite (no --force)", 
   const before = onOrigin("refs/heads/release/1.2");
   expect((await pushFromClone({ dir: clone, branch: "release/1.2" }, { scratch })).ok).toBe(false);
   expect(onOrigin("refs/heads/release/1.2")).toBe(before);
+});
+
+test("into an empty repository main goes too, once they were told it is empty; never otherwise", async () => {
+  g(clone, "branch", "-f", "main", "release/1.2");
+  expect(await cloneTarget({ dir: clone, branch: "main" }, scratch)).toBeUndefined();
+  expect(await pushFromClone({ dir: clone, branch: "main" }, { scratch, first: true })).toMatchObject({ ok: false });
+  Bun.spawnSync(["git", "-C", bare, "update-ref", "-d", "refs/heads/main"]);
+  expect(await cloneTarget({ dir: clone, branch: "main" }, scratch)).toEqual({ to: "acme/widget", empty: true });
+  expect(await pushFromClone({ dir: clone, branch: "main" }, { scratch })).toMatchObject({ ok: false });
+  expect(onOrigin("refs/heads/main")).toBe("");
+  expect(await pushFromClone({ dir: clone, branch: "main" }, { scratch, to: "acme/widget", first: true })).toMatchObject({ ok: true, to: "acme/widget" });
+  expect(onOrigin("refs/heads/main")).toBe(g(clone, "rev-parse", "main"));
 });
 
 test("refuses a folder outside the task's scratch folder, and a worktree of a repository outside it", async () => {

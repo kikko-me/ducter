@@ -29,6 +29,8 @@ export interface SendBranch {
   base?: string;
   /** Only to this repository, as `to` of an earlier push said it. */
   to?: string;
+  /** The person was told that repository is empty and this becomes its first branch. Only then, and only while it is. */
+  first?: boolean;
   /** The one address, already checked by the caller (clone-push.ts); absent: the place's origin. */
   address?: string;
   /** Run the place's pre-push hook, and look that its submodules can be got, first. */
@@ -256,6 +258,21 @@ function onlyWith(settings: [string, string][]): Record<string, string> {
   return env;
 }
 
+/** An empty repository of Ducter's own to speak to that address from, with nothing of the place's but how to sign in there. */
+async function speaker(cwd: string, goes: Goes, limit: Limit, more: string[] = []) {
+  const { address } = goes;
+  const from = mkdtempSync(join(tmpdir(), "ducter-push-"));
+  const partial = placesOwn(goes.settings).some((s) => s.key === "extensions.partialclone" || /^remote\..*\.promisor$/.test(s.key));
+  const env = onlyWith([...kept(goes.settings, address), ...(partial ? ([["remote.ducter.url", address], ["remote.ducter.promisor", "true"]] as [string, string][]) : [])]);
+  // From the place's folder (a credential helper may name a file there), in the repository made here.
+  const here = (...args: string[]) => gitWithin(cwd, [`--git-dir=${from}`, ...args], limit, env);
+  const end = () => rmSync(from, { recursive: true, force: true });
+  const made = await gitWithin(cwd, ["init", "--quiet", "--bare", "--template=", ...more, from], limit, env).catch((err) => (end(), Promise.reject(err)));
+  // Nothing at all there: no branch, no tag.
+  const empty = async () => ((r) => r.ok && !r.out)(await here("ls-remote", address));
+  return { from, partial, here, made, empty, end };
+}
+
 /** Sends the branch, or says why nothing went. Throws TooLong past its limit, as gitWithin does. */
 export async function sendBranch(o: SendBranch): Promise<Sent> {
   const { cwd, branch, limit } = o;
@@ -273,11 +290,7 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
   const [objects, shallow, format] = (await Promise.all([["--git-path", "objects"], ["--git-path", "shallow"], ["--show-object-format"]].map((a) => git(cwd, ["rev-parse", ...a])))).map((r) => (r.ok ? r.out : ""));
   if (!objects) return no("git", "Ducter couldn't read this repository's objects");
 
-  const from = mkdtempSync(join(tmpdir(), "ducter-push-"));
-  const partial = placesOwn(goes.settings).some((s) => s.key === "extensions.partialclone" || /^remote\..*\.promisor$/.test(s.key));
-  const env = onlyWith([...kept(goes.settings, address), ...(partial ? ([["remote.ducter.url", address], ["remote.ducter.promisor", "true"]] as [string, string][]) : [])]);
-  // From the place's folder (a credential helper may name a file there), in the repository made here.
-  const here = (...args: string[]) => gitWithin(cwd, [`--git-dir=${from}`, ...args], limit, env);
+  const { from, partial, here, made, empty, end } = await speaker(cwd, goes, limit, format === "sha256" ? ["--object-format=sha256"] : []);
   const seen = async () => {
     const r = await here("ls-remote", "--symref", address, "HEAD", ref);
     const lines = r.out.split("\n").map((l) => l.trim().split(/\s+/));
@@ -286,7 +299,6 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
     return { ...r, own: lines.find((x) => x.length === 3 && x[0] === "ref:" && x[2] === "HEAD")?.[1], head: commit("HEAD"), at: commit(ref) };
   };
   try {
-    const made = await gitWithin(cwd, ["init", "--quiet", "--bare", "--template=", ...(format === "sha256" ? ["--object-format=sha256"] : []), from], limit, env);
     if (!made.ok) return no("git", made.err);
     mkdirSync(join(from, "objects", "info"), { recursive: true });
     writeFileSync(join(from, "objects", "info", "alternates"), `${resolve(cwd, objects)}\n`);
@@ -297,10 +309,13 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
 
     const now = await seen();
     if (!now.ok) return no("git", now.err);
-    // Its own branch isn't there yet (an empty repository): what goes first becomes it.
-    if (!now.head) return no("git", `${to} has nothing in it yet, and ${branch} would become its own branch: push its first branch yourself`);
+    // What goes first into an empty repository becomes its own branch: only when that is what they said Go to.
+    if (now.head ? o.first && now.at !== sha : !(await empty())) return now.head ? no("elsewhere", `${to} isn't empty any more`) : no("git", `${to}'s own branch isn't there, so Ducter can't tell which it is`);
+    if (!now.head && !o.first) return no("elsewhere", `${to} is empty, and ${branch} would become its first branch`);
+    // It went on the try before, and only the reading back failed.
+    if (o.first && now.at === sha) return await done(o, { ok: true, to, sha, already: true });
     // An old server doesn't name its own branch: the one at the same commit may be it.
-    if (now.own ? now.own === ref : now.at === now.head) return no("own", `${branch} is ${to}'s own branch`);
+    if (now.head && (now.own ? now.own === ref : now.at === now.head)) return no("own", `${branch} is ${to}'s own branch`);
     if (now.at === sha) return await done(o, { ok: true, to, sha, already: true });
     const folder = folderAt(address, cwd);
     if (o.hooks) {
@@ -310,6 +325,8 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
       if (!said.ok) return no("git", said.err);
     }
     if (folderAt(address, cwd) !== folder) return no("elsewhere", `${to} is another folder now`);
+    // The hook may have taken a while.
+    if (!now.head && !(await empty())) return no("elsewhere", `${to} isn't empty any more`);
     const pushed = await here("push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no", address, `${ref}:${ref}`);
     if (!pushed.ok) return no("git", pushed.err);
     // Pushed means the repository holds the commit now, read back from it (D973).
@@ -317,7 +334,7 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
     if (back.at !== sha) return no("unseen", back.at ? `it has ${back.at.slice(0, 7)}` : "");
     return await done(o, { ok: true, to, sha });
   } finally {
-    rmSync(from, { recursive: true, force: true });
+    end();
   }
 }
 
@@ -331,8 +348,22 @@ async function done(o: SendBranch, sent: Extract<Sent, { ok: true }>): Promise<S
   return sent;
 }
 
-/** The repository a push from here would go to now (`Question.to`); undefined: it can't be told, or there is none. */
-export async function pushTarget(cwd: string, address?: string): Promise<string | undefined> {
+/** Where a push from here would go now (`Question.to`, `Question.empty`). empty: read from it just now, nothing is in it. */
+export interface PushTo { to: string; empty?: true }
+/** How long a repository has to say whether it is empty: a task waits for it as it asks. */
+const ASK_MS = 6_000;
+/** undefined: it can't be told, or there is none. A repository that doesn't answer in time isn't called empty. */
+export async function pushTarget(cwd: string, address?: string): Promise<PushTo | undefined> {
   const goes = await goesTo(cwd, address);
-  return "ok" in goes ? undefined : goes.to;
+  if ("ok" in goes) return undefined;
+  const { to } = goes;
+  let s: Awaited<ReturnType<typeof speaker>> | undefined;
+  try {
+    s = await speaker(cwd, goes, { ms: ASK_MS });
+    return s.made.ok && (await s.empty()) ? { to, empty: true } : { to };
+  } catch {
+    return { to };
+  } finally {
+    s?.end();
+  }
 }

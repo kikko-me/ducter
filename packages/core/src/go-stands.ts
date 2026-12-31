@@ -6,16 +6,16 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { ownBranchAt } from "@ducter/protocol/src/untrusted.ts";
 import { outsideSince, saidSince } from "./said-since.ts";
 
-/** What a push sends and where: the clone in the task's own folder with its branch, or else the task's own branch; and the repository. */
-export interface Target { at?: { dir: string; branch: string }; branch?: string; to?: string }
+/** What a push sends and where: the clone in the task's own folder with its branch, or else the task's own branch; and the repository, and whether it was empty. */
+export interface Target { at?: { dir: string; branch: string }; branch?: string; to?: string; empty?: true }
 /** The very same one, and all of it known. */
 export const sameTarget = (a: Target | undefined, b: Target | undefined): boolean =>
-  !!a?.to && a.to === b?.to && !!(a.at?.branch ?? a.branch) && a.branch === b.branch && a.at?.dir === b.at?.dir && a.at?.branch === b.at?.branch;
+  !!a?.to && a.to === b?.to && a.empty === b.empty && !!(a.at?.branch ?? a.branch) && a.branch === b.branch && a.at?.dir === b.at?.dir && a.at?.branch === b.at?.branch;
 /** What a push or a PR a question asks for would send. A question that names the task's own copy means the task's own branch. */
-export function targetOf(q: { repoDir?: string; branch?: string; to?: string }, place: TaskCard["place"] | undefined): Target {
+export function targetOf(q: { repoDir?: string; branch?: string; to?: string; empty?: true }, place: TaskCard["place"] | undefined): Target {
   const at = q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined;
   const own = place?.kind === "repo" ? place.branch : undefined;
-  return { ...(at && !ownBranchAt(place, at) ? { at } : own ? { branch: own } : {}), ...(q.to ? { to: q.to } : {}) };
+  return { ...(at && !ownBranchAt(place, at) ? { at } : own ? { branch: own } : {}), ...(q.to ? { to: q.to, ...(q.empty ? { empty: true as const } : {}) } : {}) };
 }
 
 type Answer = Bodies["decision_resolved"];

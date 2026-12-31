@@ -21,6 +21,7 @@ function home(place: unknown = OWN) {
   const t = tempDir();
   const world = { fails: true, during: undefined as (() => void) | undefined, repo: "acme/widget" as string | undefined };
   const pushes: Push[] = [];
+  const firsts: unknown[] = [];
   const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5 });
   stops.push(t.cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
@@ -30,7 +31,8 @@ function home(place: unknown = OWN) {
     send: async () => ({ delivered: "prompted" as const }),
     interrupt: async () => {},
     drop: async () => {},
-    pushBranch: async (_id: string, clone?: Push["clone"], to?: string) => {
+    pushBranch: async (_id: string, clone?: Push["clone"], to?: string, first?: boolean) => {
+      firsts.push(first);
       pushes.push({ ...(clone ? { clone } : {}), ...(to ? { to } : {}) });
       world.during?.();
       return world.fails ? { ok: false, message: "GitHub didn't take it." } : { ok: true, message: "Pushed.", ref: "fix/one", sha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e" };
@@ -62,7 +64,7 @@ function home(place: unknown = OWN) {
     await rest();
     return { card: !!card, pushes: pushes.slice(n) };
   };
-  return { core, world, pushes, open, asks, go, again };
+  return { core, world, pushes, firsts, open, asks, go, again };
 }
 const ASKED = { card: true, pushes: [] };
 const clone = (dir: string, branch = "fix/one") => ({ repoDir: dir, branch });
@@ -81,6 +83,7 @@ const OTHERS: [string, object, (h: ReturnType<typeof home>) => void][] = [
   ["another clone, the branch by the same name", clone("/s/t1/other"), () => {}],
   ["another repository", {}, (h) => (h.world.repo = "someone/else")],
   ["a repository that can't be read", {}, (h) => (h.world.repo = undefined)],
+  ["the same repository, empty now", { empty: true }, () => {}],
   ["its branch by another name now", {}, (h) => h.open({ ...OWN, branch: "fix/two" })],
 ];
 for (const failed of [true, false])
@@ -92,6 +95,17 @@ for (const failed of [true, false])
       change(h);
       expect(await h.again(extra)).toEqual(ASKED);
     });
+
+test("a Go to an empty repository's first branch: said on the card in the task's language, held to it, and for this push only", async () => {
+  const h = home();
+  const card = await h.go({ empty: true, laterPushes: true });
+  expect(card.question).toContain("Goes to acme/widget, branch fix/one.\nacme/widget is empty: this branch becomes its first one.");
+  expect(card.untrusted!.laterPushes).toBeUndefined();
+  expect(h.firsts).toEqual([true, true]); // the try, and once more
+  expect(await h.again()).toEqual(ASKED); // not empty any more
+  const zh = home();
+  expect(zh.asks({ text: "把修复推上去吗？", empty: true })!.question).toContain("推到 acme/widget，分支 fix/one。\nacme/widget 还是空的：这个分支会成为它的第一个分支。");
+});
 
 test("a failed push is tried again the same way, never from another folder or branch", async () => {
   const h = home();

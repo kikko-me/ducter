@@ -522,11 +522,14 @@ the containment is that the way out needs the person.
   every rewrite; that is read as host + owner + repository; then the branch goes to that literal
   address from an empty repository of Ducter's that borrows the objects and holds only the settings
   for signing in. No setting of the place chooses a branch, a refspec, a tag or force. Never the base
-  or the repository's own branch. The place's pre-push hook runs first, in a dry run, as the person
+  or the repository's own branch. The first branch of an empty repository becomes its own, so it goes
+  only on a Go whose card said the repository is empty, and only while it still is; a pull request
+  into one is not asked for at all. The place's pre-push hook runs first, in a dry run, as the person
   and without Ducter's keys. Who answers for the host is not the place's to say either: how a
   certificate is checked, and the proxy when it is http, come from the person's own settings.
 - **A Go is for one target, and ends with anything the person does (D1277, `go-stands.ts`).** The
-  target is the repository (read by Ducter from git, on the card), the branch and the folder. It is
+  target is the repository (read by Ducter from git, on the card, with whether it is empty), the
+  branch and the folder. It is
   over once they said or did anything to the task (`said-since.ts`: words by any door, a Stop, an
   end, a move, any button that does more than look; one nobody has listed counts), or somebody
   else's words were handed to it. Ducter asks this again right before each try.

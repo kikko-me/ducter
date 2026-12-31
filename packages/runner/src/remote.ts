@@ -17,6 +17,7 @@ import { UnclosedError, isOldOp, isUnanswered, type OwnCommands, type HarnessEve
 import { refuse, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import type { ActionResult, MergeOptions, PrOptions } from "./integrate.ts";
 import type { CloneAt } from "./clone-push.ts";
+import type { PushTo } from "./one-push.ts";
 import { WbFail, type WbCall, type WbFetch, type WbFetched } from "./workbench.ts";
 import type { WbAnswer, WbError } from "@ducter/protocol/src/workbench.ts";
 import type { Provisioned, ResolvedPlace } from "./places.ts";
@@ -64,11 +65,11 @@ export interface PlaceOps {
   /** D1146: the conversation and the unfinished work of a task that leaves this computer or comes to it (carry-host.ts); throws "unknown op" on an older worker. */
   carry: CarryCall;
   /** D157: push the task branch before the task moves to another computer (E3). */
-  push(place: Place, o?: { open?: boolean; to?: string }): Promise<ActionResult>;
+  push(place: Place, o?: { open?: boolean; to?: string; first?: boolean }): Promise<ActionResult>;
   /** D939: push (and with `pr`, open a draft PR for) the task's own clone in its scratch folder on that computer (clone-push.ts). */
-  clonePush(taskId: string, at: CloneAt, pr: boolean, to?: string): Promise<ActionResult>;
+  clonePush(taskId: string, at: CloneAt, pr: boolean, to?: string, first?: boolean): Promise<ActionResult>;
   /** D1277: the repository a push of the task's branch, or of the clone its question named, would go to now; undefined: it can't tell (an older worker). */
-  pushTarget(taskId: string, place: Place, at?: CloneAt): Promise<string | undefined>;
+  pushTarget(taskId: string, place: Place, at?: CloneAt): Promise<PushTo | undefined>;
   /** #371: the branch on origin, read on the computer a task moves to (integrate.ts remoteBranchAt); undefined: it can't tell (an older worker). */
   remoteBranch(place: Place, branch: string): Promise<{ sha?: string; none?: true; error?: string } | undefined>;
   /** D157: a browser place's browser, built on that computer with its browsers (undefined: not a browser place). */
@@ -397,8 +398,8 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
     },
     merge: (place, how) => act("merge", { place, ...(how ? { how } : {}) }, 5 * 60_000),
     openPr: (place, pr) => act("openPr", { place, ...(pr ? { pr } : {}) }, 5 * 60_000),
-    push: (place, o) => act("push", { place, ...(o?.open ? { open: true } : {}), ...(o?.to ? { to: o.to } : {}) }, 5 * 60_000),
-    clonePush: (taskId, at, pr, to) => act("clonePush", { taskId, dir: at.dir, branch: at.branch, ...(pr ? { pr: true } : {}), ...(to ? { to } : {}) }, 5 * 60_000),
+    push: (place, o) => act("push", { place, ...(o?.open ? { open: true } : {}), ...(o?.to ? { to: o.to } : {}), ...(o?.first ? { first: true } : {}) }, 5 * 60_000),
+    clonePush: (taskId, at, pr, to, first) => act("clonePush", { taskId, dir: at.dir, branch: at.branch, ...(pr ? { pr: true } : {}), ...(to ? { to } : {}), ...(first ? { first: true } : {}) }, 5 * 60_000),
     // #371: a worker that can't tell: the move asks first.
     remoteBranch: (place, branch) => look("remoteBranch", { place, branch }, 60_000),
     carry: (act, args) => ask("carry", { act, args }, 5 * 60_000),

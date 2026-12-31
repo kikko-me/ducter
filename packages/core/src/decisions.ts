@@ -30,6 +30,8 @@ const FORM_SEND = { en: "Send", zh: "提交", "zh-Hant": "提交", ja: "送信",
 const GO_DRAFT_PR = { en: "Open draft PR", zh: "开草稿 PR", "zh-Hant": "開草稿 PR" } as const;
 /** D1277: where a push goes, as Ducter read it. */
 const GOES_TO = { en: "Goes to {to}, branch {b}.", zh: "推到 {to}，分支 {b}。", "zh-Hant": "推到 {to}，分支 {b}。" } as const;
+/** D1277: nothing is in that repository yet. */
+const GOES_FIRST = { en: "{to} is empty: this branch becomes its first one.", zh: "{to} 还是空的：这个分支会成为它的第一个分支。", "zh-Hant": "{to} 還是空的：這個分支會成為它的第一個分支。" } as const;
 /** D1004: what a push's Go covers when the task asked it to cover later pushes, in Ducter's words (code's, not the task's). */
 const LATER_PUSHES = {
   en: "This Go also covers this task's later plain pushes to {b}. Everything else still asks, one at a time: opening a PR, a comment (commands such as /lgtm or /approve too), a merge.",
@@ -544,7 +546,9 @@ export function createDecisions(opts: {
           // The branch that would really go, whatever the task called it; where to, as Ducter read it.
           const branch = target.at?.branch ?? target.branch;
           const lines = target.to && branch ? [words(GOES_TO, langOf(r.taskId, q.text)).replace("{to}", () => target.to!).replace("{b}", () => branch)] : [];
-          if (q.step === "branch_push" && q.laterPushes && branch) {
+          if (lines.length && target.empty) lines.push(words(GOES_FIRST, langOf(r.taskId, q.text)).replace("{to}", () => target.to!));
+          // The first branch is the repository's own from then on, so nothing later goes on this Go.
+          if (q.step === "branch_push" && q.laterPushes && branch && !target.empty) {
             body.untrusted.laterPushes = branch;
             lines.push(words(LATER_PUSHES, langOf(r.taskId, q.text)).replace("{b}", () => branch));
           }
@@ -660,7 +664,7 @@ export function createDecisions(opts: {
     const step = d.untrusted?.step;
     if (step && r.option === "go" && r.by === "user") {
       const u = d.untrusted!;
-      const target: Target = { ...(u.at ? { at: u.at } : {}), ...(u.branch ? { branch: u.branch } : {}), ...(u.to ? { to: u.to } : {}) };
+      const target: Target = { ...(u.at ? { at: u.at } : {}), ...(u.branch ? { branch: u.branch } : {}), ...(u.to ? { to: u.to } : {}), ...(u.empty ? { empty: true } : {}) };
       take(taskId, step, target, r, false);
       // D1004: the person's own Go on a card that said it covers later pushes to this branch.
       if (step === "branch_push" && u.laterPushes) covered.set(taskId, { target, r });

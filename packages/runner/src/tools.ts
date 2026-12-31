@@ -345,7 +345,7 @@ export interface TaskToolOptions {
    *  checkEvidence): a commit on the task branch, a file in its place. */
   checkEvidence?(taskId: string, evidence: EvidenceRef[]): Promise<EvidenceRef[] | undefined>;
   /** D1277: the repository a push the task asks for would go to now (its own branch, or the clone it named). */
-  pushTarget?(taskId: string, at?: { dir: string; branch: string }): Promise<string | undefined>;
+  pushTarget?(taskId: string, at?: { dir: string; branch: string }): Promise<{ to: string; empty?: true } | undefined>;
   /** D142: a non-git folder task's changes and until when they can be undone (the runner's
    *  folderReport, which also starts the copy's 7 days). The partner's result says it. */
   folderChanges?(taskId: string): Promise<FolderSummary | undefined>;
@@ -354,9 +354,9 @@ export interface TaskToolOptions {
 /** The branch check must never hold a report up: past this it is left unknown. */
 const BRANCH_CHECK_MS = 3_000;
 
-async function inTime<T>(p: Promise<T | undefined>): Promise<T | undefined> {
+async function inTime<T>(p: Promise<T | undefined>, ms = BRANCH_CHECK_MS): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), BRANCH_CHECK_MS)));
+  const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms)));
   try {
     return await Promise.race([p.catch(() => undefined), late]);
   } finally {
@@ -573,8 +573,11 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       if (opts.pushTarget && core.tasks.get(ctx.taskId)?.untrusted)
         for (const q of body.questions)
           if (q.step === "branch_push" || q.step === "pr_open") {
-            const to = await inTime(opts.pushTarget(ctx.taskId, q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined));
-            if (to) q.to = to;
+            const goes = await inTime(opts.pushTarget(ctx.taskId, q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined), 12_000);
+            // A pull request needs a branch to go into: nobody is asked for what can't be done.
+            if (goes?.empty && q.step === "pr_open") return `Not sent yet: ${goes.to} is empty, so there is no branch a pull request could go into. Ask with step branch_push instead: the user is told that this branch becomes its first one. Nothing was sent.`;
+            if (goes) q.to = goes.to;
+            if (goes?.empty) q.empty = true;
           }
       // The mechanical check of done? -> done; a check that can't finish in time leaves refs unchecked.
       // D1221: an Auto's new text is marked with what it was when handed in, whatever the state.
