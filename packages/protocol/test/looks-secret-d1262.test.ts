@@ -1,7 +1,6 @@
 // D1262: a key of no known format goes wherever the person's words are kept, condensed or sent on, and
 // what only looks odd (files, commits, versions, addresses, ids) stays. Every key here is made on the spot.
 import { expect, test } from "bun:test";
-import { asksForKey } from "../src/looks-secret.ts";
 import { redactWith } from "../src/redact.ts";
 
 const strict = (s: string) => redactWith(s, () => "[gone]", { strict: true, looks: true });
@@ -120,14 +119,4 @@ test("a sign-in link still opens; a token in an address goes", () => {
   expect(strict(`打开登录：${link}`)).toBe(`打开登录：${link}`);
   const k = "qR7vK2mX9tB4nL6wZ3pH8sD5fG1jC0yT";
   for (const u of [`https://x.example.com/f?token=${k}`, `https://x.example.com/f?id=7&k=${k}`, `https://x.example.com/#t=${k}`]) expect(strict(u)).not.toContain(k);
-});
-
-test("a card that asks for a key itself is known by its question; one that asks for a yes about a key is not", () => {
-  for (const q of ["把 API 密钥贴在这里，我来接上", "Paste the access token for the new account", "What's the password for the router?", "Do you have the key? Paste it here", "短信验证码是多少？"]) expect(asksForKey(q)).toBe(true);
-  for (const q of ["哪天发布？", "要不要把密钥给小李？", "Should I give Ann the API key?", "这个密钥能不能删？", "Which model for the review?"]) expect(asksForKey(q)).toBe(false);
-});
-
-test("asking about one question changes nothing for the next text", () => {
-  expect(asksForKey("Could you please find and then paste the new API key")).toBe(true);
-  expect(strict(`key: ${of(HEX, 31)}7`)).toBe("key: [gone]");
 });

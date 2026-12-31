@@ -143,9 +143,9 @@ is written again.
   and Codex; plus a rule at the end of a long message and a week past the cap) and the memory
   eval's `words` and `trim` conditions.
 - **No key in what lives on** (D1262, `partner/src/kept.ts`, `protocol/src/looks-secret.ts`). A fresh
-  start and the digests carry the person's words for weeks. There, what they typed on a card that asked for a
-  key, a password or a code is left out by where it came from, and every other word is read for keys: the listed
-  formats, how random one is for its length, a word for a key or an Authorization header beside it. Ids,
+  start and the digests carry the person's words for weeks. There, a bare word or number typed on a
+  card stands as "typed on the card, not repeated here", whatever the card asked, and so does a piece like a code in a
+  longer typed answer or a form's field; a tap has no words. Every other word is read for keys: the listed formats, how random one is for its length, a word for a key or an Authorization header beside it. Ids,
   hashes, addresses, versions and build stamps stay (`looks-secret-d1262.test.ts` holds both lists). What was
   stored earlier is cleaned as it is read. **A key given for a job still reaches it:** briefs, sends, colleagues
   and Mem check the listed formats only. What the check misses is in `todo.md`.

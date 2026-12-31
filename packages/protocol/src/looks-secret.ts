@@ -1,8 +1,8 @@
 // D1262: a key of no known format. What is kept, condensed or sent on of the person's words must not carry
-// one, and a provider's next format is on no list. Three signs, none of them a list of providers:
+// one, and a provider's next format is on no list. Two signs, neither of them a list of providers:
 // - how random it is, for its length: "x.y" of two random parts, or one long random run;
-// - what stands beside it: a word for a key, or an Authorization header;
-// - what it answers: a card that asked for one (asksForKey), whatever it looks like.
+// - what stands beside it: a word for a key, or an Authorization header.
+// A password of letters has neither: what they type on a card goes by its shape instead (partner/src/kept.ts).
 // File names, commit ids, versions, domains, uuids, dates and our own ids are no keys and stay as they are.
 // Only what lives on in a start or a digest is read so (redactWith's `looks`): a key given for a job must arrive.
 
@@ -86,8 +86,6 @@ function plain(t: string): boolean {
 
 /** A word for a key, in the languages they write in. */
 const KEY_WORD = /(?:api[ _-]?|access[ _-]?|private[ _-]?|secret[ _-]?)?\bkeys?\b|\bsecrets?\b|\btokens?\b|\bpass(?:word|wd|phrase|code)s?\b|\bpwd\b|\bcredentials?\b|密钥|密匙|秘钥|钥匙|私钥|口令|密码|令牌|凭证|授权码/gi;
-/** The same, to ask with: `test` on a /g pattern leaves its place in it, and the next text would be read from there. */
-const HAS_KEY_WORD = new RegExp(KEY_WORD.source, "i");
 const PASS_WORD = /^(?:pass|pwd|密码|口令)/i;
 const VALUE = /[^\s"'`“”‘’「」，。；：、,;<>()（）\[\]{}\uE000-\uE001]+/g;
 /** Said between the word and what isn't a key: "the token bug is in commit 4f4f…". */
@@ -171,14 +169,4 @@ function beside(s: string, mark: (key: string) => string): string {
   let out = s;
   for (const c of cuts.sort((a, b) => b.at - a.at)) out = out.slice(0, c.at) + mark(out.slice(c.at, c.end)) + out.slice(c.end);
   return out;
-}
-
-const ASKS = /(?:发|贴|粘贴|填|输|给|提供|告诉|写|paste|enter|type|give|send|provide|fill|share|what(?:'s| is| are)|need|是什么|是多少|多少|哪个)/i;
-/** "Shall I give Ann the key?" asks for a yes, and what they answer is a rule or a permission, no key. */
-const YES_NO = /吗|么[?？]|是否|要不要|能不能|可不可以|^\s*(?:shall|should|may|can|could|do|does|did|is|are|was|has|have|will|would) (?:i|we|it|they|he|she|the|this|that|ann|there)\b/i;
-const HAND_OVER = /粘贴|贴|输入|填|\b(?:paste|enter|type|fill)\b/i;
-/** Whether a card asked for a key, a password or a code itself: what they typed on it is one, whatever it looks like. */
-export function asksForKey(question: string): boolean {
-  if (!/\b(?:connect|one-time|verification|sign-?in|login) code\b|验证码|连接码|配对码/i.test(question) && !(HAS_KEY_WORD.test(question) && ASKS.test(question))) return false;
-  return !YES_NO.test(question) || HAND_OVER.test(question);
 }

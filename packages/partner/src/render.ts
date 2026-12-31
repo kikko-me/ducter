@@ -1193,7 +1193,7 @@ export function helpLine(h: { taskId?: string; title?: string; stopped?: boolean
 /** Compact one-line rendering of a channel event for the background block, or null to skip. */
 export function renderHistoryLine(e: LogEvent, ctx: RenderCtx): string | null {
   // D1262: history is kept, so it carries no key: the words first (a clip could cut one in two), then what the line adds.
-  const l = historyLine(clearEvent(e, (id) => ctx.decision(id)?.question), ctx);
+  const l = historyLine(clearEvent(e), ctx);
   return l === null ? null : clearKept(l);
 }
 function historyLine(e: LogEvent, ctx: RenderCtx): string | null {

@@ -8,7 +8,7 @@
 // verbatim budget holds more of the person's words.
 import type { Bodies, EventKind, LogEvent } from "../../protocol/src/index.ts";
 import type { LogStore } from "../../protocol/src/internal.ts";
-import { clearAnswer } from "./kept.ts";
+import { clearTyped } from "./kept.ts";
 import { estTokens } from "./spine/digest.ts";
 import { SPINE_KINDS } from "./spine/segment.ts";
 
@@ -56,7 +56,7 @@ export function earlierUserWords(
         const d = e.body as Bodies["decision_resolved"];
         if (e.origin === "user" && d.by === "user" && d.text?.trim() && !d.form && !d.relayed && !d.standin) {
           const asked = o.question!(d.decisionId);
-          lines.push({ seq: e.seq, text: clearAnswer(asked, o.redact(d.text)), to: [...(asked ?? "a question on a card").replace(/\s+/g, " ")].slice(0, 100).join(""), ...day(e) });
+          lines.push({ seq: e.seq, text: clearTyped(o.redact(d.text)), to: [...(asked ?? "a question on a card").replace(/\s+/g, " ")].slice(0, 100).join(""), ...day(e) });
         }
         continue;
       }
