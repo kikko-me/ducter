@@ -140,7 +140,7 @@ test("a session over its limit at once is made smaller, then left; it never goes
   expect(h.sessions()).toBe(3); // the first, one at its real size, one with half as much
   expect(estTokens(h.fr.sessions[1]!.inputs[0]!)).toBeLessThan(estTokens(h.fr.sessions[0]!.inputs[0]!));
   expect(lines.filter((l) => l.startsWith("[partner] the conversation's session"))).toHaveLength(3);
-  expect(lines.at(-1)).toContain("is left as it is");
+  expect(lines.filter((l) => l.startsWith("[partner] the conversation's session")).at(-1)).toContain("is left as it is"); // a reply's own time line comes after it (D1261)
   await h.partner.close();
 });
 
