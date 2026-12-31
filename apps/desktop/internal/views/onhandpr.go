@@ -42,11 +42,22 @@ func hasPR(task *store.Task) bool {
 
 // prWords is a PR's phase in the person's words.
 func (a *App) prWords(task *store.Task, s store.PRSaid) string {
-	base := ""
+	base, pr := "", ""
 	if task != nil {
 		base = task.Place().BaseBranch
+		if p, _ := headPRs(task); p != nil {
+			pr = p.PR
+		}
 	}
-	return a.prPhaseWords(s, base)
+	return a.prStandsWords(s, base, pr)
+}
+
+// prStandsWords are prPhaseWords for a PR we know: failed checks say what happens next (D1260).
+func (a *App) prStandsWords(s store.PRSaid, base, pr string) string {
+	if s.Phase != store.PRFailing || pr == "" {
+		return a.prPhaseWords(s, base)
+	}
+	return a.L.T("onhand.prs.failing." + a.checksNext(pr))
 }
 
 // prPhaseWords is a PR's phase in words, every name filled: who asked for

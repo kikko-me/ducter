@@ -122,6 +122,8 @@ export interface NextSteps {
   readsDone(taskId: string): boolean;
   /** Every step left is another's, and news Ducter watches for will say it came: its own timer adds nothing. */
   waitsElsewhere(taskId: string): boolean;
+  /** D1260: it has a next step for that pull request that comes by itself: its own, just told to take it, or another's, whose coming Ducter watches for. */
+  comes(taskId: string, pr: string): boolean;
   stop(): void;
 }
 
@@ -196,6 +198,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   /** What was done about it. moved: how the work stood; told, since: how often it was told while it stood so; asked: the person's step it was told to ask for; times: how often that count started again; handed: what the partner was told of, and when. */
   type Act = Bodies["next_step"]["act"];
   const acts = new Map<string, Act>();
+  /** The stop at which it was told to go on by itself; its turn is on the way. */
+  const goingOn = new Map<string, string>();
   const reading = new Map<string, { key: string; over: boolean; got: Promise<NextRead | undefined> }>();
   const tries = new Map<string, { key: string; n: number }>();
   /** Calls of work with a list that couldn't be sent, in a row. */
@@ -574,6 +578,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     // A call that moved nothing on a list has no second one, and nobody else is sent after it: its line says how it stands.
     const tell = (nobodys || (text ? !list && (next.told >= most || full) : again)) && !heard();
     const said = text && (next.told < most || (list && alone)) && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
+    said === "own" ? goingOn.set(taskId, key) : goingOn.delete(taskId);
     if (said) next.day!.told++;
     if (list && said === "own") next.day!.was = list.made(taskId);
     if (list && said === "wait") next.waited = moved;
@@ -606,6 +611,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       }
       unsent.delete(taskId);
       // It can't hear it: the partner has it, once.
+      goingOn.delete(taskId);
       console.warn(`[next] could not tell ${taskId}: ${(err as Error).message}`);
       if (stopped || heard() || !rests(taskId)) return;
       hand();
@@ -618,7 +624,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   }
 
   /** News of a pull request it looks after says each of these steps came. */
-  const watched = (taskId: string, r: NextRead) => {
+  const watched = (taskId: string, r: Pick<NextRead, "steps">) => {
     const open = new Set(o.prs(taskId).map((p) => p.ref.toLowerCase()));
     return r.steps.every((s) => (s.who === "agent" || s.who === "outside") && !!s.pr && open.has(s.pr.toLowerCase()));
   };
@@ -647,6 +653,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const b = e.body as Bodies["next_step"];
     reads.set(b.taskId, { key: b.key, read: { steps: b.steps, ...(b.standing ? { standing: true } : {}) }, over: false });
     acts.set(b.taskId, { ...b.act });
+    b.said === "own" ? goingOn.set(b.taskId, b.key) : goingOn.delete(b.taskId);
     if (clock.now() - b.act.at < HOUR_MS) lately.set(b.taskId, [...(lately.get(b.taskId) ?? []), b.act.at]);
   }
   /** What stopped shortly before this start and wasn't read: planned again, one after the other. */
@@ -686,6 +693,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (!l || l.read.standing || l.key !== keyOf(taskId)) return false;
       const r = settled(taskId, l.read);
       return r.steps.length > 0 && watched(taskId, r);
+    },
+    comes(taskId, pr) {
+      const l = reads.get(taskId);
+      if (!l || l.key !== keyOf(taskId)) return false;
+      const only = o.prs(taskId).length === 1;
+      return settled(taskId, l.read).steps.some((s) => (s.pr ? s.pr.toLowerCase() === pr.toLowerCase() : only) && (s.who === "own" ? goingOn.get(taskId) === l.key : watched(taskId, { steps: [s] })));
     },
     stop() {
       stopped = true;

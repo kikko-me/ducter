@@ -12,7 +12,7 @@ import { CAP_WEEK_CAP, ruleSaid, weeks } from "../eval/rules-recut/corpus.ts";
 import { sharedCache, sharedWriter } from "../eval/rules-recut/shared-writer.ts";
 import { openLog } from "../../core/src/log.ts";
 import type { DigestWriter, WriterInput } from "../src/spine/writer.ts";
-import { YOUR_WORDS_LINE_CHARS, YOUR_WORDS_SHORT_CHARS } from "../src/your-words.ts";
+import { YOUR_WORDS_LINE_CHARS } from "../src/your-words.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "ducter-rules-recut-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -64,12 +64,12 @@ test("long week: the bold rule sits past the 600-character head, and the block's
   }
 });
 
-test("cap week: the person's lines pass the scaled cap, the pastes yield and every short rule stays", async () => {
+test("cap week: the person's lines pass the scaled cap, and every line is still there (D1262)", async () => {
   for (const lang of ["zh", "en"] as const) {
-    const pastes = weeks[`cap-${lang}`].filter((x) => x.user && [...x.user].length > YOUR_WORDS_SHORT_CHARS);
+    const pastes = weeks[`cap-${lang}`].filter((x) => x.user && [...x.user].length > 200);
     expect(pastes.length).toBeGreaterThanOrEqual(20);
-    const s = await seedsFor(dir, `cap-${lang}`, { cap: CAP_WEEK_CAP });
-    expect(s.tokens.words - s.tokens.today).toBeLessThan(CAP_WEEK_CAP + 300);
+    const s = await seedsFor(dir, `cap-${lang}`);
+    expect(s.tokens.words - s.tokens.today).toBeGreaterThan(CAP_WEEK_CAP); // nothing yields
     for (const r of s.rules) expect([r.rule, r.at.words]).toEqual([r.rule, "words"]);
     expect(s.rules.every((r) => r.text === ruleSaid(weeks[`cap-${lang}`].find((x) => x.rule === r.rule)!))).toBe(true);
   }

@@ -111,6 +111,14 @@ export function settledLine(task: Task): string | undefined {
   return b?.role === "system" && raw?.settled?.text ? raw.settled.text : undefined;
 }
 
+/** D1260: it stopped and didn't say what for. What is known of its pull request answers that, in the row's own sentence. */
+export const unsaidStop = (task: Task): string => prTrouble(task) || t("onhand.wait.unsaid");
+/** The home's line of why a task stopped (D661), with what is known in the place of "didn't say"; "" when it has none. */
+export function stopSaid(task: Task): string {
+  const truth = task.card?.truth;
+  return truth?.needs === "stopped" ? (truth.unsaid && prTrouble(task)) || (truth.waitsFor?.trim() ?? "") : "";
+}
+
 /** The second line of a row: what it is on, waits for, asks, or came to. */
 export function storyOf(task: Task): { mark?: string; words: string; code?: string; tone?: "needs" | "failed" | "said" } {
   const a = attention(task);
@@ -130,13 +138,14 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
     // D539: a copy card says what it copies where, in the reader's words. D661 turn 2: the one
     // truth's line wins — a stopped task says its fact and its own choices, never a bare question;
     // a real question names its object.
-    const q = d?.stalled?.what || (d?.copyKey ? copyKeyTitle(d) : d?.handset ? handsetAskLine(d) : "") || task.card?.truth?.waitsFor || d?.question || r?.questions?.[0]?.text || gist || (r?.summary ? sayable(r.summary, A.readerLang(task)) : "");
+    const q = d?.stalled?.what || (d?.copyKey ? copyKeyTitle(d) : d?.handset ? handsetAskLine(d) : "") || stopSaid(task) || task.card?.truth?.waitsFor || d?.question || r?.questions?.[0]?.text || gist || (r?.summary ? sayable(r.summary, A.readerLang(task)) : "");
     return { words: q || stateLabel(a), tone: "needs" };
   }
   if (a === "blocked") {
     // D661 turn 2: a stopped task that needs the person says its fact (how long, and that it did
     // not say), never the old bare question; its Continue / Put down are the row's own choices.
-    if (task.card?.truth?.needs === "stopped" && task.card.truth.waitsFor) return { words: task.card.truth.waitsFor, tone: "needs" };
+    const stop = stopSaid(task);
+    if (stop) return { words: stop, tone: "needs" };
     // D382: a question put off: when it asks again, and what.
     const later = A.S.pendingDecision(task.id);
     if (later?.later) return { words: t("later.row", soon(later.later), later.said || later.question) };
@@ -154,7 +163,7 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
     if (sent) return { words: t("onhand.wait.agent", sent.to || sent.agent || "") };
     const said = r?.summary?.trim() ? sayable(r.summary.trim().split("\n")[0], A.readerLang(task)) : "";
     if (gist) return { words: gist };
-    return said ? { words: t("onhand.said", said), tone: "said" } : { words: t("onhand.wait.unsaid") };
+    return said ? { words: t("onhand.said", said), tone: "said" } : { words: unsaidStop(task) };
   }
   if (a === "working" || a === "queued") {
     const run = ownRun(task);
@@ -338,8 +347,8 @@ export function onTheWay(x: Task): boolean {
   return a === "working" || a === "queued" || a === "blocked" || !!mendingOf(x) || !!prRowOf(x) || isGoing(x) || isLent(x.card);
 }
 
-/** D1122: what is wrong with a task's open PR, in the person's words: failing CI, a conflict, changes
- *  asked for; "" when nothing is. */
+/** D1122: what is wrong with a task's open PR, in the person's words: failed checks and whether anyone is on
+ *  them (D1260), a conflict, changes asked for; "" when nothing is. */
 export function prTrouble(x: Task): string {
   const p = prOf(x.card?.prs);
   if (!p || p.state !== "open" || p.letGo) return "";
@@ -1762,7 +1771,7 @@ function HelperSheet({ h, room }: { h: HelperWork; room: Room }) {
               {/* D508: where its PR stands in the one model's words; else what waits for the person. */}
               {x.said && !x.yours ? (
                 <span class={`o2 prl ${x.at === "ready" ? "needs" : "waiting"}`}>
-                  <span class="ph">{prPhaseWords(x.said)}</span>
+                  <span class="ph">{prPhaseWords(x.said, undefined, x.pr)}</span>
                   {prFacts(x.said).map((f) => (
                     <span key={f} class="pf">
                       {f}
