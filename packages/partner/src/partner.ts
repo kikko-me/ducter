@@ -4242,7 +4242,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
       } else if (!turn.failed) core.brainHold?.ok(ranOn);
       if (!turn.failed) for (const n of real) ranOnce.delete(n), toldWaiting.delete(n);
-      if (!turn.failed && quoted) leftOver = [];
+      if (quoted) leftOver = []; // once, however this turn ends: it may have acted on it (one run again whole has returned above)
       // D462, D490: a line the partner marked [[later]] (it promised to come back: "我去查你家附近下周二
       // 上午可约的洗牙，查清楚告诉你") with nothing this turn that brings it back (no task, send, wait or
       // card): nothing started. The line, if still unsaid, waits for one correction round. The mark is

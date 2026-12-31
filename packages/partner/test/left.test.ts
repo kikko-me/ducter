@@ -6,6 +6,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAsks } from "../../core/src/asks.ts";
+import { createBrainHold } from "../../core/src/brain-hold.ts";
+import { FakeClock as CoreClock } from "../../core/src/clock.ts";
 import { createPartner } from "../src/partner.ts";
 import { FakeClock, fakeCore, fakeRunner } from "./fakes.ts";
 const LOGIN = "把 orchard 的登录超时改成十分钟", STAY = "帮我找周末能带狗住的民宿", FIX = "不对，登录超时改成二十分钟";
@@ -13,15 +15,19 @@ const PROMISE = "登录超时我这就去改，改完告诉你。", none = { kin
 const good = { title: "登录超时", place: none, asks: [], facts: ["f"] }, bad = { title: "登录超时", place: none, asks: [], replaces: "t99" };
 const isLook = (i: string) => ["never made again", "the user has nothing of", "so it wasn't shown", "came back and"].some((w) => i.includes(w));
 type S = ReturnType<typeof setup>;
-type Act = (s: S, i: string, x: { say(t: string): void; end(): void }, n: number) => Promise<void> | void;
-function setup(act: Act, persist = false) {
+type Act = (s: S, i: string, x: { say(t: string): void; end(): void }, n: number) => Promise<unknown> | unknown;
+/** `held`: with the core's own keeper of a brain that fails, so that a turn can fail as it does in the app. */
+function setup(act: Act, persist = false, held = false) {
   const fc = fakeCore(new FakeClock(), mkdtempSync(join(tmpdir(), "cmp-")));
   (fc.core as { asks?: unknown }).asks = createAsks({ log: fc.core.log, tasks: fc.core.tasks });
+  const clock = new CoreClock(Date.parse("2026-12-29T01:00:00Z"));
+  const hold = createBrainHold({ log: fc.core.log, clock, base: () => "pi", home: () => [{ harness: "pi", loggedIn: true }] } as never);
+  if (held) (fc.core.settings = { get: () => ({ brain: { harness: "pi", model: "m" }, memory: false }), setForgetter: () => {} } as never), (fc.core.brainHold = hold as never);
   const inputs: string[] = [];
-  const fr = fakeRunner(async (i, x) => { inputs.push(i); s.marks = i.includes("[matters]") || /\[\[[A-Z]/.test(i); await act(s, i, x as never, inputs.length - 1); (x as never as { end(): void }).end(); });
+  const fr = fakeRunner(async (i, x) => { inputs.push(i); s.marks = i.includes("[matters]") || /\[\[[A-Z]/.test(i); if ((await act(s, i, x as never, inputs.length - 1)) !== "over") (x as never as { end(): void }).end(); });
   fr.bindCards(fc.cards);
-  const start = () => createPartner(fc.core, fr.runner, { persistState: persist, onError: () => {} });
-  const s = { fr, inputs, marks: false, p: start(),
+  const start = () => createPartner(fc.core, fr.runner, { persistState: persist, onError: () => {}, ...(held ? { prewarm: false, settleMs: 0, goneMs: 5, turnTimeoutMs: 400 } : {}) });
+  const s = { fr, inputs, hold, clock, marks: false, p: start(),
     user: async (text: string, more = {}) => { s.p.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text, ...more } } as never) as never); await Bun.sleep(5); },
     call: async (name: string, a: object, letter?: string) => { const r = (await fc.callTool(name, { ...a, ...(s.marks && letter ? { for: [letter] } : {}) })) as { ok?: boolean; error?: string }; return r; },
     say: (x: { say(t: string): void }, ...ls: [string, string][]) => x.say(s.marks ? ls.map(([m, t]) => `[[${m}]] ${t}`).join("\n\n") : ls.map(([, t]) => t).join("\n\n")),
@@ -108,3 +114,31 @@ test("2'' one message, two pieces both came back", async () => {
   });
   await go(s, [TWO, STAY]); show("2'' two pieces", s);
 });
+// The turn that was told how it stood fails after it acted: the next one isn't told the same again, by then untrue.
+const OFF = "登录超时先别改了", TWENTY = "超时改二十分钟吧";
+for (const [words, opened] of [[TWENTY, ["登录超时改二十分钟"]], [OFF, []]] as const)
+  test(`the turn that read "${words}" acted, then failed: nothing twice, nothing called off`, async () => {
+    let failed = false;
+    const s = setup(async (s, i, x, n) => {
+      if (n === 0) return void x.say("在。");
+      if (n === 1) return void (await first(s, x as never), await s.user(words));
+      if (i.includes(`[user] ${words}`) && !failed) {
+        failed = true;
+        if (words === TWENTY) await s.call("task_open", { ...good, title: "登录超时改二十分钟" });
+        else x.say("好，先不动。"), await s.call("task_find", { query: "登录" }).catch(() => {}), await Bun.sleep(5);
+        (x as never as { emit(e: unknown): void }).emit({ role: "system", text: "turn failed", turnEnd: true, raw: { kind: "turn_ended", outcome: "failed", failure: "unknown", reason: "Connection error." } });
+        return "over";
+      }
+      x.say("好。");
+      if (knows(i) && !i.includes(`[user] ${OFF}`)) await s.call("task_open", good);
+    }, false, true);
+    const calm = async () => { for (let k = 0; k < 6; k++) await s.p.idle(), await Bun.sleep(8); };
+    const mend = async () => { await calm(); s.hold.ok("pi"); s.clock.advance(11 * 60_000); await calm(); };
+    await s.user("在吗"); await calm();
+    for (const w of [LOGIN, STAY]) void s.user(w);
+    await mend(); await s.user("在忙"); await mend();
+    expect(failed).toBe(true);
+    expect(s.fr.opened.map((o: { title: string }) => o.title)).toEqual([...opened]);
+    expect(s.inputs.filter((i) => i.includes("[note] How it stood")).length).toBe(1);
+    await s.p.close(); s.hold.stop();
+  }, 20_000);
