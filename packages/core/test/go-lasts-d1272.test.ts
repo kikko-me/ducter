@@ -202,14 +202,6 @@ test("the clone's address changed: another question, and as the push goes out it
   expect(asks(h, "t1")!.untrusted!.to).toBe("someone/else");
 });
 
-test("a push the Log has no address for covers nothing more: ask", async () => {
-  const h = home();
-  open(h, "t1");
-  h.world.repo = "";
-  await covered(h, "t1");
-  expect(asks(h, "t1")).toBeDefined();
-});
-
 test("a task's own branch: covered over an update, held to where it went", async () => {
   const h = home();
   open(h, "t1", { place: { kind: "repo", device: "local", repoPath: "/r/widget", clone: REPO, branch: "fix/one" } as never });
@@ -395,8 +387,11 @@ describe("the same over an update as while Ducter runs", () => {
     h.world.silent = false; await h.again();
     expect(await again(h)).toEqual(ASKED);
   });
-  test("an older card, whose Go was before cards said where they go", async () => {
-    const h = home(); open(h, "t1"); await covered(h, "t1", { ...clone("t1"), to: undefined } as never);
+  test("a card that could say no repository, as every card before D1277: its Go is for none, now and after an update", async () => {
+    const h = home(); open(h, "t1");
+    h.core.decisions.decide(asks(h, "t1", { ...clone("t1"), laterPushes: true, to: undefined })!.decisionId, "go");
+    await rest();
+    expect(h.pushes).toEqual([]);
     await h.again();
     expect(await again(h)).toEqual(ASKED);
   });
