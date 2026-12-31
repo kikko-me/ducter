@@ -42,9 +42,10 @@ func (a *App) onHand(c *ui.Context) {
 		} else {
 			a.chromeTitle(c, a.L.T("onhand.all"))
 		}
-		if !empty {
+		if !empty && !a.landShown() {
 			a.arrangeBar(c)
 		}
+		a.landSwitch(c) // D1288
 	}, func() {
 		// 新建 / New task: the place's own action, a clay button in the bar
 		// like every other (D262), never a FAB (D128).
@@ -97,6 +98,13 @@ func (a *App) onHand(c *ui.Context) {
 		}
 		lbAll := sourceBoard(full, source)
 		barOn := !empty && !keepOpen && a.oneLine() && len(a.oh.tbl.sel) > 0
+		paneW := w
+		if column {
+			paneW -= sideW
+		}
+		if a.landPane(c, paneW, a.winH-ChromeH) {
+			return // D1288: the map, once all of it is here
+		}
 		ui.Column(c.Key("board-pane")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			a.toastsOver(ui.Scroll(c.Key("board")).Grow(1).MinWidth(0).MinHeight(0)).Children(func() {
 				ui.Column(c).Gap(t.S5).Padding(t.S5, t.S6, t.S6, t.S6).Children(func() {

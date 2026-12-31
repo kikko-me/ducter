@@ -704,6 +704,8 @@ type Store struct {
 	Older     OlderState
 	Jobs      map[string]*Job
 	Decisions map[string]*DecisionState
+	// D1288: the home keeps a map of the tasks; LandTold, it was told on this socket that this window shows it.
+	KnowsLand, LandTold bool
 	// RetriedBy (#388): a write card whose write failed on Go → the card
 	// that asks again, corrected (it says so). The earlier one folds away.
 	RetriedBy map[string]string
@@ -1023,6 +1025,7 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 	case "welcome":
 		s.Persona, s.HeadSeq, s.Machine = f.Persona, f.HeadSeq, f.Machine
 		s.Welcomed = true
+		s.KnowsLand, s.LandTold = slices.Contains(f.Can, "land"), false // D1288
 		s.Older.Asked = 0                    // D509: a page asked on the old socket never comes
 		s.asksAsked, s.asksWanted = nil, nil // D481: a new socket asks again for what it still lacks
 		// D284: a new socket: what a task's history missed meanwhile is asked

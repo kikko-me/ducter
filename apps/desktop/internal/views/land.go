@@ -1,0 +1,1136 @@
+package views
+
+import (
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
+	"github.com/wey-gu/ducter/apps/desktop/internal/land"
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
+	"github.com/wey-gu/ducter/apps/desktop/internal/zhbreak"
+)
+
+// All tasks as a map (D1288, design/land.md): the same things as the list, each
+// standing in a spot of its own. The home keeps who stands where; internal/land
+// works the page out as the web does; this file draws it in one pass, puts what
+// can be pressed over it, and says the words at their own size. Going near a
+// place is one transform of that drawing. Nothing asks for a frame while
+// nothing moves.
+
+type landState struct {
+	art   landArt
+	scene *land.Scene
+	plan  *land.Plan
+	kept  map[string]*land.Plan // how it was laid out when last seen, by window
+	w, h  float32
+	rows  int
+	cardH float32
+	card  bool // the first question's card is being drawn: small buttons, small pictures
+	roll  ui.ScrollState
+
+	near     string // the place that is open, "" the whole land
+	was      string
+	from, to land.Cam
+	since    time.Time
+	grounds  []string // the part held of each ground, "" where another hides it
+	order    []int    // the sprites as they are painted
+	pressed  string
+	pressAt  time.Time
+	freeAt   time.Time
+	skip     string // the question turned to with 还有 n 个
+	tip      string // what the pointer or the keyboard is on
+	looked   bool
+	paints   int // for tests: how often it was drawn
+	names    map[string][]string
+}
+
+const (
+	landWay  = 620 * time.Millisecond
+	landFade = 220 * time.Millisecond
+	landDown = 90 * time.Millisecond
+	landUp   = 260 * time.Millisecond
+)
+
+var landEase = ui.CubicBezier(0.3, 0, 0.1, 1)
+
+// landKnown: the home keeps a map. An older one isn't asked, and no switch shows.
+func (a *App) landKnown() bool {
+	return a.S.KnowsLand && a.S.OnHand != nil && a.S.OnHand.Things != nil
+}
+
+// landHere: All tasks can be the map now: not narrowed, not finding, no Auto's page.
+func (a *App) landHere() bool {
+	return a.Route == RouteOnHand && a.landKnown() && a.oh.keep.open == "" && a.narrowedTo() == "" && !a.finding()
+}
+
+func (a *App) landShown() bool { return a.landHere() && a.Local.BoardLand() }
+
+// landTell keeps the home told, on this socket, whether this window shows the
+// map, and lets go of the pictures once it doesn't.
+func (a *App) landTell(hidden bool) {
+	on := a.landShown()
+	if on != a.S.LandTold && a.Status == client.Connected && a.Send != nil {
+		if a.S.LandTold = on; on {
+			a.land.looked = false
+		}
+		_ = a.Send(protocol.LandShow{T: "land_show", On: on})
+	}
+	if look := on && !hidden; look != a.land.looked && a.Status == client.Connected && a.Send != nil {
+		a.land.looked = look
+		_ = a.Send(protocol.ThingsLook{T: "things_look", On: look})
+	}
+	if !on && (a.land.art.pack != nil || a.land.scene != nil) {
+		a.land.art.drop()
+		a.land = landState{art: a.land.art, kept: a.land.kept, looked: a.land.looked}
+	}
+}
+
+// landSwitch is the way between the list and the map, in the bar.
+func (a *App) landSwitch(c *ui.Context) {
+	if !a.landHere() {
+		return
+	}
+	on, word := a.Local.BoardLand(), "land.show"
+	if on {
+		word = "land.list"
+	}
+	if a.button(c, a.L.T(word), btnText, a.T.ControlSM, a.T.Bg) {
+		a.Local.SetBoardLand(!on)
+		a.land.art.fail = time.Time{}
+	}
+}
+
+type landAsk struct {
+	id, key, name, ask string
+	keep               string
+	d                  *store.DecisionState
+	open               func()
+}
+
+func thingTask(x *protocol.ThingView) string {
+	for _, q := range x.Asks {
+		if q.TaskID != "" {
+			return q.TaskID
+		}
+	}
+	if x.Main != "" {
+		return x.Main
+	}
+	if len(x.Tasks) > 0 {
+		return x.Tasks[0]
+	}
+	return ""
+}
+
+func (a *App) openThing(x *protocol.ThingView, task string) {
+	if x.Auto != "" {
+		a.openKeep(x.Auto)
+	} else if task != "" {
+		a.OpenTask(task)
+	}
+}
+
+// landAsks is what needs the person: the home's one answer, in the list's order.
+func (a *App) landAsks() []landAsk {
+	stops, out := a.needStops(a.S.Board()), []landAsk{}
+	taken := map[string]bool{}
+	things := a.S.OnHand.Things.List
+	for i := range things {
+		x := &things[i]
+		if x.State != "needs_you" {
+			continue
+		}
+		asks := x.Asks
+		if len(asks) == 0 {
+			asks = []protocol.ThingAsk{{}}
+		}
+		for _, q := range asks {
+			d, task := a.S.Decisions[q.DecisionID], q.TaskID
+			if answered(d) {
+				continue
+			}
+			if task == "" {
+				task = thingTask(x)
+			}
+			l := landAsk{id: x.ID, keep: x.Auto, key: "x:" + x.ID, name: x.Name, d: d, open: func() { a.openThing(x, task) }}
+			switch {
+			case q.TaskID != "":
+				l.key = "t:" + q.TaskID
+			case q.DecisionID != "":
+				l.key = "d:" + q.DecisionID
+			}
+			switch {
+			case d != nil:
+				l.ask = a.questionOf(d)
+			case q.Short != "":
+				l.ask = q.Short
+			default:
+				l.ask = a.thingSays(x)
+			}
+			taken[l.key], taken["k:"+x.Auto] = true, true
+			out = append(out, l)
+		}
+	}
+	for _, s := range stops { // the partner's own, no thing's
+		if s.dec == nil || s.task != nil || s.keep != "" || taken[s.key] || answered(s.dec) {
+			continue
+		}
+		d := s.dec
+		out = append(out, landAsk{key: s.key, name: a.S.PersonaName, ask: a.questionOf(d), d: d, open: func() { a.oh.askOpen = d.DecisionID; a.Local.SetBoardLand(false) }})
+	}
+	turn := func(l landAsk) int {
+		for i, s := range stops {
+			if s.key == l.key || (l.d != nil && s.dec == l.d) || (l.keep != "" && s.keep == l.keep) {
+				return i
+			}
+		}
+		return len(stops)
+	}
+	slices.SortStableFunc(out, func(x, y landAsk) int { return turn(x) - turn(y) })
+	if at := slices.IndexFunc(out, func(l landAsk) bool { return l.key == a.land.skip }); at > 0 {
+		out = append(slices.Clone(out[at:]), out[:at]...)
+	}
+	return out
+}
+
+func (a *App) thingSays(x *protocol.ThingView) string {
+	switch x.State {
+	case "needs_you":
+		if len(x.Asks) > 0 && x.Asks[0].Act != "" {
+			return a.L.T("land.st.act", x.Asks[0].Act)
+		}
+		return a.L.T("land.st.needs")
+	case "working":
+		if x.Doing != "" {
+			return x.Doing
+		} else if x.Checking {
+			return a.L.T("land.st.checking")
+		}
+		return a.L.T("land.st.working")
+	case "waiting":
+		w := x.Wait
+		switch {
+		case w == nil:
+		case w.Aside:
+			return a.L.T("land.wait.aside")
+		case w.Line != "":
+			return w.Line
+		case w.What != "":
+			return a.L.T("land.wait.for", w.What)
+		case w.At != "":
+			if at, err := time.Parse(time.RFC3339, w.At); err == nil {
+				return a.L.T("land.wait.at", a.when(at))
+			}
+		}
+	case "stopped":
+		if x.Left {
+			return a.L.T("land.st.left")
+		}
+	}
+	return a.thingState(x)
+}
+
+// thingState is the same in a word, where the whole line has no room.
+func (a *App) thingState(x *protocol.ThingView) string {
+	switch x.State {
+	case "needs_you":
+		return a.L.T("land.st.needs")
+	case "working":
+		if x.Checking {
+			return a.L.T("land.st.checks")
+		}
+		return a.L.T("land.st.working")
+	case "waiting":
+		return a.L.T("land.wait.some")
+	case "stopped":
+		return a.L.T("land.st.stopped")
+	case "failed":
+		return a.L.T("land.st.failed")
+	}
+	return a.L.T("land.st.done")
+}
+
+// landReady works the page out for a pane w by h, and says whether all it needs
+// is here. Until then All tasks is the list.
+func (a *App) landReady(w, h float32, asks []landAsk, now time.Time) bool {
+	l, view := &a.land, a.S.OnHand.Land
+	env := "day"
+	if a.T.Dark {
+		env = "night"
+	}
+	l.art.sky(env)
+	pack := a.landPack()
+	if view == nil || pack == nil || w < 300 || h < 200 {
+		return false
+	}
+	things, autos := map[string]*protocol.ThingView{}, map[string]string{}
+	for i := range a.S.OnHand.Things.List {
+		x := &a.S.OnHand.Things.List[i]
+		things[x.ID] = x
+		if x.Auto != "" && (x.State == "needs_you" || x.State == "working") {
+			autos[x.Auto] = x.State
+		}
+	}
+	ids := []string{}
+	for _, q := range asks {
+		id := q.id
+		if q.keep != "" {
+			id = "auto:" + q.keep
+		}
+		ids = append(ids, id)
+	}
+	in := land.PlanIn{Land: view, W: float64(w), H: float64(h), Asks: len(asks) > 0, Cause: a.landCause() != nil}
+	rows := 0
+	for _, s := range view.Seats {
+		rows = max(rows, s.At[1]+1)
+	}
+	if key := strconv.Itoa(int(w)) + "/" + strconv.Itoa(int(h)); l.w != w || l.h != h {
+		if l.kept == nil {
+			l.kept = map[string]*land.Plan{}
+		}
+		l.plan, l.w, l.h, l.rows, l.near = land.Again(in, l.kept[key]), w, h, rows, ""
+		l.from, l.to, l.since = land.Cam{K: 1}, land.Cam{K: 1}, time.Time{}
+		l.kept[key] = l.plan
+	} else if l.plan != nil {
+		l.plan = land.NewPlan(in, l.plan)
+		l.kept[key] = l.plan
+	}
+	l.scene = land.New(land.In{Land: view, Things: things, Pack: pack, Env: env, W: float64(w), H: float64(h), Autos: autos, Asks: ids, Cause: in.Cause, Rows: l.rows, Plan: l.plan, CardH: float64(l.cardH)})
+	if _, ok := l.scene.Boxes[l.near]; !ok {
+		l.near = "" // the place that was open has nothing left
+	}
+	l.order = l.order[:0]
+	names := map[string]bool{}
+	for i, x := range l.scene.Sprites {
+		l.order = append(l.order, i)
+		names[l.sheet(pack, &x)] = true
+	}
+	for _, x := range l.scene.Peek {
+		names[l.sheet(pack, &x)] = true
+	}
+	near := pack.Ground["near"].File(env) // the one that is solid to its edges
+	l.grounds = l.grounds[:0]
+	for i, x := range l.scene.Tiles {
+		n := ""
+		if !slices.ContainsFunc(l.scene.Tiles[i+1:], func(o land.Tile) bool { // a later one hides it whole
+			return o.F == near && o.X <= 0 && o.Y <= 0 && o.X+o.W >= float64(w) && o.Y+o.H >= l.scene.Height
+		}) {
+			n = groundName(x, float64(w), l.scene.Height)
+			names[n] = true
+		}
+		l.grounds = append(l.grounds, n)
+	}
+	slices.SortStableFunc(l.order, func(i, j int) int {
+		x, y := &l.scene.Sprites[i], &l.scene.Sprites[j]
+		if x.Layer != y.Layer {
+			return x.Layer - y.Layer
+		}
+		return x.Z - y.Z
+	})
+	ready := a.landWant(names)
+	if !ready {
+		return l.paints > 0 && len(l.art.pics) > 0
+	}
+	still := now.Sub(l.since) > landWay
+	if l.near != "" && still {
+		full := map[string]bool{}
+		for i := range l.scene.Sprites {
+			if x := &l.scene.Sprites[i]; x.Place == l.near && x.E.Full != nil {
+				full[l.fullSheet(pack, x)] = true
+				names[l.fullSheet(pack, x)] = true
+			}
+		}
+		a.landWant(full)
+	}
+	if still {
+		l.art.settle(names, a.Win != nil)
+	}
+	return true
+}
+
+func quietly(name string, rest bool) string {
+	if rest {
+		return name + "|rest"
+	}
+	return name
+}
+func (l *landState) sheet(p *land.Pack, x *land.Sprite) string {
+	return quietly(p.Sheets[x.E.S].F, x.Rest)
+}
+func (l *landState) fullSheet(p *land.Pack, x *land.Sprite) string {
+	return quietly(p.Sheets[x.E.Full.S].F, x.Rest)
+}
+
+func (a *App) landCause() *protocol.WaitCause {
+	if a.S.OnHand.Truth == nil {
+		return nil
+	}
+	var out *protocol.WaitCause
+	for i := range a.S.OnHand.Truth.Causes {
+		if c := &a.S.OnHand.Truth.Causes[i]; c.Kind != "limit" && (out == nil || len(c.Tasks) > len(out.Tasks)) {
+			out = c
+		}
+	}
+	return out
+}
+
+func (l *landState) cam(now time.Time) (land.Cam, float64, bool) {
+	f := float32(now.Sub(l.since)) / float32(landWay)
+	if l.since.IsZero() || f >= 1 {
+		return l.to, 1, false
+	}
+	e := float64(landEase(max(f, 0)))
+	mix := func(a, b float64) float64 { return a + (b-a)*e }
+	return land.Cam{X: mix(l.from.X, l.to.X), Y: mix(l.from.Y, l.to.Y), K: mix(l.from.K, l.to.K)}, e, true
+}
+
+func (l *landState) go_(place string, now time.Time, still bool) {
+	l.from, _, _ = l.cam(now)
+	l.was, l.near, l.since, l.tip = l.near, place, now, ""
+	l.to = land.Cam{K: 1}
+	if b, ok := l.scene.Boxes[place]; ok {
+		l.to = land.CamFor(b, l.scene.S, float64(l.w), float64(l.h), float64(l.roll.Y), strings.HasPrefix(place, "auto:"))
+	}
+	if still {
+		l.since = now.Add(-landWay)
+	}
+}
+
+// landEsc goes back to the whole land from a place.
+func (a *App) landEsc() bool {
+	if !a.landShown() || a.land.near == "" || a.land.scene == nil {
+		return false
+	}
+	a.land.go_("", a.Now(), false)
+	return true
+}
+
+// landPane is the map in All tasks' place; false: the list, until it is ready.
+func (a *App) landPane(c *ui.Context, w, h float32) bool {
+	if !a.landShown() {
+		return false
+	}
+	asks := a.landAsks()
+	pane := ui.Local(ui.Box(c.Key("land-size")).Height(0), "size", func() ui.Rect { return ui.Rect{W: w, H: h} })
+	if !a.landReady(pane.W, pane.H, asks, c.Now()) {
+		*pane = ui.Rect{W: w, H: h}
+		if !a.land.art.fail.IsZero() {
+			c.After(21 * time.Second) // the list meanwhile, and the pictures asked for again
+		}
+		return false
+	}
+	root := ui.Box(c.Key("land")).Grow(1).MinWidth(0).MinHeight(0).Clip().Background(a.T.Bg)
+	if r := root.Bounds(); r.W > 0 && (absf(r.W-pane.W) > 0.5 || absf(r.H-pane.H) > 0.5) {
+		*pane = ui.Rect{W: r.W, H: r.H}
+		c.Invalidate()
+	}
+	a.toastsOver(root).Children(func() { a.landView(c, pane.W, pane.H, asks) })
+	return true
+}
+
+func absf(v float32) float32 { return float32(math.Abs(float64(v))) }
+
+func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
+	t, l, s := a.T, &a.land, a.land.scene
+	now, still := c.Now(), c.Preferences().ReduceMotion
+	_, _, moving := l.cam(now)
+	if moving {
+		c.After(landWay - now.Sub(l.since))
+	}
+	things := map[string]*protocol.ThingView{}
+	for i := range a.S.OnHand.Things.List {
+		things[a.S.OnHand.Things.List[i].ID] = &a.S.OnHand.Things.List[i]
+	}
+	words := a.landWords(things, asks)
+	down, tip := "", ""
+	inner := func() {
+		ui.Box(c.Key("drawing")).Absolute().Left(0).Top(0).Size(w, float32(s.Height)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+			l.paint(p, r, t, words, still)
+		})
+		if moving {
+			return // nothing to press on the way
+		}
+		for i := range s.Spots {
+			sp := &s.Spots[i]
+			if l.near != "" && (sp.Kind != "thing" || sp.Place != l.near) {
+				continue
+			}
+			label, do := "", func() {}
+			switch sp.Kind {
+			case "place":
+				label, do = a.L.T("land.near", words.names[sp.ID]), func() { l.go_(sp.ID, now, still) }
+			case "auto":
+				say := words.auto(sp.ID)
+				label, do = say.name+", "+say.says, func() { a.openKeep(sp.ID) }
+			default:
+				x := things[sp.ID]
+				if x == nil {
+					continue
+				}
+				label = x.Name + ", " + a.thingSays(x)
+				do = func() {
+					if sp.Named == "" && l.near == "" && sp.Place != "" && !sp.Done {
+						l.go_(sp.Place, now, still)
+					} else {
+						a.openThing(x, thingTask(x))
+					}
+				}
+			}
+			k := l.to.K
+			b := a.landSpot(c, sp.Kind+"/"+sp.ID, label, ui.Rect{X: float32(l.to.X + sp.X*k), Y: float32(l.to.Y + sp.Y*k), W: float32(sp.W * k), H: float32(sp.H * k)})
+			if b.Pressed() {
+				down = sp.ID
+			}
+			if b.Hovered() || b.Focused() {
+				tip = sp.Kind + "/" + sp.ID
+			}
+			if b.Clicked() {
+				do()
+			}
+		}
+		if down != "" && down != l.pressed {
+			l.pressed, l.pressAt, l.freeAt = down, now, time.Time{}
+		} else if down == "" && l.pressed != "" && l.freeAt.IsZero() {
+			l.freeAt = now
+		}
+		l.tip = tip
+		if len(asks) > 0 && !s.Card.Pinned && l.near == "" {
+			a.landCard(c, asks, ui.Rect{X: float32(s.Card.X), Y: float32(s.Card.Y), W: float32(s.Card.W)}, h)
+		}
+		if s.Empty > 0 {
+			ui.Column(c.Key("start")).Absolute().Left(0).Top(float32(s.Empty) + t.S5).Width(w).AlignItems(ui.Center).Gap(t.S4).Children(func() {
+				uiText(c, a.L.T("onhand.empty", a.S.PersonaName)).FontSize(t.MD).TextColor(t.Ink).TextAlign(ui.Center).MaxWidth(w - 2*t.S5)
+				if a.button(c, a.L.T("land.start"), btnPrimary, t.ControlMD, t.Bg) {
+					a.OpenNewTask(nil)
+				}
+			})
+		}
+	}
+	if l.near == "" && !moving {
+		ui.Scroll(c.Key("roll")).Absolute().Left(0).Top(0).Size(w, h).TrackScroll(&l.roll).Children(func() {
+			ui.Box(c.Key("in")).Size(w, float32(s.Height)).Children(inner)
+		})
+	} else {
+		ui.Box(c.Key("still")).Absolute().Left(0).Top(-l.roll.Y).Size(w, float32(s.Height)).Children(inner)
+	}
+	a.landHead(c, asks, things, now, still)
+	if l.near == "" && !moving {
+		a.landEdges(c, w, h, asks, still)
+	}
+	if len(asks) > 0 && s.Card.Pinned && l.near == "" && !moving {
+		at := ui.Rect{X: w - float32(s.Card.W) - t.S5, Y: h - max(l.cardH, 120) - t.S5, W: float32(s.Card.W)}
+		if l.cardH < h-110 {
+			ui.Box(c.Key("peek")).Absolute().Left(at.X-80).Top(at.Y-200).Size(at.W+200, 204).AccessHidden(true).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+				for i := range s.Peek {
+					if l.art.pack == nil {
+						return
+					}
+					l.sprite(p, &s.Peek[i], ui.Rect{X: r.X + 80, Y: r.Y + 200}, false, 1)
+				}
+			})
+		}
+		a.landCard(c, asks, at, h)
+	}
+}
+
+// landHead is what the page says first: what needs the person, then what stands here in which state.
+func (a *App) landHead(c *ui.Context, asks []landAsk, things map[string]*protocol.ThingView, now time.Time, still bool) {
+	t, l := a.T, &a.land
+	if l.near != "" {
+		ui.Box(c.Key("back")).Absolute().Left(t.S5).Top(t.S4).Children(func() {
+			if a.button(c, a.L.T("land.back"), btnSecondary, t.ControlSM, t.Bg) {
+				l.go_("", now, still)
+			}
+		})
+		return
+	}
+	say := a.L.T("land.say.none")
+	if len(asks) > 0 {
+		say = a.L.T("land.say.needs", strconv.Itoa(len(asks)))
+	} else if len(things) == 0 && len(a.S.OnHand.Land.Slope) == 0 {
+		say = a.L.T("land.say.empty")
+	}
+	cut := a.linkWords() // what stands here is the last that was known
+	n := [3]int{}
+	for _, s := range a.S.OnHand.Land.Seats {
+		if x := things[s.ID]; x != nil {
+			switch {
+			case x.State == "working":
+				n[0]++
+			case x.State == "waiting" || x.State == "stopped" && !x.Left:
+				n[1]++
+			case x.State == "failed":
+				n[2]++
+			}
+		}
+	}
+	for _, x := range things {
+		if x.Auto != "" && x.State == "working" {
+			n[0]++
+		}
+	}
+	ui.Column(c.Key("head")).Absolute().Left(t.S5).Top(t.S4).PassThrough().Children(func() {
+		uiText(c, say).Font(t.Display).FontSize(t.XXL - 2).FontWeight(700).TextColor(t.Ink).SingleLine()
+		if cut != "" {
+			uiText(c, cut).FontSize(t.SM + 1).FontWeight(500).TextColor(t.InkSoft).SingleLine()
+			return
+		}
+		ui.Row(c).Gap(t.S3 + 2).Children(func() {
+			for i, k := range []string{"land.sub.working", "land.sub.waiting", "land.sub.failed"} {
+				if n[i] > 0 {
+					uiText(c, a.L.T(k, strconv.Itoa(n[i]))).FontSize(t.SM + 1).FontWeight(500).TextColor(t.InkSoft).SingleLine()
+				}
+			}
+		})
+	})
+}
+
+// landEdges says by name what asks out of sight, above or below; a press goes there.
+func (a *App) landEdges(c *ui.Context, w, h float32, asks []landAsk, still bool) {
+	t, l, s := a.T, &a.land, a.land.scene
+	seen := s.Card.Pinned || float32(s.Card.Y) < l.roll.Y+h-80 && float32(s.Card.Y)+200 > l.roll.Y
+	said := map[string]bool{}
+	for i, q := range asks {
+		if i == 0 && seen {
+			continue
+		}
+		for j := range s.Spots {
+			sp := &s.Spots[j]
+			if q.keep != "" && !(sp.Kind == "auto" && sp.ID == q.keep || sp.Kind == "place" && sp.ID == "auto:"+q.keep) || q.keep == "" && (sp.Kind != "thing" || sp.ID != q.id) {
+				continue
+			}
+			side, y := "", float32(sp.Y)
+			if y+float32(sp.H) < l.roll.Y+40 {
+				side = "up"
+			} else if y+float32(sp.H)*0.6 > l.roll.Y+h {
+				side = "down"
+			}
+			if side == "" || said[side] {
+				break
+			}
+			said[side] = true
+			row := ui.Row(c.Key("edge:" + side)).Absolute().Left(0).Width(w).Justify(ui.Center).PassThrough()
+			if side == "up" {
+				row.Top(t.S4)
+			} else {
+				row.Top(h - t.ControlSM - t.S4)
+			}
+			row.Children(func() {
+				if a.button(c, a.L.T("land."+side, q.name), btnSecondary, t.ControlSM, t.Bg) {
+					way := ui.Animation{Duration: 320 * time.Millisecond, Ease: landEase}
+					if still {
+						way.Duration = 0
+					}
+					l.roll.ScrollTo(0, max(0, y-h/2), way)
+				}
+			})
+			break
+		}
+	}
+}
+
+// landCard is the first question: the task's own card, whole, on this ground.
+func (a *App) landCard(c *ui.Context, asks []landAsk, at ui.Rect, h float32) {
+	t, l, q := a.T, &a.land, asks[0]
+	most := h * 0.66
+	card := ui.Column(c.Key("card:"+q.key)).Absolute().Left(at.X).Top(at.Y).Width(at.W).Radius(t.RadiusLG).Background(t.Surface).
+		Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Shadow(0, 18, 34, -14, t.Scrim)
+	if r := card.Bounds(); r.H > 0 && absf(r.H-l.cardH) > 2 {
+		l.cardH = r.H
+		c.Invalidate()
+	}
+	settle := q.d != nil && a.askCard(c, card, q.d, t.RadiusLG)
+	card.Children(func() {
+		ui.Scroll(c.Key("ask")).MaxHeight(most).Children(func() {
+			ui.Column(c).Padding(t.S4, t.S5-2, t.S4, t.S5-2).Gap(t.S2).MinWidth(0).Children(func() {
+				ui.Row(c).Gap(t.S3).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+					uiText(c, q.name).FontSize(t.SM).FontWeight(600).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
+					if n := len(asks) - 1; n > 0 {
+						if a.button(c, a.L.T("land.more", strconv.Itoa(n)), btnText, t.ControlSM, t.Surface) {
+							l.skip = asks[1].key
+						}
+					}
+				})
+				if q.d != nil {
+					l.card = true
+					a.decisionBody(c, q.d, q.d.TaskID)
+					l.card = false
+					return
+				}
+				uiText(c, q.ask).Font(t.Display).FontSize(t.LG).FontWeight(700).TextColor(t.Ink).LineHeight(1.45)
+				a.actionRow(c).Children(func() {
+					if a.buttonFor(c, a.L.T("land.open"), q.name, btnPrimary, t.ControlMD, t.Surface) {
+						q.open()
+					}
+				})
+			})
+		})
+		if settle {
+			a.askSettle(c, card)
+		}
+	})
+}
+
+// ---------- the drawing ----------
+
+// landSay is what is written on the land, worked out where the store is read.
+type landSay struct {
+	names  map[string]string // by place
+	small  map[string][]string
+	asks   map[string]bool
+	things map[string]landLine
+	autos  map[string]landLine
+	next   string
+	cause  [2]string
+	some   string
+}
+type landLine struct {
+	name, says, word, state string
+	n                       int
+}
+
+func (s *landSay) auto(id string) landLine { return s.autos[id] }
+
+func (a *App) landWords(things map[string]*protocol.ThingView, asks []landAsk) *landSay {
+	view := a.S.OnHand.Land
+	s := &landSay{names: map[string]string{}, small: map[string][]string{}, asks: map[string]bool{}, things: map[string]landLine{}, autos: map[string]landLine{}}
+	first := time.Time{}
+	titles := map[string]string{}
+	for i := range a.S.OnHand.Keeps {
+		k := &a.S.OnHand.Keeps[i]
+		titles[k.ID] = k.Title
+		line := landLine{name: k.Title, says: a.L.T("land.rest")}
+		if at, err := time.Parse(time.RFC3339, k.NextAt); err == nil && k.Life == "on" {
+			line.says = a.L.T("land.next", a.when(at))
+			if first.IsZero() || at.Before(first) {
+				first = at
+			}
+		}
+		if x := things["auto:"+k.ID]; x != nil && (x.State == "needs_you" || x.State == "working") {
+			line.state, line.says, line.n = x.State, a.thingState(x), len(x.Asks)
+		}
+		s.autos[k.ID] = line
+	}
+	if !first.IsZero() {
+		s.next = a.L.T("land.next", a.when(first))
+	}
+	for id, x := range things {
+		s.things[id] = landLine{name: x.Name, says: a.thingSays(x), word: a.thingState(x), state: x.State, n: len(x.Asks)}
+	}
+	for _, p := range view.Places {
+		k, n := land.Key(p), [3]int{}
+		if s.names[k] = p.Name; p.Kind == "auto" && titles[p.ID] != "" {
+			s.names[k] = titles[p.ID]
+		}
+		for _, x := range things {
+			if x.Auto == "" && x.Place != nil && x.Place.Kind == p.Kind && x.Place.ID == p.ID {
+				switch {
+				case x.State == "needs_you":
+					n[0]++
+				case x.State == "working":
+					n[1]++
+				case x.State == "waiting" || x.State == "stopped" && !x.Left:
+					n[2]++
+				}
+			}
+		}
+		for i, w := range []string{"land.sign.asks", "land.sign.working", "land.sign.waiting"} {
+			if n[i] > 0 {
+				s.small[k] = append(s.small[k], a.L.T(w, strconv.Itoa(n[i])))
+			}
+		}
+		s.asks[k] = n[0] > 0 || p.Kind == "auto" && s.autos[p.ID].state == "needs_you"
+	}
+	if c := a.landCause(); c != nil {
+		s.cause = [2]string{a.causeWords(*c), a.L.T("land.held", strconv.Itoa(len(c.Tasks)))}
+	}
+	return s
+}
+
+func (l *landState) sprite(p *ui.Painter, x *land.Sprite, r ui.Rect, near bool, alpha float32) {
+	e, name := x.E, l.sheet(l.art.pack, x)
+	u, v, pw := e.U, e.V, e.PW
+	if near && e.Full != nil {
+		if full := l.fullSheet(l.art.pack, x); l.art.pics[full] != nil {
+			name, u, v, pw = full, e.Full.U, e.Full.V, e.Full.PW
+		}
+	}
+	pic := l.art.pics[name]
+	if pic == nil {
+		return
+	}
+	o := ui.ImageOptions{}
+	if alpha < 0.999 {
+		o.Tint = ui.RGBA(255, 255, 255, alpha)
+	}
+	pic.drew = true
+	p.ImageRegion(pic.bm, ui.Rect{X: float32(u), Y: float32(v), W: float32(pw), H: float32(pw * e.H / e.W)},
+		ui.Rect{X: r.X + float32(x.X), Y: r.Y + float32(x.Y), W: float32(x.W), H: float32(x.H)}, o)
+}
+
+func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSay, still bool) {
+	if l.scene == nil || l.art.pack == nil {
+		return // left in this very frame
+	}
+	l.paints++
+	now := p.Now()
+	cam, e, moving := l.cam(now)
+	fade := float32(1)
+	if !still && !l.since.IsZero() {
+		if moving {
+			fade = 0
+		} else if in := now.Sub(l.since) - landWay; in < landFade {
+			fade, moving = float32(in)/float32(landFade), true
+		}
+	}
+	// The rest steps back as one place comes near, and forward again.
+	dim := func(place string) float32 {
+		a0, a1 := 1.0, 1.0
+		if l.was != "" && place != l.was {
+			a0 = 0.16
+		}
+		if l.near != "" && place != l.near {
+			a1 = 0.16
+		}
+		return float32(a0 + (a1-a0)*e)
+	}
+	squash, springing := l.squash(now, still)
+	p.Transform(ui.Scaling(float32(cam.K), float32(cam.K)).Then(ui.Translation(float32(cam.X), float32(cam.Y))), r.X, r.Y, func() {
+		for i, x := range l.scene.Tiles {
+			if l.grounds[i] == "" {
+				continue
+			}
+			if n, pic := l.art.ground(l.grounds[i]); pic != nil {
+				pic.drew = true
+				x0, y0, x1, y1 := groundAt(n)
+				p.ImageRegion(pic.bm, ui.Rect{}, ui.Rect{X: r.X + float32(x.X+x0*x.W), Y: r.Y + float32(x.Y+y0*x.H), W: float32((x1 - x0) * x.W), H: float32((y1 - y0) * x.H)}, ui.ImageOptions{})
+			}
+		}
+		for _, i := range l.order {
+			x := &l.scene.Sprites[i]
+			near := l.near != "" && x.Place == l.near && !moving
+			if squash != 0 && x.Layer == land.LayerBody && l.pressed != "" && (x.ID == l.pressed || strings.HasPrefix(x.Key, "mark/"+l.pressed+"/") || strings.HasPrefix(x.Key, "auto/"+l.pressed+"/")) {
+				p.Transform(ui.Scaling(1+0.05*squash, 1-0.08*squash), r.X+float32(x.X+x.W/2), r.Y+float32(x.Foot), func() { l.sprite(p, x, r, near, dim(x.Place)) })
+				continue
+			}
+			l.sprite(p, x, r, near, dim(x.Place))
+		}
+	})
+	l.veil(p, r, t)
+	if fade > 0 {
+		l.words(p, r, t, say, fade)
+	}
+	if moving || springing {
+		p.AnimationFrame()
+	}
+}
+
+// squash is how far the pressed thing is pressed in: down at once, back with one small bounce.
+func (l *landState) squash(now time.Time, still bool) (float32, bool) {
+	if l.pressed == "" {
+		return 0, false
+	}
+	in := min(1, float32(now.Sub(l.pressAt))/float32(landDown))
+	if still {
+		in = 1
+	}
+	if l.freeAt.IsZero() {
+		return in, in < 1
+	}
+	f := float32(now.Sub(l.freeAt)) / float32(landUp)
+	if f >= 1 || still {
+		l.pressed = ""
+		return 0, false
+	}
+	return float32(math.Cos(float64(f)*math.Pi*1.5)) * (1 - f), true
+}
+
+// veil keeps the page's title readable on the hills.
+func (l *landState) veil(p *ui.Painter, r ui.Rect, t *theme.Tokens) {
+	const w, h = 520, 130
+	y := r.Y + l.roll.Y
+	p.Transform(ui.Scaling(1, h/float32(w)), r.X, y, func() {
+		p.FillRadialGradient(ui.Rect{X: r.X, Y: y, W: w, H: w}, ui.RadialGradient{Center: ui.Point{X: 0.0001, Y: 0.0001}, Radius: w, Stops: []ui.GradientStop{
+			{Color: t.Bg.Alpha(0.9), At: 0.25}, {Color: t.Bg.Alpha(0), At: 1},
+		}}, 0)
+	})
+}
+
+// twoLines breaks a name where a word ends, two lines at most, cut at a word's
+// end when there is more.
+func (l *landState) twoLines(p *ui.Painter, name string, sp ui.Span, room float32) []string {
+	key := name + "|" + sp.Font + strconv.Itoa(int(sp.Size)) + "|" + strconv.Itoa(int(room))
+	if got, ok := l.names[key]; ok {
+		return got
+	}
+	rs := []rune(name)
+	cut := map[int]bool{}
+	for _, i := range zhbreak.PhraseStarts(rs) {
+		cut[i] = true
+	}
+	parts, from := []string{}, 0
+	for i := 1; i <= len(rs); i++ {
+		if i == len(rs) || rs[i-1] == ' ' || cut[i] && !strings.ContainsRune("，。、；：！？）」”%", rs[i]) {
+			parts, from = append(parts, string(rs[from:i])), i
+		}
+	}
+	wide := func(s string) float32 {
+		sp.Text = strings.TrimSpace(s)
+		w, _ := p.MeasureText(0, sp)
+		return w
+	}
+	lay := func(parts []string, end string) ([]string, bool) {
+		out := []string{""}
+		for i, x := range parts {
+			if i == len(parts)-1 {
+				x = strings.TrimRight(x, " ") + end
+			}
+			if at := len(out) - 1; out[at] == "" || wide(out[at]+x) <= room {
+				out[at] += x
+			} else {
+				out = append(out, x)
+			}
+		}
+		for i := range out {
+			out[i] = strings.TrimSpace(out[i])
+			if wide(out[i]) > room+0.5 {
+				return out, false
+			}
+		}
+		return out, len(out) <= 2
+	}
+	out, ok := lay(parts, "")
+	for n := len(parts) - 1; !ok && n > 0; n-- {
+		out, ok = lay(parts[:n], "…")
+	}
+	if !ok { // one word longer than the room: cut in it
+		n := len(rs)
+		for n > 1 && wide(string(rs[:n])+"…") > room {
+			n--
+		}
+		out = []string{string(rs[:n]) + "…"}
+	}
+	if len(l.names) > 600 || l.names == nil {
+		l.names = map[string][]string{}
+	}
+	l.names[key] = out
+	return out
+}
+
+type landPlate struct {
+	name        string
+	big         bool // a place's
+	small       []string
+	asks, quiet bool
+	cx, y       float32
+	lo, hi      float32
+	beside      bool // its small words after the name, on its line, and it ends at cx
+}
+
+func (l *landState) plate(p *ui.Painter, t *theme.Tokens, q landPlate, a float32) ui.Rect {
+	bg, ledge, ink, soft := t.Surface, t.Line, t.Ink, t.InkMuted
+	font, size, weight, lead, pad, radius := t.Display, t.SM, 700, float32(16), t.S2, t.RadiusXS
+	if q.big {
+		size, lead, pad, radius = t.Bubble, 19, 9, 10
+	}
+	switch {
+	case q.asks:
+		bg, ledge, ink, soft = t.Accent, t.PressAccent.Color, t.OnAccent, t.OnAccent
+	case q.quiet:
+		bg, ledge, ink, font, weight = t.Surface.Alpha(0.78), ui.Transparent, t.InkSoft, t.Body, 500
+	}
+	sp := ui.Span{Font: font, Size: size, Weight: weight, Color: ink.Alpha(a)}
+	lines := l.twoLines(p, q.name, sp, q.hi-q.lo-2*pad)
+	w := float32(0)
+	for _, x := range lines {
+		sp.Text = x
+		tw, _ := p.MeasureText(0, sp)
+		w = max(w, tw)
+	}
+	ssp := ui.Span{Font: t.Body, Size: t.XS, Weight: 500, Color: soft.Alpha(a)}
+	const gap = 7
+	sw := float32(0)
+	small := q.small
+	for i, x := range small {
+		ssp.Text = x
+		tw, _ := p.MeasureText(0, ssp)
+		if i > 0 {
+			tw += gap
+		}
+		if sw+tw > q.hi-q.lo-2*pad+1 {
+			small = small[:i] // what doesn't fit isn't said here; the place open says it
+			break
+		}
+		sw += tw
+	}
+	box := ui.Rect{W: max(w, sw) + 2*pad, H: float32(len(lines))*lead + 3, Y: q.y}
+	if q.beside {
+		box.W, box.H = w+2*pad, lead+4
+		if sw > 0 {
+			box.W += sw + t.S2
+		}
+		box.X = q.cx - box.W
+		box.Y -= box.H / 2
+	} else {
+		if len(small) > 0 {
+			box.H += 14.5
+		}
+		box.X = max(q.lo, min(q.cx-box.W/2, q.hi-box.W))
+	}
+	if !q.quiet {
+		p.Shadow(box, radius, 0, 4, 8, -4, t.Scrim.Alpha(0.4*a))
+		p.Fill(ui.Rect{X: box.X, Y: box.Y + 2, W: box.W, H: box.H}, ledge.Alpha(a), radius)
+	}
+	if q.quiet {
+		p.Fill(box, bg.Alpha(0.78*a), radius)
+	} else {
+		p.Fill(box, bg.Alpha(a), radius)
+	}
+	y := box.Y + 1
+	for _, x := range lines {
+		sp.Text = x
+		tw, th := p.MeasureText(0, sp)
+		at := box.X + (box.W-tw)/2
+		if q.beside {
+			at = box.X + pad
+		}
+		p.RichText(at, y+(lead-th)/2, 0, sp)
+		y += lead
+	}
+	x := box.X + (box.W-sw)/2
+	if q.beside {
+		x, y = box.X+pad+w+t.S2, box.Y+(lead-14.5)/2+2
+	}
+	for _, s := range small {
+		ssp.Text = s
+		tw, th := p.MeasureText(0, ssp)
+		p.RichText(x, y+(14.5-th)/2, 0, ssp)
+		x += tw + gap
+	}
+	return box
+}
+
+// words puts the names on their own small plates, at their own size, never
+// scaled with the land.
+func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSay, a float32) {
+	s, k := l.scene, float32(l.to.K)
+	at := func(x, y float64) (float32, float32) {
+		return r.X + float32(l.to.X) + float32(x)*k, r.Y + float32(l.to.Y) + float32(y)*k
+	}
+	tags := []ui.Rect{}
+	says := func(x landLine, room float32) []string { // the whole line where it fits, else how it stands
+		w, _ := p.MeasureText(0, ui.Span{Text: x.says, Font: t.Body, Size: t.XS, Weight: 500})
+		if w <= room-2*t.S2 {
+			return []string{x.says}
+		}
+		return []string{x.word}
+	}
+	tag := func(sp *land.Spot, room float32, line bool) {
+		x := say.things[sp.ID]
+		cx, y := at(sp.Mid, sp.Foot)
+		q := landPlate{name: x.name, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", cx: cx, y: y, lo: cx - room/2, hi: cx + room/2}
+		if line {
+			q.small = says(x, room)
+		}
+		tags = append(tags, l.plate(p, t, q, a))
+	}
+	for i := range s.Spots {
+		sp := &s.Spots[i]
+		switch {
+		case sp.Kind != "thing" || sp.Done:
+		case l.near != "":
+			if sp.Place == l.near {
+				tag(sp, float32(sp.Room)*k, true)
+			}
+		case sp.Named != "":
+			tag(sp, float32(sp.Room), sp.Named == "line")
+		case sp.Lone:
+			x := say.things[sp.ID]
+			_, y := at(sp.Mid, sp.Foot)
+			l.plate(p, t, landPlate{name: x.name, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", cx: r.X + float32(sp.Mid), y: y, lo: r.X + float32(sp.Left), hi: r.X + float32(sp.Right)}, a)
+		}
+	}
+	if l.near != "" {
+		cx := r.X + l.w/2
+		y := r.Y + l.roll.Y + t.S4
+		sp := ui.Span{Text: say.names[l.near], Font: t.Display, Size: t.XL, Weight: 700, Color: t.Ink.Alpha(a)}
+		w, h := p.MeasureText(0, sp)
+		box := ui.Rect{X: cx - w/2 - 14, Y: y, W: w + 28, H: h + 6}
+		p.Fill(ui.Rect{X: box.X, Y: box.Y + 2, W: box.W, H: box.H}, t.Line.Alpha(a), 13)
+		p.Fill(box, t.Surface.Alpha(a), 13)
+		p.RichText(cx-w/2, y+3, 0, sp)
+		return
+	}
+	for _, b := range s.Bubbles {
+		n := 1
+		if id, ok := strings.CutPrefix(b.ID, "auto:"); ok {
+			n = say.autos[id].n
+		} else {
+			n = say.things[b.ID].n
+		}
+		l.bubble(p, t, r.X+float32(b.X), r.Y+float32(b.Y)-3, float32(b.Size), n, a)
+	}
+	for _, x := range s.Signs {
+		q := landPlate{name: say.names[x.Place], big: true, asks: say.asks[x.Place], cx: r.X + float32(x.Mid), y: r.Y + float32(x.Y), lo: r.X + float32(x.Left), hi: r.X + float32(x.Right)}
+		if x.Two {
+			q.small = say.small[x.Place]
+		}
+		for _, o := range tags { // up to the words that stand beside it
+			if o.X > q.cx && o.Y < q.y+44 && o.Y+o.H > q.y {
+				q.hi = min(q.hi, o.X-6)
+			}
+		}
+		l.plate(p, t, q, a)
+	}
+	if s.Autos != (land.Point{}) {
+		q := landPlate{name: "Auto", big: true, beside: true, cx: r.X + float32(s.Autos.X), y: r.Y + float32(s.Autos.Y), lo: r.X, hi: r.X + float32(s.Autos.X)}
+		if say.next != "" {
+			q.small = []string{say.next}
+		}
+		l.plate(p, t, q, a)
+	}
+	if s.Cause != (land.Point{}) && say.cause[0] != "" {
+		cx := r.X + float32(s.Cause.X)
+		l.plate(p, t, landPlate{name: say.cause[0], small: []string{say.cause[1]}, cx: cx, y: r.Y + float32(s.Cause.Y), lo: cx - 120, hi: cx + 120}, a)
+	}
+	kind, id, _ := strings.Cut(l.tip, "/")
+	for i := range s.Spots {
+		sp := &s.Spots[i]
+		if l.tip == "" || sp.Kind != kind || sp.ID != id || sp.Named != "" || kind == "place" {
+			continue
+		}
+		x := say.things[id]
+		if kind == "auto" {
+			x = say.autos[id]
+		}
+		cx, y := at(sp.Mid, sp.Foot)
+		lo := max(r.X+6, min(cx-150, r.X+r.W-306))
+		l.plate(p, t, landPlate{name: x.name, small: says(landLine{says: x.says, word: x.word}, 300), asks: x.state == "needs_you", cx: cx, y: y, lo: lo, hi: lo + 300}, a)
+	}
+}
+
+// bubble is the mark over what asks and has no name shown: a drop, its point down.
+func (l *landState) bubble(p *ui.Painter, t *theme.Tokens, x, y, d float32, n int, a float32) {
+	drop := func(dy float32, c ui.Color) {
+		cy := y - d*0.72 + dy
+		p.Transform(ui.Rotation(45), x, cy, func() {
+			p.FillRadii(ui.Rect{X: x - d/2, Y: cy - d/2, W: d, H: d}, [4]float32{d / 2, d / 2, 3, d / 2}, c.Alpha(a))
+		})
+	}
+	drop(2, t.PressAccent.Color)
+	drop(0, t.Accent)
+	word := "?"
+	if n > 1 {
+		word = strconv.Itoa(n)
+	}
+	sp := ui.Span{Text: word, Font: t.Display, Size: d * 0.66, Weight: 800, Color: t.OnAccent.Alpha(a)}
+	w, h := p.MeasureText(0, sp)
+	p.RichText(x-w/2, y-d*0.72-h/2, 0, sp)
+}

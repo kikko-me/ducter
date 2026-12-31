@@ -172,6 +172,7 @@ type App struct {
 	// Media is the app's hands for pictures (D206): the picker, the
 	// pasteboard, the home's address; nil hides adding pictures.
 	Media MediaHands
+	land  landState // D1288: All tasks as a map (land.go)
 	media mediaState
 	// figs is the home's figure folders as fetched (#374, customfigs.go).
 	figFolders figState
@@ -892,7 +893,8 @@ func (a *App) View(c *ui.Context) {
 	}
 	a.viewer(c)     // D206: a picture, over everything
 	a.fileViewer(c) // D239: a file a task showed
-	a.toastSlot(c)  // D527: every toast, in the one slot over the place's own content
+	a.landTell(c.WindowHidden())
+	a.toastSlot(c) // D527: every toast, in the one slot over the place's own content
 }
 
 // shortcuts: Esc goes up one level, Cmd+1 the conversation, Cmd+2 On
@@ -1017,6 +1019,9 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 		if a.Route == RouteOnHand && a.keepEsc() {
 			break // D533: a Keep's open editor closes first
+		}
+		if a.landEsc() {
+			break // D1288: from a place back to the whole map
 		}
 		if a.Route == RouteOnHand && a.tableEsc() {
 			break // D662: the list's ask, then its selection, then its filter

@@ -163,3 +163,9 @@ test("the pin is for what has no name of its own; the land ends soon after its l
   const tall = at(1400, 900, few, { asks, cardH: 700 });
   expect([tall.card.pinned, at(1400, 900, few, { asks, cardH: 210 }).card.pinned]).toEqual([true, undefined]);
 });
+
+test("the Mac's own land is checked against what this one answers now", () => {
+  const run = Bun.spawnSync([process.execPath, `${import.meta.dir}/../../../scripts/land-scenes.ts`, "--check"], { stderr: "pipe" });
+  expect(run.stderr.toString()).toBe("");
+  expect(run.exitCode).toBe(0);
+});
