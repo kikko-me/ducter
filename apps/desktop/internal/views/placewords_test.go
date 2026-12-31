@@ -1,6 +1,7 @@
 package views
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -145,5 +146,48 @@ func TestPlacedLine(t *testing.T) {
 	h.tt.Frame()
 	if strings.Contains(strings.Join(h.tt.Texts(), "\n"), line) {
 		t.Error("said for a folder they picked")
+	}
+}
+
+// The pill while the words are read, with their folder and with none, and the task's line:
+//
+//	DUCTER_NEWTASK_SHOTS=<dir> go test ./internal/views -run PlaceWordsShots
+func TestPlaceWordsShots(t *testing.T) {
+	if os.Getenv("DUCTER_NEWTASK_SHOTS") == "" {
+		t.Skip("set DUCTER_NEWTASK_SHOTS")
+	}
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		app, sent, tt := newTaskApp(t, lang)
+		at := app.Now()
+		app.Now = func() time.Time { return at }
+		app.OpenNewTask(nil)
+		app.Receive(newTaskOptions(lang))
+		app.nt.words = map[i18n.Lang]string{i18n.ZH: "tinycart 的运费在结算页算错了，查一下", i18n.EN: "Shipping is wrong on the tinycart checkout, find out why"}[lang]
+		tt.Frame()
+		at = at.Add(readPause)
+		tt.Frame()
+		tt.Frame()
+		newTaskShot(t, tt, "place-reading-"+string(lang))
+		ask, _ := lastFrame[protocol.TaskNewPlace](sent)
+		app.Receive(protocol.ServerFrame{T: "task_new_place", ClientID: ask.ClientID, Place: &app.S.NewTaskOptions.Places[2]})
+		tt.Frame()
+		tt.Frame()
+		newTaskShot(t, tt, "place-named-"+string(lang))
+
+		h := newHarness(t, lang)
+		for id, task := range h.app.S.Tasks {
+			if c := task.Card; c != nil && c.Attention == protocol.Working {
+				h.app.OpenTask(id)
+				c.PlaceBy, c.Project = "words", "tinycart"
+				h.tt.Frame()
+				h.tt.Frame()
+				newTaskShot(t, h.tt, "place-task-"+string(lang))
+				h.app.openFolderFor(id, "")
+				h.tt.Frame()
+				h.tt.Frame()
+				newTaskShot(t, h.tt, "place-change-"+string(lang))
+				break
+			}
+		}
 	}
 }

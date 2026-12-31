@@ -3056,11 +3056,21 @@ textarea,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: 8px;
-  min-height: 28px;
+  column-gap: 18px;
+  min-height: 36px;
   padding-left: 16px;
   color: var(--ink-muted);
   font-size: var(--sm);
+}
+/* Its words start where the line's do, also when a narrow screen puts the button under them. */
+.placed .btn.text.sm {
+  margin-inline-start: -10px;
+}
+.af-foot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
 }
 /* D617: what memory brought in, under the brief: one muted line that unfolds.
    The head and the rows share the brief card's text edge; the action is one right column. */
@@ -3937,7 +3947,8 @@ textarea,
   overscroll-behavior: contain;
 }
 /* Close is a secondary button, not a full-width bar (tapping outside closes too). */
-.sheet > .sheet-close {
+.sheet > .sheet-close,
+.af-foot > .sheet-close {
   align-self: center;
   min-width: 120px;
 }
@@ -6346,7 +6357,8 @@ ol.tries b {
 }
 /* #295: the New task's words are the shared composer (its @ and / pops), dressed as the sheet's
    box: no send button (the sheet's Start), a taller bordered field, Enter makes a new line. */
-.composer.nt-words {
+.composer.nt-words,
+.composer.nt-words.bare {
   display: block;
   padding: 0;
   border-radius: var(--r-md);

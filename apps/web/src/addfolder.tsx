@@ -83,10 +83,12 @@ export function AddFolderSheet() {
         {nt.list === "gh" && nt.ghPanel ? <GhSignIn which="nt" /> : nt.list === "newfolder" && nt.newFolder ? <NewFolderField /> : nt.list === "clone" && nt.clone ? <CloneField /> : nt.browse ? <FolderBrowser /> : null}
         {nt.err && <div class="nt-err" role="status">{nt.err}</div>}
       </div>
-      {/* D1266: its folder came from their words, and may be none at all. */}
-      {forTask?.card?.placeBy && <Btn kind="text" label={t("newtask.nowhere")} about={head} onClick={() => A.afPlaced({ place: { kind: "none" }, name: "" })} />}
-      {/* D1016: every sheet has a way out a finger can see (an iPad has no Escape, its scrim is a margin). */}
-      <Btn kind="secondary" class="sheet-close" label={t("sheet.close")} onClick={close} />
+      {/* D1016: every sheet has a way out a finger can see (an iPad has no Escape, its scrim is a margin).
+          D1266: a folder that came from their words may be none at all. */}
+      <div class="af-foot">
+        {forTask?.card?.placeBy && <Btn kind="text" label={t("newtask.nowhere")} about={head} onClick={() => A.afPlaced({ place: { kind: "none" }, name: "" })} />}
+        <Btn kind="secondary" class="sheet-close" label={t("sheet.close")} onClick={close} />
+      </div>
     </SheetFrame>
   );
 }

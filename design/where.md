@@ -264,7 +264,7 @@ while it reads. A folder picked by hand, or a computer picked for No folder, is 
 waits: pressed first, `task_new.find` lets the home settle the place before the agent opens
 (`task_open.placing`, then `placeBy: "words"`), at most 15 s, and the opened task says, under the
 words, **在找你的话里说的那个文件夹… / Finding the folder your words are about…**, then **照你的话，在
-{folder} 里做 / Working in {folder}, from your words** with **换一个 / Change** (the folder sheet, with
+{folder} 里做 / Working in {folder}, from your words** with **换文件夹 / Change** (the folder sheet, with
 No folder in it). Unsure, no model, no known folder: no folder, and nothing is said. ⌘N in a task takes that task's place.
 
 ## 7. Moving (E3, reconciled)

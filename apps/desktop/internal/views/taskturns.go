@@ -355,7 +355,7 @@ func (a *App) promptCard(c *ui.Context, task *store.Task, b *Block, label string
 func (a *App) placedLine(c *ui.Context, task *store.Task) {
 	t := a.T
 	card := task.Card
-	if card == nil || !(card.Placing || card.PlaceBy == "words") {
+	if card == nil || !(card.PlaceBy == "words" || card.Placing && card.Attention == protocol.Queued) {
 		return
 	}
 	switch card.Attention {
@@ -365,10 +365,7 @@ func (a *App) placedLine(c *ui.Context, task *store.Task) {
 	}
 	ui.Row(c.Key("placed:"+task.ID)).FillWidth().Gap(t.S2).Padding(0, t.S4).MinHeight(28).Wrap().AlignItems(ui.Center).Children(func() {
 		if card.PlaceBy != "words" {
-			if card.Attention == protocol.Queued {
-				ui.Spinner(c).Size(12, 12)
-				uiText(c, a.L.T("task.placing")).FontSize(t.SM).TextColor(t.InkMuted)
-			}
+			uiText(c, a.L.T("task.placing")).FontSize(t.SM).TextColor(t.InkMuted)
 			return
 		}
 		name := card.Project

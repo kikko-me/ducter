@@ -292,7 +292,7 @@ function PromptCard({ task, b, label }: { task: Task; b: Block & { text: string;
 function PlacedLine({ task }: { task: Task }) {
   const c = task.card;
   if (!c || !["queued", "working", "needs_you", "blocked"].includes(c.attention)) return null;
-  if (c.placing && c.attention === "queued") return <div class="placed"><span class="spin sm" aria-hidden="true" />{t("task.placing")}</div>;
+  if (c.placing && c.attention === "queued") return <div class="placed">{t("task.placing")}</div>;
   if (!c.placeBy) return null;
   const p = placeOf(task);
   const name = c.project || (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "").replace(/\/+$/, "").split("/").pop();

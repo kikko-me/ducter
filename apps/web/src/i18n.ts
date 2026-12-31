@@ -898,7 +898,7 @@ const zh: Record<string, string> = {
   "cant.pick.title": "它在哪个文件夹里做",
   "task.placing": "在找你的话里说的那个文件夹…",
   "task.placed": "照你的话，在 %s 里做",
-  "task.placed.change": "换一个",
+  "task.placed.change": "换文件夹",
   "cant.pick.sub": "选好，「%s」就在那里开始。",
   "cant.place.hint": "拉一份会把 %s 的代码放进 %s 上的 Ducter 文件夹，再从那里开始；也可以选它上面已有的文件夹。",
   "cant.pick.hint": "选一个 %s 上已有的文件夹，它就在那里开始。",
