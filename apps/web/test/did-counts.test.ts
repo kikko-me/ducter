@@ -1,13 +1,19 @@
 // D1222: Done for you counts only what changed; what was settled without asking is said apart.
 import { expect, test } from "bun:test";
 import type { DidItem } from "@ducter/protocol";
-import { didCounts, didDecided, didFilters, didNothingOut } from "../src/did-counts.ts";
+import { didCounts, didDecided, didFilters, didNothingOut, didUnsure } from "../src/did-counts.ts";
 
 test("a decision is no change, and a send taken back never went", () => {
   const it = (x: Partial<DidItem>) => ({ id: "e", at: "", who: { by: "you" }, ...x }) as DidItem;
   const day = [it({ kind: "changed", sub: "auto" }), it({ kind: "changed", sub: "auto", decided: true }), it({ kind: "changed", sub: "auto", decided: true }), it({ kind: "sent", sub: "mail", text: "hi", undone: true })];
   expect(didCounts(day)).toEqual([["changed", 1]]);
   expect(didDecided(day)).toBe(2);
+});
+
+test("D1265: the counts name only what was confirmed; the rest has its own count", () => {
+  const it = (x: Partial<DidItem>) => ({ id: "e", at: "", who: { by: "you" }, kind: "sent", sub: "agent", ...x }) as DidItem;
+  const day = [it({}), it({ unsure: "unconfirmed" }), it({ unsure: "unconfirmed" }), it({ waiting: true })];
+  expect([didCounts(day), didUnsure(day)]).toEqual([[["sent", 1]], 2]);
 });
 
 test("nothing went out is said only when it is known", () => {

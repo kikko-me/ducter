@@ -68,7 +68,7 @@ function world(inbox: BridgeMessage[] = [REQUEST]) {
     },
     async inspect(operation) {
       const o = ops.find((x) => x.operation === operation || x.request === operation);
-      return o ? { ok: true, op: o } : { ok: false, reason: "unavailable", message: "not found" };
+      return o ? { ok: true, op: { ...o, operation } } : { ok: false, reason: "unavailable", message: "not found" };
     },
     async resume(operation) {
       const o = ops.find((x) => x.operation === operation || x.request === operation);
@@ -687,7 +687,7 @@ describe("nmem client: contacts, send, recovery (stub binary)", () => {
     const body = join(dir, "body.txt");
     writeFileSync(
       bin,
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> ${log}\ncase "$*" in\n  *" bridge setup"*) echo '{"state":"ready","member":{"id":"m-weyl","display_name":"Weyl"}}' ;;\n  *" bridge contacts"*) echo '{"contacts":[{"contact":"ct-1","agent":{"display_name":"codex-mem","description":"Codex in mem"},"member":{"id":"m-weyl","display_name":"Weyl"}},{"contact":"ct-2","agent":{"display_name":"reviewer"},"member":{"id":"m-alex","display_name":"Alex"}}],"next_args":[]}' ;;\n  *" bridge send"*) cat > ${body}; echo '{"message":"bm-s9","operation":"op-9"}' ;;\nesac\n`,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> ${log}\ncase "$*" in\n  *" bridge setup"*) echo '{"state":"ready","member":{"id":"m-weyl","display_name":"Weyl"}}' ;;\n  *" bridge contacts"*) echo '{"contacts":[{"contact":"ct-1","agent":{"display_name":"codex-mem","description":"Codex in mem"},"member":{"id":"m-weyl","display_name":"Weyl"}},{"contact":"ct-2","agent":{"display_name":"reviewer"},"member":{"id":"m-alex","display_name":"Alex"}}],"next_args":[]}' ;;\n  *" bridge send"*) cat > ${body}; echo '{"message":"bm-s9","status":"delivered","operation":"op-9"}' ;;\nesac\n`,
     );
     chmodSync(bin, 0o755);
     const c = createNmemBridge({ context: "ducter-main", bin, env: {} });
@@ -716,14 +716,14 @@ describe("nmem client: contacts, send, recovery (stub binary)", () => {
     const bin = join(dir, "nmem");
     writeFileSync(
       bin,
-      `#!/bin/sh\ncase "$*" in\n  *" bridge send"*) cat >/dev/null; echo '{"state":"unknown","operation":"op-3"}'; exit 75 ;;\n  *" bridge outbox"*) echo '{"operations":[{"operation":"op-3","status":"Pending","in_reply_to":"bm-1"}]}' ;;\n  *" bridge inspect op-3"*) echo '{"state":"pending","body":"hi"}' ;;\n  *" bridge resume op-3"*) echo '{"state":"sent","message":"bm-3"}' ;;\nesac\n`,
+      `#!/bin/sh\ncase "$*" in\n  *" bridge send"*) cat >/dev/null; echo '{"state":"unknown","operation":"op-3"}'; exit 75 ;;\n  *" bridge outbox"*) echo '{"operations":[{"operation":"op-3","status":"Pending","in_reply_to":"bm-1"}]}' ;;\n  *" bridge inspect op-3"*) echo '{"operation":"op-3","state":"pending","body":"hi"}' ;;\n  *" bridge resume op-3"*) echo '{"operation":"op-3","state":"sent","message":"bm-3"}' ;;\nesac\n`,
     );
     chmodSync(bin, 0o755);
     const c = createNmemBridge({ context: "ducter-main", bin, me: "m-weyl" });
     expect(await c.send!("ct-1", "hi")).toMatchObject({ ok: false, reason: "unavailable", operation: "op-3" });
     expect(await c.outbox!()).toEqual({ ok: true, ops: [{ operation: "op-3", state: "pending", inReplyTo: "bm-1" }], complete: false });
     expect(await c.inspect!("op-3")).toEqual({ ok: true, op: { operation: "op-3", state: "pending", body: "hi" } });
-    expect(await c.resume!("op-3")).toEqual({ ok: true, messageId: "bm-3" });
+    expect(await c.resume!("op-3")).toEqual({ ok: true, messageId: "bm-3", operation: "op-3" });
     expect(opOf({ id: "x", state: "Delivered", message_id: "m" })).toEqual({ operation: "x", state: "sent", messageId: "m" });
     expect(opOf({ operation: "y", state: "Refused" })!.state).toBe("failed");
   });

@@ -9,7 +9,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { A } from "./app.ts";
 import { figArt } from "./partners.tsx";
 import { Btn, Facts } from "./controls.tsx";
-import { didCounts, didDecided, didFilters, didNothingOut } from "./did-counts.ts";
+import { didCounts, didDecided, didFilters, didNothingOut, didUnsure } from "./did-counts.ts";
 import { clock, day, keepClauses } from "./format.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -100,7 +100,7 @@ export function lineOf(it: DidItem): string {
   const app = it.via || t("did.app");
   // D832 (research/271 §4.1): a send in their words taken back in its window: it never went.
   if (it.undone && it.text !== undefined) return t(it.sub === "mail" ? "did.never.mail" : "did.never.message", it.to ?? "");
-  if (it.waiting) return t("did.l.kept", it.to ?? it.via ?? ""); // D1265: written, not "sent" yet
+  if (it.sub === "agent" && it.unsure) return t("did.l.kept", it.to ?? it.via ?? ""); // D1265: written; "sent" only once Mem said so
   if (it.finish) return t(`did.l.finish.${it.finish.state}`, it.to ?? ""); // D1227
   switch (`${it.kind}.${it.sub}`) {
     case "sent.answer":
@@ -283,6 +283,7 @@ function Chips() {
 }
 
 /** D1222: settled without asking, with nothing changed by it: said as decided, never as a change. */
+const unsureOf = (items: DidItem[]) => ((n) => (n ? [t("did.n.unsure", n)] : []))(didUnsure(items)); // D1265
 const decidedOf = (items: DidItem[]) => ((n) => (n ? [t(n === 1 ? "did.n.decided.one" : "did.n.decided", n)] : []))(didDecided(items));
 
 /** Today with nothing sent, paid or called: the character with its notebook, and what did happen. */
@@ -309,7 +310,7 @@ function DayHead({ start, items, hero }: { start: number; items: DidItem[]; hero
         {l.date && <span class="did-date">{l.date}</span>}
       </h3>
       {/* Under the empty day's character the counts are said there, not twice. */}
-      {!hero && <Facts class="did-facts" items={[...n.map(([k, c]) => t(`did.n.${k}`, c)), ...decidedOf(items)]} />}
+      {!hero && <Facts class="did-facts" items={[...n.map(([k, c]) => t(`did.n.${k}`, c)), ...unsureOf(items), ...decidedOf(items)]} />}
     </div>
   );
 }

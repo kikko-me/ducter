@@ -56,7 +56,8 @@ honest line from the partner instead.
 Not in it: the partner's own replies to the person, tasks' work inside their own place (a repo
 branch before merge), anything that failed before it went out (a held card, a refused send), and
 the values of anything saved (principle 18; `autofill.md`). A send whose answer never came back is
-listed with **没确认送到 / Not confirmed**; a letter to another agent that Nowledge Mem hasn't taken yet
+listed with **没确认送到 / Not confirmed**, never counted as sent: the day's head counts it apart (**没确认送到 {n} / {n} not confirmed**), and a
+letter to another agent then reads **写给 {to} / Written to {to}** (D1265); a letter to another agent that Nowledge Mem hasn't taken yet
 (D1265) reads **写给 {to} / Written to {to}** with **写好了，还没送出去 / Written, not delivered yet**, in no
 count of what was sent, until it goes, and carries **撤回 / Take back**, after which it is no longer listed; a call no one answered with **没人接 / No answer**.
 

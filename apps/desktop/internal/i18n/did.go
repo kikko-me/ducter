@@ -20,6 +20,7 @@ var zhDid = Table{
 	"did.yesterday": "昨天",
 	// A day's counts, each its own fact.
 	"did.n.sent":         "发了 %d",
+	"did.n.unsure":       "没确认送到 %d",
 	"did.n.paid":         "付了 %d 笔",
 	"did.n.called.one":   "打了 %d 个电话",
 	"did.n.called.other": "打了 %d 个电话",
@@ -174,6 +175,7 @@ var enDid = Table{
 	"did.today":                       "Today",
 	"did.yesterday":                   "Yesterday",
 	"did.n.sent":                      "%d sent",
+	"did.n.unsure":                    "%d not confirmed",
 	"did.n.paid":                      "%d paid",
 	"did.n.called.one":                "%d call",
 	"did.n.called.other":              "%d calls",

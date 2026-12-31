@@ -398,7 +398,7 @@ func (a *App) didDayName(day, now time.Time) string {
 // then the empty day or its cards.
 func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 	t := a.T
-	counts, decided, letGo := map[string]int{}, 0, false
+	counts, decided, unsure, letGo := map[string]int{}, 0, 0, false
 	for _, it := range g.items {
 		if it.Decided {
 			decided++
@@ -406,6 +406,12 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 		}
 		// D832 (research/271 §4.1): a send in their words taken back in its window never went.
 		if it.Decided || it.Waiting || it.Undone && it.Text != "" {
+			letGo = letGo || it.Waiting // D1265: "nothing was sent" is not to be claimed beside one on its way
+			continue
+		}
+		if it.Unsure == "unconfirmed" { // D1265: never confirmed: said beside the counts, not in them
+			unsure++
+			letGo = true
 			continue
 		}
 		counts[it.Kind]++
@@ -424,6 +430,10 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 					continue
 				}
 				uiText(c.Key("n:"+k.kind), k.n).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").
+					Padding(2, t.S2).Radius(t.RadiusXS).Background(t.SurfaceSunken).SingleLine()
+			}
+			if unsure > 0 {
+				uiText(c.Key("n:unsure"), a.L.T("did.n.unsure", unsure)).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").
 					Padding(2, t.S2).Radius(t.RadiusXS).Background(t.SurfaceSunken).SingleLine()
 			}
 			// Under the empty day's character it is said there, not twice.
@@ -504,7 +514,7 @@ func (a *App) didLine(it *protocol.DidItem) string {
 		return l.T("did.never.message", it.To)
 	}
 	switch {
-	case it.Waiting: // D1265: written, not "sent" yet
+	case s == "agent" && it.Unsure != "": // D1265: written; "sent" only once Mem said so
 		return l.T("did.l.kept", firstNonEmpty(it.To, it.Via))
 	case it.Finish != nil: // D1227: a pull request Ducter finished
 		return l.T("did.l.finish."+it.Finish.State, it.To)

@@ -111,6 +111,13 @@ if (stage === "exchanges") {
     log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m-in-k", ...cc, ...at(3 * HOUR), text: zh ? "导出那块的测试我能删掉两条重复的吗？" : "May I drop two duplicate export tests?", linked: true } });
     log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "可以，留下覆盖空文件的那条。" : "Yes; keep the one that covers an empty file.", inReplyTo: "m-in-k", opId: "k1", state: "waiting" } as never });
     log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "今晚能把导出的 PR 提上来吗？" : "Can the export PR go up tonight?", decisionId: "d-k2", opId: "k2", state: "waiting" } as never });
+    // One nobody can confirm, one taken back, and a card that has stood for two days.
+    const k3 = { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "基准那组数字帮我再跑一遍，明早要用。" : "Please run the benchmark set once more; it's for tomorrow morning.", decisionId: "d-k3", opId: "k3" };
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...k3, state: "unconfirmed" } as never });
+    const k4 = { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "发布说明先别动，我来写。" : "Leave the release notes; I'll write them.", decisionId: "d-k4", opId: "k4" };
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...k4, state: "waiting" } as never });
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...k4, state: "failed", dropped: "back" } as never });
+    log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d-k5", question: zh ? "发给你终端里的 Claude Code？\n「导出的 PR 今晚合得进去吗？」" : 'Send this to your Claude Code (terminal)?\n"Can the export PR be merged tonight?"', goLabel: zh ? "发送" : "Send", defaultOption: "hold", reversible: false, wrote: new Date(Date.now() - 48 * HOUR).toISOString() } });
     await tick();
   }
   // 6. Today: Codex sent the HawDB 0.9 checklist; the partner says it in its own words and asks.

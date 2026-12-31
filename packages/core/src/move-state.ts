@@ -401,20 +401,44 @@ export function arrive(dataDir: string): boolean {
 }
 /** Another copy of this Log ran, or may have: the next start here counts none of its letters as unsent. */
 const otherRan = (dataDir: string) => writeDurable(join(dataDir, MOVE_LETTERS), { v: 1 });
+interface LetterMark {
+  file?: string;
+  upTo?: number;
+  /** The last letter handed to Mem, and the Log's event that says so. */
+  last?: { opId: string; seq: number };
+}
+/** The same mark beside the folder: a whole folder copied back over itself brings its own mark along. */
+const lettersBeside = (dataDir: string) => `${real(dataDir)}.letters.json`;
+const writeMark = (dataDir: string, m: LetterMark) => {
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, ...m });
+  try {
+    writeDurable(lettersBeside(dataDir), { v: 1, last: m.last });
+  } catch {} // a folder whose parent can't be written (a container's volume): the one inside stands alone
+};
+/** D1265: written before each letter goes, outside the Log: a Log that doesn't know this letter is an older one. */
+export function markLetter(dataDir: string, last: { opId: string; seq: number }): void {
+  writeMark(dataDir, { ...read<LetterMark>(dataDir, MOVE_LETTERS), last });
+}
 /**
  * D1265: the last event at which this folder may be a copy of one that ran on: what was on its way to another
- * agent then may have gone. After a move, and when the Log is another file than the one that ran here (a folder
- * put back from a copy). A whole computer put back from a snapshot has the same file: nothing here can tell.
+ * agent then may have gone. After a move; when the Log doesn't know the last letter that went (a backup put
+ * back, whichever way it was copied); and when it is another file than the one that ran here. A whole computer
+ * put back from a snapshot brings the marks back too: nothing here can tell.
  */
-export function lettersBefore(dataDir: string, head: number): number {
-  const was = read<{ file?: string; upTo?: number }>(dataDir, MOVE_LETTERS);
+export function lettersBefore(dataDir: string, head: number, knows: (last: { opId: string; seq: number }) => boolean): number {
+  const was = read<LetterMark>(dataDir, MOVE_LETTERS);
+  let beside: LetterMark | undefined;
+  try {
+    beside = JSON.parse(readFileSync(lettersBeside(dataDir), "utf8")) as LetterMark;
+  } catch {}
   let file = "";
   try {
     file = String(statSync(join(dataDir, "ducter.db"), { bigint: true }).ino);
   } catch {}
-  if (was && was.file === file) return was.upTo ?? 0;
-  const upTo = was ? head : 0; // none: the first start that writes it down
-  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, file, upTo });
+  const older = [was?.last, beside?.last].some((l) => !!l && !knows(l));
+  if (was && was.file === file && !older) return was.upTo ?? 0;
+  const upTo = was || older ? head : 0; // none: the first start that writes it down
+  writeMark(dataDir, { file, upTo });
   return upTo;
 }
 /** The release for a received folder: the right one lets it in. */

@@ -494,8 +494,8 @@ export function createDid(d: DidDeps): Did {
       if (taken.size) items = items.filter((i) => !(i.sub === "pr" && i.link && taken.has(i.link)));
 
       const counts: Partial<Record<DidKind, number>> = {};
-      // D832 (research/271 §4.1): a send in their words taken back in its window never went: not counted; nor (D1265) one written and not delivered yet.
-      for (const it of items) if (!it.decided && !it.waiting && !(it.undone && it.text !== undefined)) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
+      // D832 (research/271 §4.1): a send in their words taken back in its window never went: not counted; nor (D1265) a letter written and not delivered yet, or never confirmed.
+      for (const it of items) if (!it.decided && !it.waiting && it.unsure !== "unconfirmed" && !(it.undone && it.text !== undefined)) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
 
       const kinds = (q.kinds ?? []).filter((k) => (DID_KINDS as readonly string[]).includes(k));
       const words = (q.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);

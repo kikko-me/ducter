@@ -287,9 +287,9 @@ esac`);
   test("reply sends the body on stdin and never names a recipient", async () => {
     const dir = tmp();
     const body = join(dir, "body.txt");
-    const s = stub(`cat > ${body}; echo '{"message":"bm-9"}'`);
+    const s = stub(`cat > ${body}; echo '{"message":"bm-9","status":"delivered","operation":"bo1:9"}'`);
     const r = await createNmemBridge({ context: "ducter-main", bin: s.bin }).reply("bm-2", "-- looks good");
-    expect(r).toEqual({ ok: true, messageId: "bm-9" });
+    expect(r).toEqual({ ok: true, messageId: "bm-9", operation: "bo1:9" });
     // #284: the read-only probes (version, status, help) come first; the reply is the one write.
     expect(s.argv().filter((l: string) => !/ (--version|status|--help)$/.test(l))).toEqual(["--json --agent-context ducter-main bridge reply --body-file - bm-2"]);
     expect(readFileSync(body, "utf8")).toBe("-- looks good");

@@ -126,14 +126,14 @@ describe("D294: Mem can't take it right now", () => {
   test("a send Mem says it did not admit is not tried again here: one said so was delivered (D1265)", async () => {
     const w = world();
     const r = await w.bridge({ NMEM_FAKE_BUSY: "send:1" }).send!("ct-coord", "CI 那个红是 flaky 吗？");
-    expect(r).toMatchObject({ ok: false, reason: "busy" });
+    expect(r).toMatchObject({ ok: false, reason: "unavailable" });
     expect(JSON.parse(readFileSync(w.state, "utf8")).busy).toEqual({ send: 1 }); // one call
   }, 20_000);
 
-  test("still busy after the retries: busy, nothing went out", async () => {
+  test("busy however often: one call, and unknown (D1265)", async () => {
     const w = world();
     const r = await w.bridge({ NMEM_FAKE_BUSY: "send:9" }).send!("ct-coord", "hi");
-    expect(r).toMatchObject({ ok: false, reason: "busy" });
+    expect(r).toMatchObject({ ok: false, reason: "unavailable" });
     expect(w.mailbox()).toHaveLength(0);
   }, 20_000);
 

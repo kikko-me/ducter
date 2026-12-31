@@ -48,6 +48,7 @@ describe("said once (settings-mem-r1)", () => {
     expect(m).toContain(`bridged.every((r) => standing(r) === "unknown")`);
     expect(m).toContain(`const line = unread ? undefined :`);
     expect(m).toContain(`o.kind === "notsent" && (st === "failed" || st === "unconfirmed")`);
+    expect(m).toContain(`o.state === "unconfirmed") return { text: t("peers.out.unconfirmed")`); // D1265: never "didn't go"
     expect(m).toContain(`b?.state === "connected" && b.lastArrival ? <GFoot`);
   });
 

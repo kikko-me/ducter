@@ -1025,9 +1025,9 @@ Every outgoing op (D106), logged before the CLI call:
     unknown / sending left by a crash ─next check (and 30 s after)→ inspect its own operation or request id → resume (same op)
          → sent | failed | after 3 looks Mem answered → unconfirmed (said once to the partner or the task; never resent)
     waiting (D1265: written, never handed over) ─Mem answers, no pause, its turn in its thread→ sending (same op, same request id)
-         words older than a day → the partner looks first (`letter_old`): same words go, changed ones replace it, else let go
-         撤回 / Take back (its row, or the partner on the person's word) → failed, `dropped: "back"`
-    this home moved, was taken back over, or its Log is another file than the one that ran here
+         more than a day since the person's tap → the partner looks first (`letter_old`): same words go, changed ones replace it, else let go
+         撤回 / Take back (its row, or the partner in a turn of the person's own words; always said) → failed, `dropped: "back"`
+    this home moved, was taken back over, or its Log doesn't hold the last letter the mark beside it names
          → every letter not settled → unconfirmed
 ```
 
@@ -1039,9 +1039,17 @@ rules allow, not yet measured in a real outage (`todo.md`):
 | Mem is down altogether | none: nothing is tried | none |
 | Mem reads but takes no letters, or answers 500 or 503 | the first letter, then one try after 10, 30 and 60 minutes, so at most three in the first hour or so and one an hour after, only while letters wait; each settles if Mem later finds its request | the same, and each stays unknown unless Mem's failed answer named the operation |
 | Ducter is stopped, or the line drops, during the call (about a second) | settled by its request id | that one letter |
-| A move, or a folder put back from a copy | every letter then waiting or under way: usually none | the same |
+| A move, or a Log put back from a copy, over the file or as another | every letter then waiting or under way: usually none | the same |
 
-A whole computer put back from a snapshot looks the same from inside: a letter that waited in the snapshot and has gone
+**How an older Log is known.** Before each send Ducter writes the letter's id and place in the Log to two marks: one in the
+data folder, one beside it (`<data folder>.letters.json`). A Log that doesn't hold that letter at that place is older, also when
+it was copied over the file in place.
+
+**What counts as an answer** (`letterOutcome` in `packages/partner/src/bridge.ts`): sent = Mem's word that this operation was
+taken, with a message id; refused = Mem's own refusal code; both closed lists. All else is unknown: no text, HTTP number or
+exit code decides.
+
+A whole computer put back from a snapshot, or the folder and the mark beside it both, looks the same from inside: a letter that waited in the snapshot and has gone
 since would go again. A card not yet tapped in such a copy still sends on a new tap. Cloud's own prepared
 originals with an idempotency key would settle the Cloud column; the CLI doesn't offer them (`todo.md`).
 

@@ -41,7 +41,7 @@ function mem(fates: Fate[] = []) {
     contacts: async () => ({ ok: true, contacts: [{ contact: "ct-codex", label: "codex-mem", agent: "codex-mem", mine: true }], more: false }),
     send: async (contact, text, _s, request) => write(contact, text, undefined, request),
     outbox: async () => (ctl.down || ctl.blind ? no : { ok: true, complete: ctl.whole, ops: ops.map(({ operation, state, inReplyTo }) => ({ operation, state, ...(inReplyTo ? { inReplyTo } : {}) })) }),
-    inspect: async (operation) => ((o) => (ctl.down || !o ? no : { ok: true, op: { ...o, messageId: `m-${o.operation}` } }))(ops.find((x) => x.operation === operation || x.request === operation)),
+    inspect: async (operation) => ((o) => (ctl.down || !o ? no : { ok: true, op: { ...o, operation, messageId: `m-${o.operation}` } }))(ops.find((x) => x.operation === operation || x.request === operation)),
     resume: async (operation) => {
       const o = ops.find((x) => x.operation === operation || x.request === operation);
       if (ctl.down || !o) return no;

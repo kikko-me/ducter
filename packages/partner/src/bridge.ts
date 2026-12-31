@@ -378,8 +378,11 @@ export const mailboxStuck = (e: MailboxError) => /^cloud_mailbox_\w*_unreconcile
  * no's that are not "can't right now": a reply from the Context of another Space
  * (`mailbox_message_unavailable`, 404, not retryable) and a request id reused with other content
  * (`mailbox_request_conflict`, which says `state: "outcome_unknown"` about the retained original, never
- * about this call). Read as refused: nothing went out with this call.
+ * about this call). Nothing went out with this call; for the letter itself (`letterOutcome`) the second is unknown:
+ * Mem holds an original under its id.
  */
+const NOT_THERE = "mailbox_message_unavailable";
+const CONFLICT = "mailbox_request_conflict";
 const DEFINITE = /^(mailbox_message_unavailable|mailbox_request_conflict)$/;
 /**
  * D874 (VERIFIED read-only on hel, nmem 0.10.129/0.10.130 against Mem Cloud,
@@ -1050,13 +1053,32 @@ export function contactsOf(j: any, me?: string): BridgeContact[] {
   return out;
 }
 
+const word = (v: unknown) => (str(v) ?? "").toLowerCase();
+/** Mem's words for a letter it took, and for one it plainly didn't. A closed list: any other word tells nothing. */
+const TAKEN = new Set(["sent", "delivered", "received", "partially_read", "read", "opened", "committed"]);
+const NOT_TAKEN = new Set(["refused", "rejected", "failed", "denied", "cancelled", "canceled"]);
 const opState = (v: unknown): BridgeOp["state"] => {
-  const s = (str(v) ?? "").toLowerCase();
-  if (/^(sent|delivered|received|read|opened|committed)/.test(s)) return "sent";
-  if (/^(refused|retired|failed|rejected|denied|cancel)/.test(s)) return "failed";
-  if (/^(pending|queued|incomplete|in_progress|accepted)/.test(s)) return "pending";
-  return "unknown";
+  const s = word(v);
+  return TAKEN.has(s) ? "sent" : NOT_TAKEN.has(s) ? "failed" : /^(pending|queued|incomplete|in_progress|accepted)$/.test(s) ? "pending" : "unknown";
 };
+export type LetterOutcome = { is: "sent"; operation: string; messageId: string } | { is: "refused"; code: string } | { is: "unknown"; operation?: string; retryable?: true };
+/**
+ * D1265: what became of one letter, from Mem's structured answer to its send, reply or resume, and nothing else.
+ * Sent: the answer names the operation (`operation`, when it is known before the call) and the message, in one of
+ * Mem's words for taken. Refused: Mem's own code with its word that nothing was taken. All else is unknown: an empty
+ * answer, pending, another operation, an exit code, any words or number in an error line. No error text is read.
+ */
+export function letterOutcome(r: { code: number; out: string; err: string }, operation?: string): LetterOutcome {
+  const j = jsonIn(r.out);
+  const named = str(j?.operation) ?? str(j?.operation_id) ?? (j?.kind === "sent" ? str(j?.result?.request_id) : undefined);
+  const e = mailboxError(`${r.out}\n${r.err}`);
+  const messageId = (typeof j?.message === "string" ? str(j.message) : undefined) ?? str(j?.message_id) ?? (j?.kind === "sent" ? str(j?.result?.message_id) : undefined);
+  const said = word(j?.state ?? j?.status ?? j?.phase ?? j?.kind);
+  if (r.code === 0 && !e.code && e.unknown !== true && named && messageId && (!operation || named === operation) && TAKEN.has(said)) return { is: "sent", operation: named, messageId };
+  if (e.code && e.unknown !== true && (e.code === NOT_THERE || (e.unknown === false && e.code !== CONFLICT && !transient(e) && !(e.http && e.http >= 500)))) return { is: "refused", code: e.code };
+  const kept = operation ?? originalIn(r.out) ?? originalIn(r.err);
+  return { is: "unknown", ...(kept ? { operation: kept } : {}), ...(e.unknown === true && e.retryable ? { retryable: true as const } : {}) };
+}
 /** One operation from `outbox` / `inspect` output, read tolerantly. */
 export function opOf(o: any): BridgeOp | undefined {
   const operation = str(o?.operation) ?? str(o?.operation_id) ?? str(o?.request_id) ?? str(o?.op) ?? str(o?.id);
@@ -1070,7 +1092,24 @@ export function opOf(o: any): BridgeOp | undefined {
   return { operation, state: opState(o?.state ?? o?.status ?? o?.phase), ...(messageId ? { messageId } : {}), ...(inReplyTo ? { inReplyTo } : {}), ...(body ? { body } : {}), ...(bare ? { bare: true as const } : {}), ...(read ? { read } : {}) };
 }
 
-/** The operation selector in a send/reply answer, even a failed one (stdout or stderr JSON). */
+/** The first JSON object an answer holds: the whole of it, else a line. */
+function jsonIn(text: string): any | undefined {
+  for (const chunk of [text, ...text.split("\n")]) {
+    try {
+      const j = JSON.parse(chunk);
+      if (j && typeof j === "object" && !Array.isArray(j)) return j;
+    } catch {
+      /* not JSON */
+    }
+  }
+  return undefined;
+}
+/** The original a failed send or reply names, to be looked up later. Never `request_id`: in an error it is the HTTP call's. */
+function originalIn(text: string): string | undefined {
+  const j = jsonIn(text);
+  return str(j?.operation) ?? str(j?.operation_id) ?? (Array.isArray(j?.inspect_args) ? str(j.inspect_args.at(-1)) : undefined);
+}
+/** The operation selector in an answer, even a failed one (stdout or stderr JSON). */
 function operationIn(text: string): string | undefined {
   for (const chunk of [text, ...text.split("\n")]) {
     try {
@@ -1434,14 +1473,14 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
     }
     return undefined;
   };
-  const sent = (r: { code: number; out: string; err: string } | { missing: true }): BridgeResult<{ messageId?: string; operation?: string }> => {
-    if ("missing" in r || r.code !== 0) return failure(r);
-    const j = parse(r.out);
-    if (j === undefined) return { ok: false, reason: "unavailable", message: "Bridge gave no answer; it may or may not have gone out." };
-    heardBackend(j, false); // mem#11928: a send/reply answer's own backend word (Mem keeps Cloud's as it was)
-    const id = str(j?.message) ?? str(j?.message_id) ?? (j?.kind === "sent" ? str(j?.result?.message_id) : undefined);
-    const operation = str(j?.operation) ?? str(j?.operation_id) ?? (j?.kind === "sent" ? str(j?.result?.request_id) : undefined);
-    return { ok: true, ...(id ? { messageId: id } : {}), ...(operation ? { operation } : {}) };
+  /** What a write came to (`letterOutcome`). `operation`: the one it must name, when it was known before the call. */
+  const sent = (r: Ran, operation?: string): BridgeResult<{ messageId?: string; operation?: string }> => {
+    if ("missing" in r) return failure(r); // never started: nothing left this computer
+    if (r.code === 0) heardBackend(parse(r.out), false); // mem#11928: a send/reply answer's own backend word (Mem keeps Cloud's as it was)
+    const o = letterOutcome(r, operation);
+    if (o.is === "sent") return { ok: true, messageId: o.messageId, operation: o.operation };
+    if (o.is === "refused") return { ok: false, reason: "refused", code: o.code, message: "Nowledge Mem didn't take it; nothing went out." };
+    return { ok: false, reason: "unavailable", message: "Nowledge Mem didn't say whether it went out.", ...(o.operation ? { operation: o.operation } : {}) };
   };
   /**
    * D730 (#284): Mem's own backend, from an answer. An inbox answer without the word is Cloud's (Mem
@@ -1513,15 +1552,6 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
     const j = parse(c.out);
     return str(j?.revision) ?? str(j?.context?.revision) ?? str(j?.selection?.revision);
   };
-  /** Whether a write's answer leaves its outcome unknown, and whether Mem says it may be repeated exactly. */
-  const uncertain = (r: Ran): { retryable: boolean } | undefined => {
-    if ("missing" in r) return undefined;
-    if (r.code === 0) return parse(r.out) === undefined ? { retryable: false } : undefined;
-    const e = mailboxError(`${r.out}\n${r.err}`);
-    if (e.unknown === true) return { retryable: e.retryable === true };
-    const f = failure(r);
-    return f.reason === "unavailable" ? { retryable: false } : undefined;
-  };
   /**
    * D730: one Local send or reply. While Mem says the outcome is unknown and `retryable`, the very same
    * call is repeated (the same argv, body and Context, never another Context revision: a reselected
@@ -1529,25 +1559,19 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
    */
   const localWrite = async (requestId: string, op: Omit<LocalOp, "retryable">): Promise<BridgeResult<{ messageId?: string; operation?: string }>> => {
     let r = await writeKeyed(op.args, op.text, op.ctx);
+    const now = () => ("missing" in r ? undefined : letterOutcome(r, requestId));
     for (const ms of delays) {
-      if (!uncertain(r)?.retryable) break;
+      const o = now();
+      if (o?.is !== "unknown" || !o.retryable) break;
       if ((await revisionOf(op.ctx)) !== op.revision) break;
       await Bun.sleep(ms);
       r = await writeKeyed(op.args, op.text, op.ctx);
     }
-    if (!("missing" in r)) heardBackend(parse(r.out), false);
-    const u = uncertain(r);
-    const res = sent(r);
-    if (u) {
-      localOps.set(requestId, { ...op, retryable: u.retryable });
-      holdNow();
-      return res.ok ? { ok: false, reason: "unavailable", message: "Nowledge Mem didn't say whether it went out.", operation: requestId } : { ...res, operation: requestId };
-    }
-    localOps.delete(requestId);
+    const o = now();
+    if (o?.is === "unknown") localOps.set(requestId, { ...op, retryable: !!o.retryable });
+    else localOps.delete(requestId);
     holdNow();
-    if (res.ok) return { ...res, operation: requestId };
-    const { operation: _verb, ...refused } = res; // Local's `operation` names the verb, never a selector
-    return refused;
+    return sent(r, requestId);
   };
   /**
    * The inboxes to read: each place's own, or (wide) the home's one inbox for every Space: D400, the
@@ -2078,7 +2102,8 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
     async inspect(operation, space) {
       const r = await read(["inspect", operation], ctxFor(space));
       if ("missing" in r || r.code !== 0) return failure(r);
-      const op = opOf({ operation, ...(parse(r.out) ?? {}) });
+      const said = opOf(parse(r.out));
+      const op = said?.operation === operation ? said : undefined; // an answer about another one tells nothing
       // mem#11928 (#284): Mem's committed (or failed) receipt settles the kept original; the hold
       // ends with it. Still unknown: the replay window is open, so the Context stays untouched.
       if (op && (op.state === "sent" || op.state === "failed") && localOps.delete(operation)) holdNow();
@@ -2097,8 +2122,7 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
         localOps.delete(operation);
         holdNow();
       }
-      const r = await run(["resume", operation], { ctx: kept?.ctx ?? ctxFor(space) });
-      return sent(r);
+      return sent(await run(["resume", operation], { ctx: kept?.ctx ?? ctxFor(space) }), operation);
     },
   };
 }

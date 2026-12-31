@@ -721,6 +721,8 @@ export interface Bodies {
     // D448: a task's message to another agent (who: as the person reads it). Go sends it; Ducter
     // tells the task what came of it, so nothing of the card is forwarded to the task.
     relay?: { who: string };
+    /** D1265: a card that sends a letter to another agent: when its words were written. A day on, the card says so before the tap. */
+    wrote?: string;
     trust?: { agent: string }; // D170 (X2): 以后你的 <agent> 发来的活，直接接？ Go keeps the rule
     // D379: who does which work, said by the person and never saved; it just decided a task. Go
     // (记成规则 / Keep as a rule) saves their words as a rule; Hold (只这次 / Just this once, the

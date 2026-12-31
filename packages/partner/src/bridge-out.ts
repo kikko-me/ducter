@@ -54,6 +54,7 @@ const W = {
     waiting: "{what}写好了，还没送出去：在等 Nowledge Mem 那边恢复。一恢复我就发给{who}。",
     delivered: "{what}刚刚发给{who}了。",
     old: "{what}没有发给{who}：放了一天多，我又看了一遍，已经过时了。",
+    back: "{what}收回来了，没有发给{who}。",
   },
   en: {
     unnamed: "an unnamed agent",
@@ -95,6 +96,7 @@ const W = {
     waiting: "{What} to {who} is written, not delivered yet: it's waiting for Nowledge Mem to recover. I'll send it as soon as it does.",
     delivered: "{What} to {who} has gone out now.",
     old: "{What} to {who} didn't go: it waited more than a day, and when I looked again it was out of date.",
+    back: "{What} to {who} is taken back; it never went.",
   },
 };
 type Words = typeof W.en;
@@ -514,7 +516,7 @@ export function pingLine(p: { who: Msg; n: number; earliest?: number; now: numbe
 
 export type OutKind = "message" | "claim" | "result" | "reply" | "task"; // D448: task, a message a task asked to send
 // D1265: "waiting" is kept and sent by itself; "delivered" is said only to someone who heard it waited.
-export function lostLine(op: OutOp, lang: LangTag, state: "failed" | "waiting" | "delivered" | "old", kind: OutKind): string {
+export function lostLine(op: OutOp, lang: LangTag, state: "failed" | "waiting" | "delivered" | "old" | "back", kind: OutKind): string {
   const who = whoForUser({ ...op.last, label: op.last.to }, lang);
   const what = words(W, lang).what[kind];
   return say(lang, state, { what, What: what[0]!.toUpperCase() + what.slice(1), who });

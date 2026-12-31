@@ -499,6 +499,9 @@ type Decision struct {
 	// Untrusted (D780): a task that started from untrusted content asks to
 	// push or open its PR: the card says why; Go is the person's own tap.
 	Untrusted *DecisionUntrusted `json:"untrusted,omitempty"`
+	// Wrote (D1265): a card that sends a letter to another agent: when its words
+	// were written (ISO). A day on, the card says so before the tap.
+	Wrote string `json:"wrote,omitempty"`
 	// Direct (D587): asked by a done made in a turn the person opened in the task; nobody relays
 	// it, so its own wording shows at once.
 	Direct bool `json:"direct,omitempty"`

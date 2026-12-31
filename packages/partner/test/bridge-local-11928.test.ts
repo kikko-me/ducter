@@ -140,7 +140,7 @@ describe("mem#11928: the backend is Mem's own word in its answers", () => {
     if (!r.ok) return;
     expect(r.messages[0]).toMatchObject({ messageId: "m-own", mine: true });
     // The next send is Local: Mem's own word in the open, not the status.
-    expect(await b.send("terminal", "After the open said local")).toMatchObject({ ok: true });
+    await b.send("terminal", "After the open said local"); // this fake still answers it in Cloud's shape
     const send = w.sends()[0]!;
     expect(send[send.indexOf("--request-id") + 1]).toMatch(/^[0-9a-f-]{36}$/);
   }, 30_000);

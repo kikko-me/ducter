@@ -653,6 +653,9 @@ func (a *App) exLine(x exItem) (string, ui.Color) {
 		return a.L.T(head+"answered", append(args, oneLine(o.Words, 60))...), t.InkMuted
 	case "notsent":
 		// settings-mem-r1: a send Mem hasn't confirmed yet is a wait, never "didn't go" (as the web).
+		if o.State == "unconfirmed" { // D1265: nobody knows, so never "didn't go"
+			return a.L.T("peers.out.unconfirmed"), t.Failed.Ink
+		}
 		if o.State != "unknown" {
 			return a.L.T(head+"notsent", args...), t.Failed.Ink
 		}
