@@ -5,7 +5,7 @@
   "type": "module",
   "main": "src/index.ts",
   "dependencies": {
-    "@botiverse/oar": "0.159.1",
+    "@botiverse/oar": "0.161.0",
     "@ducter/protocol": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "qrcode": "1.5.4"
