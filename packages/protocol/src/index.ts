@@ -1436,6 +1436,8 @@ export interface Bodies {
     blocksHeld?: string[];
     digested?: boolean; // recut: onto digests (true) or onto the window and pointers only (false)
     took?: ReplyTook; // D1261 (turn_used): where the time of a reply to the person went
+    /** D1281 (turn_used, a session that began with this turn): each step from the turn's beginning to the agent's first word or tool, one after another. */
+    began?: { step: string; ms: number }[];
     outcome?: string; // harness_compacted: the harness's own outcome and trigger
     trigger?: string;
   };

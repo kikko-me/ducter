@@ -63,3 +63,47 @@ test("the parts of one reply add up to the wait, in order, with no word of their
 test("nothing of Ducter's to say is not said", () => {
   expect(tookLine({ read: 0, behind: 0, ready: 20, first: 1_000, rest: 200 }, "Pi")).toBe("a reply took 1.2 s: Pi 1.2 s (first sign after 1.0 s), Ducter 0.0 s");
 });
+
+test("D1281: a turn a new session began with keeps each step from its beginning to the agent's first tool or word; the next turn keeps none", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-began-"));
+  const clock = new FakeClock();
+  const fc = fakeCore(clock, dir);
+  const beat = () => new Promise((r) => setImmediate(r));
+  const fr = fakeRunner(async (input, s) => {
+    clock.advance(2_000);
+    s.emit({ role: "system", raw: { kind: "user_echo", input } } as never);
+    await beat();
+    clock.advance(1_000);
+    s.emit({ role: "system", raw: { kind: "alive" } } as never);
+    await beat();
+    clock.advance(4_000);
+    s.say("好。");
+    await beat();
+    s.emit({ role: "system", turnEnd: true, usage: { inputTokens: 10, turn: { input: 10, output: 2 } } });
+  });
+  const start = fr.runner.harness.start.bind(fr.runner.harness);
+  fr.runner.harness.start = async (spec) => {
+    clock.advance(3_000);
+    return Object.assign(await start(spec), { openSteps: [{ step: "runtime", ms: 1 }, { step: "open", ms: 2_900 }] });
+  };
+  try {
+    const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, onError: () => {}, spine: false, persistState: false });
+    const say = async () => (partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "a private word" } })), partner.idle());
+    await say();
+    await say();
+    const used = fc.events.map((e) => e.body as Bodies["partner_session"]).filter((b) => b.event === "turn_used");
+    expect(used.map((b) => b.began)).toEqual([
+      [
+        { step: "started", ms: 3_000 },
+        { step: "of that: open", ms: 2_900 },
+        { step: "read by the agent", ms: 2_000 },
+        { step: "its first sign", ms: 1_000 },
+        { step: "its first word or tool", ms: 4_000 },
+      ],
+      undefined,
+    ]);
+    await partner.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
