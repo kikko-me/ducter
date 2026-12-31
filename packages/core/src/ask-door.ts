@@ -179,7 +179,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const ask = o.ask();
     if (!ask) return undefined;
     const still = begin(d.taskId);
-    const { packet, facts } = askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
+    const { packet, facts } = await askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
     const t0 = Date.now();
     const v = await readAsk(async (p) => {
       try {

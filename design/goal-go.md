@@ -49,7 +49,8 @@ outcomes, anything beyond the goal.
 
 One read, in one place (`core/src/ask-gate.ts`, `ask-door.ts`), before any card is made: a task's
 question in `report_to_main`, and the partner's own in `ask`. An Auto's words or settings card (D1221) never comes
-here: the person's own Go answers it, and nothing else does. A question earns the person's attention only
+here: the person's own Go answers it, and nothing else does. What the reader is given is gathered in a fraction of a second on a Log of any size, in
+pieces: the lines typed into tasks come from the tasks' own lines by their index, never from among the agents' steps (D1258). A question earns the person's attention only
 if a no is plausible, it matters to them, and Ducter can carry the answer out. What comes of it:
 
 | | When | What happens |

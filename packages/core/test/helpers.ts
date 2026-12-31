@@ -32,3 +32,9 @@ export const tick = async () => {
   await new Promise((r) => setTimeout(r, 0));
   await stat(import.meta.path);
 };
+
+/** A clock that runs like the real one from noon (UTC) of a made-up day: a test about the night's hours means the same whatever the hour it runs at (D1258: quiet hours of 00:00 to 23:59 were over for a minute a day). */
+export function fromNoon(): () => number {
+  const began = Date.now();
+  return () => Date.parse("2026-12-08T12:00:00Z") + Date.now() - began;
+}
