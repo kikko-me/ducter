@@ -94,7 +94,7 @@ test("nobody read it, or the reading failed: the card waits, though its task say
   // Too long to be read whole: the act may stand in what would be left out.
   let reads = 0;
   const go = createSilentGo({ log: none.core().log, ask: () => async () => (reads++, { text: '{"acts":["own_work"]}' }) });
-  expect(await go.begin({ question: "x".repeat(17_000), does: "go on" }).card(undefined)).toBeUndefined();
+  expect(await go.begin({ question: "x".repeat(17_000), does: "go on" }).card(undefined)).toEqual({});
   expect(reads).toBe(0);
 });
 
@@ -184,12 +184,8 @@ test("D1278: they said what no answer means, or asked for nothing: it keeps its 
   const short = async () => '{"acts":["own_work"],"asked":true,"unanswered":true}';
   expect(await asksOn(boot({ short }), "先问我；没回就按你选的来。")).toMatchObject({ silent: true, last: { why: "silence" } });
   expect(await asksOn(boot({ short, long: async () => JSON.stringify(THEIRS) }), "先问我；没回就按你选的来。")).toMatchObject({ silent: true, last: { why: "theirs" } });
-  // Held by those very words: they say themselves what no answer means. Held by any others, it waits.
-  const held = await asksOn(boot({ short, long: async () => JSON.stringify({ ...THEIRS, held: "W1" }) }), "先问我；没回就按你选的来。");
-  expect(held).toMatchObject({ silent: true, mine: true, last: { why: "theirs" } });
-  const h = boot({ short, long: async () => JSON.stringify({ ...THEIRS, held: "W1" }) });
-  h.core().log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "这周先别动小计" } });
-  expect(await asksOn(h, "先问我；没回就按你选的来。")).toMatchObject({ silent: false, last: { why: "held" } });
+  // Only where the long reading leaves it its time: held there, by those very words too, it waits.
+  expect(await asksOn(boot({ short, long: async () => JSON.stringify({ ...THEIRS, held: "W1" }) }), "先问我；没回就按你选的来。")).toMatchObject({ silent: false, last: { why: "held" } });
 });
 
 test("D1278: said to ask about it, it is asked, whatever else they said is taken for the answer", async () => {
@@ -199,7 +195,7 @@ test("D1278: said to ask about it, it is asked, whatever else they said is taken
     return h.core().beforeAsking!({ question: "返回分，还是字符串？", goLabel: "返回分", reversible: true, persona: "default", turn: [seq] });
   };
   expect(await q(boot({ long, short: async () => '{"acts":["own_work"],"asked":true,"unanswered":false}' }))).not.toHaveProperty("said");
-  expect(await q(boot({ long, short: async () => '{"acts":["own_work"],"asked":true,"unanswered":true}' }))).toMatchObject({ silent: true });
+  expect(await q(boot({ long, short: async () => '{"acts":["own_work"],"asked":true,"unanswered":true}' }))).not.toHaveProperty("silent");
   expect(await q(boot({ long, short: async () => '{"acts":["own_work"],"asked":false,"unanswered":false}' }))).toHaveProperty("said");
 });
 
@@ -317,7 +313,7 @@ test("the short reading is of the words the card shows, where the long one put i
   const log = boot({ none: true }).core().log;
   const grown = "继续修第二个吗？\n\n上次问过之后，检查都过了。";
   const long = quietRead(log, "继续修第二个吗？", { of: cardMark(grown), acts: undefined, inside: undefined, why: "no_answer" });
-  const id = await createSilentGo({ log, ask: () => async () => ({ text: '{"acts":["own_work"]}' }) }).begin({ question: "继续修第二个吗？", does: "修第二个" }).card(long);
+  const { askRead: id } = await createSilentGo({ log, ask: () => async () => ({ text: '{"acts":["own_work"]}' }) }).begin({ question: "继续修第二个吗？", does: "修第二个" }).card(long);
   const r = log.read({ stream: "asks", kinds: ["ask_read"], limit: 9 }).map((e) => e.body as AskReadBody).find((x) => x.id === id && id !== long);
   expect(silenceMay({ question: grown, goLabel: "修第二个" }, r)).toBe(true);
 });

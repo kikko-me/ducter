@@ -67,8 +67,8 @@ if a no is plausible, it matters to them, and Ducter can carry the answer out. W
 yes sets going nothing but the asker's own work. The long read says so in its acts. Where it has none (too slow, failed, off, a card it never
 reads), a short one made beside it does: the question, what a yes does and the report, for the acts alone, in 18 seconds of its own. For the
 partner's own question it also has what the person typed in that turn, and says whether they said to ask them about this, and whether they said what no
-answer means (D1278). "Ask me first" is asked whatever the long read makes of it, and waits, "give me a default" beside it or not. "If I don't answer, take
-your pick" keeps the time, also where the long read held the card by those very words; any other hold stands. Both are
+answer means (D1278). It is one-way and comes last: said to ask, a question that would be let go is asked, and a card that would go waits, "give me a default" beside
+it or not; nothing it says lifts a hold, and nothing usable from it is a card that waits. "If I don't answer, take your pick" keeps the time only where the long read leaves it. Both are
 `ask_read` records, and the card names the one it goes by (`askRead`; `inside: true`). No such record, one act that goes out, or a reason that
 holds it (their own words, a limit, somebody else's words, a finding, no way back): the card waits, with no time. The words that name an outward
 act (`outward-ask.ts`, one fixture with the Mac) are a second lock on top. One function answers for every door, `staysIn` (and `silenceMay`, which

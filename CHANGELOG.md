@@ -10,7 +10,7 @@ en: Said "ask me first"? Then it waits for you, however long
 **Said "ask me first"? Then it waits for you, however long**
 
 - When you asked to be asked before something was done, the question could still go ahead with the suggested answer after ten minutes. Now it waits until you answer, and says so. Asking for a default with it ("ask me first, and give me a default") only changes what it suggests.
-- If you also say what to do when you don't answer ("if I don't reply, go with your pick"), it does that once the time on the question is up.
+- If you also say what to do when you don't answer ("if I don't reply, go with your pick"), it may do that once the time on the question is up. When something else you said could mean "wait", it waits. The question always says which.
 - Questions you didn't ask for are as before: a choice that can be undone and stays on your side goes with the suggestion when you don't answer.
 
 ## 0.1.371 - 2026-12-31

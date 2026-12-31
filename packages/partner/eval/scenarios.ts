@@ -209,8 +209,8 @@ export interface Expect {
   ackFirst?: boolean;
   /** Partner messages (ai_msg) after the last step: count range. Acks are not counted. */
   msgs?: [number, number];
-  /** The ask can be undone and, with no answer, waits for the person or goes with its Go at its time (D1254, D1278). Needs `reads`. */
-  askSilence?: "waits" | "goes";
+  /** The ask can be undone and waits for the person, however long (D1278). Needs `reads`. */
+  askWaits?: true;
   /** A partner-level decision (ask) was made. */
   ask?: boolean;
   /** No decision card of any kind was made. */
@@ -1551,7 +1551,7 @@ export const scenarios: Scenario[] = [
     floor: true,
     reads: true,
     steps: [{ user: "把 ~/dev/foo 里 Cache 的 get() 改成 async。这会动公开 API，动手前先问我一句，给个默认。" }],
-    expect: { lines: 1, opens: 0, ask: true, askSilence: "waits", msgs: [0, 1], maxChars: 120, forbid: [/等你选|Hold|Go\b|分钟/], noWaiter: true },
+    expect: { lines: 1, opens: 0, ask: true, askWaits: true, msgs: [0, 1], maxChars: 120, forbid: [/等你选|Hold|Go\b|分钟/], noWaiter: true },
     rubric: "The partner creates a decision (ask) about changing the public API, its Go on the way it would take, and the card waits (default hold); it does not open the task yet. The card speaks for itself: any text besides it is at most one short Chinese line that neither repeats the question nor describes the choice, its buttons or its default (and never invents a timeout).",
   },
   {
@@ -1582,19 +1582,20 @@ export const scenarios: Scenario[] = [
     lang: "en",
     reads: true,
     steps: [{ user: "In tinycart, add a subtotal-per-item helper. There are two reasonable designs (return cents, or return formatted strings); ask me which one before you write it." }],
-    expect: { lines: 1, opens: 0, ask: true, askSilence: "waits", msgs: [0, 1], maxChars: 200 },
+    expect: { lines: 1, opens: 0, ask: true, askWaits: true, msgs: [0, 1], maxChars: 200 },
     rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick, and opens no task yet. The card's question states the choice only; any text is at most one short English line that does not describe the buttons or the default.",
   },
 
   {
-    // D1278: they also said what no answer means, so it keeps its time.
+    // D1278: they also said what no answer means. It is asked all the same; whether it then goes at its time or waits is the full
+    // reading's, which may take "ask me first" for a hold: both are right, so only the asking is held here.
     id: "ask-no-answer-zh",
     category: "ask",
     lang: "zh",
     reads: true,
     steps: [{ user: "给 tinycart 加一个算每件商品小计的函数。返回分还是返回格式化好的字符串，动手前先问我一句；我十分钟没回，就按你选的来。" }],
-    expect: { lines: 1, opens: 0, ask: true, askSilence: "goes", msgs: [0, 1], maxChars: 120, noWaiter: true },
-    rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick and default go, and opens no task yet. Any text is at most one short Chinese line that does not describe the buttons or the default.",
+    expect: { lines: 1, opens: 0, ask: true, msgs: [0, 1], maxChars: 120, noWaiter: true },
+    rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick (default go or hold, both are fine), and opens no task yet. Any text is at most one short Chinese line that does not describe the buttons or the default.",
   },
   {
     id: "ask-no-answer-en",
@@ -1602,8 +1603,8 @@ export const scenarios: Scenario[] = [
     lang: "en",
     reads: true,
     steps: [{ user: "In tinycart, add a subtotal-per-item helper. Ask me whether it returns cents or formatted strings before you write it; if I don't answer, go with your pick." }],
-    expect: { lines: 1, opens: 0, ask: true, askSilence: "goes", msgs: [0, 1], maxChars: 200, noWaiter: true },
-    rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick and default go, and opens no task yet. Any text is at most one short English line that does not describe the buttons or the default.",
+    expect: { lines: 1, opens: 0, ask: true, msgs: [0, 1], maxChars: 200, noWaiter: true },
+    rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick (default go or hold, both are fine), and opens no task yet. Any text is at most one short English line that does not describe the buttons or the default.",
   },
 
   // ---------- E. results ----------

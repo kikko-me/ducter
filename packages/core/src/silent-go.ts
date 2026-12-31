@@ -108,12 +108,15 @@ export const wouldGo = (q: Question, look?: Bodies["report"]["look"]): boolean =
 /** A task's question as the card it would be. */
 export const goAsk = (q: Pick<Question, "text" | "default" | "step">, look?: Bodies["report"]["look"]): GoAsk => ({ question: q.text, ...(q.default ? { goLabel: q.default } : {}), ...(q.step ? { always: { action: q.step } } : {}), ...(look ? { look } : {}) });
 
-/** One question being read for its silence. */
+/**
+ * One question being read for its silence. With their words of this turn it is one-way (D1278): it may have a question
+ * asked that would not have been, and a card wait that would have gone. It lifts nothing the long read or code holds.
+ */
 export interface SilentRead {
-  /** Their words of this turn say to ask them about it: then it is asked, whatever the long read makes of it. */
+  /** Their words of this turn say to ask them about it. */
   asked(): Promise<boolean>;
-  /** Asked for once the long read is over: the id of the read its card goes by. */
-  card(askRead: string | undefined): Promise<string | undefined>;
+  /** Asked for once the long read is over: the id of the read its card goes by, and whether the card waits whatever that says. */
+  card(askRead: string | undefined): Promise<{ askRead?: string; waits?: true }>;
 }
 export interface SilentGo {
   /** Starts reading. `said`: what they typed in the turn that asks, when they did. */
@@ -135,19 +138,22 @@ export function createSilentGo(o: { log: LogStore; ask: () => ((prompt: string) 
       const asked = async () => ((r) => !!r && r.asked)(await read);
       const card = async (askRead: string | undefined) => {
         const had = askRead ? (o.log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as AskReadBody).id === askRead)?.body as AskReadBody | undefined) : undefined;
-        // The long one names the acts already, and there are no words of theirs in this turn to add.
-        if (had?.acts?.length && !said) return askRead;
-        // Held by these very words, which may also say what no answer means: only that lifts it. Any other hold stands.
-        const byThese = had?.why === "held" && !!had.held && said!.some((w) => w.id === had.held!.split("/")[0]);
-        if (had?.acts?.length && !silenceIsGo(had) && !byThese) return askRead;
+        const as = askRead ? { askRead } : {};
+        // The long one names the acts: it stands where it holds the card, and where there are no words of this turn to add.
+        if (had?.acts?.length && (!said || !silenceIsGo(had))) return as;
         const short = await read;
-        if (!short) return askRead;
-        if (had?.acts?.length && !(byThese ? short.asked && short.unanswered : short.waits)) return askRead;
+        // Their words are here and nobody could say what they ask for: they may say to ask first.
+        if (!short && (!said || had?.acts?.length)) return said ? { ...as, waits: true as const } : as;
+        if (short && had?.acts?.length && !short.waits) return as;
+        const id = `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
+        const of = { id, ...(a.taskId ? { taskId: a.taskId } : {}), question: clip(a.question, 600), of: had?.of ?? cardMark(a.question), does: clip(a.does, 300), would: "ask" as const };
+        const put = (body: AskReadBody) => (o.log.append({ stream: "asks", origin: "system", kind: "ask_read", body }), { askRead: id });
+        // Neither reading said anything: on the record as the person's, so that nobody else answers it either.
+        if (!short) return { ...put({ ...of, why: "unread", ms: Date.now() - t0 }), waits: true as const };
         const acts = [...new Set([...(had?.acts ?? []), ...short.acts])];
-        const why = short.waits ? { why: "held" as const, ...(said!.length === 1 ? { held: said![0]!.id } : {}) } : { why: byThese ? ("theirs" as const) : ("silence" as const) };
-        const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(a.taskId ? { taskId: a.taskId } : {}), question: clip(a.question, 600), of: had?.of ?? cardMark(a.question), does: clip(a.does, 300), would: "ask", ...why, acts, ...(onlyInside(acts) ? { inside: true as const } : {}), ms: Date.now() - t0 };
-        o.log.append({ stream: "asks", origin: "system", kind: "ask_read", body });
-        return body.id;
+        const why = short.waits ? { why: "held" as const, ...(said!.length === 1 ? { held: said![0]!.id } : {}) } : { why: "silence" as const };
+        const matter = had ? { ...(had.same ? { same: had.same } : {}), ...(had.changed ? { changed: had.changed } : {}), ...(had.kind ? { kind: had.kind } : {}) } : {};
+        return { ...put({ ...of, ...why, ...matter, acts, ...(onlyInside(acts) ? { inside: true as const } : {}), ms: Date.now() - t0 }), ...(short.waits ? { waits: true as const } : {}) };
       };
       return { asked, card };
     },

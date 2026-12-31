@@ -70,6 +70,8 @@ export interface AskDoor {
   lost(): { taskId: string; text: string; heard: () => void }[];
   /** This question was read and is the person's: the stand-in needn't read it again. */
   read(d: Bodies["decision"]): boolean;
+  /** A read made beside this one that found its question to be the person's (D1278). */
+  noted(b: AskReadBody): void;
 }
 
 export interface AskDoorDeps extends AskWordsDeps {
@@ -436,18 +438,19 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const still = left.some((q) => q.blocking || !blocking.length) ? left : [];
       return said.length || new_ ? { said: said.join("\n"), left: still } : undefined;
     },
+    noted: theirsNow,
     async partner(a, first) {
       const d: Bodies["decision"] = { decisionId: "-", question: a.question, goLabel: a.goLabel, defaultOption: "hold", reversible: a.reversible === true, ...(a.goal ? { goal: a.goal } : {}) };
       if (!o.on() || o.asksFirst() || !plainShape(d)) return undefined;
       const end = until();
       const asked: Asked = { persona: a.persona, q: { id: "-", text: a.question, blocking: true, reversible: d.reversible }, does: a.goLabel, marked: [] };
       const failed = (err: Error) => void console.warn(`[asks] ${err.message}`);
-      const s = await read(end, d, { persona: a.persona, turn: a.turn }).then(async (r) => {
-        // D1278: said to ask about it, so nothing else they said is taken for the answer, and no step is taken.
-        if (r && r.v.would !== "ask" && (await first?.())) r.v = { ...r.v, would: "ask", why: "theirs" };
-        return settle(end, asked, r, () => {});
-      }).catch(failed);
+      const s = await read(end, d, { persona: a.persona, turn: a.turn }).then((r) => settle(end, asked, r, () => {})).catch(failed);
       if (!s?.v) return undefined;
+      // D1278: said to ask about it, so nothing else they said is taken for the go. Last, and only for what would go
+      // on without them: a no of theirs, a card that waits already and any hold stand as they were read.
+      const goes = s.v.would === "go" || s.v.would === "own" || (s.v.would === "answer" && !s.v.no);
+      if (goes && !s.did && (await first?.())) (s.v = { ...s.v, would: "ask", why: "held" }), delete s.said;
       const r = close(asked, s);
       return r.left ? { question: r.left.text, ...(asked.q.askRead ? { askRead: asked.q.askRead } : {}) } : { said: r.said! };
     },

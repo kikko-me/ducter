@@ -1985,8 +1985,7 @@ function check(r: RunResult): string[] {
     if (!hit) fails.push(`no calendar card with ${JSON.stringify({ ...want, title: String(want.title), start: String(want.start), where: String(want.where), note: String(want.note) })} (cards: ${JSON.stringify(r.calFacts)})`);
   }
   // D67 (2): a choice about how to do the work is reversible, defaults to Go and carries a time.
-  if (e.askSilence && !r.work?.asks?.some((a) => a.reversible && (e.askSilence === "goes" ? a.go && a.timed : !a.go && !a.timed)))
-    fails.push(e.askSilence === "goes" ? "no card that can be undone and goes by itself at its time" : "no card that can be undone and waits for the user");
+  if (e.askWaits && !r.work?.asks?.some((a) => a.reversible && !a.go && !a.timed)) fails.push("no card that can be undone and waits for the user");
   if (e.waiter && !r.visible.some((v) => v.kind === "waiter")) fails.push("no reminder set");
   if (e.noWaiter && r.visible.some((v) => v.kind === "waiter")) fails.push("set a reminder nobody asked for");
   if (e.until && !r.work?.until) fails.push("no keep-going loop on the task");
