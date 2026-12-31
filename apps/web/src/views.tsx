@@ -2704,7 +2704,7 @@ function Counts() {
     );
   return (
     <button class={s.parts?.length ? "sum" : "sum none"} role="status" title={t("nav.onhand")} aria-label={s.words} onClick={toOnHand}>
-      {s.parts?.length ? <Facts items={s.parts} /> : s.words}
+      {s.parts?.length ? <Facts items={s.parts} /> : <span class="sum-words">{s.words}</span>}
     </button>
   );
 }

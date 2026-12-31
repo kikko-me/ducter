@@ -1,6 +1,7 @@
 package views
 
 import (
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -38,6 +39,7 @@ func TestHeldLine(t *testing.T) {
 					clock = clock.Add(2 * time.Second) // past the words' dwell and their entrance
 					tt.Frame()
 					clock = clock.Add(time.Second)
+					tt.Advance(time.Second) // the ground fades to dark on the window's own clock
 					tt.Frame()
 					dir := os.Getenv("DUCTER_HELD_SHOTS")
 					if dir == "" {
@@ -58,8 +60,15 @@ func TestHeldLine(t *testing.T) {
 				}
 				act("thinking", "")
 				frame("1-thinking")
+				if g := app.T.Bg; tt.Image().RGBAAt(width/2, 600) != (color.RGBA{g.R, g.G, g.B, 255}) {
+					t.Fatalf("the page is not on the theme's ground")
+				}
 				if !hasText(tt, w[3]) {
 					t.Fatalf("no waiting line: %q", tt.Texts())
+				}
+				idle, busy := app.L.T("header.summary.none"), app.L.T("header.summary.turn")
+				if !hasText(tt, busy) || hasText(tt, idle) {
+					t.Errorf("the header says nothing is on while it works: %q", tt.Texts())
 				}
 				at := app.S.ActivityAt
 				act("thinking", w[1])
@@ -73,7 +82,7 @@ func TestHeldLine(t *testing.T) {
 				app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{chEv(2, protocol.OriginPartner, protocol.KindAIMsg, protocol.AIMsg{Text: w[2], ReplyTo: 1})}})
 				app.Receive(protocol.ServerFrame{T: "activity"})
 				frame("3-reply")
-				if hasText(tt, w[1]) || !hasText(tt, w[2]) {
+				if hasText(tt, w[1]) || !hasText(tt, w[2]) || !hasText(tt, idle) {
 					t.Errorf("the held line stays after its message: %q", tt.Texts())
 				}
 			}
