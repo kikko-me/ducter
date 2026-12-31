@@ -128,7 +128,11 @@ func (a *App) findBlock(c *ui.Context, f protocol.FindView, seq int64) {
 			return
 		}
 		// D482: one row: its step (Go) and 怎么知道的 beside it; a state in words in Go's place.
-		ui.Row(c.Key("step:"+f.FindID)).Gap(t.S2).Wrap().AlignItems(ui.Center).Padding(t.S1, 0, 0, 0).Children(func() {
+		step := ui.Row(c.Key("step:"+f.FindID)).Gap(t.S2).Wrap().AlignItems(ui.Center).Padding(t.S1, 0, 0, 0)
+		if !drafted {
+			a.askStandsAt(step, d)
+		}
+		step.Children(func() {
 			if d != nil && !drafted {
 				switch {
 				case f.Offer && d.Resolved != nil && d.Resolved.By == "default":
@@ -306,7 +310,9 @@ func (a *App) findDraft(c *ui.Context, f protocol.FindView, d *store.DecisionSta
 				}
 				uiText(c, a.L.T(k)).FontSize(t.SM).TextColor(t.InkMuted)
 			}
-			ui.Row(c.Key("draft-step:" + f.FindID)).Gap(t.S2).AlignItems(ui.Center).Children(func() {
+			step := ui.Row(c.Key("draft-step:" + f.FindID)).Gap(t.S2).AlignItems(ui.Center)
+			a.askStandsAt(step, d)
+			step.Children(func() {
 				label := f.GoLabel
 				if label == "" {
 					label = a.L.T("draft.send")
