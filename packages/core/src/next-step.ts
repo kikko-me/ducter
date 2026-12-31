@@ -124,7 +124,7 @@ export interface NextSteps {
   waitsElsewhere(taskId: string): boolean;
   /** D1260: it has a next step for that pull request that comes by itself: its own, just told to take it, or another's, whose coming Ducter watches for. */
   comes(taskId: string, pr: string): boolean;
-  /** D1277: the first step left, while its reading stands; the person's only once nothing but theirs is left. */
+  /** D1279: the first step left, while its reading stands; the person's only once nothing but theirs is left. */
   first(taskId: string): NextStep | undefined;
   stop(): void;
 }

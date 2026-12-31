@@ -2486,7 +2486,7 @@ export type ClientFrame =
   // refresh: probe the harness sign-ins again now (after signing in or out from the app).
   | { t: "devices"; refresh?: boolean }
   // D293: liveness (a home from D293 on answers pong), and "this computer is going to sleep" (the Mac app, before system sleep).
-  /** D1277: Tasks was opened, on which face: the time and this word are kept on the home, nothing else. */
+  /** D1279: Tasks was opened, on which face: the time and this word are kept on the home, nothing else. */
   | { t: "tasks_opened"; face: "list" }
   | { t: "ping" }
   | { t: "sleep" }

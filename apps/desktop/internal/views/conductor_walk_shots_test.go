@@ -155,3 +155,29 @@ func TestConductorStepOne(t *testing.T) {
 		}
 	}
 }
+
+// TestConductorStepTwo shoots All tasks in a window tall enough for what several tasks wait for together (D1279).
+func TestConductorStepTwo(t *testing.T) {
+	url := os.Getenv("DUCTER_CONDUCTOR_URL")
+	if url == "" {
+		t.Skip("DUCTER_CONDUCTOR_URL not set")
+	}
+	lang, tag := i18n.ZH, "zh"
+	if os.Getenv("DUCTER_CONDUCTOR_LANG") == "en" {
+		lang, tag = i18n.EN, "en"
+	}
+	for _, look := range []string{"light", "dark"} {
+		for _, w := range []int{1400, 1000} {
+			h := newLive(t, url, lang)
+			h.app.LocaleFixed, h.app.L = true, i18n.New(lang)
+			h.app.Local.SetAppearance(look)
+			h.tt = ui.NewTesterWith(h.app.View, w, 1900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			h.tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})
+			quiet(h, 500*time.Millisecond)
+			h.app.Route = RouteOnHand
+			quiet(h, 900*time.Millisecond)
+			h.tt.Frame()
+			h.shot(fmt.Sprintf("mac-%s-%d-%s-causes", tag, w, look))
+		}
+	}
+}

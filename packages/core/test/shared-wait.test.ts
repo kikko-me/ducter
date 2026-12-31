@@ -1,4 +1,4 @@
-// D1277: what a waiting task waits for, as a key, and the things three or more wait for: records alone.
+// D1279: what a waiting task waits for, as a key, and the things three or more wait for: records alone.
 import { describe, expect, test } from "bun:test";
 import type { OnHand, TaskCard, WaiterView } from "@ducter/protocol";
 import type { NextStep } from "../src/next-ask.ts";

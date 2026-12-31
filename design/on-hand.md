@@ -149,6 +149,12 @@ under the task's head).
 **The fold of what finished** says **还有 n 个，你都看过了** only when every row in it was opened on this device; else
 **还有 n 个 / n more**. One that didn't work out stays out of the fold until it was opened.
 
+**What several wait for is said once (D1279).** Three or more waiting tasks on one key stand together under **都在等 #{n}：{title} /
+All waiting for #{n}: {title}** (or a computer to connect, or one check), at its right **有任务正在做它 / A task is working on
+it**, **检查正在跑 / Checks running**, **检查没全过，还没人在改 / Some checks failed; nobody is on it yet**, else how many they are.
+A usage limit keeps its own group (D297). The sidebar's rows don't change. A row at work whose last words are over five
+minutes old says **在做，{n} 分钟没有新消息 / Working, nothing new for {n} min**.
+
 **Where the stand-in would surface** (another design, not decided here): an answer given for the person
 is a line in the task's 经过, its row's mark unchanged; nothing of its own in the sidebar.
 

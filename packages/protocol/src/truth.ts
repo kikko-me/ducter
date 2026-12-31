@@ -35,13 +35,13 @@ export interface TruthWait {
   blind?: boolean;
   /** The way on when `blind`: where it can be read, or what to install. */
   fix?: string;
-  /** D1277: the first thing it waits for, as a key two tasks can share: pr:<repo>#<n>, limit:<agent>:<computer>, device:<id>, check:<…>, or person. */
+  /** D1279: the first thing it waits for, as a key two tasks can share: pr:<repo>#<n>, limit:<agent>:<computer>, device:<id>, check:<…>, or person. */
   key?: string;
   /** With key "person": the step that is theirs, in the work's language. */
   yours?: string;
 }
 
-/** D1277: one thing three or more tasks wait for, from records alone (core's shared-wait.ts). */
+/** D1279: one thing three or more tasks wait for, from records alone (core's shared-wait.ts). */
 export interface WaitCause {
   key: string;
   kind: "pr" | "limit" | "device" | "check";
@@ -158,7 +158,7 @@ export interface OnHandTruth {
   /** Done and failed are listed too, so a lens can count today without a second rule. */
   done: TruthItem[];
   failed: TruthItem[];
-  /** D1277: what three or more of the tasks wait for together, the one that holds the most first. */
+  /** D1279: what three or more of the tasks wait for together, the one that holds the most first. */
   causes?: WaitCause[];
   /** The Log sequence this was read at (a client can tell a newer snapshot). */
   asOf: number;

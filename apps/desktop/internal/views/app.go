@@ -595,7 +595,7 @@ type App struct {
 	OpenCommand func(line string) error
 	// What this home can do that an older one can't (welcome.can), once one has said hello.
 	homeCan     []string
-	openedSaid  bool // D1277: the home knows Tasks is open (causes.go)
+	openedSaid  bool // D1279: the home knows Tasks is open (causes.go)
 	homeSaid    bool
 	terminalAsk string // the task whose 在你的终端里接着做 / Continue in your terminal is asked
 	copiedAt    time.Time
@@ -765,7 +765,7 @@ func (a *App) flushOutbox() {
 func (a *App) View(c *ui.Context) {
 	a.leaveWorkSeen(c.WindowHidden()) // D1234
 	a.convFrame(c)                    // D573: the layers counted, the place noted, the zoom
-	a.noteOpened()                    // D1277: the home counts that Tasks was opened
+	a.noteOpened()                    // D1279: the home counts that Tasks was opened
 	a.talkFeed(c)                     // D442: while talking hands-free, what came is said, on any page
 	defer a.keepDraftsFrame(c)        // #378: what the composers hold, kept once this frame has typed it
 	if a.followAppearance(c) {

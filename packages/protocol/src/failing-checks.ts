@@ -22,7 +22,7 @@ const holding = (pr: string, tasks: readonly Holder[]): HeldPR[] =>
 /** The task at work on that pull request: one that made it or took it over and works now. */
 export const workerOn = (pr: string, tasks: readonly Holder[]): string | undefined => holding(pr, tasks).find((h) => working(h.c))?.taskId;
 
-/** D1277: the other pull request its task waits for by the home's word (truth.wait.key), as its number: then somebody's
+/** D1279: the other pull request its task waits for by the home's word (truth.wait.key), as its number: then somebody's
  *  work comes first, and "nobody is on it" would be wrong. */
 export function comesAfter(pr: string, tasks: readonly Holder[]): string | undefined {
   for (const h of holding(pr, tasks)) {

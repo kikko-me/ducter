@@ -241,7 +241,7 @@ func (a *App) storyOf(task *store.Task) rowStory {
 		if w, ok := a.laterRow(task); ok {
 			return rowStory{words: w}
 		}
-		// D1277: what is left is theirs, though no question stands.
+		// D1279: what is left is theirs, though no question stands.
 		if t := task.TruthNow(); t != nil && t.Wait != nil && t.Wait.Yours != "" {
 			return rowStory{words: a.L.T("wait.yours", t.Wait.Yours)}
 		}
@@ -290,7 +290,7 @@ func (a *App) storyOf(task *store.Task) rowStory {
 				mark = "error"
 			} else if mark == "voice" {
 				if silent := a.silentFor(task); silent != "" {
-					return rowStory{words: silent} // D1277: its last words are old
+					return rowStory{words: silent} // D1279: its last words are old
 				}
 				mark = ""
 			}
@@ -756,12 +756,16 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 				return
 			}
 			for _, g := range causes {
-				a.causeHead(c, g)
-				a.taskCards(c.Key("cause:"+g.cause.Key), g.tasks)
+				ui.Column(c.Key("cause:" + g.cause.Key)).Children(func() {
+					a.causeHead(c, g)
+					a.taskCards(c, g.tasks)
+				})
 			}
 			for _, g := range groups {
-				a.limitGroupHead(c, g)
-				a.taskCards(c.Key("limit:"+g.harness), g.tasks)
+				ui.Column(c.Key("limit:" + store.UsageKey(g.harness, g.device))).Children(func() {
+					a.limitGroupHead(c, g)
+					a.taskCards(c, g.tasks)
+				})
 			}
 			for _, w := range loose {
 				a.waiterRow(c.Key("w:"+w.WaiterID), w)

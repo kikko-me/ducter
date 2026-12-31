@@ -1,4 +1,4 @@
-// D1277: when somebody opened Tasks, and on which face. One line each in <dataDir>/tasks-opened.jsonl, and nothing
+// D1279: when somebody opened Tasks, and on which face. One line each in <dataDir>/tasks-opened.jsonl, and nothing
 // else: no device, no person, no task. It stays on the home, is sent nowhere, and holds the newest lines only.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
