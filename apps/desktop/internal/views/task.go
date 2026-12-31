@@ -268,11 +268,14 @@ func (a *App) nameLine(c *ui.Context, task *store.Task) {
 	if a.naming != task.ID {
 		return
 	}
-	a.sbInline(c, "task-naming:"+task.ID, a.L.T("sidebar.task.rename"), &a.nameDraft, shortTitle(task.Name()), func(text string) {
-		if text != task.Name() {
-			a.renameTask(task.ID, text)
-		}
-	}, func() { a.naming = "" })
+	// The field's own edge stands on the title's.
+	ui.Column(c.Key("naming")).MaxWidth(420).Margin(0, -a.T.S2).Children(func() {
+		a.sbInline(c, "task-naming:"+task.ID, a.L.T("sidebar.task.rename"), &a.nameDraft, shortTitle(task.Name()), func(text string) {
+			if text != task.Name() {
+				a.renameTask(task.ID, text)
+			}
+		}, func() { a.naming = "" })
+	})
 }
 
 // dropless: a finished task with nothing to end: ⋯ has no cancel or end.

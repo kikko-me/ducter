@@ -130,6 +130,7 @@ func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState) bool
 	}
 	r.bound, r.n, r.goAt = true, 0, -1
 	el.Focusable().Bind(r.card)
+	a.askRing(c, el, r.card, a.T.RadiusLG, -3)
 	born := false
 	ui.Local(el, "askrun", func() bool { born = true; return true })
 	if born {
@@ -164,6 +165,23 @@ func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState) bool
 	return true
 }
 
+// askRing shows where the keyboard was brought. MyGo rings only what Tab or an arrow reached, and ⌘J after a
+// press of the pointer would leave Enter landing on something nobody can see.
+func (a *App) askRing(c *ui.Context, el ui.Element, h *ui.Handle, radius, off float32) {
+	if !h.Focused(c) || el.FocusVisible() {
+		return
+	}
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		in := float32(0)
+		if off < 0 { // inside the edge, where a scroller can't cut it
+			in = p.Theme().FocusRingOffset - off
+		}
+		q := ui.Rect{X: r.X + in, Y: r.Y + in, W: r.W - 2*in, H: r.H - 2*in}
+		c := max(0, radius-in)
+		p.FocusRing(q, [4]float32{c, c, c, c})
+	})
+}
+
 // askSettle is said once the card's row is drawn: the keyboard moves on when its moment is over.
 func (a *App) askSettle(c *ui.Context, el ui.Element) {
 	r := &a.answering
@@ -194,7 +212,7 @@ func (a *App) askSettle(c *ui.Context, el ui.Element) {
 
 // askButton is one button of a question's row: a held key answers nothing on any card, and on the one
 // the keyboard was brought to the arrows go between the answers.
-func (a *App) askButton(c *ui.Context, b ui.Element, kind btnKind) {
+func (a *App) askButton(c *ui.Context, b ui.Element, kind btnKind, radius float32) {
 	r := &a.answering
 	if r.row == "" {
 		return
@@ -210,6 +228,7 @@ func (a *App) askButton(c *ui.Context, b ui.Element, kind btnKind) {
 			r.goAt = at
 		}
 		b.Bind(r.btns[at])
+		a.askRing(c, b, r.btns[at], radius, 0)
 	}
 	b.HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind != ui.InputKeyDown || ev.Mods != 0 {

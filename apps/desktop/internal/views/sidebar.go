@@ -1914,6 +1914,10 @@ func (a *App) sbMenuMark(c *ui.Context, key, label string, build func(m *ui.Menu
 // is the nearest thing Esc can close.
 func (a *App) sbEsc() bool {
 	sb := &a.oh.sb
+	if a.naming != "" { // D1276: the opened task's name, typed under its head
+		a.naming, a.nameDraft, sb.focusFor = "", "", ""
+		return true
+	}
 	if sb.todoAdd == "" && sb.todoEdit == "" && sb.rename == "" && a.oh.groupRename == "" {
 		return false
 	}

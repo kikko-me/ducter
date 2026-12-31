@@ -456,7 +456,7 @@ func (a *App) buttonForState(c *ui.Context, label, about string, kind btnKind, h
 	if disabled {
 		b.Disabled(true)
 	} else {
-		a.askButton(c, b, kind) // D1276: in a question's row only
+		a.askButton(c, b, kind, a.buttonRadius(h)) // D1276: in a question's row only
 	}
 	fg := a.buttonLook(c, b, kind, h, onSurface)
 	b.Children(func() {

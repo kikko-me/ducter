@@ -294,6 +294,18 @@ func TestTheMenusSayTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	sbSettle(tt)
+	tt.Key(0, ui.KeyEscape) // leaves the name as it was, and the person where they are
+	sbSettle(tt)
+	if app.naming != "" || app.Route != RouteTask {
+		t.Fatalf("Esc in the name: still open %q, %v", app.naming, app.Route)
+	}
+	if err := tt.Click(app.L.T("task.more")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem(app.L.T("sidebar.task.rename")); err != nil {
+		t.Fatal(err)
+	}
+	sbSettle(tt)
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("The demo")
 	tt.Key(0, ui.KeyEnter)
