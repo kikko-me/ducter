@@ -2680,9 +2680,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if ((t.starts ?? 0) >= MAX_STARTS) throw new Error(`${harnessName(t.base.harness)} was started ${MAX_STARTS} times and never finished a turn`);
     t.starts = (t.starts ?? 0) + 1;
     await prepareSpec(t);
-    const prepared = performance.now();
     // D156: its agent is being updated on this machine: start once the updater is done (at most 15 min).
-    for (const end = Date.now() + 15 * 60_000; harnessHold.has(t.spec.harness) && !t.ops.device && Date.now() < end; ) await Bun.sleep(1000);
+    let held = 0; // only this wait is one for an update; whatever else goes by before the start is preparing
+    const holds = performance.now();
+    for (const end = Date.now() + 15 * 60_000; harnessHold.has(t.spec.harness) && !t.ops.device && Date.now() < end; held = performance.now() - holds) await Bun.sleep(1000);
     let spec: SessionSpec = resume && t.sessionId ? { ...t.spec, resumeSessionId: t.sessionId } : t.spec;
     // D804: an agent loading a long session answers its opening readbacks late; a fresh open keeps the runtime's wait.
     const wait = o.waitMs ?? (spec.resumeSessionId ? RESUME_OPEN_MS : undefined);
@@ -2734,7 +2735,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     try {
       session = await goAgain();
     } catch (err) {
-      openSlow(t, { resume: !!spec.resumeSessionId, prepare: prepared - t0, wait: asked - prepared, start: performance.now() - asked, error: String((err as Error)?.message ?? err), said: isMarkedSlow(err) });
+      openSlow(t, { resume: !!spec.resumeSessionId, prepare: asked - t0 - held, wait: held, start: performance.now() - asked, error: String((err as Error)?.message ?? err), said: isMarkedSlow(err) });
       // D985: its agent refused a session without Ducter's own tools (Codex's required
       // server didn't come up: a computer just restarted, its link to the home still settling). Once
       // more after a short wait; a second refusal is the start's failure, never a session run blind.
@@ -2748,7 +2749,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       void session.close().catch(() => {}); // it would end with this home, unheard
       throw new Error("Ducter is stopping");
     }
-    openSlow(t, { resume: !!spec.resumeSessionId, prepare: prepared - t0, wait: asked - prepared, start: performance.now() - asked, steps: session.openSteps });
+    openSlow(t, { resume: !!spec.resumeSessionId, prepare: asked - t0 - held, wait: held, start: performance.now() - asked, steps: session.openSteps });
     if (!spec.resumeSessionId) (t.context = undefined), (t.saveAsked = false), loadForgotten(t); // a fresh context
     lostJobs(t);
     t.calls?.clear();
