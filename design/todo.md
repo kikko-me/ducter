@@ -5853,6 +5853,10 @@ A finished task on a worker left eight phone emulators and their helpers running
   Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
+- **A cold start on a disk of 30 reads a second takes very long** (D1273): the kinds a start reads whole (`events_facts`) lie scattered once a Log has
+  grown for a while, 7 KB a read. A made-up Log of 761,000 events wasn't up after 18 minutes, one of 150,000 took 6 min 51 s. After it is up, a first
+  read of a few hundred questions and answers can still hold it for 20 s there. *Trigger:* someone on a NAS says a start after a reboot takes minutes.
+  Then those rows are kept together in the file, as the tasks' own lines are.
 
 ## What silence may let go, after D1254
 
