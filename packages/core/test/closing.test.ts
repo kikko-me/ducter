@@ -67,6 +67,21 @@ test("one card for the MacBook: CI and the translation move to hel; Keynote and 
   closing.stop();
 });
 
+for (const by of ["user", "default"] as const)
+  test(`Move before closing answered by ${by}: only a tap makes it the person's own move`, async () => {
+    const log = fakeLog();
+    const comps = [{ id: "local", name: "hel", home: true, state: "awake", alwaysOn: true }, { id: "w1", name: "MacBook", home: false, state: "awake" }];
+    const moves: unknown[] = [];
+    const loadout = { computers: async () => comps, candidates: async () => [{ harness: "codex", device: "local", deviceName: "hel", reason: { kind: "fit" } }], switchTask: async (...a: unknown[]) => (moves.push(a[7]), { ok: true }) } as any;
+    const closing = createClosing({ log: log as any, tasks: { list: () => [card("t_ci", "Fix CI", { kind: "repo", device: "MacBook", repoPath: "~/dev/x" })] } as any, loadout, runner: () => undefined, now: () => 0 });
+    await closing.ask("MacBook", "en");
+    const d = log.events.find((e) => e.kind === "decision")!.body as Bodies["decision"];
+    log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: d.decisionId, option: "go", by } });
+    await Bun.sleep(20);
+    expect(moves).toEqual([by === "user" ? { byPerson: true } : undefined]);
+    closing.stop();
+  });
+
 test("never toward more access: a move that would widen (the user's Chrome) stays", async () => {
   const log = fakeLog();
   const tasks = [card("t_b", "看网页", { kind: "browser", device: "MacBook", profile: "default" })];

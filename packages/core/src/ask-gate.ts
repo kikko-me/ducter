@@ -625,12 +625,15 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
     const said = theirs.line(e) ?? weak(e);
     if (said) add({ id: `log:${e.seq}`, at: e.ts, text: said.text, ...("weak" in said ? { weak: true as const } : {}) }, LINE_MAX, e);
   }
+  /** D1272: their typed answer to a card, as Ducter then carried it into the task: one line of theirs, not two. */
+  const carried: { id: string; seq: number; text: string }[] = [];
   // What they typed in this very task, every line of it, however old.
   if (taskId)
     for (const e of log.read({ stream: `task:${taskId}`, kinds: ["task_event"], beforeSeq: before, text: TYPED_TEXT, lines: true, limit: Number.MAX_SAFE_INTEGER })) {
       await pause();
       const of = openOf(taskId)?.persona;
       const said = theirs.line(e, of) ?? weak(e, of);
+      if (said && (e.body as { raw?: { answer?: unknown } }).raw?.answer === true) carried.push({ id: `log:${e.seq}`, seq: e.seq, text: said.text });
       if (said) add({ id: `log:${e.seq}`, at: e.ts, text: said.text, tied: true, ...("weak" in said ? { weak: true as const } : {}) }, TIED_MAX, e);
     }
   // And the latest they typed into others; a conversation brought in from another app takes no place of theirs.
@@ -676,6 +679,8 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
     const mine = !!taskId && b.taskId === taskId;
     const named = refsOf(`${b.question}\n${b.goLabel}`, b.taskId);
     const acts = readAs.get(b.askRead ?? "");
+    const copy = said && mine ? carried.findIndex((x) => x.seq > e.seq && x.text === said) : -1;
+    if (copy >= 0) for (const x of carried.splice(copy, 1)) all.delete(x.id), from1.delete(x.id);
     if (said) add({ id: `log:${e.seq}`, at: e.ts, text: said, ...(acts && (mine || named.length) ? { acts } : {}), on: whole(b.question, 400).text, reply: true, ...(named.length ? { about: named } : {}), ...(mine ? { tied: true as const } : {}) }, mine ? TIED_MAX : LINE_MAX);
     // A Go was for that once: it is no word for a later question (what opened the work is its goal, above).
     else if (a.option !== "go" && (mine || named.some((n) => refs.includes(n)))) add({ id: `log:${e.seq}`, at: e.ts, text: "", on: clip(b.question, 260), tap: named, no: true as const, ...(mine ? { tied: true as const } : {}) }, LINE_MAX);

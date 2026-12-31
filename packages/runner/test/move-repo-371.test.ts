@@ -215,6 +215,18 @@ test("#371: the Worker PC can't push but origin already has the branch at the sa
   await s.runner.dispose();
 });
 
+test("D1277: its repository is empty: it moves when the person moves it, and not when nobody says they did", async () => {
+  const s = await setup();
+  const id = s.card.taskId;
+  const origin = sh(s.r.worker, "remote", "get-url", "origin");
+  for (const ref of sh(origin, "for-each-ref", "--format=%(refname)").split("\n").filter(Boolean)) sh(origin, "update-ref", "-d", ref);
+  expect(await s.loadout.switchTask(id, "pi", undefined, s.runner, "Laptop")).toMatchObject({ ok: false });
+  expect(sh(origin, "for-each-ref")).toBe("");
+  expect(await s.loadout.switchTask(id, "pi", undefined, s.runner, "Laptop", undefined, undefined, { byPerson: true })).toMatchObject({ ok: true });
+  expect(sh(origin, "for-each-ref", "--format=%(refname:short)")).toBe(s.placed.branch!);
+  await s.runner.dispose();
+});
+
 test("#371: the Worker PC is away and origin may be behind: what stays there is said, nothing moves until the user's Go; then it moves from origin's commit and the steps say so", async () => {
   const s = await setup();
   const id = s.card.taskId;

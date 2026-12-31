@@ -210,6 +210,20 @@ test("an early open the partner replaced before its brief never shows, in Past o
   s.cleanup();
 });
 
+test("D1273: on a slow disk a part of the reading ahead ends by the time, not by a number of rows", () => {
+  const s = seed();
+  try {
+    let reads = 0;
+    const slow = { ...s.log, read: (q: Parameters<typeof s.log.read>[0]) => (reads++, Bun.sleepSync(10), s.log.read(q)) } as typeof s.log;
+    const stop = createPast({ log: slow, tasks: s.tasks, marks: s.marks, now: () => NOW }).warm(1, 1, 25);
+    stop();
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThanOrEqual(4); // of a Log of many more rows
+  } finally {
+    s.cleanup();
+  }
+});
+
 test("read ahead a part at a time, a look in the middle has all of it, and what comes later is heard once", async () => {
   const s = seed();
   try {

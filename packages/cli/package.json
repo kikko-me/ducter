@@ -1,6 +1,6 @@
 {
   "name": "@ducter/cli",
-  "version": "0.1.372",
+  "version": "0.1.375",
   "private": true,
   "type": "module",
   "bin": {

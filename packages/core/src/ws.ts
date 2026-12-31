@@ -1,4 +1,5 @@
 // Client WebSocket protocol (ClientFrame / ServerFrame) over Bun's built-in WS.
+import { actOf } from "./said-since.ts";
 import { isPress } from "./go-on.ts";
 import { RefusedError, refuse, saidThere, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { importerInstalledLine, lookInstalledLine } from "./plugins/said.ts";
@@ -1131,6 +1132,11 @@ export function createWsHandler(deps: WsDeps) {
     // D255: the Android app's own link while its phone is lent speaks only handset frames, and is never
     // "live" (no conversation, no presence: the person isn't in Ducter because their phone is lent).
     if (f.t !== "hello" && f.t !== "ping" && !ws.data.live && !(ws.data.client === "handset" && f.t.startsWith("handset_"))) throw new Error("send hello first");
+    // D1277: whatever they do to a task that asks before it sends anything is in its record, whichever button it is:
+    // it ends what an earlier Go still allows.
+    const did = actOf(f);
+    for (const taskId of did?.tasks ?? [])
+      if (tasks.get(taskId)?.untrusted) log.append({ stream: `task:${taskId}`, origin: "user", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { did: did!.act } } });
     switch (f.t) {
       case "hello": {
         if (f.gzip === true) ws.data.gzip = true;
@@ -2419,7 +2425,7 @@ export function createWsHandler(deps: WsDeps) {
         if (!deps.loadout) throw new Error("switching is not available");
         let r: { ok: boolean; message?: string; refused?: MoveRefused; refusal?: Refusal };
         try {
-          r = await deps.loadout.switchTask(f.taskId, String(f.harness ?? ""), f.model || undefined, deps.runner(), typeof f.device === "string" && f.device ? f.device : undefined, typeof f.effort === "string" && f.effort ? f.effort : undefined);
+          r = await deps.loadout.switchTask(f.taskId, String(f.harness ?? ""), f.model || undefined, deps.runner(), typeof f.device === "string" && f.device ? f.device : undefined, typeof f.effort === "string" && f.effort ? f.effort : undefined, undefined, { byPerson: true });
         } catch (err) {
           r = { ok: false, message: (err as Error).message };
         }
