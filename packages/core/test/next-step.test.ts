@@ -815,6 +815,111 @@ test("D1286: everything it had is merged and it answers the one ask with another
   }
 });
 
+/** Done, its pull request merged, woken by that news, "nothing new", and asked once what is left. */
+const askedAfterMerge = async (read: (f: NextFacts) => NextRead = () => ({ steps: [] }), here?: { unpushed: number; dirty: number }) => {
+  const h = boot(read, here ? { here } : {});
+  h.open("t1");
+  await h.stands();
+  await h.turn("t1", "done", "Fixed; the pull request is ready.");
+  h.clock.advance(60_000);
+  await h.stands({ merged: true });
+  await flush();
+  h.sent.length = 0;
+  await h.turn("t1", "progress", "Saw that it merged; nothing new here.");
+  return h;
+};
+const says = (h: ReturnType<typeof boot>, kind: string, stream: string, origin: string, body: object) => h.core.log.append({ stream, origin, kind, body } as never);
+
+test("D1286: merged isn't everything asked for: words nobody answered, a step left, a wait or a reminder keep it open", async () => {
+  type H = ReturnType<typeof boot>;
+  const again = (h: H) => h.turn("t1", "progress", "Nothing new.", AGAIN_MS);
+  const cases: Record<string, () => Promise<H>> = {
+    "they said something to it, and its next report was only to Ducter": async () => {
+      const h = await askedAfterMerge();
+      says(h, "task_event", "task:t1", "user", { taskId: "t1", role: "user", from: "user", text: "and the same on the sign-up page" });
+      await again(h);
+      await again(h);
+      return h;
+    },
+    "they said something to it, and it stopped with no report": async () => {
+      const h = await askedAfterMerge();
+      says(h, "task_event", "task:t1", "user", { taskId: "t1", role: "user", from: "user", text: "and the same on the sign-up page" });
+      for (let i = 0; i < 3; i++) {
+        h.core.tasks.setState("t1", "working", "hot");
+        h.core.tasks.setState("t1", "blocked", "warm");
+        h.clock.advance(AGAIN_MS + SETTLE_MS);
+        await flush();
+      }
+      return h;
+    },
+    "they said something to the partner that never reached it": async () => {
+      const h = await askedAfterMerge();
+      says(h, "user_msg", "channel", "user", { text: "the login page needs the same on sign-up" });
+      await again(h);
+      return h;
+    },
+    "its last report names a step left": async () => {
+      let left = false;
+      const h = await askedAfterMerge(() => (left ? own("move the old accounts over") : { steps: [] }));
+      left = true;
+      await again(h);
+      await again(h);
+      await again(h);
+      return h;
+    },
+    "the line of its last report has something left": async () => {
+      const h = await askedAfterMerge();
+      h.core.tasks.setState("t1", "working", "hot");
+      const e = says(h, "report", "task:t1", "task", { taskId: "t1", state: "progress", summary: "The old accounts are still to be moved.", questions: [], evidence: [] });
+      says(h, "task_gist", "task:t1", "system", { taskId: "t1", reportSeq: e.seq, text: "The old accounts are still to be moved.", left: "move the old accounts" });
+      h.core.tasks.setState("t1", "blocked", "warm");
+      h.clock.advance(AGAIN_MS);
+      await flush();
+      return h;
+    },
+    "a wait of its own": async () => {
+      const h = await askedAfterMerge();
+      timer(h, "t1", "the numbers of the first day", 24 * 60);
+      await again(h);
+      return h;
+    },
+    "a reminder of theirs about it": async () => {
+      const h = await askedAfterMerge();
+      h.core.work.waiters.arm({ taskId: "t1", reason: "look at the login page again", at: new Date(h.clock.now() + 24 * 3_600_000).toISOString() } as never);
+      await again(h);
+      return h;
+    },
+    "files changed only in its own copy": async () => {
+      const h = await askedAfterMerge(undefined, { unpushed: 0, dirty: 2 });
+      await again(h);
+      return h;
+    },
+  };
+  const ended: string[] = [];
+  for (const [name, run] of Object.entries(cases)) {
+    const h = await run();
+    if (h.core.tasks.get("t1")!.attention === "done") ended.push(name);
+  }
+  expect(ended).toEqual([]);
+});
+
+test("D1286: ended so, new words open it again as any finished task's do", async () => {
+  const h = await askedAfterMerge();
+  await h.turn("t1", "progress", "Nothing new.", AGAIN_MS);
+  expect(h.core.tasks.get("t1")!.attention).toBe("done");
+  const ws = new WebSocket(h.core.url);
+  stops.push(() => ws.close());
+  await new Promise((r) => (ws.onopen = r));
+  ws.send(JSON.stringify({ t: "hello" }));
+  ws.send(JSON.stringify({ t: "task_send", taskId: "t1", text: "and the same on the sign-up page", clientId: "c1" }));
+  for (let i = 0; i < 100 && !h.sent.some((x) => x.from === "user"); i++) await Bun.sleep(10);
+  says(h, "task_event", "task:t1", "user", { taskId: "t1", role: "user", from: "user", text: "and the same on the sign-up page" }); // as the runner notes it
+  expect(h.sent.at(-1)!.text).toContain("and the same on the sign-up page");
+  await h.turn("t1", "progress", "On the sign-up page now.", AGAIN_MS);
+  await h.turn("t1", "progress", "Still on it.", AGAIN_MS);
+  expect(h.core.tasks.get("t1")!.attention).not.toBe("done");
+});
+
 test("D1286: whose step it is decides who a stop is for", async () => {
   for (const [read, state] of [[person("say which version to keep"), "needs_you"], [agent, "stopped"], [{ steps: [{ who: "outside", what: "the build ends" }] } as NextRead, "stopped"]] as const) {
     const h = boot(() => read);

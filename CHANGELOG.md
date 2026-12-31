@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.381 - 2026-12-31
+## 0.1.382 - 2026-12-31
 
 <!-- whats-new
 zh: 任务的名字不再只是一个编号，一眼看出是什么事
@@ -22,7 +22,7 @@ en: Needs you now means there is something to answer or do
 **Needs you means there is something to answer or do**
 
 - A task that stopped without a question, or without naming a step that is yours, no longer counts under Needs you. It stands under In progress and says that it stopped, with the last thing it said. Continue and Put down are still there; on a phone, open the task for them.
-- When nothing seems left in such a task, Ducter asks it once what it waits for. If it still doesn't say, and every pull request it had is merged, it is done. Otherwise your partner takes a look.
+- When nothing seems left in such a task, Ducter asks it once what it waits for. If it still doesn't say, your partner takes a look. It is closed as done only when it had already said so after your last words, every pull request it had is merged, and nothing of it is open.
 - A question, or a step only you can do, still comes to you as before.
 - The line at the top of All tasks counts stopped tasks as stopped, not as waiting.
 

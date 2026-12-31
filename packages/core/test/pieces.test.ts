@@ -21,7 +21,10 @@ test("off: no record, no reading, nothing sent, and what wakes a task is as it w
   await h.go(LASTS_MS + 20 * MIN);
   h.rest("t1");
   await h.go(20 * MIN);
-  expect([h.core.pieces, h.core.pieceCheck, h.facts.length, h.sent.length]).toEqual([undefined, undefined, 0, 0]);
+  expect([h.core.pieces, h.core.pieceCheck, h.facts.length]).toEqual([undefined, undefined, 0]);
+  // Nothing about a list: only the one ask any rest with nothing left gets (D1286).
+  expect(h.sent.length).toBe(1);
+  expect(h.core.log.read({ kinds: ["next_step"], limit: 20 }).map((e) => (e.body as Bodies["next_step"]).said).filter(Boolean)).toEqual(["rest"]);
 });
 
 test("work of less than half an hour is never read, however much it reports; once it lasts, its list is there once, by itself, also when it has hardly reported", async () => {
@@ -656,4 +659,31 @@ test("an errand never gets a list, however long it waits at the checkout for the
   await h.go(24 * HOUR, 30 * MIN);
   expect(h.sent.map((x) => x.text.startsWith("User says Go"))).toEqual([true]); // their own Go, and nothing after it
   expect([h.facts.length, h.core.taskListOf!("t1"), h.core.log.read({ kinds: ["pieces"], limit: 5 }).length]).toEqual([0, undefined, 0]);
+});
+
+test("D1286: its pull requests merged and nothing new to say, a list with something open is not done", async () => {
+  let merged = false;
+  const exec = async (argv: string[]) => ({ exitCode: 0, stdout: JSON.stringify(/pulls\/\d+$/.test(argv[2] ?? "") ? { head: "aaa", ref: "fix", base: "main", state: merged ? "closed" : "open", merged, merge: "clean", draft: false } : /\/status$/.test(argv[2] ?? "") ? { state: "success", n: 0, failed: [], pending: [] } : []) });
+  const h = await boot({ exec: exec as never, read: () => all(), next: () => ({ steps: [] }) });
+  h.open("t1");
+  h.say("checkpoint", "t1", { text: "opened the PR", owns: ["acme/app#42"] });
+  h.report("t1", "begun");
+  await h.go(LASTS_MS + MIN);
+  h.report("t1", "going on");
+  await h.go(READ_EVERY_MS);
+  expect(h.pieces.of("t1").pieces.length).toBe(NAMES.length);
+  h.report("t1", "Fixed; the pull request is ready.", "done");
+  h.rest("t1");
+  await h.core.work.owned.sweep();
+  merged = true;
+  h.clock.advance(MIN);
+  await h.core.work.owned.sweep();
+  for (let i = 0; i < 4; i++) {
+    h.run("t1");
+    h.report("t1", "Saw that it merged; nothing new here.");
+    h.rest("t1");
+    await h.go(12 * MIN);
+  }
+  expect(h.core.tasks.get("t1")!.prs![0]!.state).toBe("merged");
+  expect(h.core.tasks.get("t1")!.attention).not.toBe("done");
 });
