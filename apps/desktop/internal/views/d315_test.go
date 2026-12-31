@@ -25,7 +25,7 @@ func TestHeadLineSaysWhatTheStripCant(t *testing.T) {
 		{[4]int{2, 3, 1, 1}, app.L.T("onhand.say.needs", 2)},
 		{[4]int{1, 0, 0, 0}, app.L.T("onhand.say.needs.one")},
 		{[4]int{0, 3, 2, 0}, app.L.T("onhand.line.working")},
-		{[4]int{0, 0, 2, 0}, app.L.T("onhand.line.quiet")}, // no wait on the board comes back on its own
+		{[4]int{0, 0, 2, 0}, app.L.T("onhand.line.waiting")}, // no wait on the board has a known time (D1280)
 		{[4]int{0, 0, 0, 4}, app.L.T("onhand.line.done")},
 		{[4]int{}, app.L.T("onhand.line.idle")},
 	}

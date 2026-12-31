@@ -431,3 +431,41 @@ test("a press on a sidebar row opens its task; ⌘-click puts it beside", async 
     Object.assign(A, { send: was.send, openBeside: was.beside });
   }
 });
+
+// D1280 (7): what has waited two days or more with no known end stands in sight, the oldest first, three of them;
+// one that has waited a day and a half still folds as quiet, and one with a time somebody set is no long wait.
+test("long waits stay in sight, the oldest first", async () => {
+  const { A } = await import("../src/app.ts");
+  const { Store } = await import("../src/store.ts");
+  const { strings } = await import("../src/i18n.ts");
+  const { OnHandList, L } = await import("../src/onhand.tsx");
+  const { render, h } = await import("preact");
+  const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+  const waits: [string, number, object?][] = [["d3", 72], ["d7", 168], ["d5", 120], ["d4", 96], ["d6", 144], ["q1", 36], ["q2", 36], ["q3", 36], ["set", 200, { at: ago(-48), check: undefined, wakes: "task" }]];
+  A.S = new Store();
+  A.L = strings("en");
+  A.send = (() => true) as never;
+  A.S.welcomed = true;
+  A.receive({
+    t: "on_hand",
+    onHand: {
+      tasks: waits.map(([id, hours]) => ({ ...card(id, `Wait ${id}`, "blocked"), openedAt: ago(hours), updatedAt: ago(hours) })),
+      counts: { needs_you: 0, working: 0, waiting: waits.length, done_today: 0 },
+      waiters: waits.map(([id, hours, more]) => ({ waiterId: `w_${id}`, taskId: id, state: "armed", reason: "their answer", check: { argv: ["x"] }, armedAt: ago(hours), nextLookAt: ago(-1), ...more })),
+    },
+  } as never);
+  A.route = { name: "onhand" };
+  const draw = () => {
+    const root = new El("div");
+    render(h(OnHandList, { room: "board" }), root as never);
+    const text = root.textContent.replace(/[\u200b\u2060]/g, "");
+    render(null, root as never);
+    return { text, long: L.order.filter((id) => id.startsWith("d")) };
+  };
+  const shut = draw();
+  expect(shut.long).toEqual(["d7", "d6", "d5"]);
+  expect(shut.text).toContain("2 more, waiting for over two days");
+  L.longOn = true;
+  expect(draw().long).toEqual(["d7", "d6", "d5", "d4", "d3"]);
+  L.longOn = false;
+});

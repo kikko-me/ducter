@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.378 - 2026-12-31
+
+<!-- whats-new
+zh: 几个任务在等同一件事，「全部任务」里只说一次
+en: When several tasks wait for one thing, All tasks says it once
+-->
+
+**What several tasks wait for is said once**
+
+- Three or more tasks waiting for the same thing now stand under one line in All tasks. It names the thing, such as a pull request or a computer that isn't connected, and says whether a task is already working on it.
+- A task whose checks failed only because it waits for another pull request says so.
+
+**Waiting rows say what is so**
+
+- A row gives a time only when one is really known, such as when a usage limit resets. Otherwise it says how long the task has been waiting, and a restart no longer starts that count again.
+- A task that has waited two days or more with no known end stays in sight: the three oldest, with the rest one press away.
+- When the next step is yours, the row says so, even if no question is open.
+- A working task that has said nothing for over five minutes shows how long it has been quiet, not its old sentence.
+
+**One thing Ducter writes down**
+
+- Your Ducter now notes when you open Tasks and which view you were on, to learn how the page is used. The notes stay in Ducter's folder on your own computer or server, and only the newest 10,000 are kept.
+
 ## 0.1.377 - 2026-12-31
 
 <!-- whats-new

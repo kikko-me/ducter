@@ -29,6 +29,7 @@ line.
 - [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.
 - [ ] **How often the turn about quiet jobs was needless.** Count, a week after it is out, the turns whose job ended by itself within the next hour. Trigger: that week; more than one in four, and the hour is too short.
 - [ ] **A silent command inside a subagent sends nothing until it ends**, so one over an hour is asked about once. Trigger: a harness that says a job still runs.
+- [ ] **A finished task's check that still looks.** A task reported done, a check it had set before that is still armed, and All tasks shows it waiting hours later (1 of 34 waiting rows on a real home, 2026-12-31, D1280). A report of done should end the waits set before it, unless the report names them. Trigger: the next work on waits, or a second one seen.
 
 ## A call to carry on, for every task (after D1249, next for D1214)
 
