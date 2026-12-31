@@ -3854,6 +3854,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     tasks,
     runner: () => runner,
     clock: workClock,
+    keep: kept.view,
     waitsForThem: (id) => ((r) => (r && waitWords.of(r)?.person ? r : undefined))(waitShown(work.waiters.views(), id, () => true)?.reason),
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),

@@ -30,6 +30,7 @@ import { langOfText } from "./lang.ts";
 import { refsIn } from "./ask-gate.ts";
 import { prStands, SAID_LIST, type NextAsk, type NextFacts, type NextRead, type NextStep, type StepAct } from "./next-ask.ts";
 import { mergedEnds } from "./holdings.ts";
+import type { Kept } from "./kept.ts";
 import type { PieceCheck } from "./piece-check.ts";
 import type { CoreRegistry } from "./registry.ts";
 
@@ -80,6 +81,8 @@ export interface NextStepDeps {
   onPr: (ref: string) => string[];
   /** D1259: the words of its own wait, when what they wait for is the person's (wait-words.ts). */
   waitsForThem?: (taskId: string) => string | undefined;
+  /** Kept until what it read changes (kept.ts): asked for every waiting task each time Tasks is drawn. */
+  keep?: Kept["view"];
   /** What it is set to be woken for. */
   waits: (taskId: string) => { id: string; kind: string; reason: string; limit?: boolean; /** When its own timer comes. */ at?: string }[];
   said: (taskId: string) => { at: string; text: string; seq: number }[];
@@ -403,10 +406,14 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const listOf = (taskId: string) => (o.list?.has(taskId) ? o.list : undefined);
   const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
   /** D1259: what its last report waits for from the person (gists.ts), while nothing of it is in front of them. */
+  const readGistWaits = (taskId: string): string | undefined => {
+    const g = log.read({ stream: `task:${taskId}`, kinds: ["task_gist"], limit: 1 })[0]?.body as Bodies["task_gist"] | undefined;
+    return g?.person && g.waits && g.reportSeq === lastReport(taskId).at(-1)?.seq ? g.waits : undefined;
+  };
+  const gistWaits = o.keep?.("what a task's last line waits for from them", readGistWaits) ?? readGistWaits;
   const awaitsOf = (taskId: string): string | undefined => {
     if (tasks.openQuestions(taskId).length) return undefined;
-    const g = log.read({ stream: `task:${taskId}`, kinds: ["task_gist"], limit: 1 })[0]?.body as Bodies["task_gist"] | undefined;
-    return g?.person && g.waits && g.reportSeq === lastReport(taskId).at(-1)?.seq ? g.waits : o.waitsForThem?.(taskId);
+    return gistWaits(taskId) ?? o.waitsForThem?.(taskId);
   };
   /** Every fact a reading rests on, its waits by their ids: any of them new, and an old reading says nothing. */
   const keyOf = (taskId: string) => {
