@@ -71,8 +71,6 @@ export interface Scene {
 }
 
 export const NARROW_LAND = 700;
-/** How large a thing is drawn: at work or asking, and waiting for something outside. */
-const ALIVE = 1.08, REST = 0.86;
 /** Mills on a phone. */
 const MILLS = 4;
 /** px of a unit of the partner that looks over a pinned card. */
@@ -251,7 +249,7 @@ export function scene(i: SceneIn): Scene {
     const r = (h < 620 ? PEEK * 0.7 : narrow ? 18 : PEEK) / (S * msc), px = (x: number) => (x - X(mx)) * r + (narrow ? 62 : 78), py = (y: number) => (y - Y(mz)) * r + 14;
     peek = sprites.splice(from).filter((x) => x.layer === "body").map((x) => ({ ...x, x: px(x.x), y: py(x.y), w: x.w * r, h: x.h * r }));
   };
-  const woods = pack.woods?.length ? pack.woods : ["wood/1", "wood/2", "wood/3"];
+  const woods = pack.woods?.length ? pack.woods.map((x) => (x.includes("/") ? x : `wood/${x}`)) : ["wood/1", "wood/2", "wood/3"];
   let gardenAt: [x: number, y: number, sc: number] = narrow ? [0, end.garden, unit / S] : [g.garden[0]!, g.garden[1]!, 1], causeAt: [number, number, number] = narrow ? [0, end.isle, unit / S] : [g.isle[0]!, g.isle[1]! + 0.1, 1];
   let bottom = 0, card0: { x: number; y: number; w: number } | undefined, empty: number | undefined;
 
@@ -347,14 +345,16 @@ export function scene(i: SceneIn): Scene {
   const thing = (x: LandSeat, p?: LandPlace) => {
     const t = things.get(x.id);
     if (!t) return;
-    // At a glance: what is at work or asks is lit and a little larger, what waits for something outside is closed and paler.
+    // At a glance: what is at work or asks is lit, what waits for something outside has its shutters closed and stands
+    // as in a cloud's shade. No size changes: nothing grows in its place when it starts.
     const lit = t.state === "working" || t.state === "needs_you", rest = !lit && t.state !== "failed";
-    const open = thingPiece(pack, x.look), shut = pack.pieces[`${open}-rest`] ? `${open}-rest` : "", name = rest && shut ? shut : open;
-    const a = seatAt(x, p), key = p && placeKey(p), part = lit ? ALIVE : rest ? REST : 1, o = { id: x.id, ...(key ? { place: key } : {}), sc: a.sc * part, ...(rest && !shut ? { rest: true } : {}) };
+    const name = thingPiece(pack, x.look);
+    const a = seatAt(x, p), key = p && placeKey(p), o = { id: x.id, ...(key ? { place: key } : {}), sc: a.sc, ...(rest ? { rest: true } : {}) };
     const e = pack.pieces[name]?.[env]?.body;
     const words = planned(x, p), small = isAuto(p) && !close && !words;
-    if (!p && !close) stand(`${x.id}/pad`, "pad/~", a.x, a.z, { ...o, sc: a.sc, dz: -50 }, "ground");
+    if (!p && !close) stand(`${x.id}/pad`, "pad/~", a.x, a.z, { ...o, rest: false, dz: -50 }, "ground");
     stand(`${x.id}/t`, name, a.x, a.z, { ...o, kind: "thing" });
+    if (rest) draw(`${x.id}/shut`, pack.pieces[`${name}-rest`]?.[env]?.body, "body", a.x, a.z + 0.01, o);
     if (lit) {
       const l = pack.pieces[`${name}-lit`]?.[env];
       draw(`${x.id}/lit`, l?.body, "body", a.x, a.z + 0.01, o);
@@ -368,12 +368,11 @@ export function scene(i: SceneIn): Scene {
     if (!small) {
       if (t.state === "working") by("stack", -0.4), by("smoke", -0.3, true), by("lamp", 0.2), by(["hammer", "paint", "read", "carry"][hash(x.id) % 4]!, 0.4);
       if (t.state === "needs_you") by("ask", 0.7);
-      if (t.state === "waiting") by("wait", 0.4);
       if (t.state === "stopped" || t.state === "failed") by("stop", 0.4);
     }
     const u = S * a.sc, mx = X(a.x), my = Y(a.z);
-    const footY = my + (e ? (e.y + e.h) * u * part : 0) + 2;
-    if (t.state === "needs_you" && !close) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u * part, size: 28 });
+    const footY = my + (e ? (e.y + e.h) * u : 0) + 2;
+    if (t.state === "needs_you" && !close) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u, size: 28 });
     if (words) {
       const foot = Math.max(footY, my + 0.3 * u);
       spots.push({ kind: "thing", id: x.id, x: mx - words.room / 2, y: my - 1.75 * u, w: words.room, h: foot - my + 1.75 * u + plan!.words, foot, mid: mx, room: words.room, named: plan!.line ? "line" : "name", ...(key ? { place: key } : { lone: true }) });

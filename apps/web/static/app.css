@@ -31817,10 +31817,10 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 }
 /* What waits for something outside is quiet; what is at work moves, and so catches the eye. */
 .land-world i.rest {
-  filter: saturate(0.5) contrast(0.86) brightness(1.08);
+  filter: saturate(0.7) brightness(0.92);
 }
 .land[data-sky="night"] .land-world i.rest {
-  filter: saturate(0.6) brightness(0.8);
+  filter: saturate(0.72) brightness(0.88);
 }
 .land.ready:not(.moving) .land-world i.puffs {
   animation: land-puff 3.4s ease-in-out infinite;

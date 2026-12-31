@@ -159,7 +159,7 @@ test("a word that means one thing gives its picture; anything else a plain house
   expect([kindsIn("Search is slow"), kindsIn("Offline search crashes"), kindsIn("春节回家的机票"), kindsIn("笔记本电脑换电池")]).toEqual([["search"], ["search", "bug"], ["suitcase"], ["laptop"]]);
   for (const name of ["Book a table", "Research the market", "The key decision", "Watch #12", "Take note", "docker image", "比较好的办法", "设置提醒之外的事".slice(0, 2), "debugger", "Carla", "health check"]) expect([name, kindsIn(name)]).toEqual([name, []]);
   const worn: string[] = [];
-  for (let i = 0; i < 40; i++) worn.push(pictureFor("Search", worn, worn.slice(-3)));
+  for (let i = 0; i < 60; i++) worn.push(pictureFor("Search", worn, worn.slice(-3)));
   expect(worn.slice(0, 2)).toEqual(["search-blue-0", "search-red-1"]);
   const plain = NAMES.things.filter((k) => NAMES.plain.includes(k.split("-")[0]!));
   expect(worn.slice(2).every((k) => plain.includes(k))).toBe(true); // never a tablet with a word on it
