@@ -406,8 +406,8 @@ export interface ThingsInput {
   asks?: (taskId: string) => readonly (readonly string[])[] | undefined;
   /** The name this gave a task in the place of one that said nothing. */
   given?: (taskId: string) => string | undefined;
-  /** The person's own group a task is in. */
-  groupOf?: (taskId: string) => { id: string; name: string } | undefined;
+  /** The group a task is in, as the sidebar shows it; `own`: the person made or named it. */
+  groupOf?: (taskId: string) => { id: string; name: string; own?: boolean } | undefined;
   /** The project a repository on GitHub (`owner/repo`) is. */
   projectOf?: (repo: string) => { key: string; name: string } | undefined;
   /** What lists call a task that isn't on hand, and whose it is. */
@@ -461,14 +461,23 @@ function askOf(c: TaskCard, sentences: readonly (readonly string[])[] | undefine
 /** Of several waits the one that says most is shown. */
 const saysLittle = (w: ThingWait) => (w.aside || w.line || w.what ? 0 : w.at || w.long ? 1 : 2);
 
+/** The big work, with a list of its own, that a thing belongs to: another thing, or it is that work itself. */
+interface Whole {
+  id: string;
+  main?: string;
+  name: string;
+}
+
 /** Where it stands (ThingPlace has the order), by its own records: its main task's first, then its parts', the oldest first. */
-function placeOf(i: ThingsInput, tasks: readonly TaskCard[], main: TaskCard | undefined, mainId: string | undefined, via: ThingView["via"]): ThingPlace | undefined {
+function placeOf(i: ThingsInput, tasks: readonly TaskCard[], main: TaskCard | undefined, mainId: string | undefined, via: ThingView["via"], whole: Whole | undefined): ThingPlace | undefined {
   const cards = main ? [main, ...tasks.filter((c) => c !== main)] : tasks;
   const ids = [...new Set([...(mainId ? [mainId] : []), ...cards.map((c) => c.taskId)])];
-  for (const id of ids) {
-    const g = i.groupOf?.(id);
-    if (g) return { kind: "group", id: g.id, name: g.name };
-  }
+  // Its group, else that of the big work it belongs to; the person's own before one their partner made.
+  const groups = [...ids, ...(whole ? [whole.main ?? whole.id] : [])].flatMap((id) => i.groupOf?.(id) ?? []);
+  const g = groups.find((x) => x.own) ?? groups[0];
+  if (g) return { kind: "group", id: g.id, name: g.name };
+  if (whole) return { kind: "work", id: whole.id, name: whole.name };
+  if (via) return { kind: "auto", id: via.auto, name: via.name };
   const at = cards.find((c) => c.projectKey);
   if (at) return { kind: "project", id: at.projectKey!, name: at.projectName || at.projectKey!.split("/").at(-1)! };
   // Work on a pull request says its repository when its folder doesn't (a review has none of its own).
@@ -477,7 +486,7 @@ function placeOf(i: ThingsInput, tasks: readonly TaskCard[], main: TaskCard | un
     const p = repo && i.projectOf?.(repo);
     if (p) return { kind: "project", id: p.key, name: p.name };
   }
-  return via && { kind: "auto", id: via.auto, name: via.name };
+  return undefined;
 }
 
 /** Each thing on hand, from the cards and the one truth. */
@@ -505,6 +514,20 @@ export function thingsOf(i: ThingsInput): Things {
   }
   counts.working += i.truth.working.filter((x) => !x.taskId).length;
 
+  // What helps with a big work is one of its things (`heldUnder` with no pull request, pieces.ts); the work stands among them.
+  const under = new Map<string, string>();
+  for (const c of i.tasks) {
+    if (!c.heldUnder || c.heldUnder.ref) continue;
+    const id = i.links.of(c.taskId), whole = i.links.of(c.heldUnder.taskId);
+    if (id !== whole && !autoIn(id) && !autoIn(whole) && by.has(id) && by.has(whole) && !under.has(id)) under.set(id, whole);
+  }
+  const wholes = new Set(under.values());
+  const wholeOf = (id: string): Whole | undefined => {
+    const whole = under.get(id) ?? (wholes.has(id) ? id : undefined);
+    if (whole === undefined) return undefined;
+    const main = i.links.mainOf(whole), c = by.get(whole)!.find((x) => x.taskId === main) ?? by.get(whole)![0]!;
+    return { id: whole, ...(main ? { main } : {}), name: i.given?.(c.taskId) ?? nameOf(c) };
+  };
   const list: ThingView[] = [];
   for (const [id, cards] of by) {
     const tasks = [...cards].sort((a, b) => a.openedAt.localeCompare(b.openedAt) || a.taskId.localeCompare(b.taskId));
@@ -549,7 +572,7 @@ export function thingsOf(i: ThingsInput): Things {
     const by = mainId ? i.links.via(mainId) : undefined;
     const taker = by ? i.links.auto(by) : undefined;
     const via = taker ? { auto: by!, name: taker.title } : undefined;
-    const place = keepId ? undefined : placeOf(i, tasks, main, mainId, via);
+    const place = keepId ? undefined : placeOf(i, tasks, main, mainId, via, wholeOf(id));
     const today = state === "done" && tasks.some((c) => stateOf(c) === "done" && doneToday(c.updatedAt, i.day));
     // Its own task's words first, else those of the part at work that spoke last.
     const doing = tasks.filter((c) => now.includes(c.taskId) && c.gist?.doing).sort((a, b) => Number(b.taskId === mainId) - Number(a.taskId === mainId) || b.gist!.at.localeCompare(a.gist!.at))[0]?.gist?.doing;

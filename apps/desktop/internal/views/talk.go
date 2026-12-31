@@ -209,7 +209,7 @@ func (a *App) talkRun(f voice.TalkEffect) {
 	case "decide":
 		tk.card = nil
 		tk.asked[f.ID] = true
-		a.Decide(f.ID, f.Option, "")
+		a.DecideNow(f.ID, f.Option, "")
 	case "speak":
 		tk.sgen++
 		g := tk.sgen
@@ -332,7 +332,7 @@ func (a *App) talkAnswer(option string) {
 		return
 	}
 	tk.card = nil
-	a.Decide(cd.id, option, "")
+	a.DecideNow(cd.id, option, "")
 	a.talkDispatch(voice.TalkEvent{K: "answered", ID: cd.id, At: a.nowMS()})
 }
 
@@ -491,7 +491,9 @@ func (a *App) talkPanel(c *ui.Context) {
 			}
 		})
 		if cd != nil {
-			ui.Column(c.Key("talk-card")).Gap(t.S2).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.SurfaceSunken).Children(func() {
+			card := ui.Column(c.Key("talk-card:"+cd.id)).Gap(t.S2).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.SurfaceSunken)
+			a.askStandsAt(card, a.S.Decisions[cd.id], t.RadiusMD)
+			card.Children(func() {
 				uiText(c, autospace(cd.question)).FontSize(t.MD).FontWeight(600).LineHeight(1.45).TextColor(t.Ink)
 				ui.Row(c).Gap(t.S2).AlignItems(ui.Center).Children(func() {
 					if cd.floor {
@@ -501,10 +503,10 @@ func (a *App) talkPanel(c *ui.Context) {
 						}
 						return
 					}
-					if a.button(c, a.L.T("talk.yes"), btnPrimary, t.ControlSM, t.SurfaceSunken) {
+					if a.button(c, a.L.T("talk.yes"), btnPrimary, t.ControlSM, t.SurfaceSunken) && a.answers(cd.id) {
 						a.talkAnswer("go")
 					}
-					if a.button(c, a.L.T("talk.no"), btnSecondary, t.ControlSM, t.SurfaceSunken) {
+					if a.button(c, a.L.T("talk.no"), btnSecondary, t.ControlSM, t.SurfaceSunken) && a.answers(cd.id) {
 						a.talkAnswer("hold")
 					}
 				})

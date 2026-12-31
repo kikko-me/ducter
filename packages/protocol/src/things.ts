@@ -65,12 +65,13 @@ export interface ThingWait {
 }
 
 /**
- * Where a thing stands, on the list and the land alike: the first there is of the person's own group, its repository (of its
- * folder, else of its pull request), and the Auto that took it. None: nothing says. An Auto's own card has none: it is a place itself.
+ * Where a thing stands, on the list and the land alike: the first there is of a group (the person's own before one their
+ * partner made; the big work's it belongs to), the big work it belongs to, the Auto that took it, and its repository (of its
+ * folder, else of its pull request). None: nothing says. An Auto's own card has none: it is a place itself.
  */
 export interface ThingPlace {
-  kind: "group" | "project" | "auto";
-  /** The group's id, the project's key, the Auto's Keep. */
+  kind: "group" | "work" | "project" | "auto";
+  /** The group's id, the big work's thing, the project's key, the Auto's Keep. */
   id: string;
   name: string;
 }
@@ -156,8 +157,9 @@ export interface Things {
 /**
  * What a client sends. A home without them answers nothing.
  *   things_look   the page came in front of the person (visible, and its window in front), and `on: false` when it left.
- *                 A socket that closes has left.
+ *                 A socket that closes has left. `again`: the link came back under a page they never left, so nothing on it
+ *                 is tidied for a new day before they have looked away.
  *   thing_apart   单独放 / Show on its own: this task is a thing of its own from now on, and is never joined again;
  *                 `on: false` puts it back where its record says.
  */
-export type ThingsFrame = { t: "things_look"; on: boolean } | { t: "thing_apart"; taskId: string; on: boolean };
+export type ThingsFrame = { t: "things_look"; on: boolean; again?: true } | { t: "thing_apart"; taskId: string; on: boolean };

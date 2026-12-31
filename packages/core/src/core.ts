@@ -1884,7 +1884,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
     const tasks = withChecksNext(carded, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)); // D1260
     // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
-    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: ownGroupOf, projectOf: (repo) => projectAt(repo, o.projectList) });
+    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: groupShown, projectOf: (repo) => projectAt(repo, o.projectList) });
     const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (givenName(id) ?? nameOf(c)))(cardOf(id)) || undefined });
     if (back) things.back = back;
     thingNames.see(things.list);
@@ -1896,7 +1896,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   const thingLinks = createThingLinks({ log });
   const land = createLand({ dataDir }); // D1288
-  const ownGroupOf = (id: string) => ((g) => (g && ownGroup(g) ? { id: g.id, name: g.name } : undefined))(taskGroups.of(id));
+  /** A group as the sidebar shows it: the person's own, or one their partner made while it holds two or more. */
+  const groupShown = (id: string) => ((g) => (g && (ownGroup(g) || g.members.length > 1) ? { id: g.id, name: g.name, own: ownGroup(g) } : undefined))(taskGroups.of(id));
   /** The project a repository on GitHub is: one the person has, under the name they gave it, else by its own. */
   const projectAt = (repo: string, list: OnHand["projectList"]) => ((key) => ({ key, name: list?.find((p) => p.key === key)?.name || repo.split("/").at(-1)! }))(projects.canonical(canonicalProjectKey(`github.com/${repo}`)));
   const waitWords = createWaitWords({ log, ...(opts.things?.waits ? { ask: opts.things.waits } : {}), ...(opts.things?.settleMs !== undefined ? { settleMs: opts.things.settleMs } : {}) });
@@ -4836,7 +4837,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     removePartner: (id: string) => removeOther(id),
     // D1288: worked out only for a window that shows it: a home where nobody does has no land at all.
     land: {
-      of: (o: OnHand) => land.of({ things: o.things?.list ?? [], autos: (o.keeps ?? []).filter((k) => k.life === "on" || k.life === "paused").map((k) => k.id), day: dayKey(clock.now(), zone()) }),
+      of: (o: OnHand) => land.of({ things: o.things?.list ?? [], autos: (o.keeps ?? []).filter((k) => isAuto(k) && (k.life === "on" || k.life === "paused")).map((k) => k.id), day: dayKey(clock.now(), zone()) }),
       opened: land.opened,
     },
     things: {
@@ -4854,6 +4855,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       placed(ids: readonly string[]) {
         for (const id of ids) if (thingLinks.of(id).startsWith(autoThing(""))) this.apart(id, true);
       },
+      /** The person changed the group these are in: on the land they walk there at once. */
+      put: (ids: readonly string[]) => land.put(ids.map((id) => thingLinks.of(id))),
     },
     core: api, settlePins, tasksOpened: createTasksOpened(dataDir, clock), going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, taskList: { onRest: (fn: () => void) => pieceCheckRef?.onRest(fn) ?? (() => {}), visit: (id: string) => pieceListsRef?.visit(id), agreed: (id: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }) => (!agreedRef ? false : op === "both" ? !!o.id && agreedRef.keepBoth(id, o.id) : op === "edit" ? agreedRef.edit(id, o).ok : !!o.id && agreedRef.answer(id, o.id, op === "yes")), of: listViewOf, whole: (id: string) => pieceListsRef?.under(id)?.taskId ?? id, act: (id: string, op: "off" | "on" | "good" | "again" | "rest", item?: string) => !pieceListsRef ? false : op === "rest" ? (pieceCheckRef?.rest(id) ?? false) : op === "good" && !item ? pieceCheckRef?.state(id) === "given" && pieceListsRef.allGood(id) : op === "good" || op === "again" ? ((p) => !!p && (op === "good" ? (pieceListsRef.say(id, p.id, true), true) : p.state === "open" || (pieceCheckRef?.rest(id, p.id) ?? false)))(pieceListsRef.of(id).pieces.find((p) => p.id === item)) : (pieceListsRef.setList(id, op === "on"), true) }, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });
   handsets.onChange(() => (devicesView?.changed(), ws.onHandChanged()));

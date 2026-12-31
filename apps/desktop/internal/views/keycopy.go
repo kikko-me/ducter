@@ -105,7 +105,7 @@ func (a *App) copyKeyButtons(c *ui.Context, d *store.DecisionState, st decisionS
 	}
 	ui.Row(c.Key("copykey-go:" + d.DecisionID)).Gap(t.S3).Wrap().AlignItems(ui.Center).Children(func() {
 		// D482: the action first, then 先不 as the quieter one.
-		if a.buttonFor(c, goLabel, k.Env, btnPrimary, st.height, st.quietBg) {
+		if a.buttonFor(c, goLabel, k.Env, btnPrimary, st.height, st.quietBg) && a.answers(d.DecisionID) {
 			if dd := a.S.Decisions[d.DecisionID]; dd != nil {
 				dd.Pending, dd.AnsweredAt = "go", a.Now()
 				a.decideSent = append(a.decideSent, d.DecisionID)

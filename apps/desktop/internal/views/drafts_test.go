@@ -100,6 +100,8 @@ func TestDraftedReplyInTheNote(t *testing.T) {
 		ev("channel", protocol.KindFindState, protocol.FindState{FindID: "fd1", Kind: "waiting_on_you", State: "unsent", DecisionID: "dd1b"}),
 	}})
 	tt.Frame()
+	app.Now = func() time.Time { return time.Now().Add(askStands) } // D1291: another question in its place takes no press for a moment
+	tt.Frame()
 	*sent = nil
 	if err := tt.Click("好，发出去，CamLi"); err != nil {
 		t.Fatal(err)

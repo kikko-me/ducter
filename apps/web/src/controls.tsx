@@ -1,6 +1,8 @@
 // The shared controls (design/ui.md "Shared controls"): every button, switch, chip, coin and
 // row a card or a settings page shows is one of these. test/controls.test.ts fails when the
 // device card draws a control any other way. A new control is added here, never inline.
+import { askMark } from "./ask-guard.ts";
+import type { DecisionState } from "./store.ts";
 import type { ComponentChildren, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { A, routeHash } from "./app.ts";
@@ -21,7 +23,7 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
  *  that goes somewhere ends in a right chevron, turned down while open; menu: a menu opener points down at every
  *  width (it opens in place, D421), never a font's
  *  arrow: iOS draws some of those as an emoji or a missing glyph; D211). */
-export function Btn(p: { kind: "primary" | "secondary" | "text" | "accent"; size?: "sm" | "lg"; onClick: () => void; label: string; about?: string; disabled?: boolean; grow?: boolean; class?: string; expanded?: boolean; /** A toggle that is on: the shared pressed state (sunken, no ledge), as a quiet text button that stays open reads. */ pressed?: boolean; chev?: boolean; menu?: boolean; busy?: boolean; fill?: boolean; /** D710: a quiet text button that starts a line in a card (a fact that opens more): no side padding, so its words keep the card's one left edge (design/ui.md Buttons). */ flush?: boolean; /** #327: words that are not ours (a choice, an agent's own Go) may take two lines rather than run past the column. */ two?: boolean }) {
+export function Btn(p: { kind: "primary" | "secondary" | "text" | "accent"; size?: "sm" | "lg"; onClick: () => void; label: string; about?: string; disabled?: boolean; grow?: boolean; class?: string; expanded?: boolean; /** A toggle that is on: the shared pressed state (sunken, no ledge), as a quiet text button that stays open reads. */ pressed?: boolean; chev?: boolean; menu?: boolean; busy?: boolean; fill?: boolean; /** D710: a quiet text button that starts a line in a card (a fact that opens more): no side padding, so its words keep the card's one left edge (design/ui.md Buttons). */ flush?: boolean; /** #327: words that are not ours (a choice, an agent's own Go) may take two lines rather than run past the column. */ two?: boolean; /** It answers a question on its row (ask-guard.ts). */ answers?: Pick<DecisionState, "decisionId" | "goLabel"> }) {
   // D552: busy, the button's own working state (更新中…): its clay stays, the shared spinner before
   // its words, and it takes no tap until what it started answers. D678 (D677 part 4): fill,
   // an install's short clay fill instead of the spinner: the accent rises across the button
@@ -36,6 +38,7 @@ export function Btn(p: { kind: "primary" | "secondary" | "text" | "accent"; size
       aria-busy={p.busy || undefined}
       aria-expanded={p.expanded}
       aria-pressed={p.pressed}
+      {...askMark(p.answers)}
     >
       {p.busy && !p.fill && <span class="spin sm" aria-hidden="true" />}
       {p.busy && p.fill && <span class="btn-fill" aria-hidden="true" />}

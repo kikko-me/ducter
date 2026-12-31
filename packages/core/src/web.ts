@@ -22,6 +22,7 @@ import type { Decisions } from "./decisions.ts";
 import type { Gate, GateResult } from "./auth.ts";
 import type { Pusher, PushStore, PushSub, Quiet } from "./push.ts";
 import { isPushEndpoint, pushLocale, testMessage } from "./push.ts";
+import { LAND } from "./web-land.ts";
 import { APNS_PREFIX, isApnsToken, isTopic, type ApnsSender } from "./apns.ts";
 import { isDeviceKey, isRelayHandle } from "./push-relay.ts";
 
@@ -243,6 +244,7 @@ const ASSETS: Record<string, [string, string]> = {
   "art/pile_small.webp": [artPileSmall, "image/webp"],
   "art/pile_clear.webp": [artPileClear, "image/webp"],
   "art/nowledge_mem.webp": [artNowledgeMem, "image/webp"],
+  ...LAND,
 };
 
 // The page loads only its own scripts and styles; it talks only to this origin. D405: it frames
@@ -348,7 +350,7 @@ export async function webStatic(req: Request): Promise<Response | undefined> {
     // partners' faces at the top, and drew none offline (the iPad's "invisible icons").
     const v = url.searchParams.get("v");
     const named = !!v && v === (await contentHash(a[0]));
-    const cache = named ? "public, max-age=31536000, immutable" : /\.(js|css|webmanifest)$/.test(path) ? "no-cache" : STABLE_CACHE;
+    const cache = named ? "public, max-age=31536000, immutable" : /\.(js|json|css|webmanifest)$/.test(path) ? "no-cache" : STABLE_CACHE;
     return serveFile(req, a[0], a[1], cache);
   }
 }

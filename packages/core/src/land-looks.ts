@@ -2,18 +2,16 @@
 // shape and colour while another is free. Until a model may say what a thing is about, only a word in its name does, and
 // only one that means little else: a plain house says nothing, a wrong object says something untrue.
 
-/** Every picture there is: the shape, then its colours (a number when it isn't the 0 one). The design's list; the first is the first given. */
-export const PICTURES: Record<string, string> = {
-  basket: "green", blender: "teal", bell: "red gold", bin: "slate", book: "plum teal", broom: "red", bug: "red blue lime", cake: "pink", calendar: "blue green", camera: "ink", car: "sky", chain: "sky", chats: "teal sky gold",
-  checklist: "gold teal", cloud: "pink teal", crate: "green", db: "violet teal", drawer: "gold teal", flask: "teal pink", funnel: "violet", gear: "slate gold", gift: "red green", glasses: "plum", health: "green", house: "red",
-  key: "gold lime red", keycap: "green", laptop: "sky green", lock: "gold teal", mail: "sky gold", mic: "violet", moon: "gold", note: "plum", palette: "blue", paper: "blue", phone: "ink", photo: "brown teal", plug: "violet green",
-  pot: "sky red", receipt: "violet red", rocket: "red blue", rooms: "teal", scales: "brown", scissors: "red", search: "blue red-1", shield: "blue green", suitcase: "teal brown", sync: "teal violet", table: "green gold sky", tiles: "pink",
-  watch: "teal red", web: "sky plum",
-  hut: "blue gold teal violet pink green slate brown",
-};
-/** The plain house, and what is left when every house is taken: a slab with the first word of its name on it. */
-const PLAIN = "hut", LAST = "slab-none-0";
-const colours = (kind: string) => (PICTURES[kind] ?? "").split(" ").filter(Boolean).map((c) => `${kind}-${c}${/\d$/.test(c) ? "" : "-0"}`);
+import names from "./land-names.json";
+
+/** The names of the pictures there are, in the order they are given out: written by scripts/land-pack.ts, with the pictures. */
+export const NAMES: { things: string[]; plain: string[]; grounds: string[]; marks: string[] } = names;
+/** Plain houses: they say nothing of what a thing is about, its name does. */
+const PLAIN = NAMES.things.filter((k) => NAMES.plain.includes(k.split("-")[0]!));
+const KNOWN = new Set(NAMES.things);
+/** A picture there is no more is given up: the thing gets another. */
+export const isPicture = (look: string): boolean => KNOWN.has(look);
+const colours = (kind: string) => names.things.filter((k) => k.startsWith(`${kind}-`));
 
 /** Words that mean this and little else. Left out on purpose: book, key, note, table, watch, plug, image, build, schedule, 设置, 比较, 主题. */
 const WORDS: [kind: string, en: string, zh: string][] = [
@@ -67,12 +65,22 @@ export function kindsIn(name: string): string[] {
     .map((x) => x.kind);
 }
 
-/** A picture for what is called so; `taken`: those on the land now. */
-export function pictureFor(name: string, taken: Iterable<string>): string {
-  const used = new Set(taken);
-  for (const kind of [...kindsIn(name), PLAIN]) {
-    const free = colours(kind).find((k) => !used.has(k));
+/**
+ * A picture for what is called so; `taken`: those on the land now, `near`: those of its own place. A plain house is one that
+ * stands there least: this very one, then its shape beside it, its shape anywhere, its colour beside it.
+ */
+export function pictureFor(name: string, taken: readonly string[], near: readonly string[] = []): string {
+  for (const kind of kindsIn(name)) {
+    const free = colours(kind).find((k) => !taken.includes(k));
     if (free) return free;
   }
-  return LAST;
+  const part = (look: string, i: number) => look.split("-")[i];
+  const many = (l: readonly string[], look: string, i: number) => l.filter((k) => part(k, i) === part(look, i)).length;
+  const score = (look: string) => [taken.filter((k) => k === look).length, many(near, look, 0), many(taken, look, 0), many(near, look, 1), many(taken, look, 1)];
+  let best = PLAIN[0]!, least = score(best);
+  for (const look of PLAIN.slice(1)) {
+    const s = score(look), i = s.findIndex((n, k) => n !== least[k]);
+    if (i >= 0 && s[i]! < least[i]!) (best = look), (least = s);
+  }
+  return best;
 }

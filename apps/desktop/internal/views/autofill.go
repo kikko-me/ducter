@@ -996,7 +996,7 @@ func (a *App) payButtons(c *ui.Context, d *store.DecisionState, st decisionStyle
 	uiText(c, a.L.T("pay.why")).FontSize(t.XS).TextColor(t.InkMuted)
 	ready := !p.NeedsCvc || regexp.MustCompile(`^\d{3,4}$`).MatchString(code)
 	ui.Row(c.Key("pay-go:" + d.DecisionID)).Gap(t.S3).AlignItems(ui.Center).Children(func() {
-		if a.buttonFor(c, a.L.T("pay.go", amount), p.Site, btnPrimary, st.height, st.quietBg) && ready {
+		if a.buttonFor(c, a.L.T("pay.go", amount), p.Site, btnPrimary, st.height, st.quietBg) && ready && a.answers(d.DecisionID) {
 			if d := a.S.Decisions[d.DecisionID]; d != nil {
 				d.Pending, d.AnsweredAt = "go", a.Now()
 				a.decideSent = append(a.decideSent, d.DecisionID)

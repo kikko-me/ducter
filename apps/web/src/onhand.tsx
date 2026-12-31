@@ -49,6 +49,7 @@ import { comesOf, GoOn, Groove, heldStands, limitAt, limitState, longWait, until
 import { isNewResult, lookedAt, statusOf, type Status } from "./seen.ts";
 import { PartnerMark } from "./partners.tsx";
 import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type Aside, type BoardGroup, type MemberRow } from "./groups-view.ts";
+import { askMarkAll } from "./ask-guard.ts";
 import { answersInRow, askGo, defaultable, goOnAllDefaults } from "./ask-row.ts";
 import { linesOfPart } from "./asks.tsx";
 
@@ -580,8 +581,8 @@ function AskActs({ d, about, onOpen }: { d?: DecisionState; about: string; onOpe
   const go = askGo(d);
   return (
     <>
-      <Btn kind="secondary" size="sm" label={go} about={go.endsWith("…") ? spoken(A.L, d.goLabel, about) : about} onClick={() => A.decide(d.decisionId, "go")} />
-      <Btn kind="text" size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />
+      <Btn answers={d} kind="secondary" size="sm" label={go} about={go.endsWith("…") ? spoken(A.L, d.goLabel, about) : about} onClick={() => A.decide(d.decisionId, "go")} />
+      <Btn answers={d} kind="text" size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />
     </>
   );
 }
@@ -592,7 +593,7 @@ const AskReply = ({ d, about }: { d: DecisionState; about: string }) => (
     <DecideRow d={d} about={about} sm dflt={false} />
   </div>
 );
-const replying = (d: DecisionState | undefined): d is DecisionState => !!d && A.replyOpen.has(d.decisionId);
+export const replying = (d: DecisionState | undefined): d is DecisionState => !!d && A.replyOpen.has(d.decisionId);
 
 /** D1154: what asks and is no task's: the partner's own question, another partner's, an Auto's. The same
  *  row as a task that asks: whose it is, what is asked, and its buttons. */
@@ -619,14 +620,25 @@ function AskRow({ id, name, persona, ask, d, onOpen, acts }: { id: string; name:
 }
 
 /** The partner's own question: opened where it was asked, or an Auto's on its page. */
+function openOwnAsk(d: DecisionState) {
+  if (d.keep) return openKeep(d.keep.id);
+  if (d.draft && d.findId) return seeDraft(d.findId); // D403: the written reply is in its find's card
+  A.flash = d.decisionId;
+  A.go({ name: "conv" });
+}
+const ownAsk = (d: DecisionState) => ({ name: d.keep?.title ?? A.speakerFor().name, ask: d.said || autoAskLead(d) || d.question });
 function OwnAskRow({ d }: { d: DecisionState }) {
-  const onOpen = () => {
-    if (d.keep) return openKeep(d.keep.id);
-    if (d.draft && d.findId) return seeDraft(d.findId); // D403: the written reply is in its find's card
-    A.flash = d.decisionId;
-    A.go({ name: "conv" });
-  };
-  return <AskRow id={d.decisionId} name={d.keep?.title ?? A.speakerFor().name} ask={d.said || autoAskLead(d) || d.question} d={d} onOpen={onOpen} />;
+  return <AskRow id={d.decisionId} {...ownAsk(d)} d={d} onOpen={() => openOwnAsk(d)} />;
+}
+
+/** D1288: what asks and is no thing's, for the land: the rows above, as data. `not`: an Auto whose question a thing has already. */
+export function askedOfNoThing(not: ReadonlySet<string>): { key: string; name: string; ask: string; open: () => void }[] {
+  const { partnerDs, otherAs, looseNeeds } = needsLoose();
+  return [
+    ...partnerDs.filter((d) => !d.keep || !not.has(d.keep.id)).map((d) => ({ key: d.decisionId, ...ownAsk(d), open: () => openOwnAsk(d) })),
+    ...otherAs.map((a) => ({ key: a.decisionId, name: A.partners?.find((p) => p.id === a.persona)?.name ?? "", ask: a.question, open: () => A.switchPartner(a.persona) })),
+    ...looseNeeds.flatMap((it) => ((k) => (k && not.has(k) ? [] : [{ key: it.key, ...needOf(it) }]))(it.keepId ?? it.keepOf)),
+  ];
 }
 
 /** Another partner's question: opened in its conversation. */
@@ -635,24 +647,28 @@ function OtherAskRow({ a }: { a: PartnerAsk }) {
   return p ? <AskRow id={a.decisionId} name={p.name} persona={p.id} ask={a.question} onOpen={() => A.switchPartner(p.id)} /> : null;
 }
 
-/** D915: an item of 等你 this device holds no question for: an Auto's, opened on its page; else the
- *  partner's. A routine Ducter paused offers 恢复 / Resume first. */
-function NeedRow({ it }: { it: NeedItem }) {
+function needOf(it: NeedItem) {
   const k = (A.S.onHand?.keeps ?? []).find((x) => x.id === (it.keepId ?? it.keepOf) || (!!it.routineId && x.routineId === it.routineId));
   const paused = !!k && k.life === "paused" && it.need === "routine";
   const p = A.partners?.find((x) => x.id === it.partner);
-  const onOpen = () => {
+  const open = () => {
     if (k) return openKeep(k.id);
     if (p && p.id !== (A.S.persona || A.partnerShown)) A.switchPartner(p.id);
     A.go({ name: "conv" });
   };
-  const name = k?.title ?? p?.name ?? A.speakerFor().name;
+  return { k, paused, open, name: k?.title ?? p?.name ?? A.speakerFor().name, ask: (paused ? it.line || k!.pausedWhy || t("needs.keep.paused") : it.line) || t("needs.ask.generic") };
+}
+
+/** D915: an item of 等你 this device holds no question for: an Auto's, opened on its page; else the
+ *  partner's. A routine Ducter paused offers 恢复 / Resume first. */
+function NeedRow({ it }: { it: NeedItem }) {
+  const { k, paused, name, ask, open: onOpen } = needOf(it);
   const busy = !!k && A.acting(`keep:${k.id}:resume`);
   return (
     <AskRow
       id={askRowId(it)}
       name={name}
-      ask={(paused ? it.line || k!.pausedWhy || t("needs.keep.paused") : it.line) || t("needs.ask.generic")}
+      ask={ask}
       onOpen={onOpen}
       acts={
         paused ? (
@@ -1980,7 +1996,7 @@ export function OnHandList({ room }: { room: Room }) {
   );
   const needsN = filtered || finding ? all.filter((x) => waitsForYou(x)).length + looseN : needsYouItems(lens).length;
   const openN = defaultable().length;
-  const goAll = openN >= 2 ? <Btn kind="text" size="sm" label={t("decision.goall", openN)} onClick={() => goOnAllDefaults()} /> : undefined;
+  const goAll = openN >= 2 ? <Btn answers={askMarkAll(defaultable())} kind="text" size="sm" label={t("decision.goall", openN)} onClick={() => goOnAllDefaults()} /> : undefined;
   const cls = `onhand-list room-${room}${entering ? " entering" : ""}`;
   // D1234: an Auto at work now is one row under its own name; its rounds at rest are no rows of what is on
   // its way. While finding, every match is a row.

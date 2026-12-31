@@ -5,6 +5,7 @@
 // and the one ask a note may carry. Only shared controls. D453: a find said as an offer has no
 // 先等等 (letting it be is the hold); past the first OFFER_SHOWN they wait under 还有几条 / A few more;
 // one that faded keeps its words, dimmed, with no button and no word about having been missed.
+import { askMark } from "./ask-guard.ts";
 import { OFFER_SHOWN, type Bodies, type FindView } from "@ducter/protocol";
 import { useEffect, useState } from "preact/hooks";
 import { A } from "./app.ts";
@@ -101,7 +102,7 @@ function Find({ f, seq }: { f: FindView; seq?: number }) {
   // else its kind, in the same small muted words); one row with its step and 怎么知道的 beside it; the
   // evidence in place, each source wrapping inside the note, with 有用 / 这类不用告诉我 at its end.
   return (
-    <div class={`find${faded ? " faded" : ""}`} id={`find-${f.findId}`} data-reply={rk} data-seq={undefined}>
+    <div class={`find${faded ? " faded" : ""}`} {...askMark(d)} id={`find-${f.findId}`} data-reply={rk} data-seq={undefined}>
       {/* D256: the pebble rests outside the card, beside the find's words. */}
       <div class="ftext">
         {f.text}

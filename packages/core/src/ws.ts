@@ -301,7 +301,7 @@ export interface WsDeps {
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
   /** D1259: the Tasks page came in front of the person or left, and a task put on its own. */
-  things?: { look(who: object, on: boolean): void; apart(taskId: string, on: boolean): boolean; placed(taskIds: readonly string[]): void };
+  things?: { look(who: object, on: boolean): void; apart(taskId: string, on: boolean): boolean; placed(taskIds: readonly string[]): void; put(taskIds: readonly string[]): void };
   land?: { of(o: OnHand): import("@ducter/protocol").LandView; opened(): void };
 
   taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again" | "rest", id?: string): boolean | Promise<boolean>; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
@@ -3137,6 +3137,7 @@ export function createWsHandler(deps: WsDeps) {
       case "task_group": {
         const g = deps.taskGroups?.();
         if (!g) throw new Error("groups aren't available here");
+        const were = f.op === "dissolve" && f.groupId ? (g.get(f.groupId)?.members ?? []).flatMap((m) => ("taskId" in m ? [m.taskId] : [])) : [];
         const r = await g.frame(f);
         // D1036: a change that carried its id is answered with it (the client showed it at once).
         const gcid = typeof f.clientId === "string" && f.clientId ? f.clientId : "";
@@ -3145,6 +3146,7 @@ export function createWsHandler(deps: WsDeps) {
         if (f.op === "dissolve" && f.groupId) deps.sidebar?.forget({ kind: "group", id: f.groupId });
         else await deps.settlePins?.();
         if ((f.op === "make" || f.op === "add") && Array.isArray(f.taskIds)) deps.things?.placed(f.taskIds.filter((x) => typeof x === "string"));
+        deps.things?.put([...were, ...(Array.isArray(f.taskIds) ? f.taskIds : []), f.member].filter((x): x is string => typeof x === "string"));
         if (gcid) send(ws, { t: "task_group_result", ok: true, clientId: gcid, ...("group" in r && r.group ? { groupId: (r.group as { id: string }).id } : {}) });
         return;
       }
@@ -3965,7 +3967,7 @@ export function createWsHandler(deps: WsDeps) {
         return;
       case "things_look":
         if (typeof f.on === "boolean" && ws.data.client !== "cli") {
-          if (f.on && ws.data.land) deps.land?.opened(); // D1288: the first time in a day it is tidied
+          if (f.on && !f.again && ws.data.land) deps.land?.opened(); // D1288: the first time in a day it is tidied
           deps.things?.look(ws, f.on);
         }
         return;

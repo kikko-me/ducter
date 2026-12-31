@@ -10,15 +10,17 @@ export type LandRow = [c: number, r: number];
 /** A piece of ground with a landmark: a group, a repository, or an Auto that holds something. */
 export interface LandPlace {
   /** What its things' `place` says: `kind` and `id`. */
-  kind: "group" | "project" | "auto";
+  kind: "group" | "work" | "project" | "auto";
   id: string;
   name: string;
   /** Where its landmark stands: the first row. */
   at: LandRow;
   /** How many rows of ground, from there down. */
   rows: number;
-  /** Which colour of ground and which landmark, given once: no two on the land have the same number. */
-  look: number;
+  /** What its ground is made of, by name ("sand"): the same all day, never its neighbour's. One the client doesn't have: any. */
+  ground: string;
+  /** Its landmark, by name ("acorn"), given once. An Auto has none: it is a mill. */
+  mark?: string;
 }
 
 export interface LandSeat {
