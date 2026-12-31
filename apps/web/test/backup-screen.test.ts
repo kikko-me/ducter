@@ -2,7 +2,7 @@
 // key that was sent leaves the form.
 import { describe, expect, test } from "bun:test";
 import type { BackupPlace, BackupView, BackupWhy } from "@ducter/protocol/src/backup.ts";
-import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, emptyForm, fieldOf, flawsSaid, forgotSaid, formerKeep, formPick, hereSaid, lacksSaid, lostSaid, namesSaid, newAsk, passSaid, passWrong, rowFacts, rowValue, sent, upSaid, wantsRegion, wholeInstead, whySaid } from "../src/backup-words.ts";
+import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, waitsSaid, emptyForm, fieldOf, flawsSaid, forgotSaid, formerKeep, formPick, hereSaid, lacksSaid, lostSaid, namesSaid, newAsk, passSaid, passWrong, rowFacts, rowValue, sent, upSaid, wantsRegion, wholeInstead, whySaid } from "../src/backup-words.ts";
 import { backupWords } from "../src/i18n-backup.ts";
 import { strings } from "../src/i18n.ts";
 import { foundIn, screenOf } from "../src/move-screen.ts";
@@ -81,13 +81,18 @@ describe("D1212 words", () => {
     const [zh, en] = [strings("zh"), strings("en")];
     const here = { at: "here", of: last.at, files: 14 } as const;
     expect(driveSaid(zh, false, "Google Drive", "Ada", { at: "up" })).toBe("已经传到 Google Drive 了。");
-    expect(driveSaid(en, false, "Google Drive", "Ada", { at: "unseen" })).toBe("It's in the Google Drive folder on Ada. Whether it has gone up to Google Drive, I can't see from here.");
+    expect(driveSaid(en, false, "Google Drive", "Ada", { at: "unseen" })).toBe("It's in the Google Drive folder on Ada. Whether it has gone up to Google Drive, I can't see from here, so I always keep an early one too.");
+    // What stays there while it doesn't go up; that a full drive needs room is said, not solved by deleting.
+    expect(waitsSaid(zh, { at: "here", of: last.at, files: 12 }, false)).toEqual(["还剩 12 个文件没传上去", "新的传上去以前，旧的我都不清理，所以会越来越占地方。"]);
+    expect(waitsSaid(en, { at: "here", of: last.at }, false)).toEqual(["The last one that went up stays there."]);
+    expect(waitsSaid(en, { at: "here", of: last.at }, true)).toEqual([]);
+    expect(flawsSaid(en, { opens: last.at }, drive, { computer: "Ada", mac: true }, now)[0]!.how).toBe("I haven't seen the new one's key file go up to Google Drive, so I'm keeping the old one.");
     expect(driveSaid(zh, true, "Google Drive", "Ada", here)).toStartWith("已放进"); // it is there already
     expect(upSaid(zh, here, "Google Drive", false, now)).toBe("昨晚 3:12 那份还在传，剩 14 个文件");
     expect(upSaid(zh, { at: "here", of: last.at }, "Google Drive", false, now)).toBe("昨晚 3:12 那份还在传");
     expect(upSaid(en, here, "Google Drive", true, now)).toBe("Files still to go up: 14");
     for (const up of [undefined, { at: "up" }, { at: "unseen" }] as const) expect(upSaid(zh, up, "Google Drive", false, now)).toBe("");
-    expect(whySaid(zh, "not_up", drive, { computer: "Ada", mac: true })).toEqual({ title: "备份还没全传到 Google Drive", how: "打开 Google Drive，看看登录了没有，是不是暂停了或者满了。" });
+    expect(whySaid(zh, "not_up", drive, { computer: "Ada", mac: true })).toEqual({ title: "备份还没全传到 Google Drive", how: "打开 Google Drive，看看登录了没有，是不是暂停了。满了的话，要腾出地方。" });
     expect(whySaid(en, "not_up", { ...drive, app: "icloud", name: "iCloud Drive" }, { computer: "Ada", mac: true }).how).toContain("System Settings");
     // None has left: the row never says a time.
     expect(rowFacts(zh, V({ at: "first", place: drive, up: here, trouble: { why: "not_up", since: last.at } }), now).facts).toEqual([zh.t("bk.first.wait"), "Google Drive"]);
@@ -356,7 +361,7 @@ describe("D1212 a place that is typed", () => {
     const f = { ...emptyForm(), address: " example.r2.cloudflarestorage.com/ ", bucket: "b", id: "i" };
     expect(formPick("bucket", f)).toBeUndefined();
     f.secret = " made-up ";
-    const want = { bucket: { address: "https://example.r2.cloudflarestorage.com", bucket: "b", id: "i", secret: "made-up" } };
+    const want = { bucket: { address: "example.r2.cloudflarestorage.com", bucket: "b", id: "i", secret: "made-up" } };
     expect(formPick("bucket", f)).toEqual(want);
     sent(f);
     expect(f.secret).toBe("");

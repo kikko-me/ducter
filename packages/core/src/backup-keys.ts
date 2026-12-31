@@ -96,6 +96,8 @@ const NAME = /^key-([0-9a-f]{8})-(\d{1,9})-([0-9a-f]{8})-\d{1,2}\.json$/;
 export const keyName = (id: string, l: Lock, copy: number) => `key-${id.slice(0, 8)}-${l.n}-${tagOf(l)}-${copy}.json`;
 /** By its name alone: a key file of this one's. */
 export const isKeyOf = (id: string, name: string) => NAME.exec(name)?.[1] === id.slice(0, 8);
+/** Which passphrase a key file is for, by its name alone. */
+export const tagIn = (name: string): string | undefined => NAME.exec(name)?.[3];
 /** A key file is judged by itself: an empty one is none, also where nothing else is there yet to say that the place answers. */
 const only = <T>(p: Promise<T>): Promise<T | "shut"> => p.catch((e) => (e instanceof StoreError && (e.one || e.empty) ? ("shut" as const) : Promise.reject(e)));
 

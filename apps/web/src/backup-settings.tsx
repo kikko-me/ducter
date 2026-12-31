@@ -8,7 +8,7 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
 import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, PlaceTile, WhichOnes } from "./backup-places.tsx";
-import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, leftSaid, upSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
+import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, waitsSaid, upSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
 import { BackRow, Btn, CodeToCopy, Fold, Notice, Toggle } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
 import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
@@ -455,11 +455,11 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
               <small>
                 <Kept s={why.how} />
               </small>
-              {bad!.why === "not_up" && b.up?.at === "here" && !!b.up.files && (
-                <small>
-                  <Kept s={leftSaid(A.L, b.up.files)} />
+              {(bad!.why === "not_up" ? waitsSaid(A.L, b.up, b.at === "first") : []).map((s) => (
+                <small key={s}>
+                  <Kept s={s} />
                 </small>
-              )}
+              ))}
               {!clock && (
                 <small>
                   <Kept s={t(bad!.why === "not_up" ? "bk.since.not_up" : "bk.since", backupWhenIn(A.L, bad!.since))} />

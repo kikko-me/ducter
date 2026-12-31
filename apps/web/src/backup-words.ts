@@ -151,7 +151,7 @@ export function flawsSaid(L: Strings, x: (Flaws & { left?: Left }) | undefined, 
   }
   if (note) out.push({ id: "note", loud: true, title: L.t("bk.flaw.note"), how: L.t("bk.flaw.note.how", place.name) });
   if (kept) out.push({ id: "kept", loud: true, title: L.t("bk.flaw.kept"), how: undeletable });
-  if (opens) out.push({ id: "opens", loud: true, title: L.t("bk.flaw.opens"), how: undeletable });
+  if (opens) out.push({ id: "opens", loud: true, title: L.t("bk.flaw.opens"), how: place.kind === "drive" ? L.t("bk.flaw.opens.drive", place.name) : undeletable });
   if (unread) out.push({ id: "unread", loud: true, title: L.t("bk.flaw.unread", place.name), how: L.t("bk.flaw.unread.how", backupWhenIn(L, unread, now)) });
   const waits = (again?.files?.n ?? 0) + (again?.backups?.length ?? 0);
   if (waits) out.push({ id: "again", loud: false, title: count(L, "bk.flaw.wait", waits, waits), how: count(L, "bk.flaw.wait.how", waits, place.name), names: [...(again!.backups ?? []).map((at) => L.t("bk.flaw.wait.day", backupWhenIn(L, at, now))), ...(again!.files?.n ? namesSaid(L, again!.files) : [])] });
@@ -192,6 +192,8 @@ export function upSaid(L: Strings, up: Up | undefined, place: string, first: boo
 }
 /** How much is still here, while something is in its way. */
 export const leftSaid = (L: Strings, files: number) => L.t("bk.up.left", number(L, files));
+/** Under what is in the way of a drive: what is still here, and what stays there meanwhile. Nothing goes while files are known to wait; where they can't be counted any more, the last one that went up stays. */
+export const waitsSaid = (L: Strings, up: Up | undefined, first: boolean): string[] => (up?.at !== "here" ? [] : up.files ? [leftSaid(L, up.files), ...(first ? [] : [L.t("bk.up.keeps")])] : first ? [] : [L.t("bk.up.last")]);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** What a computer had before a Ducter came to it: what of it there is, in one list. */
@@ -259,11 +261,8 @@ export interface PlaceForm {
 export const wantsRegion = (f: PlaceForm, why?: BackupWhy) => why === "region" || f.region !== undefined;
 export const emptyForm = (): PlaceForm => ({ folder: "", address: "", bucket: "", id: "", secret: "" });
 
-/** An address as it was meant: a bare host is https. */
-export const storeAddress = (s: string) => {
-  const v = s.trim().replace(/\/+$/, "");
-  return !v || /^https?:\/\//i.test(v) ? v : `https://${v}`;
-};
+/** An address as it was typed: without http or https, Ducter finds out which. */
+export const storeAddress = (s: string) => s.trim().replace(/\/+$/, "");
 
 /** The form as a place, or undefined while something is missing. */
 export function formPick(kind: "folder" | "bucket", f: PlaceForm): PlacePick | undefined {

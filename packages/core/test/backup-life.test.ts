@@ -4,7 +4,7 @@
 // a row, each with its own trouble, which no single test sets up.
 // The long run: `scripts/backup-lives.sh`, or DUCTER_LIVES="<first seed>+<how many>" for one part of it.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { lifeOf, live, shortest, type Step, written } from "./backup-life.ts";
+import { lifeOf, live, really, shortest, type Step, written } from "./backup-life.ts";
 
 const env = { ...process.env };
 const warn = console.warn;
@@ -14,6 +14,7 @@ beforeAll(() => {
   console.warn = () => {}; // what the place does wrong here is said each time
 });
 afterAll(() => {
+  if (env.DUCTER_LIFE_S3) console.log(`the real store: ${JSON.stringify(really)}`);
   console.warn = warn;
   for (const k of ["DUCTER_SAVED_KEY", "DUCTER_BACKUP_DISKS"]) if (env[k] === undefined) delete process.env[k];
     else process.env[k] = env[k];
@@ -312,10 +313,10 @@ for (let i = 0; i < (long ? many! : 6); i++) {
   const seed = (long ? from! : 1) + i;
   const nights = long ? 60 : 15;
   test(`a made-up life, seed ${seed}, ${nights} nights`, async () => {
-    const steps = lifeOf(seed, nights);
+    const steps = lifeOf(seed, nights, false, Boolean(process.env.DUCTER_DRIVES));
     const broke = await live(steps);
     if (!broke) return;
-    const cut = await shortest(steps, broke);
+    const cut = await shortest(steps, broke, Number(process.env.DUCTER_CUT ?? 60_000));
     throw new Error(`seed ${seed}, ${nights} nights: ${broke.error.message}\nThe fewest steps found that do the same (${cut.error.message}):\n${written(cut.steps)}`);
   }, 120_000);
 }

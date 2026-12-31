@@ -248,8 +248,12 @@ export function sign(o: { method: string; url: URL; hash: string; date: string; 
   return `AWS4-HMAC-SHA256 Credential=${o.id}/${scope}, SignedHeaders=${names}, Signature=${hmac(key, ["AWS4-HMAC-SHA256", o.date, scope, createHash("sha256").update(req).digest("hex")].join("\n")).toString("hex")}`;
 }
 
+/** A computer on the person's own network, or this one: a NAS there often has no certificate. */
+const HOME = /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|[a-z0-9-]+|[a-z0-9.-]+\.(local|lan|home|internal|home\.arpa)|\[(::1|f[cd][0-9a-f:]+)\])$/;
+/** Where a bucket is; `bare`: typed without http or https, for a computer of their own, so it may be either. */
+export type BucketFound = Omit<Bucket, "prefix"> & { bare?: true };
 /** Where a bucket is, from what the person pasted: the store's own page often shows the address with the bucket in it. */
-export function bucketAt(raw: { address: string; bucket: string; region?: string }): Omit<Bucket, "prefix"> | undefined {
+export function bucketAt(raw: { address: string; bucket: string; region?: string }): BucketFound | undefined {
   const bucket = raw.bucket.trim();
   let url: URL;
   try {
@@ -268,7 +272,8 @@ export function bucketAt(raw: { address: string; bucket: string; region?: string
     /^s3[.-](?:dualstack\.)?([a-z0-9-]+)\.(?:amazonaws|backblazeb2|wasabisys|scw|ovh|io\.cloud\.ovh)\./.exec(host)?.[1] ||
     /^(?:oss-|cos\.)([a-z0-9-]+?)(?:-internal)?\.(?:aliyuncs|myqcloud)\.com$/.exec(host)?.[1] ||
     "us-east-1";
-  return { endpoint: `${url.protocol}//${host}`, bucket, region, ...(/\.(aliyuncs|myqcloud)\.com$/.test(host) ? { hosted: true } : {}) };
+  const bare = !/^https?:\/\//i.test(raw.address.trim()) && HOME.test(host.replace(/:\d+$/, ""));
+  return { endpoint: `${url.protocol}//${host}`, bucket, region, ...(bare ? { bare } : {}), ...(/\.(aliyuncs|myqcloud)\.com$/.test(host) ? { hosted: true } : {}) };
 }
 
 const text = (s: string) => s.replace(/&#(x?)([0-9a-fA-F]+);/g, (_, x: string, n: string) => String.fromCodePoint(Number.parseInt(n, x ? 16 : 10))).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
@@ -292,14 +297,16 @@ function refusal(status: number, body: string, method: string): StoreError {
   const said = `${status} ${code}`.trim();
   // In a field of its own, in its words, or in the address it sends to.
   const region = tag(body, "Region") ?? /expecting '([a-z0-9-]+)'/i.exec(tag(body, "Message") ?? "")?.[1] ?? AWS.exec(tag(body, "Endpoint") ?? "")?.[1];
-  if (code === "RequestTimeTooSkewed" || code === "RequestExpired" || code === "RequestTimeTooLarge") return new StoreError("clock", said);
+  if (code === "RequestTimeTooSkewed" || code === "RequestExpired" || code === "ExpiredRequest" || code === "RequestTimeTooLarge") return new StoreError("clock", said);
   if (code === "NoSuchBucket" || code === "InvalidBucketName") return new StoreError("no_bucket", said);
   if (code === "AuthorizationHeaderMalformed" || code === "PermanentRedirect" || code === "IllegalLocationConstraintException" || code === "InvalidRegionName" || code === "InvalidRegion") return new StoreError("region", said, region);
   // Its status first: some call too many questions at once a limit exceeded. It passes.
-  if (status === 408 || status === 429 || (status >= 500 && status !== 507)) return new StoreError("unreachable", said);
+  // So does a body that was cut on its way, which some call the asker's fault.
+  if (status === 408 || status === 429 || (status >= 500 && status !== 507) || /^(RequestTimeout|IncompleteBody|ClientDisconnect|BadDigest|XAmzContentSHA256Mismatch|ConditionalRequestConflict|OperationAborted)$/.test(code)) return new StoreError("unreachable", said);
   if (/Quota|Full|InsufficientStorage|TooManyBytes|LimitExceeded|CapExceeded/i.test(code) || status === 507) return new StoreError("full", said);
   if (/Lock|Retention|Immutable|WORM/i.test(code) || (status === 409 && method !== "GET")) return new StoreError("locked", said);
-  if (status === 401 || status === 403) return new StoreError("key_refused", said);
+  // R2 calls a key of the wrong length an invalid argument.
+  if (status === 401 || status === 403 || (code === "InvalidArgument" && /credential|access key/i.test(tag(body, "Message") ?? ""))) return new StoreError("key_refused", said);
   return new StoreError("failed", said);
 }
 
@@ -341,7 +348,8 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
           ...(body ? { body: body as Uint8Array<ArrayBuffer> } : {}),
           redirect: "manual",
           signal: quiet.signal,
-          headers: { "x-amz-content-sha256": hash, "x-amz-date": date, authorization: sign({ method, url, hash, date, region: b.region, ...key }) },
+          // The body's MD5 too: where a bucket keeps everything for a while (Object Lock), nothing is taken without it.
+          headers: { ...(body ? { "content-md5": createHash("md5").update(body).digest("base64") } : {}), "x-amz-content-sha256": hash, "x-amz-date": date, authorization: sign({ method, url, hash, date, region: b.region, ...key }) },
         });
         clock = Date.parse(r.headers.get("date") ?? "") || undefined;
         const some: Uint8Array[] = [];
@@ -416,9 +424,24 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
   };
 }
 
-/** The bucket as it answers: its region from its own word, and its name in the host where the path isn't taken. Throws why not. */
-export async function findBucket(at: Omit<Bucket, "prefix">, key: BucketKey, o: BucketOpts = {}): Promise<Omit<Bucket, "prefix">> {
+/**
+ * The bucket as it answers: its region from its own word, its name in the host where the path isn't taken, and http where a computer
+ * of the person's own has no https (what is sent is locked before it leaves, and the key only signs). Throws why not.
+ */
+export async function findBucket({ bare, ...at }: BucketFound, key: BucketKey, o: BucketOpts = {}): Promise<Omit<Bucket, "prefix">> {
   let b = at;
+  if (bare) {
+    const plain = { ...at, endpoint: at.endpoint.replace(/^https:/, "http:") };
+    const quick = { ...o, tries: 1 };
+    try {
+      return await findBucket(at, key, quick);
+    } catch (e) {
+      if (!(e instanceof StoreError) || e.why !== "unreachable") throw e;
+      const no = await findBucket(plain, key, quick).then((b) => b, (x) => x as unknown);
+      if (!(no instanceof StoreError)) return no as Omit<Bucket, "prefix">;
+      if (no.why !== "unreachable") throw no; // it answers there, and says why not
+    }
+  }
   const been = new Set<string>();
   for (;;) {
     been.add(JSON.stringify(b));

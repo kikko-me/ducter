@@ -11,6 +11,7 @@ import { addDevice, newPlace } from "../src/auth.ts";
 import { lookBack } from "../src/backup-back.ts";
 import { backupDue, createBackupDoor, placeWords, someWords, toldWords, troubleWords, waitsWords } from "../src/backup-door.ts";
 import { dropNewLock, newLock, readConfig, readSaid, readStatus, writeConfig, writeSaid, writeStatus } from "../src/backup-home.ts";
+import { tagOf } from "../src/backup-keys.ts";
 import { doJob, type Job, type StartJob, type Step } from "../src/backup-job.ts";
 import { FakeClock } from "../src/clock.ts";
 import { readUp } from "../src/backup-up.ts";
@@ -648,13 +649,14 @@ test("a drive: looked at until all is up, soon at first and seldom later; a day 
   const x = alone((job) => (job.do === "up" ? readUp(x.dataDir, { now: () => x.clock.now(), cloud: () => ({ synced: true, up }) }).then(() => ({ ok: true })) : { ok: false, quiet: true }));
   const c = readConfig(x.dataDir)!;
   writeConfig(x.dataDir, { ...c, on: { ...c.on!, place, where: { root: dir } } });
+  writeFileSync(join(dir, `key-00000000-1-${tagOf(c.ways.lock)}-1.json`), "x");
   const made = () => writeStatus(x.dataDir, { last: { at: new Date(x.clock.now()).toISOString(), sent: 5, name: "x" }, mark: c.on!.mark });
   const looks = () => x.did.jobs.filter((j) => j.do === "up").length;
   made();
   await x.days(10 / 1440, 1);
-  await until(async () => (await x.view()).backup.at === "first" && ((await x.view()).backup as { up?: { files?: number } }).up?.files === 1);
+  await until(async () => (await x.view()).backup.at === "first" && ((await x.view()).backup as { up?: { files?: number } }).up?.files === 2);
   expect(looks()).toBeGreaterThan(5);
-  expect((await x.view()).backup).toMatchObject({ at: "first", place, up: { at: "here", files: 1 } });
+  expect((await x.view()).backup).toMatchObject({ at: "first", place, up: { at: "here", files: 2 } });
   const soon = looks();
   await x.days(0.5);
   expect(looks() - soon).toBeLessThan(60); // every quarter of an hour

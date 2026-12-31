@@ -560,6 +560,8 @@ const waitsFor = (left: LeftOut | undefined): Named => ({ log: { parts: (left?.m
 type Named = { log: { parts: { piece: string }[] }; files: { pieces: string[] }[]; tables: { pieces: string[] } } & Pick<Backup, "words" | "told">;
 const piecesOf = (b: Named): string[] => [...b.log.parts.map((p) => p.piece), ...b.files.flatMap((f) => f.pieces), ...b.tables.pieces];
 const namedIn = (b: Named): string[] => [...(b.words ?? []).map((x) => x[1]), ...(b.told ?? [])];
+/** Every file there without which this backup isn't whole, itself first. */
+export const filesOf = (shelf: Shelf, x: { name: string; b: Named }): string[] => [x.name, ...piecesOf(x.b), ...[FORGETS, ...namedIn(x.b)].flatMap((e) => shelf.words(e))];
 const logOf = (b: Backup): string[] => b.log.parts.map((p) => p.piece);
 export const isPast = (b: Backup, log: Pick<BackupSource["log"], "line">) => b.log.events === 0 || log.line(b.log.events) === b.log.last;
 /** The Log's small tables, as a person is told of them. */
@@ -617,7 +619,7 @@ export function backAgain(shelf: Shelf, source: BackupSource): { forgets: Forget
   return { forgets: at.length ? more : [], at: at.sort() };
 }
 /** Everything there after all that was forgotten: this home's own as it goes there now, and the rest changed, or gone. False: something is there still that isn't. */
-export async function forget(o: Work & { later?: Later }): Promise<boolean> {
+export async function forget(o: Work & { later?: Later; /** Whether these words may go, which lie under `to` as well (backup-up.ts `Leaves.words`). Absent: they may. */ mayGo?: (x: string, to: string | undefined, forgotten: boolean) => boolean }): Promise<boolean> {
   const { shelf, source, seen } = o;
   const c = ownWords(shelf, source);
   if (!c) return true;
@@ -638,6 +640,13 @@ export async function forget(o: Work & { later?: Later }): Promise<boolean> {
   let all = !shelf.unsure;
   // What stands for another's words is another's as well: a list that isn't to be seen here may need it.
   const drop = async (x: string, ...by: string[]) => {
+    // Every other entry's words get a new name with each forget (`afterOf`). Where that takes time to leave this computer, only what is forgotten goes at once.
+    if (o.mayGo) {
+      const [was, is] = [await apartIn(shelf, x).catch((e) => (e instanceof DamagedError ? undefined : Promise.reject(e))), by.length > 0];
+      const forgotten = !was || !is || leftOf(was, c.forgets.filter((f) => f.until !== UNREAD), now)?.body !== was.body;
+      const to = by.find((y) => shelf.pieces.has(y));
+      if (!o.mayGo(x, to, forgotten)) return;
+    }
     if (!shelf.own.has(x)) shelf.own.drop(...by);
     all = (await gone(shelf, x, o.later)) && all;
     await o.rest?.();
@@ -686,13 +695,13 @@ export async function withWords(shelf: Shelf, rows: LogRow[]): Promise<{ rows: L
 export const within = (all: Stretch[] | undefined, from: number, to: number): Stretch[] => (all ?? []).flatMap((x) => (x.from > to || x.to < from ? [] : [{ from: Math.max(x.from, from), to: Math.min(x.to, to) }]));
 const countOf = (all: Stretch[]) => all.reduce((n, x) => n + x.to - x.from + 1, 0);
 
-/** What each backup lacks, as the place stands and as it was made: `missing` entries of the Log, `without` files, `older` ones it has only as they were at another time or in parts of several. `broken`: nothing of its Log can come back. Only what doesn't look right is read. */
-export async function whole(shelf: Shelf, had: Forget[] = []): Promise<{ name: string; b: Backup; broken: boolean; missing: number; without: string[]; older: string[] }[]> {
-  const asked = new Map<string, Promise<boolean>>();
+/** What each backup lacks, as the place stands and as it was made: `missing` entries of the Log, `without` files, `older` ones it has only as they were at another time or in parts of several. `broken`: nothing of its Log can come back; `shut`: some of that can't be read just now, so nobody knows. Only what doesn't look right is read. */
+export async function whole(shelf: Shelf, had: Forget[] = []): Promise<{ name: string; b: Backup; broken: boolean; shut: boolean; missing: number; without: string[]; older: string[] }[]> {
+  const asked = new Map<string, Promise<Wrong | undefined>>();
   const good = async (name: string) => {
     if (shelf.fits(name)) return true;
-    if (!asked.has(name)) asked.set(name, isGood(shelf.store, shelf.key, name));
-    return asked.get(name)!;
+    if (!asked.has(name)) asked.set(name, wrongWith(readPiece(shelf.store, shelf.key, name)));
+    return !(await asked.get(name)!);
   };
   const all = async (names: string[]) => {
     for (const n of names) if (!(await good(n))) return false;
@@ -727,7 +736,9 @@ export async function whole(shelf: Shelf, had: Forget[] = []): Promise<{ name: s
     }
     for (const [seq, e] of b.words ?? []) if (!within(lost, seq, seq).length && !(await has(e))) lost.push({ from: seq, to: seq });
     const missing = countOf(lost);
-    out.push({ name, b, broken: b.log.events > 0 && missing >= b.log.events, missing, without: [...new Set(without)], older: older.map((x) => x.path).filter((x) => !without.includes(x)) });
+    let shut = false;
+    for (const p of b.log.parts) shut ||= (await asked.get(p.piece)) === "shut";
+    out.push({ name, b, broken: b.log.events > 0 && missing >= b.log.events, shut, missing, without: [...new Set(without)], older: older.map((x) => x.path).filter((x) => !without.includes(x)) });
   }
   return out;
 }
@@ -1182,7 +1193,7 @@ export function kept(at: { name: string; at: number }[], many = { days: 7, weeks
  * Nothing goes for being damaged: what is lost is said (`out`, `lost`), and what may only be on its way still, too (`again`).
  * `aside`: how much there is of no use to this home's own backups, and stays.
  */
-export async function clear(o: Work & { later?: Later; save?: () => void; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; aside: number; gone: string[]; out: string[]; lost: string[]; again: { files: string[]; backups: string[] } }> {
+export async function clear(o: Work & { later?: Later; /** Those of them that are known to have left this computer, where that takes time (backup-up.ts): they keep their days among themselves. */ sent?: Set<string>; save?: () => void; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; aside: number; gone: string[]; out: string[]; lost: string[]; again: { files: string[]; backups: string[] } }> {
   const { shelf, seen, now } = o;
   const { own } = shelf;
   await shelf.look(seen.lists); // another may have written since, and this night's own is read from the place too
@@ -1206,8 +1217,8 @@ export async function clear(o: Work & { later?: Later; save?: () => void; many?:
   const good = (p: string) => shelf.pieces.has(p) && (seen.read[p] ?? 0) > 0 && !seen.bad[p] && !seen.shut?.[p];
   const there = shelf.lists.filter((x) => own.has(x.name));
   const proven = there.filter(({ b }) => piecesOf(b).every(good) && namedIn(b).every((e) => shelf.words(e).some(good)));
-  // By this computer's time and by that clock: one goes only when both say so, for those that are there and for those that are proven alike.
-  const isKept = (x: (typeof mine)[number]) => [there, proven].some((by) => [time, now].some((t) => kept([...by.filter((y) => y.name !== x.name).map(dated), x], o.many, t).has(x.name)));
+  // By this computer's time and by that clock: one goes only when both say so, for those that are there, those that are proven and those that were sent alike.
+  const isKept = (x: (typeof mine)[number]) => [there, proven, ...(o.sent ? [there.filter((y) => o.sent!.has(y.name))] : [])].some((by) => [time, now].some((t) => kept([...by.filter((y) => y.name !== x.name).map(dated), x], o.many, t).has(x.name)));
   // The backups first: a kill in between leaves spare pieces, never a backup without its own. Written down before that, so that it doesn't make one look lost.
   let backups = 0;
   const go = mine.filter((x) => x.name !== shelf.lists[0]?.name && !isKept(x)).map((x) => x.name);

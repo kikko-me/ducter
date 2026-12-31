@@ -386,9 +386,9 @@ func TestBackupWords(t *testing.T) {
 		{i18n.ZH, "on", []string{"备份", "昨晚 3:12", "现在备份", "已经在 Google Drive 的会留着。"}},
 		{i18n.EN, "on", []string{"Last night, 3:12", "Back up now", "What's in Google Drive stays there."}},
 		{i18n.ZH, "on_up", []string{"昨晚 3:12", "已经传到 Google Drive 了。"}},
-		{i18n.EN, "on_unseen", []string{"Whether it has gone up to Google Drive, I can't see from here."}},
+		{i18n.EN, "on_unseen", []string{"Whether it has gone up to Google Drive, I can't see from here, so I always keep an early one too."}},
 		{i18n.ZH, "on_going_up", []string{"昨天 3:12", "昨晚 3:12 那份还在传，剩 14 个文件"}},
-		{i18n.EN, "on_not_up", []string{"Not all of the backup has gone up to Google Drive", "Open Google Drive and see whether it's signed in, paused or full.", "Files still to go up: 214", "Try again"}},
+		{i18n.EN, "on_not_up", []string{"Not all of the backup has gone up to Google Drive", "Open Google Drive and see whether it's signed in or paused. If it's full, it needs more room.", "I won't clear older ones until newer ones are up, so this takes more and more room.", "Files still to go up: 214", "Try again"}},
 		{i18n.ZH, "broke_another", []string{"另一台电脑上的 Ducter 在接着做这里的备份", "那边最近一份是昨天 4:02 的。", "另外放一份"}},
 		{i18n.ZH, "checking_asks", []string{"去这台 Mac 上看一眼：它可能在问"}},
 		{i18n.ZH, "passphrase_here", []string{"别只留在这台 Mac 上。", "这个文件夹就在这台 Mac 上。", testPass}},
@@ -520,7 +520,7 @@ func TestBackupWalk(t *testing.T) {
 	scene(h, d, now, "on")
 	n := len(d.said)
 	h.clickFound("New passphrase")
-	h.says("The new one will open every backup. After you've written it down, the old one still works for about a week.", "If someone else knows the old one, this isn't enough")
+	h.says("The new one will open every backup. After you've written it down, the old one works until I've seen the new one go up, and about a week more.", "If someone else knows the old one, this isn't enough")
 	h.clickFound("Keep the old one")
 	h.lacks("The new one will open every backup.")
 	h.clickFound("Stop backing up")
@@ -577,7 +577,7 @@ func TestBackupSecret(t *testing.T) {
 	}
 	h.click("Use this place")
 	v := d.last()
-	if v.Place == nil || v.Place.Bucket == nil || v.Place.Bucket.Address != "https://example.r2.cloudflarestorage.com" || v.Place.Bucket.Secret != "made-up-secret" {
+	if v.Place == nil || v.Place.Bucket == nil || v.Place.Bucket.Address != "example.r2.cloudflarestorage.com" || v.Place.Bucket.Secret != "made-up-secret" {
 		t.Fatal("the bucket was not said whole")
 	}
 	d.put(protocol.Backing{At: "off"}, &protocol.BackupBroke{Why: "no_bucket", Place: bkPlace("bucket")})

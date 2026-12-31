@@ -317,7 +317,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     const s = status();
     if (!c.written) return { backup: { at: "passphrase", place, ...words, ...((shown ? shown.anew : s.last) ? { anew: true } : {}) }, ...said };
     const stands = standing(dataDir, s, c, clock.now());
-    if (stands.up?.at === "here") lookUp(UP.page);
+    if (stands.up?.at === "here" || stands.look) lookUp(UP.page);
     const more = { ...(stands.up ? { up: stands.up } : {}), ...(running ? { going: running.going ?? { done: 0, size: 0 } } : {}), ...(wrong ? { trouble: { why: "clock_here" as const, since: s.last?.at ?? new Date(BUILT).toISOString() } } : s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : stands.trouble ? { trouble: stands.trouble } : {}) };
     const offers = await places.offers();
     const flaws = flawsOf(s, clock.now());
@@ -591,7 +591,8 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         if (!running && !checking && !asking && !held() && backupDue(s, clock.now(), o.quiet() ?? { ...NIGHT, tz: o.zone() })) make();
         const up = standing(dataDir, s, c, clock.now());
         const age = up.up?.at === "here" ? clock.now() - Date.parse(up.up.of) : undefined;
-        if (age !== undefined) lookUp(up.trouble ? UP.later : age < 10 * MIN ? UP.soon : UP.day);
+        if (up.look) lookUp(UP.soon);
+        else if (age !== undefined) lookUp(up.trouble ? UP.later : age < 10 * MIN ? UP.soon : UP.day);
         speak(s, c.on.place);
       } else if (isShut(dataDir)) {
         if (status().trouble?.why !== "settings_shut") failed("settings_shut");

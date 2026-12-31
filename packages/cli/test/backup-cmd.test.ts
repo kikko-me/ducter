@@ -64,6 +64,16 @@ test("a drive by its name: offered, set, made, and back on another computer, fro
   expect((await ducter(["restore", "Dropbox"], { places, stdin: passphrase })).out).toContain("Nothing was changed");
 });
 
+test("into a drive, by hand and as JSON: whether the one just made has gone up", async () => {
+  const places = mac("Dropbox");
+  await ducter(["to", "dropbox"], { places });
+  const now = async (up: boolean) => JSON.parse((await ducter(["now"], { json: true, engine: { cloud: () => ({ synced: true, up }) } })).out);
+  const one = await now(true);
+  expect(one).toEqual({ ok: true, at: one.at, sent: one.sent, up: { at: "up" }, last: { at: one.at, sent: one.sent } });
+  const two = await now(false);
+  expect(two).toMatchObject({ ok: true, up: { at: "here", of: two.at, files: expect.any(Number) }, last: { at: one.at } });
+});
+
 test("a bucket: its key from two lines, said nowhere, and why it doesn't work when it doesn't", async () => {
   bucket = fakeS3({ region: "us-east-1" });
   const to = ["to", bucket.url, "bk"];

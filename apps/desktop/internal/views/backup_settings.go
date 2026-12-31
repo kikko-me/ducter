@@ -748,8 +748,8 @@ func (a *App) backupBad(c *ui.Context, st backup.State, bad *protocol.BackupTrou
 		a.wordsThenControl(c, func() {
 			uiText(c, keepClauses(why.title)).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4)).TextColor(ink)
 			said := []string{why.how}
-			if up := st.View.Backup.Up; bad.Why == "not_up" && up != nil && up.Files > 0 {
-				said = append(said, a.leftSaid(up.Files))
+			if bad.Why == "not_up" {
+				said = append(said, a.waitsSaid(st.View.Backup.Up, st.View.Backup.At == "first")...)
 			}
 			since := "bk.since"
 			if bad.Why == "not_up" {

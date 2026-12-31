@@ -37,7 +37,9 @@ on, so answer it there.
 On a Mac, Ducter reads from the drive whether each file has gone up. **Last one** is then the last backup that is all in the cloud, and one that is still on its way stands beside it, with how many files are left.
 If a backup hasn't all gone up after a day, the Backup row and its page say so. Open the drive's app and see whether it is signed in, paused or full. After seven days your partner tells you too.
 
-Some drives don't say, and on Windows and Linux Ducter can't see it. The page then says only that the backup is in the drive's folder. Look in the drive's app now and then.
+**If the drive is full**, make room there. Ducter doesn't clear older backups until newer ones are up, so the folder takes more and more room meanwhile, and what is already in the cloud stays there and opens.
+
+Some drives don't say, and on Windows and Linux Ducter can't see it. The page then says only that the backup is in the drive's folder. Look in the drive's app now and then. Ducter always keeps an early backup there too, in case none of the later ones went up.
 
 ## What is in it
 
@@ -80,8 +82,7 @@ with a new passphrase. The ones from before stay in the old folder and open only
 ## Lost the passphrase?
 
 While Ducter still runs, choose **New passphrase**. It opens every backup in the place they go to now, and nothing is sent again. Until you say that you've written it down, the old one still
-opens them too. After that it goes with the next night's backup. In a cloud drive's folder it goes on opening them for about a week, as the
-drive's app needs time to send the new one up. If Ducter can't take the old one out there, the Backup page says so. That includes a "conflicted copy" of a key file that the drive's app made. Ducter only takes out a passphrase you replaced on this computer. If you came back from a backup since, or put Ducter's folder back from an older copy, both can go on opening the backups. If both the computer and the passphrase are gone, the backup can't be opened.
+opens them too. After that it goes with the next night's backup. In a cloud drive's folder it goes on opening them until Ducter has seen the new one go up, and for about a week more. Where Ducter can't see that (Windows, Linux, a drive that doesn't say), it goes on for good, and the Backup page says so. If Ducter can't take the old one out there, the Backup page says so. That includes a "conflicted copy" of a key file that the drive's app made. Ducter only takes out a passphrase you replaced on this computer. If you came back from a backup since, or put Ducter's folder back from an older copy, both can go on opening the backups. If both the computer and the passphrase are gone, the backup can't be opened.
 
 **Did your backups go somewhere else before?** What is in that place still opens only with the passphrase you had when they last went there. A new one can't reach it. Keep the earlier passphrase for as long as you keep those backups. The Backup page and `ducter backup` name each such place, as long as this computer can't see that it is gone. If you
 take two disks in turn, keep the old passphrase until each disk has had its next backup.

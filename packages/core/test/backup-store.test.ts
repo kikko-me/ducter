@@ -107,6 +107,19 @@ test("what the person pastes: the address with the bucket in it, without https, 
   for (const [a, k] of [["not an address", "bk1"], ["https://x.example/another/path", "bk1"], ["https://u:p@x.example", "bk1"], ["https://x.example", "no spaces here"], ["https://x.example", ""]]) expect(b(a!, k!)).toBeUndefined();
 });
 
+test("a NAS at home without a certificate: its bare address is enough, and nobody else's is ever asked over http", async () => {
+  const f = fake({ region: "us-east-1" });
+  const bare = f.url.replace("http://", "");
+  expect(await findBucket(bucketAt({ address: bare, bucket: "bk" })!, KEY, quick)).toEqual({ endpoint: f.url, bucket: "bk", region: "us-east-1" });
+  expect(await why(findBucket(bucketAt({ address: bare, bucket: "bk" })!, { ...KEY, secret: "wrong" }, quick))).toBe("key_refused"); // its own word, not "can't be reached"
+  expect(await why(findBucket(bucketAt({ address: `https://${bare}`, bucket: "bk" })!, KEY, quick))).toBe("unreachable"); // as it was said
+  f.stop();
+  expect(await why(findBucket(bucketAt({ address: bare, bucket: "bk" })!, KEY, quick))).toBe("unreachable");
+  const home = (address: string) => bucketAt({ address, bucket: "bk" })?.bare === true;
+  for (const a of ["192.168.1.5:9000", "10.0.0.2", "172.20.1.1", "100.100.1.1:9000", "nas.local:9000", "nas:9000", "[fd00::1]:9000"]) expect([a, home(a)]).toEqual([a, true]);
+  for (const a of ["s3.example.com", "172.40.1.1", "192.169.1.1", "8.8.8.8:9000", "https://nas.local", "http://nas.local", "nas.local.example.com"]) expect([a, home(a)]).toEqual([a, false]);
+});
+
 test("every refusal says why", async () => {
   const f = fake();
   const s = bucketStore(at(f), KEY, quick);
@@ -129,6 +142,35 @@ test("every refusal says why", async () => {
   expect(await why(bucketStore(at(f, { endpoint: `http://127.0.0.1:${page.port}` }), KEY, quick).list("m/"))).toBe("unreachable");
   page.stop(true);
 });
+
+test("as strict as Amazon's and Cloudflare's own pages: the signature by another hand, its regions, one write a second, what a key's length is called", async () => {
+  // Bun's own client is taken too, so it isn't our signature that the fake was made for.
+  const plain = fake({ region: "eu-made-1" });
+  const theirs = new Bun.S3Client({ endpoint: plain.url, bucket: "bk", region: "eu-made-1", accessKeyId: KEY.id, secretAccessKey: KEY.secret });
+  await theirs.write("p/a b+c(1)*'é.txt", "hello");
+  const ours = bucketStore({ ...at(plain), region: "eu-made-1", prefix: "p/" }, KEY, quick);
+  expect(Buffer.from((await ours.get("a b+c(1)*'é.txt"))!).toString()).toBe("hello");
+  await ours.put("x y/~+=&.bin", new Uint8Array([1, 2]));
+  expect(new Uint8Array(await theirs.file("p/x y/~+=&.bin").arrayBuffer())).toEqual(new Uint8Array([1, 2]));
+  expect((await ours.list("")).map((x) => x.name).sort()).toEqual(["a b+c(1)*'é.txt", "x y/~+=&.bin"]);
+
+  const r2 = fake({ r2: true });
+  const s = bucketStore({ ...at(r2), region: "auto" }, KEY, { ...quick, tries: 6, waitMs: 700 });
+  await s.put("place.json", new Uint8Array(3));
+  await s.put("place.json", new Uint8Array(4)); // too soon after the first: asked again
+  expect(r2.count.PUT).toBeGreaterThan(2);
+  expect((await s.get("place.json"))!.length).toBe(4);
+  expect(await why(bucketStore({ ...at(r2), region: "made-up" }, KEY, quick).list(""))).toBe("region");
+  const says = async (status: number, code: string, more = "") => ((r2.refuse = () => [status, `${code}</Code><Message>${more}</Message><Code>`]), await why(bucketStore({ ...at(r2), region: "auto" }, KEY, quick).get("x")));
+  expect(await says(400, "InvalidArgument", "Credential access key has length 11, should be 32")).toBe("key_refused");
+  expect(await says(400, "InvalidArgument", "Something else")).toBe("failed");
+  expect(await says(403, "ExpiredRequest")).toBe("clock");
+  for (const code of ["RequestTimeout", "IncompleteBody", "ClientDisconnect"]) expect(await says(400, code)).toBe("unreachable");
+
+  const late = fake({ now: () => Date.now() + 20 * 60_000 });
+  expect(await why(bucketStore(at(late), KEY, quick).list(""))).toBe("clock");
+  await bucketStore(at(fake({ keeps: true })), KEY, quick).put("m/1", new Uint8Array(3));
+}, 20_000);
 
 test("one that is busy is asked again, one that never answers is given up on", async () => {
   const f = fake();
@@ -218,14 +260,14 @@ test("a list that isn't whole, or doesn't go on, is never taken for a shorter on
     empty: () => "",
     "cut short": (own) => own.slice(0, own.length - 30),
     "more, and not where": (own) => own.replace(/<NextContinuationToken>.*<\/NextContinuationToken>/, ""),
-    "the same page for ever": (own) => own.replace(/<IsTruncated>.*?<\/IsTruncated>/, "<IsTruncated>true</IsTruncated>").replace(/<NextContinuationToken>.*?<\/NextContinuationToken>/, "").replace("<Contents>", "<NextContinuationToken>again</NextContinuationToken><Contents>"),
+    "the same page for ever": (own) => own.replace(/<IsTruncated>.*?<\/IsTruncated>/, "<IsTruncated>true</IsTruncated>").replace(/<NextContinuationToken>.*?<\/NextContinuationToken>/, "").replace("<Contents>", "<NextContinuationToken>dDpk</NextContinuationToken><Contents>"),
   };
   for (const [what, lie] of Object.entries(lies)) {
     f.lie = async (_m, _k, url, own) => (url.searchParams.has("list-type") ? new Response(lie(await own.text())) : own);
     expect([what, await why(s.list("m/"))]).toEqual([what, "unreachable"]);
   }
   let n = 0;
-  f.lie = (_m, _k, url, own) => (url.searchParams.has("list-type") ? new Response(`<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>${n++}</NextContinuationToken></ListBucketResult>`) : own);
+  f.lie = (_m, _k, url, own) => (url.searchParams.has("list-type") ? new Response(`<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>${btoa(`t:d${n++}`)}</NextContinuationToken></ListBucketResult>`) : own);
   expect([await why(s.list("m/")), n < 50]).toEqual(["unreachable", true]);
   f.lie = undefined;
   expect((await s.list("m/")).length).toBe(7);

@@ -629,7 +629,7 @@ test("in a drive's folder more than twenty new passphrases in a week: none of th
   const c = readConfig(d)!;
   writeFileSync(join(d, "backup.json"), JSON.stringify({ ...c, on: { ...c.on!, place: { ...c.on!.place, kind: "drive" } } }));
   for (let i = 0; i < 24; i++) words.push(await anew(d)), confirmLock(d), await settlePlace(d, fast), i % 6 === 5 && (await night(d, 1 + Math.floor(i / 6)));
-  for (let day = 6; day < 18; day++) await night(d, day);
+  for (let day = 6; day < 18; day++) await night(d, day, { cloud: () => ({ synced: true, up: true }) });
   const open: number[] = [];
   for (const [i, x] of words.entries()) if (typeof (await opened(join(dir, "disk"), x)) === "number") open.push(i);
   expect(open).toEqual([24]);

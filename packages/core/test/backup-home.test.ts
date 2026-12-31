@@ -590,6 +590,24 @@ test("the bucket it has with a new key: only the key changes", async () => {
   expect((await run(data)).name).toStartWith("m/00000002-");
 });
 
+for (const [what, rules] of [["Cloudflare R2 says of itself", { r2: true, region: undefined }], ["a bucket that keeps everything for a while asks for", { keeps: true }]] as const)
+  test(`two nights, and all of it back, by the rules ${what}`, async () => {
+    bucket = fakeS3({ page: 9, ...rules });
+    const slow: EngineOpts = { ...fast, store: { timeoutMs: 2000, waitMs: 700 } }; // one write a second to the same name
+    const data = home();
+    const set = await setUpBackup(data, inBucket(), slow);
+    if (!set.ok || !set.passphrase) throw new Error(JSON.stringify(set));
+    for (const n of [0, 1]) {
+      say(data, `day ${n}`);
+      expect(await runBackup(data, { ...slow, now: () => Date.now() + n * DAY })).toMatchObject({ ok: true });
+    }
+    const look = await lookBack(join(dir, "to"), inBucket(), set.passphrase, slow);
+    expect(look).toMatchObject({ ok: true });
+    const l = looked(look);
+    expect(await bringBack({ ...slow, dataDir: join(dir, "to"), at: l.at, passphrase: set.passphrase, id: l.backups[0]!.id })).toMatchObject({ ok: true });
+    expect(events(incomingOf(join(dir, "to")))).toEqual(events(data));
+  }, 30_000);
+
 test("two brought to one folder at once: one of them, whole", async () => {
   const data = home();
   const words = await passphrase(data, folder());

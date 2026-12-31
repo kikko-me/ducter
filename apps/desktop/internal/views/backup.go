@@ -462,7 +462,11 @@ func (a *App) flawsSaid(x *protocol.BackupFlaws, l *protocol.Left, place *protoc
 		out = append(out, flawSaid{id: "kept", title: a.L.T("bk.flaw.kept"), how: a.bkT(undeletable, place.Name), loud: true})
 	}
 	if x.Opens != "" {
-		out = append(out, flawSaid{id: "opens", title: a.L.T("bk.flaw.opens"), how: a.bkT(undeletable, place.Name), loud: true})
+		opens := undeletable
+		if place.Kind == "drive" { // nobody has seen the new one leave
+			opens = "bk.flaw.opens.drive"
+		}
+		out = append(out, flawSaid{id: "opens", title: a.L.T("bk.flaw.opens"), how: a.bkT(opens, place.Name), loud: true})
 	}
 	if x.Unread != "" {
 		out = append(out, flawSaid{id: "unread", title: a.bkT("bk.flaw.unread", place.Name), how: a.bkT("bk.flaw.unread.how", a.backupWhenIn(x.Unread)), loud: true})
@@ -700,6 +704,25 @@ func (a *App) upSaid(up *protocol.BackupUp, place string, first bool) string {
 // leftSaid is how much is still here, while something is in its way.
 func (a *App) leftSaid(files int) string { return a.bkT("bk.up.left", moveCount(int64(files))) }
 
+// waitsSaid is what is still here under what is in the way of a drive, and what stays there meanwhile. Nothing goes
+// while files are known to wait; where they can't be counted any more, the last one that went up stays.
+func (a *App) waitsSaid(up *protocol.BackupUp, first bool) (out []string) {
+	if up == nil || up.At != "here" {
+		return nil
+	}
+	if up.Files > 0 {
+		out = append(out, a.leftSaid(up.Files))
+	}
+	switch {
+	case first:
+	case up.Files > 0:
+		out = append(out, a.L.T("bk.up.keeps"))
+	default:
+		out = append(out, a.L.T("bk.up.last"))
+	}
+	return out
+}
+
 // placeField is which field of the form a reason is about; "" when it is about the place as a whole.
 func placeFieldOf(why, kind string) string {
 	switch kind {
@@ -725,14 +748,8 @@ func placeFieldOf(why, kind string) string {
 
 // ---------- a place being typed ----------
 
-// storeAddress is an address as it was meant: a bare host is https.
-func storeAddress(s string) string {
-	s = strings.TrimRight(strings.TrimSpace(s), "/")
-	if l := strings.ToLower(s); s == "" || strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://") {
-		return s
-	}
-	return "https://" + s
-}
+// storeAddress is an address as it was typed: without http or https, Ducter finds out which.
+func storeAddress(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }
 
 // pick is the form as a place, nil while something is missing.
 func (f *placeForm) pick(kind string) *protocol.PlacePick {

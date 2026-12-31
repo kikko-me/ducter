@@ -85,8 +85,8 @@ export async function lookBack(dataDir: string, pick: PlacePick, passphrase: str
         const good = all.filter((x) => !x.broken);
         // The place's own time of a list that doesn't open is about when it was made.
         const bad = [...all.filter((x) => x.broken).map((x) => ({ name: x.name, at: x.b.at })), ...shelf.damaged.map((x) => ({ name: x.name, at: new Date(x.at).toISOString() }))].sort((a, b) => (a.name < b.name ? 1 : -1))[0];
-        damaged ||= all.some((x) => x.broken) || shelf.damaged.some((x) => x.how !== "shut");
-        shut ||= shelf.damaged.some((x) => x.how === "shut");
+        damaged ||= all.some((x) => x.broken && !x.shut) || shelf.damaged.some((x) => x.how !== "shut");
+        shut ||= all.some((x) => x.broken && x.shut) || shelf.damaged.some((x) => x.how === "shut");
         if (!good.length) continue;
         const place = { ...at.place, at: at.at(s.where) };
         found.push({
@@ -269,7 +269,8 @@ async function fetchAll(o: EngineOpts & Pick<BringInput, "said" | "freeBytes" | 
   const make = () => makeLog(to.log, from && { path: tables, upto: sharedTo(from, b) }, b, shelf, had, () => logRows(shelf.store, shelf.key, b, shelf.lists, out.badLog), have, () => o.said?.(b.bytes, b.bytes, true));
   for (let n = 1; ; n++) {
     const sure = !shelf.unsure;
-    out.missing = await make();
+    // Nothing of it, and some of that only can't be read just now: it isn't known to be damaged.
+    out.missing = await make().catch((e) => Promise.reject(e instanceof DamagedError && [...out.badLog.values()].includes("shut") ? new DamagedError(e.message, "shut") : e));
     const shut = [...out.badLog].find(([, how]) => how === "shut")?.[0];
     // Made again when a stretch is to be had by now, or a forget turned up meanwhile that can't be read: what is in it can't be trusted then.
     if (n === 3 || !((shut && !(await readPiece(shelf.store, shelf.key, shut).then(() => false, (e) => (e instanceof DamagedError ? true : Promise.reject(e))))) || (sure && shelf.unsure))) break;
@@ -283,7 +284,7 @@ async function fetchAll(o: EngineOpts & Pick<BringInput, "said" | "freeBytes" | 
   return out;
 }
 
-const why = (e: unknown): BackupWhy => (e instanceof DiskError ? (e.full ? "no_space" : "failed") : e instanceof GoneThere ? "failed" : e instanceof StoreError || whyOf(e) === "newer" ? whyOf(e) : "damaged");
+const why = (e: unknown): BackupWhy => (e instanceof DiskError ? (e.full ? "no_space" : "failed") : e instanceof GoneThere ? "failed" : e instanceof StoreError || whyOf(e) === "newer" ? whyOf(e) : e instanceof DamagedError && e.how === "shut" ? "unreachable" : "damaged");
 
 export async function bringBack(o: BringInput): Promise<Brought> {
   const target = resolve(o.dataDir);

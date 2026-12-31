@@ -356,6 +356,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       for (const x of upOf(now, on.place.name, t)) print(x);
       if (g) print(t("backup.going", { done: human(g.done), size: human(g.size) }));
       if (trouble) print(t(trouble.why === "not_up" ? "backup.trouble.not_up" : "backup.trouble", { why: whyWords(trouble.why, on.place.name, t), time: local(trouble.since) }));
+      if (trouble?.why === "not_up" && now.last) print(t(now.up?.at === "here" && now.up.files ? "backup.up.keeps" : "backup.up.last"));
       if (flaws?.skipped) print(t("backup.flaw.skipped", { n: String(flaws.skipped.n), names: namesOf(flaws.skipped, t) }));
       if (flaws?.lost) print(t("backup.flaw.lost", { n: String(flaws.lost.n), names: namesOf(flaws.lost, t), place: on.place.name }));
       if (flaws?.gone) print(t("backup.flaw.gone", { times: flaws.gone.map(local).join(", "), place: on.place.name }));
@@ -366,7 +367,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       if (flaws?.here) print(t(some("backup.flaw.here", flaws.here.n), { n: String(flaws.here.n), days: flaws.here.days.map((x) => local(x).slice(0, 10)).join(", ") }));
       if (flaws?.note) print(t("backup.flaw.note", { place: on.place.name }));
       if (flaws?.kept) print(t("backup.flaw.kept", { place: on.place.name }));
-      if (flaws?.opens) print(t("backup.flaw.opens", { place: on.place.name }));
+      if (flaws?.opens) print(t(on.place.kind === "drive" ? "backup.flaw.opens.drive" : "backup.flaw.opens", { place: on.place.name }));
       for (const x of formerly()) print(x);
       if (s.aside) print(t("backup.aside", { size: human(s.aside), place: on.place.name }));
       if (!running) print(t("backup.notRunning"));
@@ -449,7 +450,9 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       progress(undefined, true);
       const s = readStatus(dataDir);
       if (s.trouble) return fail(s.trouble.why, whyWords(s.trouble.why, on.place.name, t));
-      print(c.json ? JSON.stringify({ ok: true, at: s.last!.at, sent: s.last!.sent }) : [t("backup.last", { time: local(s.last!.at), sent: human(s.last!.sent) }), ...upOf(standing(dataDir, s, readConfig(dataDir), Date.now()), on.place.name, t)].join("\n"));
+      const now = standing(dataDir, s, readConfig(dataDir), Date.now());
+      // `at` is the one just made; `last` the last one that has left this computer, which it may not have yet.
+      print(c.json ? JSON.stringify({ ok: true, at: s.last!.at, sent: s.last!.sent, ...(now.up ? { up: now.up, ...(now.last ? { last: now.last } : {}) } : {}), ...(now.trouble ? { trouble: now.trouble } : {}) }) : [t("backup.last", { time: local(s.last!.at), sent: human(s.last!.sent) }), ...upOf(now, on.place.name, t)].join("\n"));
       return 0;
     }
     case "again": {

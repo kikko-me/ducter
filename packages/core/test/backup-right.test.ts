@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
@@ -60,8 +60,8 @@ async function use(d: string, pick: PlacePick, o: EngineOpts & { fresh?: boolean
 }
 const shown = async (d: string, pick: PlacePick) => ((r) => (r.ok ? r.passphrase! : r.why))(await use(d, pick));
 const night = (d: string, o: EngineOpts = {}) => ((clock.now += DAY), runBackup(d, { ...fast, ...o }));
-const nights = async (d: string, n: number) => {
-  for (let i = 0; i < n; i++) expect((await night(d)).ok).toBe(true);
+const nights = async (d: string, n: number, o: EngineOpts = {}) => {
+  for (let i = 0; i < n; i++) expect((await night(d, o)).ok).toBe(true);
 };
 /** The person's own Try again, and the start after it. */
 const again = async (d: string, o: EngineOpts = {}) => {
@@ -194,10 +194,13 @@ test("in a drive's folder what was replaced stays for a week: its app sends each
     const l = await half();
     expect(l).toMatchObject({ ok: true, backups: [{ entries: 40 }] });
     expect(l.ok && l.backups[0]!.missing).toBeUndefined();
-    await nights(d, 1);
-    expect(flawsOf(readStatus(d), clock.now)).toBeUndefined();
+    await nights(d, 1, { cloud: (p) => ({ synced: true, up: had.has(p.slice(realpathSync(at).length + 1)) }) });
+    if (i === 6) expect(flawsOf(readStatus(d), clock.now)?.opens).toBeString(); // the old passphrase opens it still, and why is said: the new one was not seen up
   }
-  await nights(d, 2);
+  // From the first night on by which all of it was seen up.
+  await nights(d, 7, { cloud: () => ({ synced: true, up: true }) });
+  expect(await opens(p, one)).toBe(true);
+  await nights(d, 1, { cloud: () => ({ synced: true, up: true }) });
   expect([await opens(p, one), await opens(p, two.passphrase)]).toEqual([false, true]);
 });
 

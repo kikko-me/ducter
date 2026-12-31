@@ -26,7 +26,7 @@ import { BACKUP_KEY, type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, 
 import { type About, anotherAt, askAbsent, type Backup, BAD_DAYS, type Began, type BackupSource, check, clear, backAgain, clockOf, DamagedError, type Entry, forget, GoneError, isPast, lineOf, type ListCache, type Listed, type LogRow, lostFor, NewerError, newSeen, numberOf, type Own, ownOf, ours, type PieceStore, readBackup, type Seen, Shelf, type SourceFile, UnreadError, waited, type Work, writeBackup, writerOf } from "./backup-pieces.ts";
 import { anewWriter, newWriter } from "./backup-writer.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, heard, StoreError, sweepFolder } from "./backup-store.ts";
-import { type Cloud, readUp } from "./backup-up.ts";
+import { ANYTHING, type Cloud, type Leaves, mayLeave, notYet, readUp, standing } from "./backup-up.ts";
 import { isClockRight, isDoubt } from "./backup-clock.ts";
 import { canForget, emptyDigests, type Forget, wordsIn } from "./forget.ts";
 import { holesIn, LEFT_OUT, leftView, type Now, readLeft } from "./left-out.ts";
@@ -65,7 +65,8 @@ export interface BackupConfig {
   /** Absent: turned off. */
   on?: Used;
   /** Turned off: where they were. */
-  left?: Used & { last?: string };
+  /** `last`: the last one that had left this computer. `made`: the last one made, when that is another or none had. */
+  left?: Used & { last?: string; made?: string };
   /** Which running Ducter writes: made anew when one starts from a backup. */
   writer: string;
   /** By the place's mark, when this Ducter began there: those of others up to it aren't somebody at work now. */
@@ -220,7 +221,7 @@ function takeNext(dataDir: string): boolean {
 
 /** What a change of place to `mark` leaves behind: where there is a backup. */
 function formerOf(was: BackupConfig | undefined, mark: string, s: BackupStatus): Pick<BackupConfig, "former"> {
-  const left = was?.on ? (s.last ? [was.on] : []) : was?.left?.last ? [was.left] : [];
+  const left = was?.on ? (s.last ? [was.on] : []) : was?.left?.last || was?.left?.made ? [was.left] : [];
   const all = [...(was?.former ?? []), ...left.map(({ place, mark }) => ({ place, mark }))].filter((x) => x.mark !== mark);
   const former = [...new Map(all.map((x) => [x.mark, x])).values()];
   return former.length ? { former } : {};
@@ -239,6 +240,8 @@ async function nowNext(dataDir: string): Promise<void> {
 
 export interface EngineOpts {
   store?: BucketOpts;
+  /** How long to wait for a file that is only in the cloud (a test's own). */
+  folder?: { waitMs?: number };
   places?: Omit<PlacesInput, "dataDir">;
   now?: () => number;
   /** When this Ducter was made (backup-clock.ts). */
@@ -283,7 +286,7 @@ export function openWhere(w: Where, key: BucketKey | undefined, o: EngineOpts = 
   let news = true;
   const alive = () => void (news && o.alive?.());
   const opts = { ...o.store, alive };
-  const bare = "root" in w ? folderStore(w.root, o.who ? { who: o.who } : {}) : key ? bucketStore(w.bucket, key, opts) : undefined;
+  const bare = "root" in w ? folderStore(w.root, { ...o.folder, ...(o.who ? { who: o.who } : {}) }) : key ? bucketStore(w.bucket, key, opts) : undefined;
   if (!bare) throw new StoreError("key_refused", "no key here");
   const store = o.over?.(bare, w) ?? bare;
   const ask = (what: string) => {
@@ -681,6 +684,15 @@ const ASIDE = 100_000_000;
 /** So many of the files that were there, and more than half of them, not here any more: worth a word. */
 const MANY = 10;
 
+/** Of a drive: what can't be seen holds up no backup, and lets nothing go. */
+function attemptTo(what: string, f: () => void): void {
+  try {
+    f();
+  } catch (e) {
+    console.warn(`[backup] couldn't ${what}: ${(e as Error).message}`);
+  }
+}
+
 /** Works for `share` of the time, so whatever else runs on this computer has the rest. */
 function pace(share: number): () => Promise<void> {
   let from = performance.now();
@@ -722,7 +734,10 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     mkdirSync(work, { recursive: true, mode: 0o700 });
     const master = keyOf(dataDir, c);
     const { where } = c.on;
-    const place = openWhere(where, bucketKey(dataDir), { ...o, who: c.writer });
+    const open = openWhere(where, bucketKey(dataDir), { ...o, who: c.writer });
+    // The one door by which anything goes from there. Of a drive's nothing does until this night's own is made and what has left was looked at.
+    let leaves: Leaves = slow(c) ? { may: () => false, words: () => false } : ANYTHING;
+    const place: PieceStore = { ...open, del: async (n) => (leaves.may(n) ? open.del(n) : Promise.reject(new StoreError("locked", "nothing newer is known to have left this computer"))) };
     // A folder on this computer's own disk, or a drive's, has its time from this very clock.
     const theirs = ["bucket", "share"].includes(c.on.place.kind) && place.time ? () => place.time!() : undefined;
     if (!(await isClockRight(now, readStatus(dataDir).last?.at, { ...(o.built ? { built: o.built } : {}), ...(o.sure ? { sure: true } : {}), ...(theirs ? { other: theirs } : {}) }))) throw new PlaceError("clock_here");
@@ -747,12 +762,16 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     };
     const later = (e: unknown) => e instanceof StoreError && (e.why === "locked" || e.why === "key_refused" || Boolean(e.one));
     const w: Work = { shelf, source, now, seen, rest, ...(o.pieceBytes ? { pieceBytes: o.pieceBytes } : {}), ...(o.said ? { said: o.said } : {}) };
-    let held = false;
-    // A drive's app sends and takes away in its own order: the key file that opens it now may not have gone up yet.
+    /** `counting`: its nights go by. `stays`: nothing newer has left yet, or nobody can see it. */
+    let counting = false, stays = false;
+    const asked = new Set<string>();
+    // A drive's app sends and takes away in its own order: what opened it stays for some nights in which the one that opens it now was seen up.
     const may = slow(c)
       ? (name: string) => {
+        asked.add(name);
+        if (!leaves.may(name)) return (stays = true), false;
         const is = ((seen.going ??= {})[name] = waited(seen.going[name], now)).nights > HOLD;
-        held ||= !is;
+        counting ||= !is;
         return is;
       }
       : undefined;
@@ -796,26 +815,29 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     else delete flaws.here;
     delete flaws.newer;
     if (turned && now - Date.parse(turned.found) <= 30 * 86_400_000) flaws.newer = { at: turned.at, of: came.at };
+    if (slow(c)) attemptTo("say that it is still here", () => notYet(dataDir, last, o));
     writeStatus(dataDir, is);
+    if (slow(c)) attemptTo("see what has left", () => (leaves = mayLeave(dataDir, shelf, o)));
 
     // It is made: what comes after is done again the next night if it doesn't work out now, and none of it holds up another.
     const after: [string, () => Promise<void>][] = [
       [
         "taking out of replaced passphrases",
         async () => {
-          held = false;
+          counting = stays = false;
           if (!others || !(await settleKeys(dataDir, mark, place, may ?? (() => true)))) delete flaws.opens;
-          else if (!held) flaws.opens ??= at;
-          for (const n of Object.keys(seen.going ?? {})) if (n.startsWith("key") && seen.going![n]!.at !== now) delete seen.going![n];
+          else if (counting && !stays) delete flaws.opens;
+          else flaws.opens ??= at;
+          for (const n of Object.keys(seen.going ?? {})) if (n.startsWith("key") && !asked.has(n)) delete seen.going![n];
         },
       ],
-      ["forgetting", async () => void ((await forget({ ...w, later })) ? delete flaws.kept : (flaws.kept ??= at))],
+      ["forgetting", async () => void ((await forget({ ...w, later, ...(leaves.words ? { mayGo: leaves.words } : {}) })) ? delete flaws.kept : (flaws.kept ??= at))],
       ["reading back", async () => (await check({ ...w, save }), delete flaws.unread, undefined)],
       [
         "clearing",
         async () => {
           if ("root" in where) sweepFolder(where.root, c.writer);
-          const { gone, out, lost, again, aside } = await clear({ ...w, later, save });
+          const { gone, out, lost, again, aside } = await clear({ ...w, later, save, ...(leaves.sent ? { sent: leaves.sent } : {}) });
           if (aside >= ASIDE) is.aside = aside;
           else delete is.aside;
           delete flaws.again;
@@ -1182,9 +1204,10 @@ export function stopBackups(dataDir: string): void {
   dropNext(dataDir);
   const c = readConfig(dataDir);
   if (!c?.on) return;
-  const last = readStatus(dataDir).last?.at;
+  const s = readStatus(dataDir);
+  const [last, made] = [standing(dataDir, s, c, 0).last?.at, s.last?.at];
   const { on, ...rest } = c;
-  writeConfig(dataDir, { ...rest, left: { ...on, ...(last ? { last } : {}) } });
+  writeConfig(dataDir, { ...rest, left: { ...on, ...(last ? { last } : {}), ...(made && made !== last ? { made } : {}) } });
   writeBucketKey(dataDir, undefined);
   for (const f of [BACKUP_STATUS, BACKUP_UP]) rmSync(join(dataDir, f), { force: true });
 }

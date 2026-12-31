@@ -18,7 +18,7 @@ beforeEach(() => {
   mkdirSync((dir = join(root, "drive")));
   mkdirSync((home = join(root, "home")));
   mkdirSync(join(dir, "p"));
-  for (const f of ["README.txt", "p/a", "p/b", ".DS_Store"]) writeFileSync(join(dir, f), f);
+  for (const f of ["README.txt", "p/a", "p/b", "key-00000000-1-e3b0c442-1.json", ".DS_Store"]) writeFileSync(join(dir, f), f);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -36,8 +36,8 @@ const look = async (at: number, now: number, c?: Cloud) => {
 test("all sent up, some still here, and a system that doesn't say", async () => {
   expect(await look(T, T, cloud("none"))).toEqual({ last: { at: iso(T), sent: 5 }, up: { at: "up" } });
   expect(await look(T, T, cloud(["p/b"]))).toMatchObject({ up: { at: "here", of: iso(T), files: 1 } });
-  expect(await look(T, T, () => undefined)).toEqual({ last: { at: iso(T), sent: 5 }, up: { at: "unseen" } });
   rmSync(join(home, BACKUP_UP)); // never known as a drive's
+  expect(await look(T, T, () => undefined)).toEqual({ last: { at: iso(T), sent: 5 }, up: { at: "unseen" } });
   expect(await look(T, T, () => ({ synced: false }))).toMatchObject({ up: { at: "unseen" } });
   // The folder is a drive's, and of its files it says nothing.
   rmSync(join(home, BACKUP_UP));
@@ -45,7 +45,7 @@ test("all sent up, some still here, and a system that doesn't say", async () => 
 });
 
 test("the last time is the last one that left; one that is still here is said as that, and nothing is a backup before one has left", async () => {
-  expect(await look(T, T, cloud("all"))).toEqual({ up: { at: "here", of: iso(T), files: 3 } }); // no last at all
+  expect(await look(T, T, cloud("all"))).toEqual({ up: { at: "here", of: iso(T), files: 4 } }); // no last at all
   await look(T, T + HOUR, cloud("none"));
   const next = T + DAY;
   expect(await look(next, next, cloud(["p/a"]))).toEqual({ last: { at: iso(T), sent: 5 }, up: { at: "here", of: iso(next), files: 1 } });
@@ -68,8 +68,11 @@ test("a drive that was there and is a plain folder now (signed out, taken away) 
   const next = T + DAY;
   expect(await look(next, next, () => ({ synced: false }))).toEqual({ last: { at: iso(T), sent: 5 }, up: { at: "here", of: iso(next) } });
   expect(standing(home, status(next), config(), next + DAY).trouble).toEqual({ why: "not_up", since: iso(next) });
+  // Its app says nothing any more: the same.
+  expect(await look(next, next + DAY, () => undefined)).toMatchObject({ last: { at: iso(T) }, up: { at: "here" }, trouble: { why: "not_up" } });
   // Moved to a system that never says: nothing is claimed either way.
-  expect(await look(next, next + DAY, () => undefined)).toMatchObject({ up: { at: "unseen" } });
+  await readUp(home, { now: () => next + DAY, cloud: () => undefined, places: { platform: process.platform === "linux" ? "win32" : "linux" } as never });
+  expect(standing(home, status(next), config(), next + DAY)).toEqual({ last: { at: iso(next), sent: 5 }, up: { at: "unseen" } });
 });
 
 test("a disk, a share, a folder and a bucket keep their own words; what is known of another place says nothing of this one; turned off, it goes", async () => {
@@ -79,7 +82,7 @@ test("a disk, a share, a folder and a bucket keep their own words; what is known
     c.on!.place.kind = kind;
     expect(standing(home, status(T), c, T + 9 * DAY)).toEqual({ last: { at: iso(T), sent: 5 } });
   }
-  expect(standing(home, { ...status(T + DAY), mark: "2".repeat(12) }, config(), T + DAY)).toEqual({ up: { at: "here", of: iso(T + DAY) } });
+  expect(standing(home, { ...status(T + DAY), mark: "2".repeat(12) }, config(), T + DAY)).toEqual({ last: { at: iso(T + DAY), sent: 5 }, look: true });
   stopBackups(home);
   expect(existsSync(join(home, BACKUP_UP))).toBe(false);
 });
