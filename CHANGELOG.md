@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.1.382 - 2027-01-01
+
+<!-- whats-new
+zh: 可以每天夜里自动备份，上了锁，放到你选的地方；换台电脑也能接着来。
+en: Locked backups every night, where you choose. Lose the computer, carry on
+-->
+
+**Every night, a locked backup of your Ducter**
+
+- Choose a place in Settings › Your devices › Backup (in the Mac app, Settings › Where it runs › Backup): the folder of a cloud drive whose app is on that computer, a disk, a NAS, any folder, or a bucket of your own that works like S3. Only what is new is sent. It's off until you turn it on.
+- In it: the conversation, every task's record, settings, Autos, and the passwords and cards you saved with Ducter. Not in it: your code repositories, work you haven't pushed, and your AI agents' sign-ins.
+- You get a passphrase, once. Write it down, and not only on that computer. Nobody can open the backups without it, Ducter included.
+- Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest.
+
+**Lost the computer? Start again on another one**
+
+- Choose "The old computer is gone, I have a backup", type the passphrase, and take the latest one or an earlier one. Every piece is checked first, and anything that is missing is named.
+- Only want one file back? Look into a backup opens it as a folder and changes nothing.
+
+**On a server or in a container**
+
+- `ducter backup to` and `ducter backup restore` do the same from a terminal. In a container, mount a folder of your NAS beside Ducter's own, or use a bucket.
+
+**You hear about it when something is wrong**
+
+- After seven days without a backup your partner tells you once, and why. On a Mac, Ducter also sees whether a backup has really gone up to the drive. On Windows and Linux it can't, and says so.
+
+**What was tried, and what wasn't**
+
+- Tried from end to end, with made-up data: a folder, iCloud Drive on a Mac, and a bucket on MinIO.
+- Not yet tried: an account at Cloudflare R2 or Amazon S3, the other cloud drives with their apps running, and a real NAS. If you use one of those, open a backup after the first night and see that it's all there. More: [Backups](https://ducter.ai/docs/backup).
+
+## 0.1.381 - 2027-01-01
+
+<!-- whats-new
+zh: 任务的名字不再只是一个编号，一眼看出是什么事
+en: Tasks named only by a number now say what they are
+-->
+
+**Names that say what it is**
+
+- A task called only by a number or a repository gets a name that says what the work is, once. It stays where it was in the list, the old name still finds it, and a name you gave is never changed.
+- When a task waits for something only you can do and hasn't asked you, Ducter tells it to ask, once.
+
 ## 0.1.380 - 2026-12-31
 
 <!-- whats-new

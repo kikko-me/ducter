@@ -35,12 +35,14 @@ const MORE: Record<string, { rows: number }> = {
 
 /** The kinds a start reads whole, each once, for everybody. One more is fetched and parsed at every start: is it needed there? */
 const KINDS = new Set<string>([
-  "ack", "ask_read", "asks", "body_selected", "bridge_msg", "bring", "checkpoint", "connection_call", "copy_tidied", "decision",
-  "decision_back", "decision_later", "decision_resolved", "decision_seen", "finds", "folder_moved", "handoff", "handover",
-  "import_removed", "import_run", "job_status", "sent_on", "keep", "keep_round", "living_msg", "mend", "next_step", "owned_news",
+  "ack", "ask_read", "asks", "body_selected", "bridge_msg", "bring", "checkpoint", "connection_call", "copy_tidied",
+  "decision", "decision_back", "decision_later", "decision_resolved", "decision_seen", "finds", "folder_moved", "goal",
+  "handoff", "handover", "import_removed", "import_run", "job_status", "keep", "keep_round", "living_msg", "mend",
+  "next_step", "owned_news", "sent_on",
   "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
-  "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_state", "task_talk", "until",
+  "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_owner", "task_state", "task_talk", "thing_link", "until",
   "until_try", "user_msg", "waiter", "waiter_look",
+  "wait_said", // the first screen says each wait in these few words; one short event per wording, ever
 ]);
 
 Error.stackTraceLimit = 40; // whether a read came from the app's first screen is further up than ten frames

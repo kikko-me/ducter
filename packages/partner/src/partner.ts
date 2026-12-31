@@ -380,6 +380,8 @@ interface TurnState {
   madeMedia?: MediaRef[]; // D383: files and pictures made_find show put under this turn's next message
   madeUi?: RichUi[]; // D383: a table, chart or list made_find show draws again under the next message
   taskUi?: RichUi[]; // D1010: the triggering reports' results as blocks, under this turn's next message
+  /** D1259: tasks the person's words went on to: the parts of the message that were theirs, and whether they answered an open question. */
+  wordsOn?: Map<string, { parts: string; answer: boolean }>;
   sentBack?: Set<string>; // D1219: the tasks this turn's task_send reached
   picks?: PicksView; // D830: a task's picks, under the partner's first words about its report (once)
   appCard?: AppCard; // D405: the app this turn made or changed: its card goes under the next message
@@ -2199,6 +2201,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       redirectJob: undefined,
       openWeighed: undefined,
       wordsTo: undefined,
+      wordsOn: undefined,
       lined: undefined,
       openedIds: undefined,
       early: [],
@@ -4312,6 +4315,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       promisesShown = [];
       // D373: taken up again and nothing said after it: the task still moves under this turn.
       for (const v of facesOf(turn)) if (v.lateContinue) continueJob(v, v.lateContinue, newId("job")), (v.lateContinue = undefined);
+      // D1259: what the words they gave each task were, told apart once all of them are out. The same words to several
+      // is an instruction, and what answers a question is an answer; neither takes a task out from under its Auto.
+      const on = facesOf(turn).flatMap((v) => [...(v.wordsOn ?? [])]);
+      for (const [taskId, w] of on) {
+        const request = !w.answer && !on.some(([id, x]) => id !== taskId && (!w.parts || !x.parts || x.parts === w.parts));
+        const known = core.log.read({ stream: `task:${taskId}`, kinds: ["task_owner"], limit: 50 }).map((e) => (e.body as Bodies["task_owner"]).request);
+        if (!known.includes(true) && (request || !known.includes(false))) core.log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_owner", body: { taskId, owner: "person", request } });
+      }
+      for (const v of facesOf(turn)) v.wordsOn = undefined;
       // D1219 (#969): a report sent back in silence isn't the result yet: what it showed waits for the next one.
       if (turn.sentBack && (turn.shows?.length || turn.taskUi?.length)) {
         const back = (x: Shown) => turn!.sentBack!.has(showTask.get(x) ?? "");
@@ -5668,6 +5680,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const t = turn;
         const was = core.tasks.get(args.taskId)?.attention;
         const sendWords = askList(args.asks);
+        const answers = !!core.tasks.get(args.taskId)?.pendingDecisionId;
         if (now || wanted) core.stalls?.asked(args.taskId); // D1164: the user's word, carried by you
         // The partner's own words in the conversation: the one partner-origin input that answers
         // the task's open decision. Every automated wake or watcher news leaves this unset.
@@ -5690,6 +5703,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // D1028: the person's own message started this turn, so this is their work in that task now.
         if (theirs && !core.log.read({ stream: `task:${args.taskId}`, kinds: ["task_owner"], limit: 1 }).length)
           core.log.append({ stream: `task:${args.taskId}`, origin: "partner", kind: "task_owner", body: { taskId: args.taskId, owner: "person" } } as never);
+        if (theirs && t && told.words.length && !t.wordsOn?.has(args.taskId)) (t.wordsOn ??= new Map()).set(args.taskId, { parts: sendWords.join("\n").trim(), answer: answers });
         // D939 (D), D934: an Auto's run taken up again: its next outcome goes into its thread again.
         if (was && FINISHED.has(was)) core.channelDoor?.reopened?.(args.taskId);
         // D598: work handed to a helper, joined to the helper's task already on it: that task took it (its claim goes back).
