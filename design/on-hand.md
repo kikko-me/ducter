@@ -152,8 +152,9 @@ when one carries it all); in each, the newest started first, and a step landing 
   line counts everything on its way, in 置顶 and in groups as well.
 - *A row uses its whole width:* the time stands on the row's right text edge, with the project under it on
   the same edge; nothing moves when the ⋯ takes the time's place.
-- *The second line says where it stands:* a pull request in trouble first, in the failed ink with a cross
-  for a mark (**CI 未通过**, **和 main 有冲突**, **{name} 要求修改**; a task at work keeps its pebble), then
+- *The second line says where it stands:* a pull request in trouble first, in the quiet ink with the waiting
+  mark (**检查没全过，正在改**, **正在重跑**, **等它接着看** or **还没人在改**, **和 main 有冲突**, **{name} 要求修改**; D1260: red is
+  only for what really failed; a task at work keeps its pebble), then
   **这轮做完了**, the pull request's phase, or its own latest words and what it waits for.
 - *Past eight* what waits folds to **还有 n 个 / n more**, never a fold of one. What is at work, still
   going, opened, or a pull request in trouble is never folded and keeps its place (D1234). A row that stops

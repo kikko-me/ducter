@@ -57,7 +57,7 @@ describe("the header is its PR", () => {
       expect(h.headVerb(t2)).toBeUndefined();
       const { prSaid } = await import("@ducter/protocol/src/pr-state.ts");
       expect(h.prChipWord(prSaid(h.headPrs(t2)!.pr))).toBe(L.t("head.pr.checks.n", 11, 12));
-      expect(h.prChipTone("changes")).toBe("bad");
+      expect(h.prChipTone("changes")).toBe(""); // D1260: red is for what really failed
       expect(h.prChipTone("merged")).toBe("done");
       expect(h.headVerb(A.S.tasks.get("t3")!)).not.toBe("open_pr"); // D1159: it stands once, by the result
     });

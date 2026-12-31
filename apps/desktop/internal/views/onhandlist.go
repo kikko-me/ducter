@@ -214,6 +214,9 @@ func (a *App) storyOf(task *store.Task) rowStory {
 		if line := a.handsetAskLine(a.S.PendingDecision(task.ID)); line != "" {
 			return rowStory{words: line, tone: "needs"} // D1187: the same, for a phone to lend
 		}
+		if s := a.stopSaid(task); s != "" {
+			return rowStory{words: s, tone: "needs"}
+		}
 		if t := task.Truth(); t != nil && strings.TrimSpace(t.WaitsFor) != "" {
 			return rowStory{words: t.WaitsFor, tone: "needs"}
 		}
@@ -231,8 +234,8 @@ func (a *App) storyOf(task *store.Task) rowStory {
 		return rowStory{words: q, tone: "needs"}
 	case protocol.Blocked:
 		// D661 turn 2: a stopped task that needs the person says its fact, never a bare question.
-		if t := task.Truth(); t != nil && t.Needs == "stopped" && strings.TrimSpace(t.WaitsFor) != "" {
-			return rowStory{words: t.WaitsFor, tone: "needs"}
+		if s := a.stopSaid(task); s != "" {
+			return rowStory{words: s, tone: "needs"}
 		}
 		// D382: a question put off: when it asks again, and what.
 		if w, ok := a.laterRow(task); ok {
@@ -269,7 +272,7 @@ func (a *App) storyOf(task *store.Task) rowStory {
 			raw := strings.SplitN(strings.TrimSpace(rep.Summary), "\n", 2)[0]
 			return rowStory{words: a.L.T("onhand.said", raw), said: true}
 		}
-		return rowStory{words: a.L.T("onhand.wait.unsaid")}
+		return rowStory{words: a.unsaidStop(task)}
 	case protocol.Working, protocol.Queued:
 		if run := task.OwnRun(); run != "" {
 			return rowStory{words: run}

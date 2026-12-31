@@ -154,7 +154,9 @@ merged. Ducter keeps looking at it for you, so the task isn't listed as done whi
 is open. Its row stands under **In progress** and says, in one quiet line, where the pull request is:
 
 - **Waiting for CI**, with how many checks have passed (**6 of 10 checks passed**);
-- **CI failed**, with which checks;
+- **Some checks failed; being fixed** when a task is at work on it, **running again** while a failed check runs once
+  more, **its task will look again** when the task comes back to it by itself, or **nobody is on it yet**.
+  Open the task and tap its pull request to see which checks;
 - **Waiting for review**, with whom it waits on;
 - **hawkingrei asked for changes** (the task hears about it and works on them);
 - **Conflicts with main**;
@@ -221,9 +223,9 @@ Settings › Partner, under **Without asking**.
 ### In progress, always in sight
 
 On a computer the list on the left keeps **In progress** near the top, also while you're inside a task.
-Each row says in a few words where its task stands, and its project where there is room. A pull request
-in trouble turns red there (**CI failed**, **Conflicts with main**), so you see it without opening
-anything. A task is listed once: when it finishes, it goes back to its project.
+Each row says in a few words where its task stands, and its project where there is room. Red is
+only for a task that really didn't work out; a pull request with failed checks or a conflict stays calm, and
+**All tasks** says what happens next. A task is listed once: when it finishes, it goes back to its project.
 
 A **group** stays whole. While any of its tasks is still open, the group stands above **In progress** under its own
 name, with all its tasks and how many are on their way. **Compact** lists them under the same names. When everything
