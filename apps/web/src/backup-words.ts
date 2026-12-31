@@ -156,7 +156,7 @@ export function flawsSaid(L: Strings, x: (Flaws & { left?: Left }) | undefined, 
     out.push({ id: "here", loud: true, title: count(L, "bk.flaw.here", here.n, here.n), how: L.t("bk.flaw.here.how", from === to ? on(from) : L.t("bk.flaw.here.span", on(from), on(to))), ...(here.days.length > 2 ? { names: here.days.map((d) => cap(on(d))) } : {}), act: { do: "forget", label: L.t("bk.flaw.here.do") } });
   }
   if (note) out.push({ id: "note", loud: true, title: L.t("bk.flaw.note"), how: L.t("bk.flaw.note.how", place.name) });
-  if (kept) out.push({ id: "kept", loud: true, title: L.t("bk.flaw.kept"), how: undeletable });
+  if (kept) out.push({ id: "kept", loud: true, title: L.t("bk.flaw.kept"), how: place.kind === "drive" ? L.t("bk.flaw.kept.how.drive", place.name) : undeletable });
   if (opens) out.push({ id: "opens", loud: true, title: L.t("bk.flaw.opens"), how: place.kind === "drive" ? L.t("bk.flaw.opens.drive", place.name) : undeletable });
   // The two before say the same of the key, for more than room.
   if (grows && !kept && !opens) out.push({ id: "grows", loud: false, title: L.t("bk.flaw.grows"), how: L.t("bk.flaw.grows.how", place.name) });

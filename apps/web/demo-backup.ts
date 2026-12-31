@@ -63,6 +63,7 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     kept: { kept: hour(3, 12, 4) },
     note: { note: hour(3, 12, 2) },
     kept_bucket: { kept: hour(3, 12, 4) },
+    kept_drive: { kept: hour(3, 12, 4) },
     again: { again: { files: { n: 5, some: ["media/2026-12/scan.png", "media/2026-12/trip.mov", "saved/logins.json"] }, backups: [hour(3, 12)] } },
     again_one: { again: { files: { n: 1, some: ["media/2026-12/scan.png"] } } },
     unread: { unread: hour(3, 12, 4) },

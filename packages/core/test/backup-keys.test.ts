@@ -118,6 +118,24 @@ test("what was replaced goes once the person's is read back; where that can't be
   expect([await m.opens(OLD), await m.opens(NEW), await m.opens("2345-6789-ABCD-EFGH")]).toEqual([false, false, true]);
 });
 
+test("a replaced passphrase's file that can't be read isn't deleted for that: whoever looks again hears that it couldn't be, and until it goes it is said", async () => {
+  for (const how of ["shut", "half"] as const) {
+    const m = memory();
+    for (const l of [one, two]) await settleWays(m.store, master, { lock: l });
+    const old = [...m.all.keys()].filter((n) => n.includes(tagOf(one)));
+    const { get } = m.store;
+    m.store.get = async (n) => (!old.includes(n) ? get(n) : how === "shut" ? Promise.reject(Object.assign(new StoreError("unreachable", "made up"), { one: true as const })) : (await get(n))?.subarray(0, 9));
+    const ways = { lock: two, retired: [tagOf(one)] };
+    const heard: [string, boolean][] = [];
+    expect((await settleWays(m.store, master, ways, (n, unread) => (heard.push([n, unread]), !unread))).opens).toBe(true);
+    expect(heard).toEqual(old.map((n) => [n, true]));
+    expect(old.every((n) => m.all.has(n))).toBe(true);
+    m.store.get = get;
+    expect((await settleWays(m.store, master, ways, (_, unread) => !unread)).opens).toBe(false);
+    expect(old.some((n) => m.all.has(n))).toBe(false);
+  }
+});
+
 test("another's way whose files are spoilt is made again from what this home saw of it; one that was taken out never", async () => {
   const m = memory();
   for (const l of [one, two]) await settleWays(m.store, master, { lock: l });

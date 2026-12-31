@@ -347,6 +347,8 @@ class Folder {
   static n = 0;
   /** What the drive's app has brought to the cloud, what is on its way, and all that ever was there. */
   sky: { how?: "mute" | "away"; full: boolean; until: number } = { full: false, until: 0 };
+  /** Its app has said nothing of its files at some time. */
+  blind = false;
   /** A whole backup, and what opens it, was there. */
   safe = false;
   cloud?: { all: Map<string, Uint8Array>; way: { name: string; bytes?: Uint8Array; due: number }[]; had: Set<string> };
@@ -1150,8 +1152,8 @@ export class Life {
       return b ? [{ name, b }] : [];
     });
     const words = new Set([...all.keys()].flatMap((n) => (n.startsWith("f/") ? [n.split("/")[1]!] : [])));
-    // Of one that something was forgotten in, the rest may still be on its way: what is forgotten goes at once.
-    const part = new Set(h.rows.filter((r) => this.slow.has(is(r)) || this.first.get(is(r))?.some((x) => this.everForgot.has(x))).map((r) => r.seq));
+    // Of one that something was forgotten in, the rest is there: only where nobody could see what left may it still be on its way. One nothing is left of is gone.
+    const part = new Set(h.rows.filter((r) => this.slow.has(is(r)) || ((f.blind || !r.starts?.length) && this.first.get(is(r))?.some((x) => this.everForgot.has(x)))).map((r) => r.seq));
     const there = ([seq, e]: [number, string]) => words.has(e) || part.has(seq);
     const good = lists.filter(({ b }) => allOf(b).every((p) => all.has(p)) && (b.words ?? []).every(there));
     const hurt = f.touched.size || f.split || f.out;
@@ -2170,6 +2172,7 @@ export class Life {
       case "sky": {
         const f = this.at(h) ?? this.folders.get(this.disk(0));
         if (!f?.cloud) break;
+        f.blind ||= s.how !== "full";
         f.sky = { full: s.how === "full" || Boolean(s.both), until: this.now + s.days * DAY, ...(s.how === "full" ? {} : { how: s.how }) };
         this.count(`the drive is ${s.how}`);
         break;

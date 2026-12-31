@@ -140,8 +140,9 @@ export const ANYTHING: Leaves = { may: () => true };
  * was known to have left stays with all it is made of, or, as none ever was, the oldest: it was the first in the queue, so if anything left it did.
  * And what opened them stays, however often it was replaced: a few hundred bytes each. The rest thins out as anywhere.
  *
- * What was forgotten is the one exception: it goes at the person's word, whatever has left. Every other entry's words are only written anew
- * then, under another name: those stay until the new ones have left.
+ * What was forgotten is the one exception: an entry nothing is left of goes at the person's word, whatever has left. Of one that something is
+ * left of, and of every other entry, the words are written anew then, under another name: the old ones stay until the new ones have left, and
+ * until then it is said that the forgetting isn't finished. Where nobody can say what left, they go once the new ones were read back here.
  */
 export function mayLeave(dataDir: string, shelf: Shelf, o: Pick<EngineOpts, "cloud">): Leaves {
   const at = here(dataDir);
@@ -176,7 +177,7 @@ export function mayLeave(dataDir: string, shelf: Shelf, o: Pick<EngineOpts, "clo
   const sent = new Set(own.filter((x) => how?.get(x.name)).map((x) => x.name));
   const go = new Set<string>();
   const words = (x: string, to: string | undefined, forgotten: boolean) => {
-    const is = forgotten || Boolean(to && isUp(to));
+    const is = to ? Boolean(isUp(to)) : forgotten;
     if (is) go.add(x);
     return is;
   };

@@ -395,6 +395,8 @@ describe("D1212 a place that is typed", () => {
     expect(named).toEqual([expect.stringMatching(/^厨房的新架子\.jpg，.*的对话里$/), expect.stringMatching(/^图片，.*的对话里$/), expect.stringMatching(/^视频，.*的一个任务里$/), "图片，不知道是哪天的", "apps/trip/"]);
     expect(flawsSaid(strings("en"), { grows: at }, bucket, { computer: "Ada", mac: true }, now).map((x) => [x.id, x.loud])).toEqual([["grows", false]]);
     expect(flawsSaid(strings("en"), { grows: at, kept: at }, bucket, { computer: "Ada", mac: true }, now).map((x) => x.id)).toEqual(["kept"]);
+    // In a drive the old ones wait for the changed ones: that isn't "I can't delete it".
+    expect(flawsSaid(strings("en"), { kept: at }, { kind: "drive", name: "Google Drive", at: "/made-up" } as never, { computer: "Ada", mac: true }, now)[0]!.how).toContain("once the changed ones have reached Google Drive");
     expect(wantsRegion({ ...f, region: "" })).toBe(true); // once asked for, it doesn't leave while it is typed over
     expect(formPick("bucket", { ...f, region: " " })).toEqual({ bucket: { address: "https://s3.example.com", bucket: "b", id: "i", secret: "made-up" } });
     expect(formPick("bucket", { ...f, region: " eu-west-1 " })).toMatchObject({ bucket: { region: "eu-west-1" } });

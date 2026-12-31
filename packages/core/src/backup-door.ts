@@ -87,6 +87,7 @@ const WORDS = {
     clock: "这台电脑的时间不对，比上一份备份还早，所以我先停下了备份：时间不对的时候，我怕删错东西。把时间调对，我就接着备份。时间要是没错，在设置的“备份”里点一下“现在备份一次”。",
     clockFirst: "这台电脑的时间不对，所以我没有备份：时间不对的时候，我怕删错东西。把时间调对，我就开始备份。",
     kept: "让我忘掉的那些 AI 记录里的内容，还留在 {place} 的旧备份里，我在那里删不掉。",
+    keptDrive: "让我忘掉的那些 AI 记录里的内容，还留在 {place} 的旧备份里。改过的传上去以后，旧的才会去掉。",
     note: "{place} 里有一条“忘掉”的记录坏了，我查不出忘的是什么。要是你在别的电脑上让我忘掉过 AI 记录里的内容，在这台上再忘一次。",
     newer: "{place} 里出现了一份 {at} 的备份，比我恢复时用的 {of} 那份新。这里要是少了什么，可以在设置的“备份”里把那份打开成一个文件夹看看。它会一直留着，我不清理。",
   },
@@ -129,6 +130,7 @@ const WORDS = {
     clock: "This computer's clock is wrong: it's earlier than the last backup. I've stopped backing up, so that nothing is deleted by a wrong date. Set the clock right and I'll go on. If it is right after all, press Back up now in Settings, under Backup.",
     clockFirst: "This computer's clock is wrong, so I'm not backing up: nothing should be deleted by a wrong date. Set the clock right and I'll begin.",
     kept: "What you had me forget of your agents' records is still in older backups in {place}. I can't delete it there.",
+    keptDrive: "What you had me forget of your agents' records is still in older backups in {place}. It goes once the changed ones have reached the cloud.",
     note: "A note in {place} of something you had me forget went bad, and I can't tell what it was about. If you had me forget any of your agents' records on another computer, have me forget it on this one too.",
     newer: "A backup of {at} has turned up in {place}. I came back from an older one, of {of}. If something is missing here, open that one in a folder and look: in Settings, under Backup. It stays there: I won't clear it.",
   },
@@ -148,7 +150,7 @@ export function toldWords(t: NonNullable<BackupSaid["tell"]>, lang: LangTag, at?
 /** What it left out, or what isn't here any more. */
 export const someWords = (line: "skipped" | "away", s: Some, lang: LangTag): string => fill(words(WORDS, lang)[line], { n: String(s.n), names: namesIn(s, lang) });
 /** A line that is about the place alone. */
-export const placeWords = (line: "kept" | "keyGone" | "note", place: BackupPlace, lang: LangTag): string => fill(words(WORDS, lang)[line], { place: place.name });
+export const placeWords = (line: "kept" | "keptDrive" | "keyGone" | "note", place: BackupPlace, lang: LangTag): string => fill(words(WORDS, lang)[line], { place: place.name });
 const namesIn = (s: Some, lang: LangTag): string => {
   const names = [...new Set(s.some.map((p) => (p.startsWith("saved/") ? words(WORDS, lang).saved : p === "ducter.db" ? words(WORDS, lang).small : p)))].slice(0, 3);
   return names.join(lang.startsWith("zh") ? "、" : ", ") + (s.n > names.length ? "…" : "");
@@ -558,7 +560,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         (w && !w.said && long(w.since) && { said: { ...said, waits: { ...w, said: true as const } }, text: (lang: LangTag) => waitsWords(next?.place, lang) }) ||
         once("note", f?.note, (lang) => placeWords("note", place, lang)) ||
         once("skipped", f?.skipped && long(f.since) && f.since, (lang) => someWords("skipped", f!.skipped!, lang)) ||
-        once("kept", long(f?.kept) && f!.kept, (lang) => placeWords("kept", place, lang));
+        once("kept", long(f?.kept) && f!.kept, (lang) => placeWords(place.kind === "drive" ? "keptDrive" : "kept", place, lang));
     if (!now || !o.say(now.text)) return;
     unsaved = now.said;
     save();

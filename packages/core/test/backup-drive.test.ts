@@ -104,7 +104,7 @@ test("what was sent keeps its days among what was sent, also when newer ones tha
   expect(await h.inCloud(h.words)).toBe(iso(6));
 }, T);
 
-test("something is forgotten while the drive is full: that goes at once, and nobody else's words with it", async () => {
+test("something is forgotten while the drive is full: the old words go once what is left of them has gone up, nobody else's with them, and until then it is said", async () => {
   const h = await drive();
   const tell = (n: string) => ((l) => (l.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "Hi", first: { starts: [{ id: n, from: "claude-code", words: `go on with ${n}`, draft: n, path: `/h/${n}` }], looked: ["claude-code"], look: true } } } as never), l.close()))(openLog({ path: join(h.d, "ducter.db"), persona: "p" }));
   tell("alpha"), tell("beta"), tell("gamma");
@@ -115,11 +115,12 @@ test("something is forgotten while the drive is full: that goes at once, and nob
   for (const [day, n] of [[1, "alpha"], [2, "beta"]] as const) {
     ((l) => (l.forget!({ home: "/h", folder: `/h/${n}` }), l.close()))(openLog({ path: join(h.d, "ducter.db"), persona: "p" }));
     await h.night(day);
-    expect(words()).toBe(3 - day);
+    expect(words()).toBe(3);
   }
-  expect(flawsOf(readStatus(h.d), at(9))?.kept).toBeUndefined(); // nothing that was forgotten is there still
+  expect(flawsOf(readStatus(h.d), at(9))?.kept).toBe(iso(1));
   h.is.full = false;
-  await h.night(3), await h.night(4);
+  await h.night(3), await h.night(4), await h.night(5);
+  expect(readStatus(h.d).flaws?.kept).toBeUndefined(); // nothing that was forgotten is there still
   expect(filesIn(h.sky).sort()).toEqual(filesIn(h.root).sort());
   expect(filesIn(h.root).filter((x) => /^f\/(?!0{32})/.test(x)).length).toBe(3); // each once, under its name of now
 }, T);

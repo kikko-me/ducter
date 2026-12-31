@@ -367,7 +367,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       if (flaws?.newer) print(t("backup.flaw.newer", { time: local(flaws.newer.at), of: local(flaws.newer.of), place: on.place.name }));
       if (flaws?.here) print(t(some("backup.flaw.here", flaws.here.n), { n: String(flaws.here.n), days: flaws.here.days.map((x) => local(x).slice(0, 10)).join(", ") }));
       if (flaws?.note) print(t("backup.flaw.note", { place: on.place.name }));
-      if (flaws?.kept) print(t("backup.flaw.kept", { place: on.place.name }));
+      if (flaws?.kept) print(t(on.place.kind === "drive" ? "backup.flaw.kept.drive" : "backup.flaw.kept", { place: on.place.name }));
       if (flaws?.opens) print(t(on.place.kind === "drive" ? "backup.flaw.opens.drive" : "backup.flaw.opens", { place: on.place.name }));
       for (const x of formerly()) print(x);
       if (s.aside) print(t("backup.aside", { size: human(s.aside), place: on.place.name }));

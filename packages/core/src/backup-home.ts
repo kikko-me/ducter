@@ -388,7 +388,7 @@ async function overKeys<T>(dataDir: string, f: () => Promise<T>): Promise<T> {
   }
 }
 /** The place opens with what the person has, read back, by what is so now and not when the night began. True: what the person replaced still opens it. `may`: settleWays; not before they have the new one. */
-async function settleKeys(dataDir: string, mark: string, store: PieceStore, may?: (name: string) => boolean): Promise<boolean> {
+async function settleKeys(dataDir: string, mark: string, store: PieceStore, may?: (name: string, unread: boolean) => boolean): Promise<boolean> {
   return await overKeys(dataDir, async () => {
     const c = readConfig(dataDir);
     if (!c || !isAt(c, mark)) return false; // another place has another key
@@ -772,15 +772,15 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     let counting = false, stays = false;
     const asked = new Set<string>();
     // A drive's app sends and takes away in its own order: what opened it stays for some nights in which the one that opens it now was seen up.
-    const may = slow(c)
-      ? (name: string) => {
-        asked.add(name);
-        if (!leaves.may(name)) return (stays = true), false;
-        const is = ((seen.going ??= {})[name] = waited(seen.going[name], now)).nights > HOLD;
-        counting ||= !is;
-        return is;
-      }
-      : undefined;
+    // And one that can't be read is looked at again on as many, wherever it is: only then does its name say enough.
+    const may = (name: string, unread: boolean) => {
+      if (!slow(c) && !unread) return true;
+      asked.add(name);
+      if (!leaves.may(name)) return (stays = true), false;
+      const is = ((seen.going ??= {})[name] = waited(seen.going[name], now)).nights > HOLD;
+      if (slow(c)) counting ||= !is;
+      return is;
+    };
     const save = () => writeDurable(readFileOf(dataDir, mark), seen);
     // One under this name that isn't its past: this folder was put back as it was once, or a copy of it runs as well. Which, nobody
     // can tell yet. Under a name of its own from here on, the next one of the other is told apart (`strange`).
@@ -808,7 +808,10 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     if (r.backup.skipped) (flaws.skipped = someOf(r.backup.skipped)), (flaws.since ??= at);
     else delete flaws.since;
     if (r.away.paths.length >= MANY && r.away.paths.length > r.away.of / 2) flaws.away = { ...someOf(r.away.paths), at };
-    flaws.unread ??= at; // until it was
+    // Each until it was done: a night that is cut short in between never says that it is.
+    flaws.unread ??= at;
+    if (source.log.words!().forgets.length || shelf.forgets.length) flaws.kept ??= at;
+    if (others) flaws.opens ??= at;
     // One that is newer than the one this Ducter came back from, made before that, and wasn't to be seen then.
     const came = c.came?.mark === mark ? c.came : undefined;
     const late = came ? shelf.lists.filter((x) => numberOf(x.name) > came.n && !came.seen.includes(x.name) && writerOf(x.name) !== mine.writer && Date.parse(x.b.at) <= came.when) : [];
@@ -831,7 +834,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
         "taking out of replaced passphrases",
         async () => {
           counting = stays = false;
-          if (!others || !(await settleKeys(dataDir, mark, place, may ?? (() => true)))) delete flaws.opens;
+          if (!others || !(await settleKeys(dataDir, mark, place, may))) delete flaws.opens;
           else if (counting && !stays) delete flaws.opens;
           else flaws.opens ??= at;
           for (const n of Object.keys(seen.going ?? {})) if (n.startsWith("key") && !asked.has(n)) delete seen.going![n];

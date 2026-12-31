@@ -21,6 +21,8 @@ afterAll(() => {
 });
 
 /** Each found by the long run, and cut down by it. */
+/** Each kind of place, and how a life gets there. */
+const PLACES: [string, Step[]][] = [["a folder", []], ["another disk", [{ do: "place", r: 0.4 }]], ["a bucket", [{ do: "place", r: 0.9 }]], ["a drive", [{ do: "drive" }]]];
 const ONCE: Record<string, Step[]> = {
   "back to an earlier place, cut off half way: the passphrase of then still opens what is there": [
     { do: "place", r: 0.38808954623527825 },
@@ -291,11 +293,14 @@ const lost = (of: "log" | "f"): Step[] => [{ do: "say", n: 40 }, ...quiet(2), { 
 Object.assign(ONCE, {
   "a drive that brings the pieces weeks before the lists that name them, each with its old time": [{ do: "place", r: 0.1 }, ...months(12), { do: "restore", r: 0.05 }, { do: "lag", r: 0.3, days: 45, first: true }, ...months(50), { do: "restore", r: 0.9 }, ...quiet(3)],
   "the same as it comes, and the home goes to another computer meanwhile": [{ do: "place", r: 0.1 }, ...months(9), { do: "restore", r: 0.05 }, { do: "lag", r: 0.8, days: 40 }, ...months(15), { do: "move" }, { do: "lag", r: 0.6, days: 20, first: true }, ...months(25), { do: "restore", r: 0.8 }, ...quiet(2)],
-  "every entry's words can't be read in a drive's folder when something is forgotten: the only whole ones in the cloud stay until the new ones are there": [{ do: "drive" }, { do: "say", n: 40 }, ...quiet(8), { do: "shut", of: "f", r: 0, days: 8, every: true }, { do: "forget", r: 0.2 }, ...quiet(25)],
-  ...Object.fromEntries(([["a folder", []], ["a bucket", [{ do: "place", r: 0.9 }]], ["a drive", [{ do: "drive" }]]] as [string, Step[]][]).map(([name, first]) => [
-    `${name}: a home that had come back without its small lists, and the newest night's are gone too: what is offered and what comes back say the same`,
-    [...first, { do: "say", n: 5 }, ...quiet(1), { do: "hurt", what: "lose", of: "p", r: 0.53 }, { do: "restore", r: 0 }, { do: "say", n: 5 }, ...quiet(1), { do: "say", n: 5 }, ...quiet(1), { do: "hurt", what: "lose", of: "p", r: 0.988 }, { do: "look", r: 0.001 }] satisfies Step[],
-  ])),
+  ...Object.fromEntries(PLACES.flatMap(([name, first]) => [
+    [`${name}: every entry's words can't be read there when something is forgotten: none goes before what stands for it is whole there`, [...first, { do: "say", n: 40 }, ...quiet(8), { do: "shut", of: "f", r: 0, days: 8, every: true }, { do: "forget", r: 0.2 }, ...quiet(25)] satisfies Step[]],
+    [`${name}: a part of what was said is forgotten: the rest of it is never missing`, [...first, { do: "say", n: 40 }, ...quiet(8), ...[0.1, 0.3, 0.6, 0.9].flatMap((r): Step[] => [{ do: "forget", r }, ...quiet(3)]), ...quiet(10)] satisfies Step[]],
+    [`${name}: nothing there can be read for a week, with a new passphrase, something forgotten and older ones to clear`, [...first, ...quiet(12), { do: "say", n: 9 }, { do: "relock" }, { do: "forget", r: 0.4 }, { do: "shut", of: "all", r: 0.5, days: 7 }, ...quiet(20)] satisfies Step[]],
+    [`${name}: a night that forgets, takes out a passphrase and clears is cut short at every tenth thing it asks`, [...first, { do: "say", n: 20 }, ...quiet(9), ...Array.from({ length: 12 }, (_, i): Step[] => [{ do: "forget", r: i / 12 }, ...(i % 4 ? [] : [{ do: "relock" } as Step]), { do: "night", hours: 24, fault: { kind: i % 2 ? "cut" : "short", at: 10 * (i + 1) } }]).flat(), ...quiet(20)] satisfies Step[]],
+    ...["cut", "lose", "empty"].map((what) => [`${name}: words, pieces and a list are ${what} for some days while something is forgotten`, [...first, { do: "say", n: 20 }, ...quiet(9), ...(["f", "p", "m", "log"] as const).map((of, i): Step => ({ do: "hurt", what: what as "cut", of, r: 0.2 + i / 5, days: 5 })), { do: "forget", r: 0.5 }, ...quiet(12)] satisfies Step[]] as [string, Step[]]),
+    [`${name}: a home that had come back without its small lists, and the newest night's are gone too: what is offered and what comes back say the same`, [...first, { do: "say", n: 5 }, ...quiet(1), { do: "hurt", what: "lose", of: "p", r: 0.53 }, { do: "restore", r: 0 }, { do: "say", n: 5 }, ...quiet(1), { do: "say", n: 5 }, ...quiet(1), { do: "hurt", what: "lose", of: "p", r: 0.988 }, { do: "look", r: 0.001 }] satisfies Step[]],
+  ] as [string, Step[]][])),
   "a drive that takes weeks for each change": [{ do: "drive", slow: true }, { do: "place", r: 0.1 }, ...months(14), { do: "restore", r: 0.05 }, { do: "lag", r: 0.2, days: 30, first: true }, ...months(35)],
   "words of another's newer backup, which can't be seen yet, are changed for one that forgets": [{ do: "night", hours: 20 }, { do: "night", hours: 27 }, { do: "say", n: 5 }, { do: "night", hours: 21 }, { do: "restore", r: 0.46731993777211756, hides: 5, newest: true }, { do: "forget", r: 0.1724681663326919 }, { do: "night", hours: 23, busy: 21, look: 0.5625869568902999 }, ...quiet(8, 0.2)],
   "one of its own is gone for two days and there again, and goes when its time comes": [...quiet(1), { do: "hurt", what: "lose", of: "m", r: 0.46, days: 2 }, ...quiet(12)],
@@ -330,5 +335,5 @@ for (let i = 0; i < (long ? many! : 6); i++) {
     if (!broke) return;
     const cut = await shortest(steps, broke, Number(process.env.DUCTER_CUT ?? 60_000));
     throw new Error(`seed ${seed}, ${nights} nights: ${broke.error.message}\nThe fewest steps found that do the same (${cut.error.message}):\n${written(cut.steps)}`);
-  }, 120_000);
+  }, long ? 900_000 : 120_000);
 }

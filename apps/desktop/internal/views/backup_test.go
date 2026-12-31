@@ -258,6 +258,7 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 		"flaws_note":         on(bkPlace("disk"), flaws("note")),
 		"flaws_kept":         on(bkPlace("disk"), flaws("kept")),
 		"flaws_kept_bucket":  on(bkPlace("bucket"), flaws("kept")),
+		"flaws_kept_drive":   on(bkPlace(""), flaws("kept")),
 		"flaws_all":          on(bkPlace(""), flaws("gone", "lost", "kept", "again", "skipped")),
 		"flaws_again":        on(bkPlace(""), flaws("again")),
 		"flaws_again_bucket": on(bkPlace("bucket"), flaws("again")),

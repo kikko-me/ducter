@@ -197,7 +197,8 @@ If Ducter's own folder is put back as it was before, from a copy of the disk for
 
 It can take longer than a night:
 
-- If something there is damaged, a few nights more. If it takes longer, Ducter tells you.
+- In a cloud drive's folder, once the changed files have reached the cloud. Ducter tells you if that takes longer than a few days.
+- If something there is damaged or can't be read, a few nights more. If it takes longer, Ducter tells you.
 - If the place is full, once there is room again. The Backup page says that it is full.
 - If the note of what you had it forget goes bad there and can't be read any more, Ducter says so. If that was on another computer, have it forgotten on this one too.
 - Some places list new files late. What you had forgotten then goes the first night the place shows it: with one that is three days late, up to three nights more. Ducter can't see it before that, so it can't tell you either.

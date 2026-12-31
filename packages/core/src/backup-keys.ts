@@ -180,9 +180,9 @@ async function putWay(store: PieceStore, id: string, lock: Lock, saw: Map<string
 /**
  * The place opens with what the person has: proven by reading it back, or this throws. What is taken out is what the person's own word
  * replaced (`retired`), in whatever file it lies, and nothing else: a lock nobody here knows stays, whatever it is, as it can be the one on
- * somebody's paper. `may`: a drive sends what is new in its own time; absent, nothing is taken out yet. `opens`: something replaced still opens it.
+ * somebody's paper. `may`: a drive sends what is new in its own time, and one that can't be read (`unread`) is looked at again first; absent, nothing is taken out yet. `opens`: something replaced still opens it.
  */
-export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, may?: (name: string) => boolean): Promise<{ opens: boolean; others: Lock[] }> {
+export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, may?: (name: string, unread: boolean) => boolean): Promise<{ opens: boolean; others: Lock[] }> {
   const id = idOf(master);
   const keep = [ways.lock, ...(ways.fresh ? [ways.fresh] : [])];
   if (!keep.every((l) => isLockOf(master, l))) throw new Error("a lock of another key");
@@ -209,7 +209,7 @@ export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, 
     if (tag) others.set(tag, f!.lock);
     if (named && named !== tag) hurt.add(named);
     // By what is in it; by its name when nothing can be read.
-    if (goes(tag ?? (f ? undefined : named)) && (!may?.(n) || (await store.del(n).then(() => false, (e) => (e instanceof StoreError ? true : Promise.reject(e)))))) opens = true; // the next night again
+    if (goes(tag ?? (f ? undefined : named)) && (!may?.(n, !f) || (await store.del(n).then(() => false, (e) => (e instanceof StoreError ? true : Promise.reject(e)))))) opens = true; // the next night again
   }
   const rest = [...others].filter(([tag]) => !kept.has(tag) && !goes(tag));
   // Only what is spoilt is made again: one that is gone was taken out by somebody's word. It holds up no backup.

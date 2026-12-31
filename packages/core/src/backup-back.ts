@@ -17,7 +17,7 @@ import { DEFAULT_PARTNER, partnerOfStream } from "@ducter/protocol/src/partners.
 import { type BackupConfig, BACKUP_FILE, BACKUP_LOCK, BACKUP_STATUS, type BackupStatus, type EngineOpts, inLog, marksIn, newMark, newWriter, openWhere, OWN, ownPlace, PlaceError, putTables, readConfig, rememberPlace, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
 import { saneNow } from "./backup-clock.ts";
 import { idOf, isLockOf, keyFrom, keysIn, openAny } from "./backup-keys.ts";
-import { apartThere, type Backup, DamagedError, entryOf, type FilePart, firstSeen, lacksOf, lineOf, type LogRow, logRows, MISSING, newSeen, numberOf, type PieceStore, readPiece, rowsIn, sharedTo, Shelf, type Stretch, TABLES, tablesFor, whole, within, withWords, type Wrong } from "./backup-pieces.ts";
+import { apartThere, type Backup, DamagedError, entryOf, type FilePart, firstSeen, lacksNow, lacksOf, lineOf, type LogRow, logRows, MISSING, newSeen, numberOf, type PieceStore, readPiece, rowsIn, sharedTo, Shelf, type Stretch, TABLES, tablesFor, whole, within, withWords, type Wrong } from "./backup-pieces.ts";
 import { type BucketKey, StoreError } from "./backup-store.ts";
 import { foundOf } from "./conv-find.ts";
 import { againOf, fillDigests, type Forget, forgetAgain, forgetsIn } from "./forget.ts";
@@ -243,10 +243,9 @@ async function fetchAll(o: EngineOpts & Pick<BringInput, "said" | "freeBytes" | 
     if (to.taken()) throw new Error("not any more");
     o.said?.((got += n), b.bytes, false);
   };
-  const lacks = lacksOf(b);
-  const out: Fetched = { left: lacks.without.flatMap((path) => ((x) => (x?.length ? x : [{ path }]))(b.left?.files.filter((f) => f.path === path))), older: lacks.older, missing: [], saved: new Map(), bad: new Map(), badLog: new Map() };
+  const out: Fetched = { left: lacksOf(b).without.flatMap((path) => ((x) => (x?.length ? x : [{ path }]))(b.left?.files.filter((f) => f.path === path))), older: [], missing: [], saved: new Map(), bad: new Map(), badLog: new Map() };
   // The devices of a home that runs are its own by then: nothing could put these in later.
-  const isn = (f: Entry) => void (out.left.push("empty" in f ? { path: `${f.path}/` } : f.path === "devices.db" ? { path: f.path } : { path: f.path, part: f, at: b.at, in: to.mark }), (out.older = out.older.filter((x) => x.path !== f.path)));
+  const isn = (f: Entry) => void (out.left.push("empty" in f ? { path: `${f.path}/` } : f.path === "devices.db" ? { path: f.path } : { path: f.path, part: f, at: b.at, in: to.mark }));
   const files = b.files.filter((f) => to.all || isOpen(f.path));
   const entries: Entry[] = [...files, ...(b.empty ?? []).filter((p) => to.all || isOpen(`${p}/x`)).map((path) => ({ path, empty: true as const }))];
   entries.filter((f) => !mayLie(f, o.platform)).forEach(isn);
@@ -264,10 +263,10 @@ async function fetchAll(o: EngineOpts & Pick<BringInput, "said" | "freeBytes" | 
       rmSync(tables, { force: true });
     }
   }
-  // What its home had come back without already is missing, and said once.
-  if (from && from !== b && !out.left.some((x) => x.path === TABLES)) out.older = [...out.older.filter((x) => x.path !== TABLES), { path: TABLES, at: from.at }];
-  // None at all: nothing later could put them into a Log that is lived in.
-  if (!from && b.tables.pieces.length) (out.older = out.older.filter((x) => x.path !== TABLES)), out.left.some((x) => x.path === TABLES) || out.left.push({ path: TABLES });
+  // Said as it was offered, by the one count for both. Small tables that are missing are for good: nothing later could put them into a Log that is lived in.
+  const lacks = lacksNow(b, out.left.map((x) => x.path), from);
+  out.older = lacks.older;
+  if (lacks.without.includes(TABLES) && !out.left.some((x) => x.path === TABLES)) out.left.push({ path: TABLES });
   const make = () => makeLog(to.log, from && { path: tables, upto: sharedTo(from, b) }, b, shelf, had, () => logRows(shelf.store, shelf.key, b, shelf.lists, out.badLog), have, () => o.said?.(b.bytes, b.bytes, true));
   for (let n = 1; ; n++) {
     const sure = !shelf.unsure;

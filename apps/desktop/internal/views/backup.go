@@ -489,7 +489,11 @@ func (a *App) flawsSaid(x *protocol.BackupFlaws, l *protocol.Left, place *protoc
 		out = append(out, flawSaid{id: "note", title: a.L.T("bk.flaw.note"), how: a.bkT("bk.flaw.note.how", place.Name), loud: true})
 	}
 	if x.Kept != "" {
-		out = append(out, flawSaid{id: "kept", title: a.L.T("bk.flaw.kept"), how: a.bkT(undeletable, place.Name), loud: true})
+		kept := undeletable
+		if place.Kind == "drive" { // the old ones wait for the changed ones there
+			kept = "bk.flaw.kept.how.drive"
+		}
+		out = append(out, flawSaid{id: "kept", title: a.L.T("bk.flaw.kept"), how: a.bkT(kept, place.Name), loud: true})
 	}
 	if x.Opens != "" {
 		opens := undeletable

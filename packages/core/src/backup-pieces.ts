@@ -628,28 +628,28 @@ export async function forget(o: Work & { later?: Later; /** Whether these words 
   const own = new Map(apartOf(key, c).map(([x]) => [x.split("/")[1]!, namesOf(key, x)]));
   const after = afterOf(key, c.forgets.map((f) => f.id));
   // What goes is maybe the last good one: the other counts once it was read back tonight. That it was sent, or its size, says nothing.
-  const isThere = async (names: string[]) => {
+  const isThere = async (names: string[]): Promise<string | undefined> => {
     for (const y of names) {
       if (!shelf.fits(y) || seen.bad[y]) continue;
       const how = shelf.read.has(y) ? undefined : await wrongWith(readPiece(shelf.store, key, y));
-      if (!how) return shelf.fresh.add(y), shelf.read.add(y), true;
+      if (!how) return shelf.fresh.add(y), shelf.read.add(y), y;
       note(seen, y, how, o.now);
     }
-    return false;
+    return undefined;
   };
   let all = !shelf.unsure;
   // What stands for another's words is another's as well: a list that isn't to be seen here may need it.
-  const drop = async (x: string, ...by: string[]) => {
-    // Every other entry's words get a new name with each forget (`afterOf`). Where that takes time to leave this computer, only what is forgotten goes at once.
+  /** `to`: what stands for it from now on, read back whole tonight. None: all of it is forgotten. */
+  const drop = async (x: string, to?: string, ...by: string[]) => {
+    // Every other entry's words get a new name with each forget (`afterOf`). Where that takes time to leave this computer, only what nothing stands for goes at once.
     if (o.mayGo) {
       // One that can't be read here is not known to have anything forgotten in it, and in the cloud it may be the only one that is whole.
       let shut = false;
-      const [was, is] = [await apartIn(shelf, x).catch((e) => (e instanceof DamagedError ? void (shut = e.how === "shut") : Promise.reject(e))), by.length > 0];
-      const forgotten = !is || (was !== undefined && leftOf(was, c.forgets.filter((f) => f.until !== UNREAD), now)?.body !== was.body);
-      const to = by.find((y) => shelf.pieces.has(y));
-      if (!o.mayGo(x, to, forgotten)) return void (all &&= !shut); // what was forgotten may be in it
+      const was = to ? await apartIn(shelf, x).catch((e) => (e instanceof DamagedError ? void (shut = e.how === "shut") : Promise.reject(e))) : undefined;
+      const forgotten = !to || (was !== undefined && leftOf(was, c.forgets.filter((f) => f.until !== UNREAD), now)?.body !== was.body);
+      if (!o.mayGo(x, to, forgotten)) return void (all &&= !shut && !forgotten); // what was forgotten is in it, or may be
     }
-    if (!shelf.own.has(x)) shelf.own.drop(...by);
+    if (!shelf.own.has(x)) shelf.own.drop(...(to ? [to] : []), ...by);
     all = (await gone(shelf, x, o.later)) && all;
     await o.rest?.();
   };
@@ -659,7 +659,8 @@ export async function forget(o: Work & { later?: Later; /** Whether these words 
     const mine = own.get(entry);
     if (mine) {
       if (mine.includes(x)) continue;
-      if (await isThere(mine)) await drop(x, ...mine);
+      const good = await isThere(mine);
+      if (good) await drop(x, good, ...mine);
       else all = false;
     } else if (!name.startsWith(after))
       try {
@@ -670,7 +671,7 @@ export async function forget(o: Work & { later?: Later; /** Whether these words 
           all = false;
           continue;
         }
-        await drop(x, ...(to ? [to] : []));
+        await drop(x, to);
       } catch (e) {
         if (!(e instanceof DamagedError)) throw e;
         note(seen, x, e.how, o.now);
@@ -715,12 +716,11 @@ export async function whole(shelf: Shelf, had: Forget[] = []): Promise<{ name: s
   const has = async (e: string) => (shelf.unsure ? Boolean(await (comes.get(e) ?? comes.set(e, apartThere(shelf, e)).get(e))) : shelf.words(e).length > 0);
   const out = [];
   for (const { name, b } of shelf.lists) {
-    const { without, older } = lacksOf(b);
-    for (const f of b.files) if (!(await all(f.pieces))) without.push(f.path);
+    const gone: string[] = [];
+    for (const f of b.files) if (!(await all(f.pieces))) gone.push(f.path);
     let from: Backup | undefined;
     for (const x of tablesFor(shelf.lists, b)) if (await all(x.tables.pieces)) { from = x; break; }
-    if (from && from !== b) older.some((x) => x.path === TABLES) || older.push({ path: TABLES, at: from.at });
-    else if (!from && b.tables.pieces.length) without.push(TABLES);
+    const { without, older } = lacksNow(b, gone, from);
     const lost: Stretch[] = [];
     for (const p of b.log.parts) {
       let to = p.from - 1;
@@ -740,7 +740,7 @@ export async function whole(shelf: Shelf, had: Forget[] = []): Promise<{ name: s
     const missing = countOf(lost);
     let shut = false;
     for (const p of b.log.parts) shut ||= (await asked.get(p.piece)) === "shut";
-    out.push({ name, b, broken: b.log.events > 0 && missing >= b.log.events, shut, missing, without: [...new Set(without)], older: older.map((x) => x.path).filter((x) => !without.includes(x)) });
+    out.push({ name, b, broken: b.log.events > 0 && missing >= b.log.events, shut, missing, without, older: older.map((x) => x.path) });
   }
   return out;
 }
@@ -754,6 +754,13 @@ export function lacksOf(b: Backup): { without: string[]; older: { path: string; 
   const own = b.files.flatMap((f) => (f.asOf || f.torn ? [{ path: f.path, ...(f.asOf ? { at: f.asOf } : {}), ...(f.torn ? { torn: true as const } : {}) }] : []));
   const before = (b.left?.older ?? []).filter((x) => (x.path === TABLES || b.files.some((f) => f.path === x.path)) && !own.some((y) => y.path === x.path));
   return { without, older: [...own, ...before].filter((x) => !without.includes(x.path)), damaged: Boolean(b.left?.damaged) };
+}
+/** The same as the place stands: `gone` of its files aren't whole there, and its small tables are `from` that night's. What is offered and what is written down in the home that came back are both this. */
+export function lacksNow(b: Backup, gone: string[], from: Backup | undefined): Omit<ReturnType<typeof lacksOf>, "damaged"> {
+  const was = lacksOf(b);
+  const without = [...new Set([...was.without, ...gone, ...(!from && b.tables.pieces.length ? [TABLES] : [])])];
+  const older = from && from !== b ? [...was.older.filter((x) => x.path !== TABLES), { path: TABLES, at: from.at }] : was.older;
+  return { without, older: older.filter((x) => !without.includes(x.path)) };
 }
 /** `p`: a file, a folder ("folder/"), or a link whose end isn't there now, so nobody knows which. */
 const isIn = (path: string, p: string) => path === p || path.startsWith(p.endsWith("/") ? p : `${p}/`);
