@@ -943,7 +943,7 @@ export function takeLaterMark(text: string): { text: string; later: boolean } {
 type Told = Pick<TurnState, "acked" | "spoke" | "openAcked" | "toldAt" | "wroteAt">;
 
 /** D1250: what a turn wrote that wasn't shown, and what the person had read by then. */
-interface Owes { text: string; replyTo?: number; saidLines?: Set<string>; again?: true; said?: true; /** D1266: the turn's separate things, which its text marks. */ matters?: Matter[]; /** D1266: those the person has nothing of, by letter. */ untold?: string[]; /** Calls that handed work over, came back and were never made again: nothing they were for has begun. */ undone?: Returned[]; /** This look may make calls: the turn was the person's own words with nothing from outside in it, and no guard had refused. */ calls?: true; /** What it answered instead of telling. */ why?: string }
+interface Owes { text: string; replyTo?: number; saidLines?: Set<string>; again?: true; said?: true; /** D1266: the turn's separate things, which its text marks. */ matters?: Matter[]; /** D1266: those the person has nothing of, by letter. */ untold?: string[]; /** Calls that handed work over, came back and were never made again: nothing they were for has begun. */ undone?: Returned[]; /** This look may make calls: the turn was the person's own words with nothing from outside in it, and no guard had refused. */ calls?: true; /** What that turn opened: the same call made again in the look opens nothing twice. */ sigs?: Map<string, Promise<unknown>>; /** What it answered instead of telling. */ why?: string }
 
 /** D1266: a hand-over of the partner's that came back; `maybe`: another call went through since, and which work that was isn't known. */
 interface Returned { tool: string; title: string; taskId?: string; ids: string[]; error: string; at: number; maybe?: true; /** Only the call was written wrong: made right, it may run. Any other refusal is a guard's answer, never tried again unseen. */ mend?: true }
@@ -1509,7 +1509,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   const saveState = () => {
     if (!persist) return;
-    const owes = [...owedFromLast, ...(unsaid ? [unsaid] : []), ...(unclear ? [unclear] : []), ...clearing.values(), ...owing.values()].filter((o) => !o.said).map((o) => ({ ...o, saidLines: [...(o.saidLines ?? [])] }));
+    const owes = [...owedFromLast, ...(unsaid ? [unsaid] : []), ...(unclear ? [unclear] : []), ...clearing.values(), ...owing.values()].filter((o) => !o.said).map(({ sigs: _, ...o }) => ({ ...o, saidLines: [...(o.saidLines ?? [])] }));
     const late = [...new Set([...deferred, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
     try {
       // Whole or not at all: a kill in the middle of it, or a backup reading it, never meets half a file.
@@ -4029,7 +4029,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (taskUi.length) turn.taskUi = taskUi.slice(0, RICH_LIMITS.blocks);
     if (redo) turn.carried = redo;
     const asked = batch.map((e) => owing.get(e.seq)).find(Boolean);
-    if (asked) (turn.owes = asked), (turn.saidLines = asked.saidLines), asked.undone && ((turn.returned = asked.undone.map((u) => ({ ...u, at: 0 }))), (turn.matters = asked.matters));
+    if (asked) (turn.owes = asked), (turn.saidLines = asked.saidLines), asked.sigs instanceof Map && (turn.openSigs = asked.sigs), asked.undone && ((turn.returned = asked.undone.map((u) => ({ ...u, at: 0 }))), (turn.matters = asked.matters));
     if (!asked && asked0?.saidLines) turn.saidLines = asked0.saidLines;
     // D462: the correction after a line that promised work: that line is this turn's, still unsaid.
     const held = batch.map((e) => roundHolds.get(e.seq)).find((h) => h && !h.again);
@@ -4130,7 +4130,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // Nobody was told anything and nobody asked: a refusal in a turn of its own is the partner's alone.
         const undone = t.returned?.length && (personSaidOf(t) || t.saidLines?.size) ? t.returned.map((u) => (all && !u.ids.length ? { ...u, maybe: true as const } : u)) : undefined;
         const untold = untoldOf(turn, redo ? Math.min(redo.flight.from, turnFrom) : turnFrom).filter((id) => !undone?.some((u) => u.ids.includes(id)));
-        if (untold.length || undone) unsaid = { text: "", ...(matters.length ? { matters: [...matters] } : {}), ...(turn.replyTo !== undefined && !several(turn) ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}), ...unsaid, ...(untold.length ? { untold } : {}), ...(undone ? { undone } : {}), ...(ownWordsOnly(turn) && (undone ?? []).every((u) => u.mend) ? { calls: true as const } : {}) };
+        if (untold.length || undone) unsaid = { text: "", ...(matters.length ? { matters: [...matters] } : {}), ...(turn.replyTo !== undefined && !several(turn) ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}), ...unsaid, ...(untold.length ? { untold } : {}), ...(undone ? { undone } : {}), ...(ownWordsOnly(turn) && (undone ?? []).every((u) => u.mend) ? { calls: true as const, ...(turn.openSigs ? { sigs: turn.openSigs } : {}) } : {}) };
       }
       if (turn.owes?.undone && !turn.failed && !turn.missedSay) endUndone(turn.owes, turn.returned ?? []);
       if ((turn.owes?.untold || turn.owes?.undone) && !turn.failed) logSession({ event: "untold", harness: ranOn, untold: { things: turn.owes.untold ?? [], ...(turn.owes.undone ? { undone: turn.owes.undone.map((u) => u.tool), ...(turn.returned?.length ? { left: turn.returned.length } : {}) } : {}), ...(turn.owes.said ? { said: true } : {}), ...(turn.owes.why ? { why: redactSecrets(turn.owes.why).slice(0, 600) } : {}) } });
@@ -5050,7 +5050,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (covered.length && raw) raw = { ...raw, brief: led(`${lead.trimEnd()}${lead ? "\n" : ""}(Another of the user's tasks has ${covered.map((h) => h.item.title?.trim() || h.item.ref).join(", ")} already: that is not part of this task.)`) };
       const briefIn = typeof raw?.brief === "string" ? raw.brief.trim() : "";
       const trimmedHarness = typeof raw?.harness === "string" ? raw.harness.trim() : undefined;
-      if (trimmedHarness) { const bad = taskAgentError(trimmedHarness, core.taskAgentCheck ?? {}); if (bad) return { ok: false, error: bad }; }
+      if (trimmedHarness) { const bad = taskAgentError(trimmedHarness, core.taskAgentCheck ?? {}); if (bad) return mendable({ ok: false, error: bad }); }
       const before = earlierOf(turn, raw?.earlier);
       const which = whichEarlier(before, "Not opened");
       if (which) return mendable({ ok: false, error: which });
@@ -5156,7 +5156,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             early.used = true;
             early.brief.reject(new Error("its place didn't check out"));
           }
-          return { ok: false, error: pf.error };
+          return mendable({ ok: false, error: pf.error });
         }
         place = pf.place;
         cloneLine = pf.said;
@@ -5188,7 +5188,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D206: the pictures it hands on (the ones the user sent this turn when it names none but the
       // brief is about them: an agent would otherwise get "this screenshot" without the screenshot).
       const named = mediaNamed(raw.media);
-      if (named.unknown.length && !named.media.length) return { ok: false, error: `No picture or file with id ${named.unknown.join(", ")}. Use the ids from [with … picture <id>] or [with … file <id>].` };
+      if (named.unknown.length && !named.media.length) return mendable({ ok: false, error: `No picture or file with id ${named.unknown.join(", ")}. Use the ids from [with … picture <id>] or [with … file <id>].` });
       const sentNow = (t?.triggers ?? []).flatMap((e) => (e.kind === "user_msg" ? ((e.body as Bodies["user_msg"]).media ?? []) : []));
       const handed = named.media.length ? named.media : sentNow;
       // D966 (3): a group that stands in Tasks: this task is filed into it (one quiet line with 撤销 there).
@@ -5500,7 +5500,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (answered) return nothingToDo({ ok: false, error: "Ducter already gave this task the user's reply as the answer to its question. Send it nothing; say at most one short line, or nothing." });
       try {
         const named = mediaNamed(args.media);
-        if (named.unknown.length && !named.media.length) return { ok: false, error: `No picture or file with id ${named.unknown.join(", ")}.` };
+        if (named.unknown.length && !named.media.length) return mendable({ ok: false, error: `No picture or file with id ${named.unknown.join(", ")}.` });
         const t = turn;
         const was = core.tasks.get(args.taskId)?.attention;
         const sendWords = askList(args.asks);

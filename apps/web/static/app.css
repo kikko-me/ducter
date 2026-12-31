@@ -20180,8 +20180,10 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
   background: var(--surface);
 }
 .subject-row {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  align-content: center; /* a card of one line sits in the middle of a finger's height */
   gap: 8px;
   width: 100%;
   min-height: 34px;

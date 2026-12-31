@@ -227,3 +227,69 @@ func cropSubjectCard(t *testing.T, file string, img *image.RGBA, b ui.Rect, scal
 	sub := img.SubImage(image.Rect(x, y, x+w, y+h)).(*image.RGBA)
 	writeSubjectShot(t, file, sub)
 }
+
+// D1266: words passed on to work that is there already carry its card from then on; before, nothing stood under them.
+//
+//	DUCTER_SHOTS_DIR=$PWD/.shots/own-context/sent-on go test ./internal/views -run TestSentOnShots
+func TestSentOnShots(t *testing.T) {
+	dir := os.Getenv("DUCTER_SHOTS_DIR")
+	if dir == "" {
+		t.Skip("DUCTER_SHOTS_DIR not set")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		for _, side := range []string{"before", "after"} {
+			app := sentOnShotApp(t, lang, side == "after")
+			for _, w := range []int{1000, 1400} {
+				for _, paper := range []string{"light", "dark"} {
+					tt := ui.NewTesterWith(app.View, w, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+					tt.SetScale(2)
+					tt.SetDark(paper == "dark")
+					tt.Frame()
+					tt.Frame()
+					writeSubjectShot(t, filepath.Join(dir, fmt.Sprintf("mac-%s-%s-%s-%d.png", side, langName(lang), paper, w)), tt.Image())
+				}
+			}
+		}
+	}
+}
+
+func sentOnShotApp(t *testing.T, lang i18n.Lang, after bool) *App {
+	t.Helper()
+	app, _ := iaApp(t, lang)
+	app.LocaleFixed = true
+	at := time.Now().UTC().Add(-5 * time.Minute).Format(time.RFC3339)
+	said := func(z, e string) string {
+		if lang == i18n.ZH {
+			return z
+		}
+		return e
+	}
+	user := func(seq int64, text string) protocol.LogEvent {
+		return protocol.NewEvent(seq, at, "default", "channel", protocol.OriginUser, protocol.KindUserMsg, protocol.UserMsg{Text: text})
+	}
+	line := func(seq, to int64, text string) protocol.LogEvent {
+		return protocol.NewEvent(seq, at, "default", "channel", protocol.OriginPartner, protocol.KindAIMsg, protocol.AIMsg{Text: text, ReplyTo: to})
+	}
+	card := func(seq, under int64, id, title, gist string, gone bool) protocol.LogEvent {
+		return protocol.NewEvent(seq, at, "default", "channel", protocol.OriginSystem, protocol.KindSubjectCard, protocol.SubjectCardBody{Removed: gone, Card: protocol.SubjectCard{Key: "task:" + id, MsgSeq: under, Title: title, State: protocol.SubjectWorking, Line: gist, TaskID: id, At: at}})
+	}
+	table, gist := said("订下周六的火锅位子", "Book the table for next Saturday"), said("海边路那家六点半有位，在问靠窗的", "Harbour Road has 6:30 free; asking for the window")
+	evs := []protocol.LogEvent{
+		user(1, said("帮我订下周六四个人的火锅位子，要靠窗。", "Book a table for four next Saturday, by the window.")),
+		line(2, 1, said("我来订，订好了告诉你。", "I'll book it and tell you when it's done.")),
+		card(3, 1, "table", table, gist, false),
+		user(4, said("~/dev/lumen 加个暗色模式", "Add dark mode to ~/dev/lumen")),
+		line(5, 4, said("我来加暗色模式。", "I'll add dark mode.")),
+		card(6, 4, "dark", said("Lumen 加暗色模式", "Dark mode for Lumen"), "", false),
+		user(7, said("位子改成六个人。还有，那家得能停车。", "Make the table for six. And they need parking.")),
+	}
+	if after {
+		evs = append(evs, card(8, 1, "table", table, gist, true), card(9, 7, "table", table, gist, false))
+	}
+	evs = append(evs, user(10, said("一英里是多少公里？", "How many km in a mile?")), line(11, 10, said("一英里约等于 1.609 公里。", "About 1.609 km.")))
+	app.Receive(protocol.ServerFrame{T: "events", Events: evs})
+	return app
+}
