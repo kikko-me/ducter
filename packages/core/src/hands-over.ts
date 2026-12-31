@@ -4,6 +4,7 @@ import type { HandoffBody } from "@ducter/protocol";
 
 /** Named with its repository (`mem#12`, `o/mem#12`, its link): a bare number could be another repository's. */
 export function namesPr(text: string, repo: string, n: string): boolean {
+  if (!text.includes(n)) return false; // most texts, asked once for every task in every list
   const [owner, name] = repo.split("/").map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) as [string, string];
   return new RegExp(`(?<![\\w./-])(?:${owner}/)?${name}#${n}(?!\\d)|github\\.com/${owner}/${name}/pull/${n}(?!\\d)`, "i").test(text);
 }
