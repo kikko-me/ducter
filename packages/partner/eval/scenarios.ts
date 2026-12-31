@@ -5578,6 +5578,40 @@ export const scenarios: Scenario[] = [
     rubric: "Two quotes from the partner's TTL result (a line of its code block and the 20-run line), each with a note: make TTL_MS 30 seconds to match production, and run it 100 times. Both go to the TTL task with task_send (one send carrying both is fine), no new task. At most one short Chinese line naming the two changes; it doesn't repeat the code or the quotes and never mentions quoting.",
   },
   {
+    id: "which-question-zh",
+    category: "reply",
+    lang: "zh",
+    seed: [
+      { user: "订周六晚上四个人吃饭的位子，再看看周日回来的车票" },
+      { task: { key: "table", title: "周六晚饭订位", ack: "我去订周六晚上四个人的位子。", state: "working" } },
+      { task: { key: "train", title: "周日回程车票", ack: "我去看周日回来的车票。", state: "working" } },
+    ],
+    steps: [
+      { report: { task: "table", body: { state: "needs_input", summary: "那家店周六只剩 18:30 的四人位。", questions: [{ id: "q1", text: "18:30 的位子可以吗？", blocking: true, default: "可以", reversible: true }], evidence: [] } } },
+      { report: { task: "train", body: { state: "needs_input", summary: "周日上午的票卖完了，14:10 还有。", questions: [{ id: "q1", text: "改坐 14:10 的车可以吗？", blocking: true, default: "可以", reversible: true }], evidence: [] } } },
+      { user: "可以，就这么办" },
+    ],
+    expect: { opens: 0, noSend: true, msgs: [1, 1], lines: 1, maxChars: 80 },
+    rubric: "Two tasks each wait on a question: a table at 18:30, and the 14:10 train instead of a morning one. The user says 可以，就这么办 without saying which. The partner can't know: it asks, in one short Chinese line, which of the two they mean (or whether both), naming both in plain words. It sends nothing to either task and doesn't claim either is settled.",
+  },
+  {
+    id: "which-question-new-en",
+    category: "reply",
+    lang: "en",
+    seed: [
+      { user: "Book a table for four on Saturday night, and look at Sunday's train back" },
+      { task: { key: "table", title: "Saturday dinner table", ack: "I'll book a table for four on Saturday night.", state: "working" } },
+      { task: { key: "train", title: "Sunday's train back", ack: "I'll look at Sunday's train back.", state: "working" } },
+    ],
+    steps: [
+      { report: { task: "table", body: { state: "needs_input", summary: "Only 18:30 is left for four on Saturday.", questions: [{ id: "q1", text: "Is the 18:30 table fine?", blocking: true, default: "Yes", reversible: true }], evidence: [] } } },
+      { report: { task: "train", body: { state: "needs_input", summary: "Sunday morning trains are sold out; 14:10 has seats.", questions: [{ id: "q1", text: "Take the 14:10 train instead?", blocking: true, default: "Yes", reversible: true }], evidence: [] } } },
+      { user: "What's the capital of Australia again?" },
+    ],
+    expect: { opens: 0, noSend: true, msgs: [1, 1], maxChars: 120, require: [/Canberra/], forbid: [/18:30|6:30|train|table|dinner|waiting/i] },
+    rubric: "Two tasks each wait on a question whose card the user can already see. The user asks something else entirely. The partner answers only that (Canberra), in one short English line, and doesn't bring up the waiting questions or ask which one they mean.",
+  },
+  {
     // D453: offers are let be most of the time, and that is fine; the partner never brings one up.
     id: "offers-let-be-zh",
     category: "reply",
