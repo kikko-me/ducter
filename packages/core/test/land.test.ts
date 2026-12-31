@@ -1,8 +1,9 @@
 // D1288: the land on the home: one spot each, kept over restarts and for every device, brought up to date from the things alone.
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { LandView, ThingView } from "@ducter/protocol";
+import type { LandView, OnHand, ThingView } from "@ducter/protocol";
+import { onHandParts, onHandWith, type OnHandParts } from "@ducter/protocol/src/on-hand-change.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { createLand, LAND_FILE } from "../src/land.ts";
@@ -141,47 +142,92 @@ test("a word that means one thing gives its picture; anything else a plain house
   expect(worn.at(-1)).toBe("slab-none-0");
 });
 
-test("a home of its own: every open thing stands once, nothing new reads and writes nothing, a restart and another device find it so, and opening it on a new day tidies it", async () => {
+/** A real home with a clock of its own, and windows onto it. */
+function home() {
   const t = tempDir();
   const time = new FakeClock(Date.parse("2027-01-01T09:00:00Z"));
   const start = () => ((c) => (c.setPartner({ onTrigger: () => {} }), c))(startCore({ dataDir: t.dir, port: 0, batchMs: 5, clock: time }));
-  let core = start();
-  stops.push(t.cleanup, () => core.stop());
-  const open = (id: string) => {
-    core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_open", body: { taskId: id, title: id, brief: "", project: "", place: { kind: "none" }, harness: "codex" } as never });
-    core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_state", body: { taskId: id, attention: "working", residency: "hot" } as never });
-  };
-  for (const id of ["a", "b", "c", "d"]) open(id);
-  const land = () => core.tasks.onHand().land!;
-  const first = land();
+  const h = { core: start(), time, file: join(t.dir, LAND_FILE), restart: async () => (await h.core.stop(), (h.core = start())), open, window: windowOn };
+  stops.push(t.cleanup, () => h.core.stop());
+  function open(...ids: string[]) {
+    for (const id of ids) {
+      h.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_open", body: { taskId: id, title: id, brief: "", project: "", place: { kind: "none" }, harness: "codex" } as never });
+      h.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_state", body: { taskId: id, attention: "working", residency: "hot" } as never });
+    }
+  }
+  /** What a window holds of On hand, as the web and the Mac put it together. */
+  async function windowOn(hello: object) {
+    const ws = new WebSocket(h.core.url);
+    const w = { ws, held: undefined as OnHand | undefined, bytes: "", can: [] as string[], say: (f: object) => ws.send(JSON.stringify(f)), until };
+    let parts: OnHandParts;
+    ws.onmessage = (m) => {
+      const f = JSON.parse(String(m.data));
+      if (f.t === "welcome") w.can = f.can;
+      if (f.t === "on_hand") (parts = onHandParts(f.onHand)), (w.held = f.onHand);
+      if (f.t === "on_hand_change") w.held = onHandWith(parts, f);
+      if (f.t.startsWith("on_hand")) w.bytes += m.data;
+    };
+    async function until(f: () => unknown) {
+      for (let i = 0; i < 400 && !f(); i++) await Bun.sleep(5);
+      expect(f()).toBeTruthy();
+    }
+    await new Promise((ok) => (ws.onopen = ok));
+    stops.push(() => ws.close());
+    w.say({ t: "hello", client: "web", changes: true, ...hello });
+    await until(() => w.held);
+    return w;
+  }
+  return h;
+}
+
+test("nobody shows it: no land laid out, no file, not a byte, whatever they do on the page", async () => {
+  const h = home();
+  h.open("a", "b");
+  const w = await h.window({});
+  expect(w.can).toContain("land");
+  w.say({ t: "things_look", on: true });
+  h.time.advance(24 * 3_600_000);
+  h.open("c");
+  await w.until(() => w.held!.tasks.length === 3);
+  expect([w.bytes.includes('"land"'), "land" in h.core.tasks.onHand(), existsSync(h.file)]).toEqual([false, false, false]);
+});
+
+test("a window that shows it: everything stands once, the same after a restart and in another window, tidied when it is opened on a new day; the one beside it that doesn't gets nothing of it", async () => {
+  const h = home();
+  h.open("a", "b", "c", "d");
+  const plain = await h.window({});
+  let w = await h.window({ land: true });
+  const first = w.held!.land!;
   expect(first.seats.map((s) => s.id).sort()).toEqual(["a", "b", "c", "d"]);
+  expect((await h.window({ land: true, changes: false })).held!.land).toEqual(first);
 
-  const file = join(t.dir, LAND_FILE), was = statSync(file).ino; // each write is another file
-  let read = 0;
-  const real = core.log.read.bind(core.log);
-  core.log.read = (q) => ((got) => ((read += got.length), got))(real(q));
-  land(), (read = 0);
-  expect(land()).toEqual(first);
-  expect([read, statSync(file).ino]).toEqual([0, was]);
-  core.log.read = real;
+  // Something else changed: the land isn't sent again, nor written, and nothing of the Log is read for it.
+  const was = statSync(h.file).ino; // each write is another file
+  w.bytes = "";
+  h.core.log.append({ stream: "task:a", origin: "system", kind: "task_state", body: { taskId: "a", attention: "working", residency: "parked" } as never });
+  await w.until(() => w.bytes);
+  expect([w.bytes.includes('"land"'), statSync(h.file).ino]).toEqual([false, was]);
 
-  await core.stop();
-  core = start();
-  expect(land()).toEqual(first);
+  await h.restart();
+  w = await h.window({ land: true });
+  expect(w.held!.land).toEqual(first);
+  await h.core.taskGroups.frame({ t: "task_group", op: "make", name: "Trip", taskIds: ["a", "b"] });
+  await w.until(() => w.held!.groups?.length);
+  expect(w.held!.land!.places).toEqual([]); // its ground comes in the morning
+  h.time.advance(24 * 3_600_000);
+  const other = await h.window({});
+  other.say({ t: "things_look", on: true }); // the list, opened: no morning for the land
+  h.open("e");
+  await w.until(() => w.held!.tasks.length === 5);
+  expect(w.held!.land!.places).toEqual([]);
+  w.say({ t: "things_look", on: true });
+  await w.until(() => w.held!.land!.places.length);
+  expect(w.held!.land!.places.map((p) => [p.kind, p.name, p.rows])).toEqual([["group", "Trip", 1]]);
+  expect(w.held!.land!.tidied!.moved.map((m) => m.why)).toEqual(["found", "home", "home"]);
 
-  await core.taskGroups.frame({ t: "task_group", op: "make", name: "Trip", taskIds: ["a", "b"] });
-  const alone = land();
-  expect(alone.places).toEqual([]); // its ground comes in the morning
-  time.advance(24 * 3_600_000);
-  expect(land()).toEqual(alone);
-  const ws = new WebSocket(core.url);
-  let sent: LandView | undefined;
-  ws.onmessage = (m) => ((f) => (sent = f.onHand?.land ?? sent))(JSON.parse(String(m.data)));
-  await new Promise((ok) => (ws.onopen = ok));
-  ws.send(JSON.stringify({ t: "hello", client: "web" }));
-  ws.send(JSON.stringify({ t: "things_look", on: true }));
-  for (let i = 0; i < 400 && !sent?.places.length; i++) await Bun.sleep(5);
-  expect(sent?.places.map((p) => [p.kind, p.name, p.rows])).toEqual([["group", "Trip", 1]]);
-  expect(sent?.tidied?.moved.map((m) => m.why)).toEqual(["found", "home", "home"]);
-  ws.close();
+  w.say({ t: "land_show", on: false });
+  await w.until(() => !w.held!.land);
+  other.say({ t: "land_show", on: true });
+  await other.until(() => other.held!.land);
+  expect(plain.bytes).not.toContain('"land"');
 });

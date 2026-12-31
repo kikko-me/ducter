@@ -1,6 +1,7 @@
 // D1288: the land, kept. Who stands where (land-rule.ts), what each wears (land-looks.ts) and the day it was last tidied, in
-// land.json in the data folder: one land for all of a person's devices. It is brought up to date while Tasks is
-// drawn, from the things as they were just worked out (D1259, D1287), so it reads nothing of the Log and says nothing twice.
+// land.json in the data folder: one land for all of a person's devices. It is brought up to date as On
+// hand goes to a window that shows it, from the things in it (D1259, D1287), so it reads nothing of the Log and says nothing twice.
+// Nobody shows it: no land, no file.
 //
 // A thing that isn't on hand for a moment keeps its seat until the next morning: nothing comes back somewhere else.
 // A file that is gone or can't be read, and one of a rule that is no more, is a land laid out afresh, never an error.

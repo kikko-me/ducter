@@ -1867,11 +1867,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), theirs: (id) => !!nextSteps?.theirs(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: ownGroupOf, projectOf: (repo) => projectAt(repo, o.projectList) });
     const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (givenName(id) ?? nameOf(c)))(cardOf(id)) || undefined });
     if (back) things.back = back;
-    const onLand = land.of({ things: things.list, autos: (o.keeps ?? []).filter((k) => k.life === "on" || k.life === "paused").map((k) => k.id), day: dayKey(clock.now(), zone()) });
     thingNames.see(things.list);
     waitWords.see(tasks.flatMap((c) => ((w) => (w ? [{ taskId: c.taskId, reason: w, persona: c.persona }] : []))(c.truth?.state === "waiting" || c.truth?.state === "stopped" ? c.truth.wait?.says : undefined)));
     return withSharedWaits(
-      { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things, land: onLand },
+      { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things },
       { waiterOf: (id) => waitShown(o.waiters, id, () => !!withHolders.find((c) => c.taskId === id)?.left), stepOf: (id) => nextSteps?.first(id) },
     );
   };
@@ -4785,10 +4784,14 @@ export function startCore(opts: CoreOptions = {}): Core {
     partners,
     customFigures,
     removePartner: (id: string) => removeOther(id),
+    // D1288: worked out only for a window that shows it: a home where nobody does has no land at all.
+    land: {
+      of: (o: OnHand) => land.of({ things: o.things?.list ?? [], autos: (o.keeps ?? []).filter((k) => k.life === "on" || k.life === "paused").map((k) => k.id), day: dayKey(clock.now(), zone()) }),
+      opened: land.opened,
+    },
     things: {
       look: (who: object, on: boolean) => {
         thingsBack.look(who, on);
-        if (on) land.opened();
         if (on) onHandChanged(); // what happened counts from their last look now
       },
       apart: (id: string, on: boolean) => {

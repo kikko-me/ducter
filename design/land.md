@@ -13,12 +13,12 @@ One land for all of a person's devices, in `land.json` in the data folder:
 - **which ground each place has**: a number given once, for its colour and landmark;
 - **the day it was last tidied**, and what moved then.
 
-What a thing is, how it stands, what it asks and which place it belongs to are not kept here. They are `OnHand.things` (D1259, D1286, D1287), and the land is brought up to date from them each time Tasks is drawn. So it reads nothing of the Log (D1279), and nothing is said twice.
+What a thing is, how it stands, what it asks and which place it belongs to are not kept here. They are `OnHand.things` (D1259, D1286, D1287), and the land is brought up to date from them each time On hand goes to a window that shows it. So it reads nothing of the Log (D1279), and nothing is said twice.
 
 ## The rule
 
 1. **During a day nothing that stands ever moves.** A new thing takes its place's first free seat, the row beneath if that is open, else a spot on the open meadow until the morning.
-2. **Morning is the first time a person opens the page on a new day** (`things_look`), never midnight while they look. Places with two or more things on the meadow get their ground; what stood away walks home; at most two places without room get some. What moved is in the frame (`tidied`), so a client can show it once.
+2. **Morning is the first time a person opens the page on a new day** (`things_look` from a window that shows the land), never midnight while they look. Places with two or more things on the meadow get their ground; what stood away walks home; at most two places without room get some. What moved is in the frame (`tidied`), so a client can show it once.
 3. **A place is one piece**, with room for two more than it had at once in the last seven mornings. An empty one keeps its spot for fourteen.
 4. **Done goes to the garden, once.** Nine spots, cleared in the morning.
 5. **An Auto that holds nothing** is a small windmill on the slope. The first thing it takes makes it a place.
@@ -34,7 +34,7 @@ No two on the land have the same shape and colour while another is free. Until a
 
 ## The frame
 
-`OnHand.land` (`packages/protocol/src/land.ts`): places, seats, the slope, the garden and what was tidied, by the ids `things` has. **Columns and rows, never a size or a pixel:** how large it is, how many columns fit, and that a phone reads it as one column (`places` is in that order) is the client's. It is a part of On hand of its own, so a thing that changes its state doesn't send the land again (D1095).
+`OnHand.land` (`packages/protocol/src/land.ts`): places, seats, the slope, the garden and what was tidied, by the ids `things` has. **Columns and rows, never a size or a pixel:** how large it is, how many columns fit, and that a phone reads it as one column (`places` is in that order) is the client's. **Only a window that says it shows the land gets it** (`hello.land`, or `land_show` when its switch is pressed), and the land is worked out only then: on a home where nobody shows it there is no land, no file and not a byte more in a frame. A home that knows the land says so in `welcome.can`; at an older one the switch isn't shown. It is a part of On hand of its own, so a thing that changes its state doesn't send the land again (D1095).
 
 ## On the Mac
 

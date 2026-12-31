@@ -101,6 +101,8 @@ export interface WsData {
   /** D1095: the client reads On hand as changes (hello.changes), and On hand as it was last sent it. */
   changes?: boolean;
   onHandWas?: OnHandParts;
+  /** D1288: it shows the land, so its On hand has it. */
+  land?: boolean;
   /** D1183: the last conversation event sent to this socket in order (hello's replay, then live). */
   sentTo?: number;
   /** D1105: what the small app open here read of Ducter's, and what it said then (app id + name → its stamp). */
@@ -298,6 +300,8 @@ export interface WsDeps {
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
   /** D1259: the Tasks page came in front of the person or left, and a task put on its own. */
   things?: { look(who: object, on: boolean): void; apart(taskId: string, on: boolean): boolean; placed(taskIds: readonly string[]): void };
+  land?: { of(o: OnHand): import("@ducter/protocol").LandView; opened(): void };
+
   taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again" | "rest", id?: string): boolean | Promise<boolean>; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
@@ -465,10 +469,15 @@ export function createWsHandler(deps: WsDeps) {
     return p;
   };
   const send = (ws: ServerWebSocket<WsData>, f: ServerFrame) => {
-    if (f.t === "on_hand" && ws.data.changes) {
-      const was = ws.data.onHandWas;
-      const now = (ws.data.onHandWas = partsOf(f.onHand));
-      if (was) f = onHandChange(f.onHand, was, now);
+    if (f.t === "on_hand") {
+      const { onHand } = f;
+      const land = ws.data.land ? deps.land?.of(onHand) : undefined; // D1288
+      if (land) f = { t: "on_hand", onHand: { ...onHand, land } };
+      if (ws.data.changes) {
+        const was = ws.data.onHandWas, all = partsOf(onHand);
+        const now = (ws.data.onHandWas = land ? { ...all, keys: new Map(all.keys).set("land", JSON.stringify(land)) } : all);
+        if (was) f = onHandChange(f.onHand, was, now);
+      }
     }
     const s = JSON.stringify(fresh(REDACTED.has(f.t) ? redactDeep(f) : f));
     // D284: a task's history over a slow link (a VPS behind a tunnel) is mostly tool output that
@@ -1151,6 +1160,7 @@ export function createWsHandler(deps: WsDeps) {
       case "hello": {
         if (f.gzip === true) ws.data.gzip = true;
         ws.data.changes = f.changes === true;
+        ws.data.land = f.land === true;
         ws.data.onHandWas = undefined; // each hello starts from the whole
         if (typeof f.missed === "string" && f.missed) clientLine(`${deviceName(ws)}: asks again for what it missed (${f.missed.replace(/\s+/g, " ").slice(0, 160)})`); // D1183
         if (f.client === "handset") {
@@ -1195,7 +1205,7 @@ export function createWsHandler(deps: WsDeps) {
         const shownId = ws.data.partner ?? core.persona.id;
         const shownName = ws.data.partner ? (deps.partners?.nameOf(ws.data.partner) ?? core.persona.name) : core.persona.name;
         ws.data.buf.length = 0; // a hello again (a switch, D309): what was queued was for the other conversation
-        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer", "tasks_opened"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
+        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer", "tasks_opened", "land"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
         if (deps.partners?.on()) send(ws, partnersFrame(ws));
         // D293: the ways to reach the home, so a device can follow it to another one.
         if (deps.home) send(ws, { ...deps.home.ways(), ...((was) => (was ? { was } : {}))(deps.home.was?.(ws.data.device?.id)) });
@@ -3951,8 +3961,17 @@ export function createWsHandler(deps: WsDeps) {
         sendList(ws);
         return;
       }
+      case "land_show":
+        if (typeof f.on !== "boolean" || ws.data.client === "cli") return;
+        ws.data.land = f.on;
+        if (f.on) deps.land?.opened();
+        send(ws, { t: "on_hand", onHand: tasks.onHand() });
+        return;
       case "things_look":
-        if (typeof f.on === "boolean" && ws.data.client !== "cli") deps.things?.look(ws, f.on);
+        if (typeof f.on === "boolean" && ws.data.client !== "cli") {
+          if (f.on && ws.data.land) deps.land?.opened(); // D1288: the first time in a day it is tidied
+          deps.things?.look(ws, f.on);
+        }
         return;
       case "thing_apart":
         if (typeof f.taskId === "string" && typeof f.on === "boolean") deps.things?.apart(f.taskId, f.on);
