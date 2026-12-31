@@ -565,7 +565,9 @@ mid-word; only a long path may wrap.
 **The waiting line (D104, D425).** While the user waits on a reply, the clay partner (32pt) and
 one 15pt muted line sit where the reply will land, from the moment of sending; the line follows
 the partner's step and a 13pt reassurance joins it past 15 s and 45 s on one step. Words in
-`design/quiet-conversation.md`. The header no longer says 在想…. **The partner acts out the step**
+`design/quiet-conversation.md`. The header no longer says 在想…. The first line the
+partner writes, while Ducter holds it, stands there in place of the step's words (D1274): the same
+muted 15pt, wrapping under itself, at most 120 characters. **The partner acts out the step**
 (D425): a loop of its own per step on its own art, about its feet, transform only, at most 6° and
 2pt, starting and ending at rest: **think** (the idle face blinking; a sway −3° / +2.5° with a 1-pt
 lift, `--t-alive-think` 2.8 s), **glance** (to −5° and 1.5pt left, a hold, to +4° right, a hold,
