@@ -126,6 +126,7 @@ func (a *App) takeLineQuotes(id string) []protocol.LineQuote {
 			a.lines.told = map[string]int64{}
 		}
 		a.lines.told[id] = newestSeq(task)
+		a.benchOf(id).page.newVisit() // what it does about them is new to them
 	}
 	return out
 }
@@ -328,6 +329,9 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece
 		if r.Side == editor.DiffOld {
 			side = "old"
 		}
+		if x.mute && side == "old" {
+			return
+		}
 		if l, code, near, ok := protocol.PickLines(rows, side, r.Start, r.End); ok {
 			l.Path = path
 			a.quoteLines(c, task.ID, l, code, near, grow)
@@ -357,7 +361,7 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece
 			side = editor.DiffOld
 		}
 		first, last := protocol.SideIndex(rows, q.Lines.Side, q.Lines.From), protocol.SideIndex(rows, q.Lines.Side, q.Lines.To)
-		if q.gone || last < 0 {
+		if q.gone || last < 0 || x.mute && q.Lines.Side == "old" {
 			continue // said over the file (lineNotesAway), or in another stretch of it
 		}
 		h := float32(lineNoteH)
@@ -381,7 +385,7 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece
 	px, py, over := box.PointerPosition()
 	box.Children(func() {
 		editor.DiffView(c, d).FillWidth()
-		if top, h, ok := lineUnder(d, rows, py); over && ok && px < lineGutter {
+		if top, h, ok := lineUnder(d, rows, py); over && ok && px < lineGutter && !(x.mute && oldUnder(d, rows, top)) {
 			a.linePlus(c, top, h)
 		}
 		a.lineHere(c, pg, path, piece, x, box)
@@ -428,11 +432,11 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece
 
 // lineNotesAway are the notes on a file whose lines aren't in its change as
 // it stands, each with the words it was written on.
-func (a *App) lineNotesAway(c *ui.Context, task *store.Task, path string, rows []protocol.PatchLine) {
+func (a *App) lineNotesAway(c *ui.Context, task *store.Task, path string, rows []protocol.PatchLine, mute bool) {
 	t := a.T
 	n := len(a.taskPoints[task.ID])
 	for i, q := range a.lines.by[task.ID] {
-		if q.Lines.Path != path || !q.gone && protocol.SideIndex(rows, q.Lines.Side, q.Lines.To) >= 0 {
+		if q.Lines.Path != path || !q.gone && !(mute && q.Lines.Side == "old") && protocol.SideIndex(rows, q.Lines.Side, q.Lines.To) >= 0 {
 			continue
 		}
 		ui.Column(c.Key("line-away:"+q.ID)).Gap(t.S1).Margin(0, t.S3, t.S2, t.S3).Padding(t.S2, t.S3).Radius(t.RadiusMD).Background(t.SurfaceSunken).MinWidth(0).Children(func() {
@@ -494,6 +498,16 @@ func lineUnder(d *editor.DiffState, rows []protocol.PatchLine, y float32) (top, 
 	}
 	h = 20
 	return top, h, ok && y < top+h
+}
+
+// oldUnder: the line that stands at top is a removed one.
+func oldUnder(d *editor.DiffState, rows []protocol.PatchLine, top float32) bool {
+	for i, s := range lineSpans(d, rows) {
+		if rows[i].K == "del" && s.top == top {
+			return true
+		}
+	}
+	return false
 }
 
 // lineGrounds paints the grounds of the changed lines behind the viewer, and

@@ -98,7 +98,16 @@ func changesReply(ch protocol.WbAnswer, patch map[string]string, asked map[strin
 			return ch, ""
 		case "diff":
 			asked[r.Path]++
-			return protocol.WbAnswer{Op: "diff", Path: r.Path, Patch: patch[r.Path]}, ""
+			if since := patch["since:"+r.Path]; r.Since != "" && since != "" {
+				return protocol.WbAnswer{Op: "diff", Path: r.Path, Patch: since, Since: true, Version: "v" + r.Path}, ""
+			}
+			return protocol.WbAnswer{Op: "diff", Path: r.Path, Patch: patch[r.Path], Version: "v" + r.Path}, ""
+		case "seen":
+			kept := []string{}
+			for _, f := range r.Files {
+				kept = append(kept, f.Path)
+			}
+			return protocol.WbAnswer{Op: "seen", Kept: kept}, ""
 		case "read":
 			img := image.NewRGBA(image.Rect(0, 0, 320, 180))
 			for x := range 320 {

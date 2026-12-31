@@ -3,7 +3,8 @@
 // worktree, its folder, its scratch folder): a path is resolved, links included, and refused when
 // it lands outside it or in Ducter's data folder (D207). Reads and lists are capped; a write names
 // the version it was opened at and is refused when the file changed since (the agent wrote it).
-import { closeSync, lstatSync, openSync, readdirSync, readSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync, chmodSync, existsSync, unlinkSync } from "node:fs";
+import { closeSync, lstatSync, mkdtempSync, openSync, readlinkSync, rmSync, readdirSync, readSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync, chmodSync, existsSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { Place } from "@ducter/protocol";
 import { isDucterData } from "@ducter/protocol/src/ducter-folder.ts";
@@ -98,6 +99,35 @@ export function confine(ctx: WbCtx, rel: unknown, o: { mayBeMissing?: boolean } 
 }
 
 export const versionOf = (bytes: Uint8Array) => Bun.hash(bytes).toString(36);
+
+/** What a changed file is now: the version `read` gives it; one too big to read, by its size and time. */
+function fileVersion(root: string, rel: string): string | undefined {
+  try {
+    const abs = join(root, rel), st = lstatSync(abs);
+    if (st.isSymbolicLink()) return `l${versionOf(Buffer.from(readlinkSync(abs)))}`;
+    if (!st.isFile()) return undefined;
+    return st.size > WB_READ_CAP ? `b${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}` : versionOf(readFileSync(abs));
+  } catch (e) {
+    return (e as { code?: string }).code === "ENOENT" ? "gone" : undefined;
+  }
+}
+const withVersions = (root: string, files: WbChange[]): WbChange[] =>
+  files.map((f) => {
+    const version = fileVersion(root, f.path);
+    return version ? { ...f, version } : f;
+  });
+
+/** Their own look and the file now, as git writes a change. */
+async function sinceDiff(root: string, path: string, was: string): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-since-"));
+  try {
+    const old = join(dir, "was");
+    writeFileSync(old, was, { mode: 0o600 });
+    return await noIndex(old, existsSync(join(root, path)) ? join(root, path) : "/dev/null");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 const IMAGE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", ico: "image/x-icon", avif: "image/avif" };
 
@@ -315,7 +345,7 @@ export async function repoChanges(root: string, base: string): Promise<{ files: 
   const lines = [...files.values()].reduce((n, f) => n + (f.adds ?? 0) + (f.dels ?? 0), 0);
   const whole = lines <= ORDER_LINES ? await git(root, ["-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", mb, "--"]) : undefined;
   const { files: all, alike } = readOrder([...files.values()], patchesOf(whole?.ok ? whole.out : ""), (p) => firstLines(root, p));
-  return { files: all.slice(0, WB_CHANGES_CAP), more: Math.max(0, all.length - WB_CHANGES_CAP), ...(alike.length ? { alike } : {}) };
+  return { files: withVersions(root, all.slice(0, WB_CHANGES_CAP)), more: Math.max(0, all.length - WB_CHANGES_CAP), ...(alike.length ? { alike } : {}) };
 }
 
 /** git diff between two paths outside any repo (a folder against its copy); "" when git can't. */
@@ -342,15 +372,17 @@ async function renamedFrom(root: string, mb: string, path: string): Promise<stri
 }
 
 /** A unified diff of one file against its base, the headers naming it by its path in the task. */
-export async function fileDiff(ctx: WbCtx, path: string): Promise<WbAnswer> {
+export async function fileDiff(ctx: WbCtx, path: string, was?: string): Promise<WbAnswer> {
   const clean = cleanRel(path);
   if (!clean) throw new WbFail("outside");
   const root = rootOf(ctx);
   // Gone files are allowed: their folder must still be inside.
   confine(ctx, clean, { mayBeMissing: true });
   let patch = "";
+  const version = fileVersion(root, clean);
   const repo = asRepo(ctx.place);
-  if (repo) {
+  if (was !== undefined) patch = await sinceDiff(root, clean, was);
+  else if (repo) {
     const mb = await forkOf(root, repo.baseBranch!);
     // Renamed: against the file it was, or its few changed lines would read as a whole new file.
     const from = (await git(root, ["cat-file", "-e", `${mb}:./${clean}`])).ok ? undefined : await renamedFrom(root, mb, clean);
@@ -368,7 +400,7 @@ export async function fileDiff(ctx: WbCtx, path: string): Promise<WbAnswer> {
   patch = patch.replace(/^(diff --git ).*$/m, `$1a/${clean} b/${clean}`).replace(/^--- (?!\/dev\/null).*$/m, `--- a/${clean}`).replace(/^\+\+\+ (?!\/dev\/null).*$/m, `+++ b/${clean}`);
   const binary = /^Binary files /m.test(patch);
   const truncated = patch.length > WB_DIFF_CAP;
-  return { op: "diff", path: clean, patch: truncated ? patch.slice(0, WB_DIFF_CAP) : patch, ...(binary ? { binary } : {}), ...(truncated ? { truncated } : {}) };
+  return { op: "diff", path: clean, patch: truncated ? patch.slice(0, WB_DIFF_CAP) : patch, ...(binary ? { binary } : {}), ...(truncated ? { truncated } : {}), ...(version ? { version } : {}), ...(was !== undefined ? { since: true as const } : {}) };
 }
 
 export async function changesOf(ctx: WbCtx, folder?: () => Promise<{ files: { kind: string; path: string; from?: string; dir?: boolean }[]; more: number } | undefined>): Promise<WbAnswer> {
@@ -389,7 +421,7 @@ export async function changesOf(ctx: WbCtx, folder?: () => Promise<{ files: { ki
       const stat = files.length < 200 && status !== "renamed" ? await folderStat(ctx.copy, root, x.path, status) : {};
       files.push({ path: x.path, status, ...(x.from ? { from: x.from } : {}), ...stat });
     }
-    return { op: "changes", kind: "folder", files: readOrder(files, new Map()).files, more: f.more };
+    return { op: "changes", kind: "folder", files: withVersions(root, readOrder(files, new Map()).files), more: f.more };
   }
   return { op: "changes", kind: "none", files: [], more: 0 };
 }
@@ -586,7 +618,7 @@ export async function wbOp(
     case "changes":
       return changesOf(ctx, o.folder);
     case "diff":
-      return fileDiff(ctx, req.path);
+      return fileDiff(ctx, req.path, typeof req.was === "string" ? req.was : undefined);
     case "revert": {
       if (ctx.place.kind === "folder") {
         const clean = cleanRel(req.path);

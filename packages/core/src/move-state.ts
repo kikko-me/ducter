@@ -239,6 +239,7 @@ export const NOT_CARRIED = new Set([
   "own-phone.json",
   "phone",
   "scratch",
+  "seen", // what they saw of each change (seen.ts), with its text: it never leaves the computer it was kept on, as they are told
   "saved", // by its own way
   "shadow.db", // what the check on big work would have done here, written by versions before D1249: notes beside this home, never part of it
   "task-keys",

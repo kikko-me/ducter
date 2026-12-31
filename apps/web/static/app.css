@@ -10400,6 +10400,17 @@ dl.call-summary dd { margin: 0; }
 .wb-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 6px 4px 0; font-size: var(--sm); color: var(--ink-soft); }
 .wb-end > :not(.btn, .btns) { flex: 1 1 12em; min-width: 0; margin: 0; }
 .wb-end > .btns { order: 1; margin: 0; }
+.wb-end > .wb-reached { flex: 1 1 auto; }
+@media (max-width: 700px), (pointer: coarse) {
+  .wb-reached .btn { min-height: 44px; }
+}
+/* Since they looked: the choice stands where the sum does. */
+.wb-sum > .seg { align-self: center; flex: none; }
+.wb-sum > .seg button { flex: 1 0 auto; } /* each as wide as its own words: equal halves ran the longer one into its edge */
+.wb-sum:has(> .seg) { align-items: center; padding-left: 16px; }
+.fc .wb-st.note { margin-left: auto; }
+.fc.back > .fh { gap: 8px; padding: 0 16px 0 36px; }
+.fc.back .nm { color: var(--ink-muted); }
 .wb-changes .sec-head { margin: 4px 4px -4px; padding: 0; min-height: 0; }
 .wb-asked { display: grid; gap: 2px; padding: 0 4px; text-align: start; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-soft); }
 .wb-asked > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -10407,7 +10418,7 @@ dl.call-summary dd { margin: 0; }
 .wb-asked b { font-weight: 600; color: var(--ink-muted); }
 /* Stuck at the page's edge, past its 16 of padding. */
 .scroll-all .wb-sum { position: sticky; top: -16px; z-index: 4; min-height: 44px; margin: 0 -16px; padding: 0 20px; background: var(--bg-deep); }
-.wb-all { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font: inherit; font-size: var(--sm); font-weight: 700; color: var(--ink); }
+.wb-all { display: inline-flex; align-items: center; flex: none; white-space: nowrap; gap: 4px; min-height: 44px; font: inherit; font-size: var(--sm); font-weight: 700; color: var(--ink); }
 .wb-jump { position: absolute; z-index: 5; top: 100%; left: 16px; right: 16px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--floating), 0 0 0 1px var(--line-soft); }
 .fc { position: relative; background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 2px 0 var(--line); }
 .fc > .fh { position: sticky; top: 28px; z-index: 3; display: flex; align-items: center; min-height: 44px; padding-right: 8px; background: var(--surface); border-radius: var(--r-lg); }

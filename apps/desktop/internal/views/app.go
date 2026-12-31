@@ -105,6 +105,8 @@ type App struct {
 	L      *i18n.Strings
 	// Send sends a client frame; nil drops it (tests may set it).
 	Send func(frame any) error
+	// D1285: the task whose changes are on the screen, this frame and the one before.
+	changesNow, changesWas string
 	// actBook (D715, tapnow): the taps that sent an action and await its outcome, by key
 	// (actions.go). Nil until the first tap.
 	actBook map[string]*actState
@@ -777,6 +779,7 @@ func (a *App) flushOutbox() {
 
 // View is the window's content.
 func (a *App) View(c *ui.Context) {
+	a.changesTurn(c)
 	a.leaveWorkSeen(c.WindowHidden()) // D1234
 	a.convFrame(c)                    // D573: the layers counted, the place noted, the zoom
 	a.noteOpened()                    // D1280: the home counts that Tasks was opened

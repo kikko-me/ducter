@@ -12,6 +12,10 @@ type WbRequest struct {
 	Text string `json:"text,omitempty"`
 	Base string `json:"base,omitempty"`
 	Port int    `json:"port,omitempty"`
+	// D1285: one stay at the changes (changes, seen); Since: a file's change against the look before that stay.
+	Visit string   `json:"visit,omitempty"`
+	Since string   `json:"since,omitempty"`
+	Files []WbSeen `json:"files,omitempty"`
 	// D220: a simulator's op (sims, sim_frame, sim_act).
 	Udid  string `json:"udid,omitempty"`
 	Edge  int    `json:"edge,omitempty"`
@@ -64,6 +68,25 @@ type WbChange struct {
 	Alike *int   `json:"alike,omitempty"`
 	Test  bool   `json:"test,omitempty"`
 	Clash bool   `json:"clash,omitempty"`
+	// Version is what the file is now: what a look at it is kept by.
+	Version string `json:"version,omitempty"`
+}
+
+// WbLook is what the change is against the look before this visit (D1285):
+// not the same as then, not in the change then, there then and never read to
+// its end, and as the base has it again.
+type WbLook struct {
+	At      string   `json:"at"`
+	Changed []string `json:"changed"`
+	Fresh   []string `json:"fresh"`
+	Unseen  []string `json:"unseen"`
+	Gone    []string `json:"gone"`
+}
+
+// WbSeen is a file whose end stood still on the screen, at the version shown.
+type WbSeen struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
 }
 
 // WbAlike is the change several files share, line for line (D1285). Besides:
@@ -104,7 +127,11 @@ type WbAnswer struct {
 	Base  string     `json:"base,omitempty"`
 	Files []WbChange `json:"files,omitempty"`
 	Alike []WbAlike  `json:"alike,omitempty"`
-	// diff
+	Look  *WbLook    `json:"look,omitempty"`
+	// seen
+	Kept []string `json:"kept,omitempty"`
+	// diff; Since: against what they saw, not the base
+	Since     bool   `json:"since,omitempty"`
 	Patch     string `json:"patch,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
 	// revert
