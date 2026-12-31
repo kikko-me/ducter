@@ -181,7 +181,7 @@ import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { createSilentGo, silenceMay, wouldGo } from "./silent-go.ts";
 import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
-import { ownWordsOf, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
+import { ownWordsOf, personLine, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
 import { createFinishCard, type FinishCard } from "./finish-card.ts";
 import { createPrFinish, FINISH_WHY, finishJudge, whyWith, type FinishJudge, type PrFinish } from "./pr-finish.ts";
@@ -3040,7 +3040,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       // Its own reading and no other's. One that grew by what is new since it was last asked is another object, and
       // still has the read of its own that the door wrote on both.
       const its = alone.filter((x) => x.q === q || (!!q.askRead && x.q.askRead === q.askRead));
-      const askRead = its.length === 1 ? await its[0]!.read(q.askRead) : undefined;
+      const askRead = its.length === 1 ? (await its[0]!.read.card(q.askRead)).askRead : undefined;
       if (askRead) q.askRead = askRead;
     }));
     // Its agent may have given up on the call by now (a push of Ducter's that took long): it hears the answer as a message too.
@@ -3048,12 +3048,14 @@ export function startCore(opts: CoreOptions = {}): Core {
     if (r?.said && Date.now() - t0 > (opts.askCallMs ?? (h ? MCP_CALL_WAIT[h as HarnessId]?.value : undefined) ?? 50_000)) void runner?.send(id, r.said, "queue", "ducter", undefined, undefined, { cause: "result" }).catch((err: Error) => console.warn(`[asks] ${id}: ${err.message}`));
     return r;
   }, owedWords: (id: string) => askDoorRef?.owed(id), beforeAsking: async (a) => {
-    const read = a.reversible && !standing.asksFirst() && wouldGo({ id: "-", text: a.question, default: a.goLabel, blocking: true, reversible: true }) ? silentGo.begin({ question: a.question, does: a.goLabel }) : undefined;
-    const r = await askDoorRef?.partner(a);
+    const read = a.reversible && !standing.asksFirst() && wouldGo({ id: "-", text: a.question, default: a.goLabel, blocking: true, reversible: true }) ? silentGo.begin({ question: a.question, does: a.goLabel, ms: keyWait(brainInUse().harness) - 5_000, said: a.turn.flatMap((seq) => log.read({ fromSeq: seq, limit: 1 }).flatMap((e) => ((w) => (e.seq === seq && w?.text.trim() ? [{ id: `log:${seq}`, text: w.text }] : []))(personLine(e)))) }) : undefined;
+    const r = await askDoorRef?.partner(a, read?.asked);
     if (r && "said" in r) return r;
-    const askRead = (await read?.(r?.askRead)) ?? r?.askRead;
+    const short = await read?.card(r?.askRead);
+    const askRead = short?.askRead ?? r?.askRead;
     const b = askRead ? (log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as Bodies["ask_read"]).id === askRead)?.body as Bodies["ask_read"] | undefined) : undefined;
-    return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
+    if (b) askDoorRef?.noted(b); // D1278: theirs to answer, as the long read's are
+    return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && !short?.waits && !standing.asksFirst() && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
   }, goalFor: (id, input) => goals.forOpen(id, input), causeFor: (input) => recordCause(log, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
   // Each partner's own letters: a second partner never takes the first one's place.
   const letterPorts = new Map<string, NonNullable<CoreApi["letters"]>>();

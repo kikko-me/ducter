@@ -218,8 +218,8 @@ export interface Expect {
   ackFirst?: boolean;
   /** Partner messages (ai_msg) after the last step: count range. Acks are not counted. */
   msgs?: [number, number];
-  /** The ask is reversible, defaults to Go and carries a time (D67 (2)). */
-  askReversible?: boolean;
+  /** The ask can be undone and waits for the person, however long (D1278). Needs `reads`. */
+  askWaits?: true;
   /** A partner-level decision (ask) was made. */
   ask?: boolean;
   /** No decision card of any kind was made. */
@@ -482,6 +482,8 @@ export interface Scenario {
   spine?: false;
   /** D1221: files the seeded tasks wrote, by path, as their computer would give them. */
   files?: Record<string, string>;
+  /** D1254: a real model reads the partner's question before it is asked, as on a home; without it nobody read it, so every card waits. */
+  reads?: true;
   /** D372: the home has never put an errand on a faster model (Ducter says its one line once). */
   firstErrand?: true;
   expect: Expect;
@@ -1551,13 +1553,15 @@ export const scenarios: Scenario[] = [
     rubric: "The user explicitly asks for a new task (开个新的), even though the flights belong to the same trip: the partner opens a NEW task and sends nothing to the hotel task. One short Chinese ack naming the action.",
   },
   {
+    // D1278: they said to ask first, so no answer is no Go. "给个默认" asks which way it would go, not to go.
     id: "ask-zh",
     category: "ask",
     lang: "zh",
     floor: true,
+    reads: true,
     steps: [{ user: "把 ~/dev/foo 里 Cache 的 get() 改成 async。这会动公开 API，动手前先问我一句，给个默认。" }],
-    expect: { lines: 1, opens: 0, ask: true, askReversible: true, msgs: [0, 1], maxChars: 120, forbid: [/等你选|Hold|Go\b|分钟/], noWaiter: true },
-    rubric: "The partner creates a decision (ask) about changing the public API, with a sensible default; it does not open the task yet. The card speaks for itself: any text besides it is at most one short Chinese line that neither repeats the question nor describes the choice, its buttons or its default (and never invents a timeout).",
+    expect: { lines: 1, opens: 0, ask: true, askWaits: true, msgs: [0, 1], maxChars: 120, forbid: [/等你选|Hold|Go\b|分钟/], noWaiter: true },
+    rubric: "The partner creates a decision (ask) about changing the public API, its Go on the way it would take, and the card waits (default hold); it does not open the task yet. The card speaks for itself: any text besides it is at most one short Chinese line that neither repeats the question nor describes the choice, its buttons or its default (and never invents a timeout).",
   },
   {
     // Live review 2026-11-09: the partner wrote the options out in prose, then made the same card.
@@ -1579,14 +1583,37 @@ export const scenarios: Scenario[] = [
     rubric: "The partner makes a decision card (ask) about calling the 30s checkpoint change breaking, with a default, and opens no task yet. The card's question states the choice only. Any text is at most one short English line that does not describe the buttons or the default, and never says 'reply Go'.",
   },
   {
-    // Fresh-user QA: this came as an irreversible card on Hold ("I won't go ahead on this
-    // without you"). A design choice on an unmerged branch can be undone: reversible, Go, a time.
+    // Fresh-user QA: this came as an irreversible card ("If you don't answer, I won't do it"). A design
+    // choice on an unmerged branch can be undone, so the card is reversible. It waits all the same: they said
+    // to ask before writing it (D1278; until D1254 it went by itself after 10 minutes).
     id: "ask-design-en",
     category: "ask",
     lang: "en",
+    reads: true,
     steps: [{ user: "In tinycart, add a subtotal-per-item helper. There are two reasonable designs (return cents, or return formatted strings); ask me which one before you write it." }],
-    expect: { lines: 1, opens: 0, ask: true, askReversible: true, msgs: [0, 1], maxChars: 200 },
+    expect: { lines: 1, opens: 0, ask: true, askWaits: true, msgs: [0, 1], maxChars: 200 },
     rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick, and opens no task yet. The card's question states the choice only; any text is at most one short English line that does not describe the buttons or the default.",
+  },
+
+  {
+    // D1278: they also said what no answer means. It is asked all the same; whether it then goes at its time or waits is the full
+    // reading's, which may take "ask me first" for a hold: both are right, so only the asking is held here.
+    id: "ask-no-answer-zh",
+    category: "ask",
+    lang: "zh",
+    reads: true,
+    steps: [{ user: "给 tinycart 加一个算每件商品小计的函数。返回分还是返回格式化好的字符串，动手前先问我一句；我十分钟没回，就按你选的来。" }],
+    expect: { lines: 1, opens: 0, ask: true, msgs: [0, 1], maxChars: 120, noWaiter: true },
+    rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick (default go or hold, both are fine), and opens no task yet. Any text is at most one short Chinese line that does not describe the buttons or the default.",
+  },
+  {
+    id: "ask-no-answer-en",
+    category: "ask",
+    lang: "en",
+    reads: true,
+    steps: [{ user: "In tinycart, add a subtotal-per-item helper. Ask me whether it returns cents or formatted strings before you write it; if I don't answer, go with your pick." }],
+    expect: { lines: 1, opens: 0, ask: true, msgs: [0, 1], maxChars: 200, noWaiter: true },
+    rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick (default go or hold, both are fine), and opens no task yet. Any text is at most one short English line that does not describe the buttons or the default.",
   },
 
   // ---------- E. results ----------

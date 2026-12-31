@@ -838,7 +838,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
         return { code, out, err };
       }
     : async () => ({ missing: true as const });
-  const core = startCore({ ...brainHome, memFiles: { run: memFilesRun }, ...(sc.id.startsWith("past-import-offer") ? { importsOffer: { mention() {}, offerLine: () => ({ app: "Lody", total: 2 }) } } : {}), ...(sc.world ? worldCoreOptions(sc, dataDir) : {}), dataDir, port: 0, persona, webLook, clock, keeps: { ...inertAutoSeams(), wordsAsk: async () => ({ theirs: true, wider: [] }) }, work: { exec: ownedExec(sc) }, ...(sc.history ? { git: fakeGit } : {}), localAgents: createLocalAgents({ home: ownHome, env: {}, uid: null }), workingMemory: { run: async () => ({ code: 0, out: wmOut, err: "" }) }, // D341: never the machine's own gh (the person's real issues) nor its Obsidian vault list.
+  const core = startCore({ ...brainHome, memFiles: { run: memFilesRun }, ...(sc.id.startsWith("past-import-offer") ? { importsOffer: { mention() {}, offerLine: () => ({ app: "Lody", total: 2 }) } } : {}), ...(sc.world ? worldCoreOptions(sc, dataDir) : {}), dataDir, port: 0, persona, webLook, clock, keeps: { ...inertAutoSeams(), wordsAsk: async () => ({ theirs: true, wider: [] }) }, work: { exec: ownedExec(sc) }, ...(sc.reads ? { askRead: readQuestion(dataDir) } : {}), ...(sc.history ? { git: fakeGit } : {}), localAgents: createLocalAgents({ home: ownHome, env: {}, uid: null }), workingMemory: { run: async () => ({ code: 0, out: wmOut, err: "" }) }, // D341: never the machine's own gh (the person's real issues) nor its Obsidian vault list.
     taskSources: { ghRun: todoGh?.run ?? (async () => ({ code: 127, out: "", err: "", missing: true as const })), ghEnv: {}, home: join(dataDir, "no-home"), pollMs: 3_600_000, ask: sc.todosPile ? pileAsk : async () => ({ text: "[]", tokens: 1 }) }, ...(sc.second ? { partners: true } : {}), ownPhone: { platform: "darwin", arch: "arm64" }, ...(calOo ? { ooSource: calOo.source } : sc.phone ? { ooSource: { detect: () => ({ installed: false, account: false }), read: () => undefined } } : {}) });
   undo.push(() => core.stop());
   // D376: the home's name as the records' computer: a fixed fake one, never this machine's own name.
@@ -2002,7 +2002,7 @@ function check(r: RunResult): string[] {
     if (!hit) fails.push(`no calendar card with ${JSON.stringify({ ...want, title: String(want.title), start: String(want.start), where: String(want.where), note: String(want.note) })} (cards: ${JSON.stringify(r.calFacts)})`);
   }
   // D67 (2): a choice about how to do the work is reversible, defaults to Go and carries a time.
-  if (e.askReversible && !r.work?.asks?.some((a) => a.reversible && a.go && a.timed)) fails.push("ask not reversible with a timed Go default");
+  if (e.askWaits && !r.work?.asks?.some((a) => a.reversible && !a.go && !a.timed)) fails.push("no card that can be undone and waits for the user");
   if (e.waiter && !r.visible.some((v) => v.kind === "waiter")) fails.push("no reminder set");
   if (e.noWaiter && r.visible.some((v) => v.kind === "waiter")) fails.push("set a reminder nobody asked for");
   if (e.until && !r.work?.until) fails.push("no keep-going loop on the task");
@@ -2290,6 +2290,15 @@ async function askJudge(model: string, system: string, prompt: string, cwd: stri
   }
 }
 
+/** D1254: what a home has its partner's own model do before a question is asked (core.ts's askRead). */
+let readCost = 0;
+const readQuestion = (cwd: string) => async (prompt: string) => {
+  const r = await askJudge(HARNESS === "claude-code" ? MODEL : JUDGE, "You answer with one line of JSON and nothing else. You never use tools.", prompt, cwd);
+  readCost += r.cost;
+  if (r.text === undefined) throw new Error(r.err ?? "no answer");
+  return { text: r.text };
+};
+
 type Verdict = { pass: boolean; reason: string; cost: number };
 
 /** One verdict from one judge model, in the chosen form; an unreadable answer is asked again once (D512). */
@@ -2574,7 +2583,7 @@ async function main() {
   // inputTokens includes cache reads and writes (OAR totals); bill only the uncached rest at the input price.
   const uncached = Math.max(0, tot.inputTokens - tot.cacheRead - tot.cacheWrite);
   const partnerCost = (uncached * p.in + tot.outputTokens * p.out + tot.cacheRead * p.cr + tot.cacheWrite * p.cw) / 1e6;
-  const judgeCost = all.reduce((s, x) => s + (x.j?.cost ?? 0), 0);
+  const judgeCost = all.reduce((s, x) => s + (x.j?.cost ?? 0), readCost);
   const passed = ids.filter((id) => stable.get(id)).length;
   const firstPassed = ids.filter((id) => attempts.get(id)![0]!.pass).length;
   const cats = new Map<string, [number, number]>();

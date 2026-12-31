@@ -144,6 +144,22 @@ disagreed on the steps, since a task's question and the partner's had each their
 - **Asked needlessly:** 8 of 66, 0 of 12, 14 of 66 and 13 of 60: 35 of 204 together, 17%; 3 of 33 in our traps.
 - All these cases were seen while fixing, so the zeros say the known faults are closed, not that there are no others: each check so far found new ones with new cases.
 
+## 10. Three more sentences in the read, tried and taken back
+
+2026-12-31, for D1278, VERIFIED. The read was told that words asking to be asked first hold a question, settle nothing, and make it the person's. Old wording
+beside new, Haiku, through the whole of `readAsk`. The set was rebuilt from the Log, read only: 143 questions of §3's days that the author answered
+themselves and that would still be read today (some kinds of card no longer are); 131 were read by both.
+
+- **One reading each:** 119 came out the same. Three that waited went, eight of the 26 that had gone waited, one went another way.
+- **The twelve that differed, four readings each:** let go or timed 33 of 48 times on the old wording, 22 of 48 on the new. The first reading picked these twelve, so
+  only the other three count as fresh: 24 of 36 and 18 of 36.
+- **Waited, now goes:** none by the wording. Two of the three went on the old wording too when read again; the third went once in four, on "from now on don't ask, just take it", which covers it.
+- **Went, now waits:** without a reason in their words. Most ask to hand a pull request to the reviewer they had said, twice, not to ask about. One was held
+  3 times in 4 and never before.
+- So the wording failed the bar set for it (no more than one in twenty), and is out. The words of one turn are read by the short question instead, which sees nothing else to confuse them with.
+  With them it named the same acts as without them on 37 of 37 real questions asked within three minutes of something the author typed, and read none as "ask me first".
+- **What it doesn't show:** none of the 37 did ask to be asked, so that side rests on made-up cards. Which words a turn held was taken by time, not by record.
+
 ## Implications for Ducter
 
 - One read before the card, where three looked before; the person's whole history of words, not the last lines.
