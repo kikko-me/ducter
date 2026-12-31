@@ -115,7 +115,7 @@ agent or model by code. Only when that fails too is the task failed with `cant.w
 (**没能接着做：{agent} 在 {computer} 上接上次的会话太慢 / Couldn't carry on: {agent} took too long
 to pick up the last session on {computer}**, about 6 min at worst, 8 with D1247's starts before it) and handed to the partner as above, told what was
 tried and that nothing points at its model or settings. The wait rides `SessionSpec.openWaitMs`
-to a patch of OAR's (`openReadbackMs`) until OAR has it. On a worker the open of an agent with no
+to OAR's own `openReadbackTimeoutMs` (since 0.160.0; a patch of ours before, D1255). On a worker the open of an agent with no
 readback wait of its own (Codex's `thread/resume`) is bounded by the worker itself (D1005): it gives
 a start up 20 s before the home's own wait runs out, in the same slow-open words, so this rung
 carries on in a new session instead of the home failing the start and the mend ladder starting the

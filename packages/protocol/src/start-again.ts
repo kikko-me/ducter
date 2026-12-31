@@ -12,7 +12,7 @@ import { isUnanswered } from "./internal.ts";
 export const SLOW_START = "slow_start";
 
 /**
- * OAR 0.159.1 says most of these only as a sentence. `head` is the fixed start of its message (what follows
+ * OAR (0.161.0) says most of these only as a sentence. `head` is the fixed start of its message (what follows
  * may be the agent's own stderr, which is never read); `from` is where it is written, and `text` the words as
  * they stand in that file: the test holds each to the installed OAR, so a bump that changes one fails.
  */

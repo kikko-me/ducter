@@ -5,7 +5,7 @@
 // Only structure is read: the error's own type or code, the failure class OAR gives, then the status.
 // The provider's sentence is shown, never matched. pi writes a provider's error as
 // `401: {"message":…,"type":…}` (OpenAI-shaped APIs, pi 1.5.1 to 1.12.0, run live) or
-// `401 {"error":{…}}` (Anthropic's); OAR 0.159.1 reads only the second, so the first arrives here
+// `401 {"error":{…}}` (Anthropic's); OAR (0.161.0) reads only the second, so the first arrives here
 // as "unknown" with its status still in the reason.
 import { redact } from "./redact.ts";
 import { KEY_PROVIDER_INFO, type KeyProvider } from "./api-keys.ts";
