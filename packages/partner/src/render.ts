@@ -944,6 +944,27 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         ...b.reports.map((r) => `- ${hhmm(r.at)} ${r.text}`),
       ].join("\n");
     }
+    case "letter_old": {
+      // D1265: the person's Go, or the partner's own reply, was for a day that has passed: is it still true?
+      const b = e.body as Bodies["letter_old"];
+      if (b.unknown)
+        return [
+          `[a letter may or may not have arrived] Written ${hhmm(b.since)} for ${b.to}${b.taskId ? ` (about task ${b.taskId})` : ""}. Nowledge Mem gave no clear answer, and Ducter can't find out and never sends it again by itself.`,
+          `<letter>\n${b.text}\n</letter>`,
+          `If it still matters that ${b.to} has it, write anew with ${b.contact ? `bridge_send, contact "${b.contact}" (the user gets a new card)` : `bridge_reply, messageId ${b.inReplyTo}`}, and say in it that this may be a second copy. If not, end your turn.`,
+          b.contact ? `The user asked for this message: tell them in one short line that you can't tell whether it arrived.` : `Say nothing to the user about it.`,
+        ].join("\n");
+      const send = b.contact ? `bridge_send with contact "${b.contact}"` : `bridge_reply with messageId ${b.inReplyTo}`;
+      return [
+        `[a letter waited too long: look at it again] Written ${hhmm(b.since)} for ${b.to}${b.taskId ? ` (about task ${b.taskId})` : ""}, never delivered. It has not gone out.`,
+        `<letter>\n${b.text}\n</letter>`,
+        `Is it still true and still worth sending today? Check what you know since (task_read, log_search).`,
+        `- Yes: call ${send} and exactly these words. It goes at once${b.contact ? ", under the Go it already had" : ""}.`,
+        b.contact ? `- Worth sending but no longer right: call it with the new words. The user gets a new card, because their Go was for the old ones.` : `- Worth sending but no longer right: call it with the right words.`,
+        `- No: end your turn. It is then dropped${b.contact ? ", and Ducter tells the user so" : ""}.`,
+        `Say nothing to the user about it yourself.`,
+      ].join("\n");
+    }
     case "keep_words_failed": {
       const b = e.body as Bodies["keep_words_failed"];
       const why = b.why === "moved" ? "its words changed after that card was shown, so the text no longer fits them" : `it couldn't be done (${clip(b.error ?? "", 200)})`;
@@ -1370,7 +1391,7 @@ function historyLine(e: LogEvent, ctx: RenderCtx): string | null {
       // steps, and the follow-through marker is shown as the partner's own message.
       if (!shownOut(b)) return null;
       const to = whoForModel({ ...b, label: b.to });
-      const what = b.state === "unknown" ? " (no answer yet whether it went out; Ducter is checking and won't resend)" : b.state === "unconfirmed" ? " (couldn't confirm it went out; not resent)" : b.state === "failed" ? " (not sent: refused)" : "";
+      const what = b.state === "unknown" ? " (no answer yet whether it went out; Ducter is checking and won't resend)" : b.state === "unconfirmed" ? " (couldn't confirm it went out; not resent)" : b.state === "failed" ? (b.dropped ? " (never sent: out of date)" : " (not sent: refused)") : b.state === "waiting" ? " (written, not delivered yet: Ducter sends it when Nowledge Mem takes it)" : "";
       // D448: a task's own message that Ducter carried; its answer went to the task.
       if (b.by === "task") return `[${t} task ${b.taskId ?? "?"} sent via Bridge to ${to}, Ducter carrying it${b.decisionId ? " after the user said go" : ""}${what}] ${clip(b.text, 300)}`;
       if (b.decisionId) return `[${t} you sent via Bridge to ${to}, after the user said go (message ${b.messageId || "?"})${what}] ${clip(b.text, 300)}`;

@@ -10,6 +10,10 @@ import { openLog, textOf } from "../../src/log.ts";
 export interface BigLog {
   path: string;
   scale?: number;
+  /** D1273: the same home after that many times the use: more ended work and longer tasks, and as much open work as at 1. */
+  past?: number;
+  /** D1273: that many Autos still on, each one task in rounds with a long stream, 30 rounds each whatever `past` is. */
+  autos?: number;
   seed?: number;
   /** The search text too: most of the file, none of what a start reads. */
   search?: boolean;
@@ -43,7 +47,8 @@ interface Row {
 
 export function makeBigLog(o: BigLog): { events: number; tasks: number } {
   if (existsSync(o.path)) throw new Error(`${o.path} is there already`);
-  const scale = o.scale ?? 1;
+  const past = o.past ?? 1;
+  const scale = (o.scale ?? 1) * past;
   const r = rng(o.seed ?? 1);
   const n = (x: number) => Math.max(1, Math.round(x * scale));
   const int = (x: number) => Math.floor(r() * x);
@@ -64,7 +69,7 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
   /** `total` moments, each some task's while it was under way (big tasks take more). */
   const tasks = Array.from({ length: Math.max(6, n(1047)) }, (_, i, all = Math.max(6, n(1047))) => {
     const from = (i / all) * 0.985;
-    return { id: id("t"), title: text(32), from, to: Math.min(0.999, from + 0.002 + 0.05 * r() ** 3), weight: 0.1 + 6 * r() ** 4, pr: `acme/app#${100 + int(4000)}`, open: i >= all - Math.max(3, n(22)) };
+    return { id: id("t"), title: text(32), from, to: Math.min(0.999, from + 0.002 + 0.05 * r() ** 3), weight: 0.1 + 6 * r() ** 4, pr: `acme/app#${100 + int(4000)}`, open: i >= all - Math.max(3, n(22 / past)) };
   });
   let sum = 0;
   const cum = tasks.map((t) => (sum += t.weight));
@@ -149,7 +154,7 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
     const story = r() < 0.27;
     const goLabel = text(18);
     add(at, "channel", "partner", "decision", () => ({ decisionId: d, ...(t ? { taskId: t.id } : {}), question: text(128), goLabel, defaultOption: "hold", reversible: false, ...(story ? { backstory: { parts: Array.from({ length: 12 }, () => ({ words: text(1000) })) } } : {}) }));
-    if (at >= 0.97) continue; // still open
+    if (at >= 1 - 0.03 / past) continue; // still open
     const answered = t ? at + (t.to - at) * 0.4 : at + 0.01 * r();
     const reply = r() < 0.25 ? text(85) : undefined;
     const said = { decisionId: d, option: reply ? "reply" : pick(["go", "hold"]), by: "user", ...(reply ? { text: reply } : {}) };
@@ -217,6 +222,25 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
   any(641, "devices", "agent_update", () => ({ device: "d1", name: "mac", harness: "codex", phase: "done", from: "1.0", to: "1.1", by: "night" }));
   any(556, "push", "push_sent", () => ({ why: "ask", count: 1, via: "push", devices: 2 }));
   any(80, "tasks", "task_owner", () => ({ taskId: pick(tasks).id, owner: "person" }));
+
+  for (let a = 0; a < (o.autos ?? 0); a++) {
+    const taskId = `tauto${a}`;
+    const stream = `task:${taskId}`;
+    const from = 0.3;
+    add(from, stream, "partner", "task_open", () => ({ taskId, title: `Auto ${a}`, project: "", place: { kind: "none" }, harness: "claude-code", brief: text(600) }));
+    add(from + 0.0001, stream, "system", "task_state", () => ({ taskId, attention: "working", residency: "hot" }));
+    add(from + 0.0002, stream, "system", "task_loop", () => ({ taskId, state: "on", reason: text(31), everyMs: 3_600_000, since: iso(from), by: "rounds", rhythmBy: "task" }));
+    add(from + 0.0003, "keeps", "system", "keep", () => ({ keepId: `kauto${a}`, title: `Auto ${a}`, said: text(300), from: { kind: "loop", taskId }, run: "same", wakes: [{ kind: "every", everyMs: 3_600_000 }], life: "on", made: "keep_make", createdAt: iso(from), end: { at: iso(from), said: "none" } }));
+    for (let i = 0; i < 400 * past; i++) add(from + 0.68 * r(), stream, "task", "task_event", () => ({ taskId, role: "tool", tool: { name: "Bash", input: { command: text(200) }, output: text(900), ok: true } }));
+    for (let i = 0; i < 30; i++) {
+      const at = from + 0.01 + (0.67 * i) / 30;
+      add(at, "channel", "system", "waiter", () => ({ waiterId: `wauto${a}_${i}`, taskId, wakes: "task", reason: text(30), state: "fired", at: iso(at), kind: "timer" }));
+      if (i % 3 === 0) add(at + 0.001, stream, "task", "task_event", () => ({ taskId, role: "tool", tool: { name: "mcp__ducter__review_report", input: { prs: [{ ref: `acme/app#${i}`, changed: i % 2 === 0 }] }, output: "{}", ok: true } }));
+      if (i % 5 === 1) add(at + 0.002, stream, "system", "task_event", () => ({ taskId, role: "system", from: "ducter", text: text(60), raw: { settled: { ref: `acme/app#${i}`, state: "merged", text: text(40) } } }));
+      if (i % 7 !== 2) add(at + 0.003, stream, "task", "report", () => ({ taskId, state: i % 4 ? "done" : "progress", summary: `Round ${i}: ${text(60)}`, questions: [], evidence: [] }));
+    }
+    add(0.985, stream, "system", "task_state", () => ({ taskId, attention: "blocked", residency: "parked" }));
+  }
 
   // ---- written in the order it happened ----
   o.say?.(`${rows.length} events to write`);

@@ -230,7 +230,7 @@ import { briefOf, createTaskSources, placeForRepo, type TaskSources, type TaskSo
 import { dayKey } from "./proactive/detect.ts";
 import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
-import { cantRun, helpsAnother, hold, incomingStand, madePartners, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
+import { cantRun, helpsAnother, hold, incomingStand, lettersBefore, madePartners, markLetter, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
 import { createMoveDoor, type MoveDoor } from "./move-door.ts";
 import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
 import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
@@ -867,6 +867,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   // D1182: an Auto whose rounds stay at one place: the partner looks into it before the person hears anything.
   if (e.kind === "keep_stuck") return true;
   if (e.kind === "keep_words_failed") return true; // D1221
+  if (e.kind === "letter_old") return true; // D1265
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
   if (e.kind === "task_talk") return !!(e.body as Bodies["task_talk"]).stuck; // D1225
@@ -963,6 +964,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
   const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock, starting: true });
+  const lettersUpTo = lettersBefore(dataDir, log.head(), ({ opId, seq }) => log.read({ fromSeq: seq, limit: 1 }).some((e) => e.seq === seq && (e.body as { opId?: string }).opId === opId)); // D1265: before anything new is written
   // D591: every one of Ducter's own looks (judges, second looks, reads, Keep checks) says what it used.
   const lookUsed: LookUsed = (u) => void log.append({ stream: "looks", origin: "system", kind: "look_used", body: u });
   const tasks = createRegistry(log, clock, () => settings.get().quiet?.tz ?? opts.work?.defaultZone);
@@ -3073,6 +3075,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     const b = askRead ? (log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as Bodies["ask_read"]).id === askRead)?.body as Bodies["ask_read"] | undefined) : undefined;
     return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
   }, goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
+  // Each partner's own letters: a second partner never takes the first one's place.
+  const letterPorts = new Map<string, NonNullable<CoreApi["letters"]>>();
+  api.setLetters = (p, persona = DEFAULT_PARTNER) => void letterPorts.set(persona, p);
+  api.letters = { takeBack: (id) => [...letterPorts.values()].some((p) => p.takeBack(id)) };
+  api.letterGoing = (opId, seq) => markLetter(dataDir, { opId, seq });
+  api.lettersBefore = () => lettersUpTo; // D1265
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's
   api.taskAgentCheck = taskAgentCheck; // D763 phase 2: partner tools name installed & consented ACP agents

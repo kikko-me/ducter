@@ -1010,6 +1010,13 @@ class AppState {
     this.send({ t: "handoff_take", id, clientId: aid });
     this.changed();
   }
+  /** D1265: 撤回 on a letter to another agent that waits for Nowledge Mem. */
+  takeBackLetter(id: string) {
+    const aid = this.actBegin(`letter:${id}`);
+    if (!aid) return;
+    this.send({ t: "letter_take_back", id, clientId: aid });
+    this.changed();
+  }
   withdrawHandoff(key: string, id: string) {
     const aid = this.actBegin(key);
     if (!aid) return;
@@ -5717,7 +5724,8 @@ class AppState {
       const failed = truth.failed.filter((x) => x.taskId && onBoard.has(x.taskId)).length;
       if (failed) add(0, L.t("header.failed", failed));
     }
-    // Thinking is said where the reply will appear (Presence, D104), not here.
+    // What a turn is doing is said where the reply will appear (Presence, D104), not here; with nothing
+    // else to say the line only stops claiming there is nothing on (D1274).
     if (b.lanes[LANE.working]!.length) add(2, L.t("header.working", b.lanes[LANE.working]!.length));
     // What it waits for is felt here, not in the conversation (D104, D115).
     const waiting = b.lanes[LANE.waiting]!.length + this.S.armedWaiters().filter((w) => !w.taskId).length;
@@ -5725,7 +5733,7 @@ class AppState {
     const done = doneTodayOf(b.lanes[LANE.done]!);
     // A phone header has room for two things: what needs you and what's moving come first.
     if (done && parts.length < 2) add(4, L.t("header.done", done));
-    return { words: parts.length ? spoken(L, ...parts) : L.t("header.summary.none"), parts, link: true, filter: kinds.length === 1 ? kinds[0]! : 0, ...(needs ? { needs: L.n("header.needs", needs, needs) } : {}) };
+    return { words: parts.length ? spoken(L, ...parts) : L.t(this.thinking() ? "header.summary.turn" : "header.summary.none"), parts, link: true, filter: kinds.length === 1 ? kinds[0]! : 0, ...(needs ? { needs: L.n("header.needs", needs, needs) } : {}) };
   }
 
   /** The conversation's rows (desktop rows()): decisions inside a living message show once,

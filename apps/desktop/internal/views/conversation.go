@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/remote"
 	"github.com/wey-gu/ducter/apps/desktop/internal/say"
@@ -609,6 +610,9 @@ func (a *App) summary(b store.Board) string {
 	}
 	if parts := a.countParts(b); len(parts) > 0 {
 		return spoken(a.L, parts...)
+	}
+	if a.thinking() {
+		return a.L.T("header.summary.turn") // D1274: never "nothing on hand" while it works on what they just said
 	}
 	return a.L.T("header.summary.none")
 }
@@ -1210,6 +1214,7 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 		// D780: why a task's push or PR asks: information, in the soft ink (never the needs-you ink).
 		uiText(c, a.untrustedLine(d.Untrusted.From)).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(1.45)
 	}
+	a.wroteUnder(c, d)
 	if d.Resolved == nil && a.keepRoundLineText(d) != "" {
 		a.keepRoundLine(c, d) // #379: what the round the Keep asks about did, before End
 	}
@@ -1428,6 +1433,23 @@ func (a *App) dayAfterRows(c *ui.Context, seq int64, d *protocol.DayAfter) {
 			}
 		}
 	})
+}
+
+// wroteLine (D1265): a letter's card that stood for over a day says when its words were written:
+// the person's tap is their yes to them now.
+func (a *App) wroteLine(iso string, now time.Time) string {
+	at, err := time.Parse(time.RFC3339, iso)
+	if err != nil || now.Sub(at) < 24*time.Hour {
+		return ""
+	}
+	return a.L.T("letter.wrote", i18n.DateOf(a.L.Lang, at, now))
+}
+
+// wroteUnder draws wroteLine under an open card's question, wherever the card stands.
+func (a *App) wroteUnder(c *ui.Context, d *store.DecisionState) {
+	if s := a.wroteLine(d.Wrote, a.Now()); s != "" && d.Resolved == nil {
+		uiText(c.Key("wrote"), s).FontSize(a.T.SM).TextColor(a.T.InkSoft).LineHeight(1.45)
+	}
 }
 
 // untrustedLine (D780): where a task's content came from, said as one

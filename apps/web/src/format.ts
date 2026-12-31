@@ -87,6 +87,9 @@ export function colTime(L: Strings, iso: string | undefined, now = Date.now()): 
   return dayDiff(new Date(iso), new Date(now)) === 0 ? clock(iso) : day(L, iso, now);
 }
 
+/** A moment's day always as a date, never "yesterday", for the middle of a sentence. */
+export const dateWords = (L: Strings, iso: string, now = Date.now()): string => ((d) => words(DAY, L.lang).date(d, d.getFullYear() !== new Date(now).getFullYear()))(new Date(iso));
+
 /** D304: a calendar day always as a date, never "yesterday": "11 月 10 日" / "Nov 10" (the year only when not this one). YYYY-MM-DD is a local day. */
 export function calDay(L: Strings, ymd: string | undefined, now = Date.now()): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd ?? "");

@@ -5,6 +5,7 @@ package i18n
 // the web client (apps/web/src/i18n.ts).
 
 var zhUntrusted = Table{
+	"letter.wrote":             "这些话是 %s写的，可能已经过时了。", // D1265
 	"untrusted.line":           "这事是从%s来的，内容不是你写的，所以推送之前先问你一声。",
 	"untrusted.from.web":       "一个网页",
 	"untrusted.from.account":   "一封邮件或文档",
@@ -17,6 +18,7 @@ var zhUntrusted = Table{
 }
 
 var enUntrusted = Table{
+	"letter.wrote":             "These words were written on %s and may be out of date.",
 	"untrusted.line":           "This one came from %s, so it asks before anything goes out.",
 	"untrusted.from.web":       "a web page you didn't write",
 	"untrusted.from.account":   "an email or document you didn't write",

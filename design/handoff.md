@@ -121,6 +121,9 @@ handoff  { id, from: {task | agent+Space}, to: helper, item: {kind: pr|issue|tas
 - **Answers go back where they came from.** Taken, done and returned are each said to the
   sender: to the task by `task_send`, to a teammate's agent in the same Space with Bridge's
   `reply_args_prefix`.
+- **An answer Nowledge Mem couldn't take is kept (D1265).** The record stays done, returned or declined, with
+  `answer: waiting` (**结果写好了，还没送到 {who} / The outcome is written, not delivered to {who} yet**) until the
+  letter goes; `unconfirmed` and `failed` stand and are said. Nobody is told it arrived before it did.
 - **Unclaimed is said once, after 10 minutes,** to the person. It comes with the choice to run
   the work directly. A hand-off is never left silent. The person's own work waits for a reason Ducter
   knows (the Auto is paused, its task didn't open; over the cap, its card says it already): that is what is said, with nothing asked (D1252).

@@ -14,7 +14,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
 import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
-import { FROM_LINES, FROM_TYPED, LINES, openTaskLines, TYPED_TEXT } from "./log-lines.ts";
+import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, TYPED_TEXT } from "./log-lines.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
@@ -311,12 +311,13 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   /** A step at a time, with most of the time left to everything else. */
   const fillLines = () => {
     filling = undefined;
+    const t = performance.now();
     try {
       if (!lines.fill()) return;
     } catch (err) {
       return console.warn(`[log] the tasks' own lines wait for the next start: ${(err as Error).message}`);
     }
-    filling = setTimeout(fillLines, 75);
+    filling = setTimeout(fillLines, Math.min(2_000, Math.max(75, 3 * (performance.now() - t)))); // a slow disk is left to the others too
     filling.unref?.();
   };
 
@@ -448,8 +449,11 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
           : `SELECT * FROM (SELECT * FROM ${from} ${cond} ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
       return db.query(sql).all(...args, limit) as Row[];
     };
+    // D1273: a mark few lines carry, in every task: only the lines that have it are gone through.
+    const few = ofLines && !stream ? (has?.length ? has.map((k) => JSON.stringify(k)) : text ? [text] : []) : [];
     const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
     const rows =
+      (few.length ? lines.read(() => (lines.marked(few) ? ask(fromMarks(few), []) : undefined)) : undefined) ??
       (ofLines && !marked ? lines.read(() => ask(text === TYPED_TEXT && lines.typed() ? FROM_TYPED : FROM_LINES, [])) : undefined) ??
       ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);
     const got = rows.map(toEvent);

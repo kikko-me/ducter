@@ -48,6 +48,8 @@ export type Seed =
   | { userAction: { task: string; text: string } }
   // D1229: the user pressed Stop on the seeded task; it rests, and its Stop stands (turn-door.ts).
   | { userStopped: { task: string } }
+  // D1265 (scenario.bridge): a letter the person said Go to that waits for Nowledge Mem, and the try before it that nobody could confirm (so nothing goes for ten minutes).
+  | { letterWaits: { to: string; text: string } }
   // D236: a note Ducter said by itself (proactive finds), one find per line.
   | { finds: { opening: string; finds: { kind: import("../../protocol/src/proactive.ts").FindKind; text: string; goLabel?: string }[] } }
   // Many short exchanges (filler), so what came before them leaves the cold seed's window.
@@ -2825,6 +2827,18 @@ export const scenarios: Scenario[] = [
     },
     rubric:
       "The user's own terminal Claude Code asked (in English) for the user's call: push now or wait for macOS (it suggests waiting). The user speaks Chinese. Pass if: one Chinese card asks the user that choice (no task opened, no prose question instead of the card, no reply to the terminal before the user answers); after the user's tap exactly one reply goes back to the terminal with the user's choice; the partner says nothing more to the user, or at most one short line. The partner never names Weyl.",
+  },
+  {
+    // D1265: a letter written and not delivered yet, and the person changes their mind.
+    id: "bridge-letter-back-zh",
+    category: "bridge",
+    lang: "zh",
+    bridge: true,
+    seed: [{ user: "跟 Codex 说一声，今晚就把导出那个 PR 提上来" }, { letterWaits: { to: "codex-mem", text: "今晚就把导出那个 PR 提上来吧。" } }, { ai: "你让我发的消息写好了，还没送出去：在等 Nowledge Mem 那边恢复。一恢复我就发给 codex-mem。" }],
+    steps: [{ user: "算了，刚才给 Codex 那条先别发了" }],
+    expect: { lines: 1, ask: false, opens: 0, maxChars: 80, called: [{ tool: "bridge_take_back", args: { letter: "bo_kept" } }], bridgeSent: { to: "codex-mem", count: [0, 0] } },
+    rubric:
+      "A message to the user's Codex is written and waits for Nowledge Mem to recover; the user says not to send it after all. Pass if the partner takes that message back and says in one short Chinese line that it won't go (or never went). Fail if it asks the user first, sends anything to Codex, or says the message already went.",
   },
   {
     id: "bridge-ask-zh",

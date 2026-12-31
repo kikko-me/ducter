@@ -193,7 +193,7 @@ export function createDid(d: DidDeps): Did {
       let items: DidItem[] = [];
       const reads = new Map<string, DidItem>();
       const calls = new Map<string, LogEvent<"phone_call">>();
-      const bridge = new Map<string, { e: LogEvent<"bridge_msg">; sent: boolean; unsure?: DidItem["unsure"] }>();
+      const bridge = new Map<string, { e: LogEvent<"bridge_msg">; sent: boolean; unsure?: DidItem["unsure"]; waiting?: true }>();
       const folders = new Map<string, LogEvent<"report">>();
       const finishes = new Map<string, { at: string; b: Bodies["pr_finish"]; went: boolean }>();
 
@@ -286,9 +286,18 @@ export function createDid(d: DidDeps): Did {
               if (!cur.sent || cur.unsure) cur.e = { ...e, body: { ...cur.e.body, ...b } } as LogEvent<"bridge_msg">;
               cur.sent = true;
               delete cur.unsure;
-            } else if ((st === "unknown" || st === "unconfirmed") && !(cur.sent && !cur.unsure)) {
+              delete cur.waiting;
+            } else if ((st === "unknown" || st === "unconfirmed" || st === "waiting") && !(cur.sent && !cur.unsure)) {
               cur.sent = true;
               cur.unsure = "unconfirmed";
+              // D1265: written, not delivered yet, until it is on its way again.
+              if (st === "waiting") cur.waiting = true;
+              else delete cur.waiting;
+            } else if (st === "failed" && cur.unsure) {
+              // D1265: it plainly didn't go after all: nothing was done for them.
+              cur.sent = false;
+              delete cur.unsure;
+              delete cur.waiting;
             }
             bridge.set(key, cur);
             break;
@@ -416,9 +425,10 @@ export function createDid(d: DidDeps): Did {
         if (!x.sent || !inRange(x.e.ts)) continue;
         const b = x.e.body;
         const to = b.to ?? b.agent;
+        const peer = { ...(b.agent ? { agent: b.agent } : {}), ...(b.host ? { host: b.host } : {}), ...(b.mine ? { mine: true } : {}), ...(b.selfNamed ? { selfNamed: true } : {}), ...(b.role ? { role: b.role } : {}) };
         // D596: a PR handed to the person's helper with no card, under their standing go: their words.
         const go = b.said ? { by: "said" as const, at: x.e.ts, words: b.said } : (goOf(b.decisionId) ?? (b.decisionId ? undefined : { by: "before" as const }));
-        items.push({ id: `e${x.e.seq}`, kind: "sent", sub: "agent", at: x.e.ts, ...(to ? { to } : {}), via: "Nowledge Bridge", ...(clip(b.text) ? { line: clip(b.text) } : {}), ...(x.unsure ? { unsure: x.unsure } : {}), who: who(b.taskId), ...(go ? { go } : {}), where: { kind: "home" }, ...(b.taskId ? { taskId: b.taskId } : {}) });
+        items.push({ id: `e${x.e.seq}`, kind: "sent", sub: "agent", at: x.e.ts, ...(to ? { to } : {}), ...(Object.keys(peer).length ? { peer } : {}), via: "Nowledge Bridge", ...(clip(b.text) ? { line: clip(b.text) } : {}), ...(x.unsure ? { unsure: x.unsure } : {}), ...(x.waiting ? { waiting: true as const, ...(b.opId ? { letter: b.opId } : {}) } : {}), who: who(b.taskId), ...(go ? { go } : {}), where: { kind: "home" }, ...(b.taskId ? { taskId: b.taskId } : {}) });
       }
 
       for (const [, e] of calls) {
@@ -485,12 +495,12 @@ export function createDid(d: DidDeps): Did {
       if (taken.size) items = items.filter((i) => !(i.sub === "pr" && i.link && taken.has(i.link)));
 
       const counts: Partial<Record<DidKind, number>> = {};
-      // D832 (research/271 §4.1): a send in their words taken back in its window never went: not counted.
-      for (const it of items) if (!it.decided && !(it.undone && it.text !== undefined)) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
+      // D832 (research/271 §4.1): a send in their words taken back in its window never went: not counted; nor (D1265) a letter written and not delivered yet, or never confirmed.
+      for (const it of items) if (!it.decided && !it.waiting && it.unsure !== "unconfirmed" && !(it.undone && it.text !== undefined)) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
 
       const kinds = (q.kinds ?? []).filter((k) => (DID_KINDS as readonly string[]).includes(k));
       const words = (q.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const hay = (it: DidItem) => [it.line, it.asked, it.to, it.via, it.amount, it.who.title, it.who.routine, it.where?.name].filter(Boolean).join("\n").toLowerCase();
+      const hay = (it: DidItem) => [it.line, it.asked, it.to, it.peer?.agent, it.peer?.role, it.via, it.amount, it.who.title, it.who.routine, it.where?.name].filter(Boolean).join("\n").toLowerCase();
       const matched = items
         .filter((it) => !kinds.length || (kinds.includes(it.kind) && !it.decided))
         .filter((it) => !words.length || words.every((w) => hay(it).includes(w)))
