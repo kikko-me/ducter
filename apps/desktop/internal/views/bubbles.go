@@ -273,6 +273,9 @@ func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Ta
 		a.laterBack(c, d)
 		card := ui.Column(c).Gap(t.S2).Padding(t.S2, t.S2, t.S2+2, t.S2).Radius(t.RadiusMD).Background(t.Surface).
 			Border(1, t.Line).Shadow(0, t.Raised.Y-1, 0, 0, t.Raised.Color)
+		if a.askCard(c, card, d) {
+			defer a.askSettle(c, card) // D1276
+		}
 		if a.autoAskLead(d) != "" {
 			card.Padding(t.S2, t.S4, t.S2+2, a.askInset())
 		}

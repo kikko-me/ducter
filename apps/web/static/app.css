@@ -5231,8 +5231,11 @@ a.btn {
 }
 /* D1154: centred in the room beside the sidebar, where what it says happened. */
 .full:not(.book):has(> .sb-board > .sb) ~ .toasts { left: var(--sb-w); }
-/* Over an opened task it stands clear of the composer. */
-.full:has(.desk-row) ~ .toasts { bottom: calc(var(--safe-bottom) + 126px); }
+/* D1276: on Tasks and an opened task a toast stands under the bar, never over an answer or the composer. */
+.toasts.up {
+  top: calc(var(--safe-top) + 64px);
+  bottom: auto;
+}
 .toast {
   pointer-events: auto;
   max-width: 100%;
@@ -6362,6 +6365,10 @@ ol.tries b {
 .composer.nt-words textarea:focus {
   outline: none;
   border-color: var(--accent);
+}
+/* The field's own edge says it has the keyboard; the composer's ring would be a second one round it. */
+.composer.nt-words:has(textarea:focus-visible) {
+  box-shadow: none;
 }
 .composer.nt-words textarea::placeholder {
   color: var(--ink-muted);
@@ -31504,3 +31511,28 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 /* On a phone the list covers the talk, never the box: speaking stays in the one place it always was. */
 :has(> .bench.by-box) > .composer-wrap { position: relative; z-index: 51; background: var(--bg-deep); }
 .bench.by-box .page-list { padding-bottom: 140px; }
+
+/* D1276: the question the keyboard is on (⌘J): the shared focus ring, on the card, until its answer has it. */
+.decision:focus {
+  outline: none;
+}
+.decision.has-keys:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px; /* inside its edge: the dock it stands in scrolls, and would cut it */
+}
+/* One that can't be taken back says how to choose; Enter alone gives nothing there. */
+.ask-keys {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: var(--sm);
+}
+.decision.has-keys.choose:focus .ask-keys {
+  display: inline-flex;
+}
+/* D1276: 重命名 under an opened task's head. */
+.task-naming {
+  max-width: 420px;
+  margin-top: var(--s2);
+}

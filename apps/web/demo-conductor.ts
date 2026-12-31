@@ -4,10 +4,11 @@
 // 登录改用手机号 / Sign in by phone has a real git repository behind it, so its changes and files are the runner's own reads.
 //   DUCTER_PORT=7349 DUCTER_DATA_DIR=$(mktemp -d) DUCTER_MEMORY=off DEMO_LANG=zh [DEMO_MANY=1] bun apps/web/demo-conductor.ts
 // DEMO_BARE=1: no pins and no group (somebody who never arranged anything).
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Bodies, Place, Runner, WbRequest } from "@ducter/protocol";
+import { createSilentGo } from "../../packages/core/src/silent-go.ts";
 import { wbOp } from "../../packages/runner/src/workbench.ts";
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
@@ -81,8 +82,22 @@ function wait(id: string, reason: string, line: string, everyMin = 10) {
   seed.work.waiters.arm({ reason, taskId: id, check: { argv: ["test", "-f", `/nonexistent/${id}`], succeedWhen: { exitCode: 0 } }, everyMs: everyMin * MIN, until: iso(72 * HOUR) });
   seed.tasks.setState(id, "blocked", "parked");
 }
-function ask(id: string, summary: string, question: string, go: string, reversible: boolean) {
-  report(id, "needs_input", summary, summary, { questions: [{ id: "q1", text: question, blocking: true, default: go, reversible }] });
+// DEMO_READ=<file>: a small model reads each question as the home does before it asks (D1254), so its answer can stand
+// on its row; what the model said is kept in the file and used again.
+const kept: Record<string, string> = process.env.DEMO_READ && existsSync(process.env.DEMO_READ) ? JSON.parse(readFileSync(process.env.DEMO_READ, "utf8")) : {};
+const model = async (prompt: string) => {
+  const k = String(Bun.hash(prompt.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, "")));
+  if (!kept[k]) {
+    const r = Bun.spawn(["claude", "-p", "--model", "haiku", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", ""], { stdin: new Blob([prompt]), stdout: "pipe", cwd: dataDir });
+    kept[k] = await new Response(r.stdout).text();
+    writeFileSync(process.env.DEMO_READ!, JSON.stringify(kept));
+  }
+  return { text: kept[k] };
+};
+const reads = createSilentGo({ log, ask: () => (process.env.DEMO_READ ? model : undefined), waitMs: 90_000 });
+async function ask(id: string, summary: string, question: string, go: string, reversible: boolean) {
+  const askRead = process.env.DEMO_READ && reversible ? await reads.begin({ taskId: id, question, does: go, report: summary })(undefined) : undefined;
+  report(id, "needs_input", summary, summary, { questions: [{ id: "q1", text: question, blocking: true, default: go, reversible, ...(askRead ? { askRead } : {}) }] });
   seed.tasks.setState(id, "needs_you", "hot");
 }
 const REVIEW = (of: string, n: string): Partial<Bodies["task_open"]> => ({ harness: "codex", model: "gpt-6-luna", checks: { task: of, as: n } } as never);
@@ -108,12 +123,12 @@ for (const [id, z, e, r, h, sum] of past) {
 await open("app", w("山雀 2.0 上架两个商店", "Shanque 2.0 on both stores"), "app", 26 * HOUR);
 says("app", w("苹果的包传好了，在审核。安卓的包也打好了，三台手机都能装。", "The iOS build is uploaded and in review. The Android build is ready and installs on three phones."));
 await at(18 * MIN);
-ask("app", w("安卓包做好了，等你说传。", "The Android build is ready; waiting for your word."), w("安卓版要传到商店的内测组，传上去就撤不回了。现在传吗？", "Upload the Android build to the store's testing group? It can't be taken back."), w("现在传", "Upload it now"), false);
+await ask("app", w("安卓包做好了，等你说传。", "The Android build is ready; waiting for your word."), w("安卓版要传到商店的内测组，传上去就撤不回了。现在传吗？", "Upload the Android build to the store's testing group? It can't be taken back."), w("现在传", "Upload it now"), false);
 
 await open("comm", w("看社区里别人的改动", "Go through the community's changes"), "app", 9 * HOUR);
 says("comm", w("今天看了 5 个，4 个没问题，已经回了。", "Looked at 5 today. 4 are fine and answered."));
-await at(47 * MIN);
-ask("comm", w("有人想换授权协议，等你定。", "Someone wants to change the licence; you decide."), w("有人想把授权协议整个换掉。让他改吗？", "Someone wants to replace the licence. Let them?"), w("不让改", "Say no"), true);
+await at(3 * MIN); // new: a Go default this long unanswered has settled itself
+await ask("comm", w("有人想换授权协议，等你定。", "Someone wants to change the licence; you decide."), w("有人想把授权协议整个换掉。让他改吗？", "Someone wants to replace the licence. Let them?"), w("不让改", "Say no"), true);
 
 await open("sign", w("登录改用手机号", "Sign in by phone number"), "app", 6 * HOUR);
 said("sign", w("登录改成手机号收验证码。先看看现在的登录是怎么写的。", "Move sign-in to a code sent by text. First read how sign-in works today."));
@@ -130,9 +145,9 @@ tool("sign", "Edit", { file_path: `${repo}/src/auth/signin.ts` });
 tool("sign", "Bash", { command: "bun test test/signin.test.ts" }, "2 pass\n0 fail");
 says("sign", w("限制改成一小时 5 次。登录现在手机号和邮箱都认，测试都过了。", "The limit is 5 an hour. Sign-in takes a phone or an email; the tests pass."));
 tool("sign", "Edit", { file_path: `${repo}/src/ui/SignIn.tsx` });
-await at(31 * MIN);
+await at(2 * MIN);
 says("sign", w("界面改好了，默认填手机号，下面留了一个「用邮箱登录」。\n\n老用户只有邮箱，没有手机号。要是把邮箱登录去掉，他们得先绑手机号才能进来。", "The screen is done: a phone number by default, with \"Use my email instead\" below.\n\nOlder accounts have only an email. Without it they must add a number before they can sign in."));
-ask("sign", w("老用户的邮箱登录留不留，等你定。", "Whether older accounts keep email; you decide."), w("老用户的邮箱登录，还留着吗？", "Keep email sign-in for older accounts?"), w("留着", "Keep it"), true);
+await ask("sign", w("老用户的邮箱登录留不留，等你定。", "Whether older accounts keep email; you decide."), w("老用户的邮箱登录，还留着吗？", "Keep email sign-in for older accounts?"), w("留着", "Keep it"), true);
 
 // ---- at work ----
 const doing: [string, string, string, R, number, number, string, string, string][] = [

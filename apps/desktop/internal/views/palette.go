@@ -311,7 +311,7 @@ func (a *App) palActs(r palRow, q string) []palAct {
 	case palNew:
 		return []palAct{{"new", a.L.T("pal.act.new"), "\r", func() {
 			a.palClose()
-			a.OpenNewTask(nil)
+			a.NewTaskShortcut() // D1276: at the open task's place, as ⌘N
 			a.nt.words = q
 		}}}
 	}
@@ -743,6 +743,7 @@ func (a *App) keycap(c *ui.Context, key, keys string) {
 	// "\x1e" and "\x1f" stand for the up and down arrow keys: drawn too.
 	mods, up := strings.CutSuffix(mods, "\x1e")
 	mods, down := strings.CutSuffix(mods, "\x1f")
+	mods, right := strings.CutSuffix(mods, "\x1d")
 	// "⌥" is drawn too (D530: keys drawn, never typed glyphs).
 	opt := strings.Contains(mods, "⌥")
 	mods = strings.ReplaceAll(mods, "⌥", "")
@@ -765,6 +766,9 @@ func (a *App) keycap(c *ui.Context, key, keys string) {
 		}
 		if down {
 			a.glyph(c.Key("d"), 10, drawCaret(t.InkMuted))
+		}
+		if right {
+			a.glyph(c.Key("rt"), 10, drawCaretRight(t.InkMuted))
 		}
 	})
 }
@@ -792,6 +796,19 @@ func drawOption(col ui.Color) func(p *ui.Painter, r ui.Rect) {
 		m.MoveTo(cx+1.2, cy-3)
 		m.LineTo(cx+4.5, cy-3)
 		p.StrokePath(&m, 1.3, col)
+	}
+}
+
+// drawCaretRight is the right arrow key's caret.
+func drawCaretRight(col ui.Color) func(p *ui.Painter, r ui.Rect) {
+	return func(p *ui.Painter, r ui.Rect) {
+		w := r.W
+		cx, cy := r.X+w/2, r.Y+r.H/2
+		var m ui.Path
+		m.MoveTo(cx-w*0.16, cy-w*0.38)
+		m.LineTo(cx+w*0.22, cy)
+		m.LineTo(cx-w*0.16, cy+w*0.38)
+		p.StrokePath(&m, 1.6, col)
 	}
 }
 

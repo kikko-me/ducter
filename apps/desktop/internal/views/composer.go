@@ -357,9 +357,14 @@ func composerButton(t *theme.Tokens) float32 { return t.ControlMD }
 // roundButton is a button of the composer's row: one size, round, in the
 // family's clay (attach and the mic quiet, Stop the secondary; D547).
 func (a *App) roundButton(c *ui.Context, label string, kind btnKind, draw func(fg ui.Color) func(p *ui.Painter, r ui.Rect)) bool {
+	return a.roundButtonTip(c, label, label, kind, draw)
+}
+
+// roundButtonTip is roundButton whose tooltip says its key too.
+func (a *App) roundButtonTip(c *ui.Context, label, tip string, kind btnKind, draw func(fg ui.Color) func(p *ui.Painter, r ui.Rect)) bool {
 	t := a.T
 	size := composerButton(t)
-	b := ui.Box(c.Key("round:"+label)).Size(size, size).Radius(size / 2).Label(label).Tooltip(label).
+	b := ui.Box(c.Key("round:"+label)).Size(size, size).Radius(size / 2).Label(label).Tooltip(tip).
 		Role(ui.RoleButton).Cursor(ui.CursorPointer).Focusable().Shrink(0)
 	fg := a.buttonLook(c, b, kind, size, t.Surface)
 	b.Draw(draw(fg))

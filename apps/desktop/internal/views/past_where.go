@@ -31,7 +31,7 @@ const (
 type redoState struct {
 	open    bool
 	taskID  string
-	step    int
+	step    int // 0: the step is still to be chosen, from the list in the sheet (D1276)
 	words   string
 	harness string
 	busy    bool
@@ -430,6 +430,34 @@ func (a *App) openRedo(it *protocol.PastItem, st protocol.PastStep) {
 	a.S.Past.Forked = nil
 }
 
+// openRedoPick is 从某一步开新任务… on any page (D1276): the sheet lists the steps, newest first.
+func (a *App) openRedoPick(id string) {
+	if a.pastItemFor(id) == nil {
+		return
+	}
+	if a.Route != RoutePast {
+		delete(a.past.stepsAsked, id) // it may have moved on since
+	}
+	a.askSteps(id)
+	a.past.redo = redoState{open: true, taskID: id}
+	a.S.Past.Forked = nil
+}
+
+// redoPick is the sheet's list of steps.
+func (a *App) redoPick(c *ui.Context, it *protocol.PastItem, steps *protocol.PastStepsFrame) {
+	t := a.T
+	if steps == nil {
+		uiText(c, a.L.T("past.steps.wait")).FontSize(t.SM).TextColor(t.InkMuted)
+		return
+	}
+	ui.Column(c.Key("pick")).Gap(t.S2).Children(func() {
+		for i := len(steps.Steps) - 1; i >= 0; i-- {
+			st := steps.Steps[i]
+			a.pastStepRow(c.Key(fmt.Sprintf("step:%d", st.N)), it, st, true)
+		}
+	})
+}
+
 // redoSheet is 从第 n 步开新任务 / New task from step n.
 func (a *App) redoSheet(c *ui.Context) {
 	ps := &a.past
@@ -465,7 +493,11 @@ func (a *App) redoSheet(c *ui.Context) {
 	}
 	t := a.T
 	w, h := c.Size()
+	pick := r.step == 0
 	title := a.L.T("past.redo.title", r.step)
+	if pick {
+		title = strings.TrimRight(a.L.T("past.redo.pick"), "…")
+	}
 	a.dialogBase(c, &r.open, func(back, panel ui.Element) {
 		back.Background(t.Scrim)
 		panel.Width(min(w-2*t.S5, 560)).MaxHeight(sheetBack(c, back, h)).Radius(t.RadiusXL).Background(t.Surface).
@@ -476,6 +508,10 @@ func (a *App) redoSheet(c *ui.Context) {
 					a.heading(c, title, t.XL)
 					uiText(c, keepWords(autospace(it.Title))).FontSize(t.SM).TextColor(t.InkMuted).SingleLine().MinWidth(0)
 				})
+				if pick {
+					a.redoPick(c, it, steps)
+					return
+				}
 				ui.Column(c.Key("words")).Gap(t.S2).Children(func() {
 					uiText(c, a.L.T("past.redo.words")).FontSize(t.XS).FontWeight(600).TextColor(t.InkMuted)
 					ui.Row(c).Padding(t.S1, t.S3).Radius(t.RadiusMD).Background(t.SurfaceSunken).InsetShadow(0, 1.5, 2, 0, t.Line).Children(func() {
@@ -511,7 +547,7 @@ func (a *App) redoSheet(c *ui.Context) {
 			if r.busy {
 				label = a.L.T("past.redo.busy")
 			}
-			if a.buttonFor(c, label, it.Title, btnPrimary, t.ControlMD, t.Surface) && !r.busy && strings.TrimSpace(r.words) != "" {
+			if !pick && a.buttonFor(c, label, it.Title, btnPrimary, t.ControlMD, t.Surface) && !r.busy && strings.TrimSpace(r.words) != "" {
 				a.sendRedo(it)
 			}
 			if a.button(c, a.L.T("past.redo.cancel"), btnText, t.ControlMD, t.Surface) {

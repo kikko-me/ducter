@@ -41,6 +41,9 @@ import { formCanSend, sendForm, TaskFormFields } from "./task-form.tsx";
 import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLineQuotes, splitRefs, TRY_LIVE, wordsRecipient, type HeldMsg } from "@ducter/protocol";
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
+import { RenameLine } from "./rename-line.tsx";
+import { giveAnswer, useAskKeys } from "./ask-keys.ts";
+import { Keys } from "./keymap.tsx";
 import { closingWords, computerApart, computerOf, computers, computerState, manyComputers, whereAsk, watchesBrowser, whereCandReason } from "./where.ts";
 import { ago, behind, cjkPad, clock, colTime, day, deviceLabel, duration, harnessName, inPlaceTune, keepClauses, modelName, padEnd, phaseLine as phaseWords, receiptWords, sameWords, splitOutcome, spoken, when } from "./format.ts";
 import { markdown } from "./markdown.ts";
@@ -447,8 +450,8 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
   const send = () => {
     const v = draft.trim();
     if (!v) return;
-    A.decide(id, "reply", v);
     A.replyDraft.delete(id);
+    giveAnswer(d, "reply", v);
   };
   const toggleReply = () => {
     A.replyOpen.add(id);
@@ -473,21 +476,21 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
         <div class="dk-acts" role="group" aria-describedby={lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => A.decide(id, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => A.decide(id, "go")} />)}
+          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => giveAnswer(d, "go")} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
               letters at the card's edge (never one word alone on a line, indented by its padding). */}
           {/* D1227: a question of fact: two equal answers, neither suggested. */}
-          {d.deploys && <Btn kind="secondary" size={size} two label={holdWords(d)} about={about} onClick={() => A.decide(id, "hold")} />}
+          {d.deploys && <Btn kind="secondary" size={size} two label={holdWords(d)} about={about} onClick={() => giveAnswer(d, "hold")} />}
           <span class="dk-quiet">
             {d.deploys ? null : sr ? (
               <Btn kind="text" size={size} label={t("standin.ready.edit")} about={about} onClick={change} />
             ) : d.asker?.other ? (
               // X1: its second option, answered in its own words (a reply), never Hold.
-              <Btn kind="text" size={size} two label={d.asker.other} about={about} onClick={() => A.decide(id, "reply", d.asker!.other)} />
+              <Btn kind="text" size={size} two label={d.asker.other} about={about} onClick={() => giveAnswer(d, "reply", d.asker!.other)} />
             ) : (
-              <Btn kind="text" size={size} two label={holdWords(d)} about={about} onClick={() => A.decide(id, "hold")} />
+              <Btn kind="text" size={size} two label={holdWords(d)} about={about} onClick={() => giveAnswer(d, "hold")} />
             )}
             {/* D650: the stall ask's third choice: change when it ends, on the Keep's own page. */}
             {d.keep?.ask === "stall" && <Btn kind="text" size={size} label={t("keep.ask.changeEnd")} about={about} onClick={() => openKeep(d.keep!.id, "until")} />}
@@ -499,6 +502,10 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
               </button>
             )}
             {!d.keep && !d.budget && <LaterButton d={d} about={about} size={size} />}
+            <span class="ask-keys" aria-hidden="true">
+              <Keys keys="right" />
+              {t("ask.keys.choose")}
+            </span>
           </span>
         </div>
       )}
@@ -948,10 +955,11 @@ export function DecisionCard({ d, taskId, inTask }: { d: DecisionState; taskId?:
       A.flash = undefined;
     }
   }, [flash]);
+  useAskKeys(ref, d); // D1276
   const id = taskId || d.taskId;
   const task = id ? A.S.tasks.get(id) : undefined;
   return (
-    <div ref={ref} class={`decision${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-look={task && !inTask ? A.lookOf(task.card?.persona) : undefined}>
+    <div ref={ref} tabIndex={-1} class={`decision${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-look={task && !inTask ? A.lookOf(task.card?.persona) : undefined}>
       {d.asker && <PeerAsker d={d} />}
       {task && title(task) && !inTask && (
         // Who asks and about what (D127): the agent's coin and the task's short title, the way into it.
@@ -2639,7 +2647,7 @@ export function Top({ back, plus, level, extra, own, up }: { back?: string; plus
         )}
         <span style={{ flex: 1 }} />
         {/* 新建 / New task (D128): the place's own action, the bar's clay button, never a floating one. */}
-        {plus && <NavBtn label={t("newtask.button")} about={`${t("newtask.button")} (${keyHint("⌘N")})`} glyph={<PlusMark />} onClick={() => A.openNewTask()} />}
+        {plus && <NavBtn label={t("newtask.button")} about={`${t("newtask.button")} (${keyHint("⌘N")})`} glyph={<PlusMark />} onClick={() => A.command("new")} />}
         {extra}
         {/* D184: wide, the level can take the whole screen; the same button brings it back. */}
         {wide && <FillButton level={level ? "onhand" : "task"} />}
@@ -2869,7 +2877,7 @@ export function Composer({ taskId }: { taskId?: string }) {
             {/* D677: the caps give way to the warm ring's offer. */}
             {task && !warmOf(task, meterOf(task)) && <ComposerHints value={value} />}
             {(busy || waits) && (
-              <button type="button" class="btn secondary icon stop" aria-label={t("task.action.pause")} title={busy ? `${t("task.action.pause")} (Esc Esc)` : t("task.action.pause")} onClick={() => A.taskAction(taskId!, "interrupt")}>
+              <button type="button" class="btn secondary icon stop" aria-label={t("task.action.pause")} title={`${t("task.action.pause")} (${keyHint("⌘.")})`} onClick={() => A.taskAction(taskId!, "interrupt")}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                   <rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="currentColor" />
                 </svg>
@@ -3965,6 +3973,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             <TaskMeta task={task} stateLabel={stateWord} needs={stoppedWait(task)} placed={placed} />
             {/* D602: 结束任务 asks in place, one line under the meta line. */}
             <EndAsk task={task} />
+            <RenameLine task={task} />
             {/* D261: what it waits for, always (its waiter, its reason, what it last reported, or
                 that it stopped without saying), then when it looks again or since when it's quiet. */}
             {a === "blocked" && !isLent(task.card) && !heldStands(task) && !waitStands(task) && <p class="waitline">{storyOf(task).words}</p>}
@@ -5017,7 +5026,7 @@ function SheetsMain() {
 
 export function Toasts() {
   return (
-    <div class="toasts" aria-live="polite">
+    <div class={`toasts${A.route.name === "conv" ? "" : " up"}`} aria-live="polite">
       {A.toasts.map((x) => (
         <div class={`toast${x.lines?.length ? " has-lines" : ""}`} key={x.id}>
           {x.lines?.length ? (

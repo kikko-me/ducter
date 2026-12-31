@@ -9,7 +9,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { A, type Route } from "./app.ts";
 import { canFill, currentSplit, markSplit, onFoldChange, WIDE, wideNow, type Split } from "./fold.ts";
-import { escPause } from "./esc.ts";
 import { tellBack } from "./native.ts";
 
 /** Two panes from WIDE (fold.ts): an iPad held across (1133–1366), a 13" iPad upright (1024–1032),
@@ -97,12 +96,10 @@ export function upFrom(r: Route): Route | undefined {
   return;
 }
 
-/** Esc goes up one level. Sheets and the live view take their own Esc; a field being typed in
+/** Esc goes up one level, and does nothing else (D1276: ⌘. pauses, keymap.tsx). Sheets and the live view take their own Esc; a field being typed in
  *  keeps it. */
 export function escUp(e: KeyboardEvent) {
   if (e.key !== "Escape" || e.defaultPrevented || layerUp()) return;
-  // D210: on a task at work, Esc (in its composer too) asks to pause it; a second Esc pauses.
-  if (A.route.name === "task" && escPause(A.route.id)) return void e.preventDefault();
   const el = document.activeElement;
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return;
   // D535: a drill-in inside On hand (a Keep's page) goes up to the overview first.
