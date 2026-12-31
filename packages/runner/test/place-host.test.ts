@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import ts from "typescript";
 import type { Place } from "@ducter/protocol";
 import { heardError, NotNowError, SessionGoneError, UnansweredError, UnclosedError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
@@ -316,7 +316,9 @@ const CASES: Record<string, Case> = {
     const r = await s.ops.push(p, { open: true });
     expect(r).toMatchObject({ ok: true, ref: p.branch });
     expect(sh(s.origin!, "rev-parse", p.branch)).toBe(sh(p.worktree, "rev-parse", "HEAD"));
-    return [no, r, await s.ops.push({ kind: "none" })];
+    const held = await s.ops.push(p, { open: true, to: "acme/other" }); // D1277
+    expect(held).toMatchObject({ ok: false, elsewhere: true });
+    return [no, r, held, await s.ops.push({ kind: "none" })];
   },
   async clonePush(s) {
     const scratch = join(s.data, "scratch", "t1");
@@ -338,13 +340,41 @@ const CASES: Record<string, Case> = {
       const pushed = await s.ops.clonePush("t1", { dir: "mine", branch: "fix/it" }, false);
       expect(pushed).toMatchObject({ ok: true, ref: "fix/it", sha: sh(s.origin!, "rev-parse", "fix/it") });
       expect(existsSync(join(s.dir, "gh.log"))).toBe(false); // no PR was asked for
+      const held = await s.ops.clonePush("t1", { dir: "mine", branch: "fix/it" }, false, "acme/other"); // D1277
+      expect(held).toMatchObject({ ok: false, elsewhere: true });
       const pr = await s.ops.clonePush("t1", { dir: "mine", branch: "fix/it" }, true);
       expect(pr).toMatchObject({ ok: true, ref: "https://github.com/me/repo/pull/7" });
       expect(ghAsked(s)).toHaveLength(1);
-      return [none, out, odd, pushed, pr, ghAsked(s)];
+      return [none, out, odd, pushed, held, pr, ghAsked(s)];
     } finally {
       was === undefined ? delete process.env.GIT_CONFIG_GLOBAL : (process.env.GIT_CONFIG_GLOBAL = was);
     }
+  },
+  // D1277: where a push would go, for the card: the task's own branch, or the clone it named; what can't be read is not said.
+  async pushTarget(s) {
+    const p = await work(s);
+    const scratch = join(s.data, "scratch", "t1");
+    mkdirSync(scratch, { recursive: true });
+    sh(scratch, "clone", "-q", s.origin!, "widget");
+    sh(join(scratch, "widget"), "remote", "set-url", "origin", "git@github.com:acme/widget.git");
+    symlinkSync(join(scratch, "widget"), join(scratch, "other"));
+    const link = join(s.dir, "link");
+    symlinkSync(p.worktree!, link);
+    const r = [
+      await s.ops.pushTarget("t1", p),
+      await s.ops.pushTarget("t1", p, { dir: "widget", branch: "fix/one" }),
+      await s.ops.pushTarget("t1", { kind: "none" }, { dir: s.dir, branch: "fix/one" }),
+      await s.ops.pushTarget("t1", { kind: "none" }),
+      // Its own copy, by whatever name: the same copy. A clone, by its one real path.
+      await s.ops.pushTarget("t1", p, { dir: ".", branch: p.branch! }),
+      await s.ops.pushTarget("t1", p, { dir: `${p.worktree}/../${basename(p.worktree!)}/`, branch: p.branch! }),
+      await s.ops.pushTarget("t1", p, { dir: link, branch: p.branch! }),
+      await s.ops.pushTarget("t1", { kind: "none" }, { dir: "other", branch: "fix/one" }),
+    ];
+    const own = { to: s.origin!, own: true };
+    const clone = { to: "acme/widget", dir: realpathSync(join(scratch, "widget")) };
+    expect(r).toEqual([own, clone, { why: expect.any(String) }, { why: expect.any(String) }, own, own, own, clone]);
+    return r;
   },
   async remoteBranch(s) {
     const p = await work(s);
@@ -927,6 +957,9 @@ test("a look at an older or silent computer says it can't tell; a browser there 
     const o = failing(() => err);
     expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(10).fill(undefined));
   }
+  // Where a push goes: the task is told which computer to update, and only when that is why.
+  expect((await failing(() => new Error("unknown op pushTarget")).pushTarget("t1", REPO))?.why).toContain("Ducter on vps-2 has to be updated first");
+  expect(await failing(() => new UnansweredError("no answer")).pushTarget("t1", REPO)).toBeUndefined();
   const old = failing(() => new Error("unknown op browser"));
   const no = await old.browser({ place: { kind: "browser" }, taskId: "t1", dataDir: "/d" } as never).catch((e: Error) => e.message);
   expect(startProblem(String(no)).why).toBe("old");

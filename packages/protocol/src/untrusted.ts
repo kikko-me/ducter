@@ -113,3 +113,7 @@ export function untrustedLine(u: TaskUntrusted, lang: LangTag | undefined): stri
   const list = xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(w.sep)}${w.last}${xs[xs.length - 1]}`;
   return w.line.replace("{from}", list);
 }
+
+/** D1277: a push that may become the repository's own branch, as its card says: nothing is in it, or which branch is its own can't be told. */
+export type FirstPush = "empty" | "unsure";
+export const firstPush = (x: unknown): FirstPush | undefined => (x === "empty" || x === "unsure" ? x : undefined);

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.374 - 2026-12-31
+
+<!-- whats-new
+zh: 推送点头一次就够，更新之后也不再问；只推到卡片上写的地方
+en: Say Go to a push once: no asking again, and it goes only where the card says
+-->
+
+**One Go for a push, and it goes only where the card said**
+
+- When a task's card says your Go covers its later pushes to the same branch, you are asked once, not again for the same repository and branch. An update of Ducter no longer makes it forget.
+- The card names the repository and the branch, and your Go is for exactly that. If the task would push anywhere else by then, nothing goes out and you are asked again. It never goes to the repository's main branch.
+- "Don't push any more" ends it, said in the task or in any conversation where you mention the task with @. So does Stop, or anything else you do to the task. Looking at it or pinning it doesn't.
+- Into an empty repository, the card says that this branch becomes its first one. If Ducter can't tell which branch is the main one, the card says that too. Your Go is then for that one push.
+- When a push couldn't go anywhere, the task hears why and you aren't asked.
+- A Stop on a task using your own apps, and a no to lending it your phone, also last over an update.
+
 ## 0.1.373 - 2026-12-31
 
 <!-- whats-new
