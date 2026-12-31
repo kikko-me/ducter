@@ -77,7 +77,7 @@ func TestANewRowDoesNotTakeAnothersPress(t *testing.T) {
 	}
 	var first askSpot
 	for _, s := range app.asksAt.now {
-		if first.id == "" || s.r.Y < first.r.Y {
+		if !strings.HasPrefix(s.id, "all:") && (first.id == "" || s.r.Y < first.r.Y) {
 			first = s
 		}
 	}
@@ -130,6 +130,9 @@ func TestANewRowDoesNotTakeAnothersPress(t *testing.T) {
 	if got := decidesOf(*sent); len(got) != 0 {
 		t.Fatalf("a press meant for %s answered %v", first.id, got)
 	}
+	if app.asksAt.refused == "" || !hasText(tt, app.L.T("ask.press.other")) {
+		t.Fatal("a press that answered nothing says nothing")
+	}
 	tt.Advance(askStands + 50*time.Millisecond)
 	tt.Frame()
 	id := who()
@@ -138,6 +141,87 @@ func TestANewRowDoesNotTakeAnothersPress(t *testing.T) {
 	tt.Frame()
 	if d := app.S.Decisions[id]; d == nil || d.Pending != "go" {
 		t.Fatalf("%s isn't answered by its own press", id)
+	}
+}
+
+// Five questions answered in a row, as fast as the next one comes to the same place: every press is an answer, or is seen not
+// to be one. An answer held for Undo is not lost to a press that falls on another question.
+func TestFiveInARow(t *testing.T) {
+	app, tt, sent := answersApp(t)
+	now := app.Now().UTC()
+	oh := *app.S.OnHand
+	oh.Tasks = slices.Clone(oh.Tasks)
+	evs := []protocol.LogEvent{}
+	n := 0
+	for i := range oh.Tasks {
+		if x := &oh.Tasks[i]; n < 5 {
+			n++
+			x.Attention = protocol.NeedsYou
+			evs = append(evs, protocol.NewEvent(int64(9200+n), now.Format(time.RFC3339), "default", "task:"+x.TaskID, protocol.OriginSystem, protocol.KindDecision,
+				protocol.Decision{DecisionID: "five" + string(rune('0'+n)), TaskID: x.TaskID, Question: "Keep it?", GoLabel: "Keep it", DefaultOption: "go", Reversible: true, DefaultAt: now.Add(time.Hour).Format(time.RFC3339)}))
+		}
+	}
+	if n != 5 {
+		t.Fatalf("%d tasks to ask with", n)
+	}
+	for _, id := range []string{"d1", "d2", "d3"} {
+		delete(app.S.Decisions, id)
+	}
+	app.Receive(protocol.ServerFrame{T: "events", Events: evs})
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	for range 4 {
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+	}
+	given := func() int {
+		n := 0
+		for id, d := range app.S.Decisions {
+			if strings.HasPrefix(id, "five") && (d.Pending != "" || d.Resolved != nil) {
+				n++
+			}
+		}
+		return n
+	}
+	presses, refusals := 0, 0
+	for ; given() < 5 && presses < 60; presses++ {
+		x, y := float32(0), float32(0)
+		for _, s := range app.asksAt.now {
+			for _, b := range tt.AccessAll() {
+				if x == 0 && b.Bounds.W > 1 && b.Bounds.H > 20 && b.Role == ui.RoleButton && strings.Contains(b.Name, "Keep it") && b.Bounds.Y >= s.r.Y-1 && b.Bounds.Y < s.r.Y+s.r.H && b.Bounds.X >= s.r.X-1 {
+					x, y = b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2
+				}
+			}
+		}
+		if x == 0 {
+			tt.Scroll(800, 600, 0, 200) // the rest is further down
+			tt.Advance(50 * time.Millisecond)
+			tt.Frame()
+			continue
+		}
+		was := given()
+		app.asksAt.refused = ""
+		tt.ClickAt(x, y)
+		tt.Frame()
+		if given() == was {
+			refusals++
+			if app.asksAt.refused == "" {
+				t.Fatalf("press %d answered nothing and nobody can tell", presses)
+			}
+		}
+		tt.Advance(120 * time.Millisecond)
+		tt.Frame()
+	}
+	if given() != 5 {
+		t.Fatalf("%d of 5 given after %d presses", given(), presses)
+	}
+	if refusals == 0 {
+		t.Fatal("nothing was pressed too soon: this proves nothing")
+	}
+	tt.Advance(20 * time.Second)
+	tt.Frame()
+	app.SendHeldAnswers()
+	if got := decidesOf(*sent); len(got) != 5 {
+		t.Fatalf("sent %v", got)
 	}
 }
 
@@ -154,7 +238,7 @@ func TestEveryAnswerAsksWhosePress(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, at := range sends.FindAllIndex(b, -1) {
-			if from := string(b[max(0, at[0]-1100):at[0]]); !strings.Contains(from, "asksAt.takes(") {
+			if from := string(b[max(0, at[0]-1100):at[0]]); !strings.Contains(from, "a.answers(") {
 				t.Errorf("%s sends an answer without asking whose press it is", f)
 			}
 		}

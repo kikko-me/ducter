@@ -139,7 +139,7 @@ func (a *App) askFrame(c *ui.Context) {
 
 // askCard gives a question's card the keyboard while the run is on it. Reports whether it is.
 func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState, radius float32) bool {
-	a.askStandsAt(el, d)
+	a.askStandsAt(el, d, radius)
 	r := &a.answering
 	if r.bound || !openAsk(d) {
 		return false
@@ -302,7 +302,7 @@ func (a *App) askButton(c *ui.Context, b ui.Element, kind btnKind, radius float3
 func (a *App) giveAnswer(id, option, text string) {
 	r := &a.answering
 	d := a.S.Decisions[id]
-	if !a.asksAt.takes(id) {
+	if !a.answers(id) {
 		return
 	}
 	if d == nil || r.id != id || !r.byKey {
@@ -349,7 +349,7 @@ func (a *App) letAnswerGo(id string) {
 	}
 	delete(a.answering.held, id)
 	if d := a.S.Decisions[id]; d != nil && d.Resolved == nil {
-		a.Decide(id, h.option, "")
+		a.DecideNow(id, h.option, "")
 	}
 }
 

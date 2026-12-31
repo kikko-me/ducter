@@ -952,7 +952,7 @@ func (tm *trayMenu) refresh(force bool) {
 		id, task := d.ID, d.TaskID
 		decide := func(opt string) func(*mygo.MenuItem, *mygo.Window) {
 			return func(*mygo.MenuItem, *mygo.Window) {
-				tm.win.Update(func() { app.Decide(id, opt, ""); tm.refresh(true) })
+				tm.win.Update(func() { app.DecideNow(id, opt, ""); tm.refresh(true) })
 			}
 		}
 		where := func() {

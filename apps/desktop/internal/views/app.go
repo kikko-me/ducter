@@ -836,6 +836,8 @@ func (a *App) View(c *ui.Context) {
 	if a.asksAt.pass(a.Now()) {
 		c.After(time.Millisecond) // D1291: what moved is followed to where it comes to rest
 	}
+	a.askLost()
+	a.askSaysRefused(c)
 	a.watchStopAfter() // D161: 做完再停 lands wherever the window is
 	a.MoveTick()       // D1211: what the move's door said
 	a.BackupTick()     // D1212: and the backup's
@@ -847,7 +849,12 @@ func (a *App) View(c *ui.Context) {
 	a.toastAt = toastPlace{} // the place says again where its toasts go
 	moving := a.movePage()
 	ui.Column(c).Fill().Background(a.T.Bg).TextColor(a.T.Ink).Font(a.T.Body).
-		ObserveInput(func(ev ui.InputEvent) { a.asksAt.input(ev, a.Now()) }).
+		ObserveInput(func(ev ui.InputEvent) {
+			a.asksAt.input(ev, a.Now())
+			if ev.Kind == ui.InputPointerDown {
+				a.asksAt.where = a.askWhere()
+			}
+		}).
 		HandleInput(func(ev ui.InputEvent) bool { // the wheel isn't observed, only handed on
 			if ev.Kind == ui.InputScroll {
 				a.asksAt.input(ev, a.Now())
@@ -1258,12 +1265,19 @@ func (a *App) sendLeftDraft(d *store.DecisionState, text string) {
 
 // Decide answers a decision.
 func (a *App) Decide(id, option, text string) {
+	if d := a.S.Decisions[id]; d != nil && d.Key != nil && option == "go" {
+		return
+	}
+	if a.answers(id) { // D1291: or the press was meant for another question
+		a.DecideNow(id, option, text)
+	}
+}
+
+// DecideNow is Decide for an answer that is no press of a button: one held for Undo, a voice, a notification.
+func (a *App) DecideNow(id, option, text string) {
 	if d := a.S.Decisions[id]; d != nil {
 		if d.Key != nil && option == "go" {
 			return // D233: a key card's Go carries the key (keyButtons); a plain Go is refused
-		}
-		if !a.asksAt.takes(id) {
-			return // D1291: the press was meant for another question
 		}
 		d.Pending, d.PendingText, d.AnsweredAt = option, text, a.Now()
 		a.decideSent = append(a.decideSent, id)
@@ -1292,7 +1306,7 @@ func (a *App) decideRefused() {
 // keeps a standing permission where the card acted and says Go once.
 func (a *App) DecideAlways(id string) {
 	d := a.S.Decisions[id]
-	if d == nil || (d.Always == nil && d.HandFrom == nil) || !a.asksAt.takes(id) {
+	if d == nil || (d.Always == nil && d.HandFrom == nil) || !a.answers(id) {
 		return
 	}
 	d.Pending, d.AnsweredAt = "go", a.Now()
@@ -1434,8 +1448,28 @@ func (a *App) GoOnAllDefaults() {
 		if opt == "" {
 			opt = "hold"
 		}
-		a.Decide(d.DecisionID, opt, "")
+		a.DecideNow(d.DecisionID, opt, "")
 	}
+}
+
+// goAllButton is 都按默认 / Go on all defaults: only worth it with two or more. It is another button once one of them
+// came or went, so a press meant for two never answers three (D1291).
+func (a *App) goAllButton(c *ui.Context, button func(label string) bool) {
+	open := a.defaultable()
+	if len(open) < 2 {
+		return
+	}
+	id := "all:"
+	for _, d := range open {
+		id += "+" + d.DecisionID
+	}
+	box := ui.Row(c.Key("goall")).AlignItems(ui.Center).Shrink(0)
+	a.askSpotAt(box, id, a.T.RadiusSM)
+	box.Children(func() {
+		if button(a.L.T("decision.goall", len(open))) && a.answers(id) {
+			a.GoOnAllDefaults()
+		}
+	})
 }
 
 // defaultable are the open decisions that have a default to go with:
