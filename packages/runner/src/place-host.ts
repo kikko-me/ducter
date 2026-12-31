@@ -2,12 +2,14 @@
 // runs these itself; a worker runs the same ones for the home (worker-host.ts), and remote.ts is the
 // wire between. A new operation goes here once: place-host.test.ts asks both ways and fails on one
 // that has no case, or that answers differently.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { HarnessPort } from "@ducter/protocol/src/internal.ts";
 import { branchRules } from "./branch-name.ts";
 import { browserSidecar, type BrowserOptions } from "./browser.ts";
 import { carryHost, type CarryHostOptions } from "./carry-host.ts";
-import { pushFromClone } from "./clone-push.ts";
+import { cloneTarget, pushFromClone } from "./clone-push.ts";
+import { pushTarget } from "./one-push.ts";
 import { copiesBack, madeHere } from "./copy-tidy.ts";
 import { checkEvidence } from "./evidence.ts";
 import type { FolderStore } from "./folder.ts";
@@ -60,7 +62,12 @@ export function createPlaceHost(o: PlaceHostOptions): PlaceHost {
     push: (place, how) => pushForMove(place, { ...how, ...limit() }),
     async clonePush(taskId, at, pr, to) {
       if (!/^[A-Za-z0-9_-]+$/.test(taskId)) return { ok: false, message: "That isn't a task of this computer's: nothing was pushed." };
-      return pushFromClone(at, { scratch: join(dataDir, "scratch", taskId), ...(pr ? { pr: {} } : {}), ...(to ? { to } : {}), ...gh });
+      return pushFromClone(at, { scratch: join(dataDir, "scratch", taskId), ...(pr ? { pr: {} } : {}), ...(to ? { to } : {}), ...gh, ...limit() });
+    },
+    // D1272: from the clone the question named when the task has no such branch of its own.
+    pushTarget: (taskId, place, at) => {
+      if (place.kind === "repo" && place.branch && (!at || at.branch === place.branch)) return pushTarget(place.worktree && existsSync(place.worktree) ? place.worktree : expandHome(place.repoPath));
+      return at && /^[A-Za-z0-9_-]+$/.test(taskId) ? cloneTarget(at, join(dataDir, "scratch", taskId)) : Promise.resolve(undefined);
     },
     remoteBranch: (place, branch) => remoteBranchAt(place, branch),
     evidence: (place, cwd, evidence) => checkEvidence(place, cwd, evidence),

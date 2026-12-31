@@ -91,7 +91,7 @@ async function stopAll(p: Bun.Subprocess): Promise<boolean> {
   return true;
 }
 
-export const gitWithin = (cwd: string, args: string[], limit: Limit): Promise<Said> => runWithin(["git", "-C", cwd, ...args], cwd, limit, { ...gitEnv(), GIT_OPTIONAL_LOCKS: "0" });
+export const gitWithin = (cwd: string, args: string[], limit: Limit, env: Record<string, string> = { ...gitEnv(), GIT_OPTIONAL_LOCKS: "0" }): Promise<Said> => runWithin(["git", "-C", cwd, ...args], cwd, limit, env);
 
 /** One gh call (or a git one that only reads): never throws. late: it was stopped at its limit. */
 export async function ghWithin(cmd: string[], cwd: string, limit: Limit = homeLimit()): Promise<Said & { late?: true }> {

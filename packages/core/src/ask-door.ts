@@ -235,7 +235,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const branch = q.branch ?? o.branchOf(taskId);
     const d: Bodies["decision"] = { decisionId: "-", taskId, question: q.text, goLabel: does || "Go", defaultOption: "hold", reversible: q.reversible, ...(body.look ? { look: { by: body.look.by, left: body.look.left } } : {}) };
     // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
-    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
+    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
     if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId) || (q.step && !marked.length && o.covered(taskId, q.step))) return undefined;
     return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) });
   }

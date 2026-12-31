@@ -4,8 +4,12 @@
 import type { Bodies, LogEvent, TaskCard } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { GatedStep } from "@ducter/protocol/src/untrusted.ts";
+import { outsideSince, saidSince } from "./said-since.ts";
 
-type At = { dir: string; branch: string } | undefined;
+/** What a push would send and where: the folder and branch when it isn't the task's own, and the repository. */
+export interface Target { at?: { dir: string; branch: string }; to?: string }
+/** The very same one, and both known. */
+export const sameTarget = (a: Target | undefined, b: Target | undefined): boolean => !!a?.to && a.to === b?.to && a.at?.dir === b.at?.dir && a.at?.branch === b.at?.branch;
 type Card = Bodies["decision"];
 type Answer = Bodies["decision_resolved"];
 interface Go { d: Card; r: Answer; seq: number }
@@ -39,60 +43,45 @@ export function createGoLasts(o: GoLastsDeps) {
   /** What was said to the task and what Ducter noted in it since. */
   const since = (taskId: string, seq: number) => o.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], fromSeq: seq + 1, limit: ALL, lines: true }).map((e) => e.body as Bodies["task_event"]);
 
-  /** They said no since, took it back, stopped the task, or the task was over. */
-  const refused = (go: Go): boolean => {
+  /**
+   * Whether anything since ended it: a word of theirs, by whatever door (said-since.ts), which may be a no; somebody
+   * else's words, which weren't there when they said Go; a Stop; the task over; and a task that went on in another
+   * place, where the same names are another folder and branch.
+   */
+  const over = (go: Go): boolean => {
     const taskId = go.d.taskId!;
-    for (const d of o.cards.values()) {
-      if (d.again === go.d.decisionId) return true;
-      if (d.taskId === taskId && (o.answeredAt.get(d.decisionId) ?? 0) > go.seq && ((r) => r?.option === "hold" && r.by === "user")(o.answers.get(d.decisionId))) return true;
-    }
+    for (const d of o.cards.values()) if (d.again === go.d.decisionId) return true;
     // D1229's one reading: a Stop or an end that stands since, or one they went on from since.
     if (Math.max(o.tasks.stoppedAt(taskId), o.tasks.wentOnAt(taskId)) > go.seq) return true;
-    return o.log.read({ stream: `task:${taskId}`, kinds: ["task_state"], fromSeq: go.seq + 1, limit: ALL }).some((e) => OVER.has((e.body as Bodies["task_state"]).attention));
-  };
-  /**
-   * Refused, or something came in that code can't weigh: words typed to the task (or passed on to it by the partner)
-   * may be a no, words from a new outside source were not what the person said Go to, and a task on another computer
-   * or in another repository has another folder and branch by the same name.
-   */
-  const over = (go: Go, lines: Bodies["task_event"][]): boolean => {
-    const taskId = go.d.taskId!;
-    if (lines.some((b) => b.role === "user" && (b.from === "user" || (b.from === "partner" && b.conversation)))) return true;
-    for (const d of o.cards.values()) if (d.taskId === taskId && (o.answeredAt.get(d.decisionId) ?? 0) > go.seq && o.answers.get(d.decisionId)?.option === "reply") return true;
+    if (saidSince(o.log, taskId, go.seq, { cards: o.cards.values(), answer: (id) => o.answers.get(id), answeredAt: (id) => o.answeredAt.get(id) }) || outsideSince(o.log, taskId, go.seq)) return true;
+    if (o.log.read({ stream: `task:${taskId}`, kinds: ["task_state"], fromSeq: go.seq + 1, limit: ALL }).some((e) => OVER.has((e.body as Bodies["task_state"]).attention))) return true;
     if (o.tasks.get(taskId)?.untrusted?.from.some((f) => !go.d.untrusted!.from.includes(f))) return true;
     const opens = o.log.read({ stream: `task:${taskId}`, kinds: ["task_open"], fromSeq: 0, limit: ALL }) as LogEvent<"task_open">[];
     const then = opens.findLast((e) => e.seq < go.seq);
-    if (!then || where(then) !== where(opens.at(-1)!)) return true;
-    return refused(go);
+    return !then || where(then) !== where(opens.at(-1)!);
   };
 
   return {
-    refused: (r: Answer): boolean => {
+    stands: (r: Answer): boolean => {
       const d = o.cards.get(r.decisionId);
       const seq = o.answeredAt.get(r.decisionId);
-      return !d?.taskId || seq === undefined || refused({ d, r, seq });
+      return !!d?.taskId && seq !== undefined && !over({ d, r, seq });
     },
-    /**
-     * D1004: the Go that covers this push, and the repository the first push on it went to (the runner's own record,
-     * read back from there): the next goes there or nowhere. Only the newest such Go of the task counts.
-     */
-    covering(taskId: string, at: At): { r: Answer; branch: string; to: string } | undefined {
+    /** D1004: the Go that covers this push: to its very target, once a first push on it went there. Only the newest such Go of the task counts. */
+    covering(taskId: string, target: Target): { r: Answer; branch: string } | undefined {
       const go = newest(taskId, (d) => d.untrusted!.step === "branch_push" && !!d.untrusted!.laterPushes);
-      if (!go) return undefined;
-      const was = go.d.untrusted!;
+      const was = go?.d.untrusted;
+      if (!go || !sameTarget(target, was)) return undefined;
       const p = o.tasks.get(taskId)?.place;
-      const branch = at?.branch ?? (p?.kind === "repo" ? p.branch : undefined);
-      if (!branch || branch !== was.laterPushes || at?.dir !== was.at?.dir) return undefined;
-      const lines = since(taskId, go.seq);
-      const to = lines.map((b) => (b.role === "system" && b.from === "runner" ? (b.raw as Raw | undefined) : undefined)).find((x) => x?.effect === "outside" && x.what === "push" && x.ref === branch)?.to;
-      if (typeof to !== "string" || !to || over(go, lines)) return undefined;
-      return { r: go.r, branch, to };
+      const branch = target.at?.branch ?? (p?.kind === "repo" ? p.branch : undefined);
+      if (!branch || branch !== was!.laterPushes || !since(taskId, go.seq).some((b) => went(b, "push", branch, was!.to))) return undefined;
+      return over(go) ? undefined : { r: go.r, branch };
     },
     /**
      * D973, over a restart: the person's last Go of this task (said before `upTo`) that never went out, as the Log
      * has it: no push, PR or mark read back since. `retaken`: Ducter had tried it twice.
      */
-    notOut(taskId: string, step: GatedStep, upTo: number, from: string): { r: Answer; at?: { dir: string; branch: string }; retaken: boolean } | undefined {
+    notOut(taskId: string, step: GatedStep, upTo: number, from: string): { r: Answer; retaken: boolean } | undefined {
       const go = newest(taskId, () => true, upTo);
       if (!go || go.d.untrusted!.step !== step) return undefined;
       const said = o.log.read({ fromSeq: go.seq, limit: 1 })[0];
@@ -100,12 +89,15 @@ export function createGoLasts(o: GoLastsDeps) {
       const lines = since(taskId, go.seq);
       if (step !== "pr_ready" && lines.some((b) => b.role === "system" && ((x) => x?.effect === "outside" && (step === "branch_push" ? x.what === "push" : x.what !== "push"))(b.raw as Raw | undefined))) return undefined;
       const jobs = o.log.read({ kinds: ["job_status"], text: `${JOB[step]}_${taskId}`, fromSeq: go.seq + 1, limit: ALL }).map((e) => e.body as Bodies["job_status"]).filter((b) => b.jobId === `${JOB[step]}_${taskId}`);
-      if (jobs.some((b) => b.state === "done") || over(go, lines)) return undefined;
-      const at = go.d.untrusted!.at;
-      return { r: go.r, ...(at ? { at } : {}), retaken: jobs.filter((b) => b.state === "failed").length > 1 };
+      if (jobs.some((b) => b.state === "done") || over(go)) return undefined;
+      return { r: go.r, retaken: jobs.filter((b) => b.state === "failed").length > 1 };
     },
   };
 }
+
+/** The runner's own line that a push went out, read back from there. */
+const went = (b: Bodies["task_event"], what: string, ref: string, to: string | undefined): boolean =>
+  b.role === "system" && b.from === "runner" && ((x) => x?.effect === "outside" && x.what === what && x.ref === ref && x.to === to)(b.raw as Raw | undefined);
 
 function where(e: LogEvent<"task_open">): string {
   const p = e.body.place;

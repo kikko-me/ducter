@@ -350,6 +350,22 @@ const CASES: Record<string, Case> = {
       was === undefined ? delete process.env.GIT_CONFIG_GLOBAL : (process.env.GIT_CONFIG_GLOBAL = was);
     }
   },
+  // D1272: where a push would go, for the card: the task's own branch, or the clone it named; what can't be read is not said.
+  async pushTarget(s) {
+    const p = await work(s);
+    const scratch = join(s.data, "scratch", "t1");
+    mkdirSync(scratch, { recursive: true });
+    sh(scratch, "clone", "-q", s.origin!, "widget");
+    sh(join(scratch, "widget"), "remote", "set-url", "origin", "git@github.com:acme/widget.git");
+    const r = [
+      await s.ops.pushTarget("t1", p),
+      await s.ops.pushTarget("t1", p, { dir: "widget", branch: "fix/one" }),
+      await s.ops.pushTarget("t1", { kind: "none" }, { dir: s.dir, branch: "fix/one" }),
+      await s.ops.pushTarget("t1", { kind: "none" }),
+    ];
+    expect(r).toEqual([s.origin!, "acme/widget", undefined, undefined]);
+    return r;
+  },
   async remoteBranch(s) {
     const p = await work(s);
     const r = [await s.ops.remoteBranch(p, "main"), await s.ops.remoteBranch(p, "nope"), await s.ops.remoteBranch({ kind: "none" }, "x")];
@@ -929,7 +945,7 @@ test("a session a restarted home can't take up is gone only once its computer sa
 test("a look at an older or silent computer says it can't tell; a browser there says to update it", async () => {
   for (const err of [new Error("unknown op x"), new UnansweredError("no answer")]) {
     const o = failing(() => err);
-    expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(10).fill(undefined));
+    expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.pushTarget("t1", REPO), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(11).fill(undefined));
   }
   const old = failing(() => new Error("unknown op browser"));
   const no = await old.browser({ place: { kind: "browser" }, taskId: "t1", dataDir: "/d" } as never).catch((e: Error) => e.message);

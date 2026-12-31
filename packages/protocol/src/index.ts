@@ -7,6 +7,7 @@ export * from "./fuzzy.ts";
 // D1218: 用它做事 / Use it for tasks, for all computers and where one differs.
 export * from "./task-accounts.ts";
 export * from "./task-name.ts";
+import type { ReplyTook } from "./usage.ts";
 import type { TaskAccount, TaskAccountPatch } from "./task-accounts.ts";
 export * from "./mentions.ts";
 import type { FirstMeet } from "./first-meet.ts";
@@ -356,6 +357,8 @@ export interface Question {
    * so in Ducter's words; code holds it to this task, this branch, and a plain push.
    */
   laterPushes?: true;
+  /** D1272: with step branch_push or pr_open: the repository it would go to now, read by Ducter as the report came (never the task's word); absent: it can't be told (an older Ducter on that computer), and its Go stands for that once. */
+  to?: string;
   /** D1222: what was read of it before it was asked (`ask_read`'s id), by Ducter alone. */
   askRead?: string;
 }
@@ -766,7 +769,7 @@ export interface Bodies {
     // D780: a task that started from untrusted content asks to push or open its PR: the card
     // says why (untrustedLine), Go is the person's own tap (no default, no standing go, no Always
     // do this, never by voice) and Ducter takes the step itself on that Go (`step`).
-    untrusted?: import("./untrusted.ts").TaskUntrusted & { step?: import("./untrusted.ts").GatedStep; /** D939: the task's own clone the step pushes from (its question's repo_dir and branch). */ at?: { dir: string; branch: string }; /** D1004: the Go also covers this task's later plain pushes to this branch (its name). */ laterPushes?: string };
+    untrusted?: import("./untrusted.ts").TaskUntrusted & { step?: import("./untrusted.ts").GatedStep; /** D939: the task's own clone the step pushes from (its question's repo_dir and branch). */ at?: { dir: string; branch: string }; /** D1272: the repository it goes to: this one and no other, from the card on. */ to?: string; /** D1004: the Go also covers this task's later plain pushes to this branch (its name). */ laterPushes?: string };
     // D837: a teammate in a chat-app thread asked to hand work to one of the person's Autos.
     // With no rule for that teammate and that Auto nothing is handed: this card asks the person
     // (Take it / Not now, and Always take from {name} which keeps the rule). Go (or the always tap)
@@ -1409,6 +1412,7 @@ export interface Bodies {
     blocks?: Record<string, number>;
     blocksHeld?: string[];
     digested?: boolean; // recut: onto digests (true) or onto the window and pointers only (false)
+    took?: ReplyTook; // D1261 (turn_used): where the time of a reply to the person went
     outcome?: string; // harness_compacted: the harness's own outcome and trigger
     trigger?: string;
   };
@@ -2030,7 +2034,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
+export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean; /** D1270: GitHub gives no answers until then, for ten minutes or more (`said`: the time as the person reads it). */ github?: { at: string; said?: string } };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account
@@ -5013,6 +5017,8 @@ export interface OwnedSeen {
    *  needed, or the person ended the task). Ducter stops watching it, it no longer holds the task
    *  open or a Keep's item, and it stays open on GitHub until someone closes it there. */
   letGo?: PrLetGo;
+  /** D1270: that it merged or closed is known here and not yet told to the task (it was busy): told after a restart too. */
+  untold?: true;
 }
 
 /**

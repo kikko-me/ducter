@@ -203,6 +203,8 @@ export interface RunnerExt extends Runner {
   /** What the task's branch holds that its base doesn't; undefined when not a repo task or unknown. */
   branchChanges(taskId: string): Promise<BranchChanges | undefined>;
   /** A done report's evidence with `check` set where it can be checked here (evidence.ts); a worker's task: unchecked. */
+  /** D1272: the repository a push the task asks for would go to now. */
+  pushTarget(taskId: string, at?: CloneAt): Promise<string | undefined>;
   checkEvidence(taskId: string, evidence: EvidenceRef[]): Promise<EvidenceRef[]>;
   /** Archives finished tasks idle past the archive horizon now; returns their ids (the timer runs it too). */
   sweepArchive(): Promise<string[]>;
@@ -5846,7 +5848,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const card = core.tasks.get(taskId) ?? t.card;
     // A PR asked for on a task with its own branch opens through openPr, whatever clone the
     // question also named (hel 2026-12-10, e3hcw6by: a plain push here was logged as the PR).
-    if (clone?.pr && !clone.fromClone && card.place.kind === "repo" && card.place.branch) return openPrNow(taskId, { ready: false });
+    if (clone?.pr && !clone.fromClone && card.place.kind === "repo" && card.place.branch) return openPrNow(taskId, { ready: false, ...(to ? { to } : {}) });
     // D939 (research/304 row 6): no branch of Ducter's (a fresh clone in its scratch folder, as an
     // Auto's work is): the clone its question named, checked and pushed by Ducter's own git.
     if (clone && (clone.fromClone || card.place.kind !== "repo" || !card.place.branch)) {
@@ -6151,6 +6153,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         }
       }
       return { media, refused, ...(evidenceDir ? { evidenceDir } : {}) };
+    },
+
+    async pushTarget(taskId, at) {
+      const t = get(taskId);
+      return t.ops.pushTarget(taskId, core.tasks.get(taskId)?.place ?? t.card.place, at);
     },
 
     async checkEvidence(taskId, evidence) {

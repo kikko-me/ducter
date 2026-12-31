@@ -508,10 +508,11 @@ the containment is that the way out needs the person.
   own Go a later `branch_push` from the same task to the same branch and clone is taken on it with
   no new card. Another branch, another task and `pr_open` ask again.
 - **What a Go still covers is read from the Log at each ask (D1272, `go-lasts.ts`),** so an update changes nothing.
-  The next push goes to the repository the first one went to, or nowhere. It is over once the person said Not now
-  on any card of the task, stopped or ended it, took the answer back or typed anything to it (the partner passing
-  their words on counts too); once the task was done, dropped or set aside, moved to another computer or took in words
-  from a new outside source; and once a newer such Go covers another branch. What can't be read there is asked.
+  It is for one target: the repository (read by Ducter from git as the task asks, on the card, and held to at
+  every push), the folder and branch, and the computer. It is over once the person said anything to the task, by
+  any door (`said-since.ts`), or stopped or ended it, or took the answer back; once the task was done, dropped or
+  set aside; once somebody else's words were handed to it; and once a newer such Go covers another branch. News of
+  its own pull request doesn't end it. What can't be read is asked.
 - **From the task's own clone** (D939, research/304 row 6). A task with no branch of Ducter's (a
   fresh clone in its scratch folder, as an Auto's repository work always is) names the clone with
   its push question (`repo_dir`, `branch`); on the Go `clone-push.ts` checks the folder, the
@@ -522,6 +523,14 @@ the containment is that the way out needs the person.
   pushed an allowed ref itself) isn't pushed again: the PR is opened for it as it is, and a PR for
   it that is open already is the answer. On a worker the same checks and steps run there (the
   worker's `clonePush` op, against its own scratch folder).
+- **One push (D1277).** Every push Ducter makes, on a Go or for a move, is `one-push.ts`
+  `sendBranch`: git works out once where the place's origin goes, with every level of settings and
+  every rewrite; that is read as host + owner + repository; then the branch goes to that literal
+  address from an empty repository of Ducter's that borrows the objects and holds only the settings
+  for signing in. No setting of the place chooses a branch, a refspec, a tag or force. Never the base
+  or the repository's own branch. The place's pre-push hook runs first, in a dry run, as the person
+  and without Ducter's keys. A Go ends when the person says anything more to the task, by any door
+  (`said-since.ts`), or the task works in another place.
 - **Not a wall.** The agent runs as the person: `git push --no-verify`, its own
   `-c core.hooksPath=`, the real gh by its full path, or curl step around it. The gate stops the ordinary path, makes any
   other a deliberate step around an explicit refusal, and that step shows in the transcript.
@@ -593,6 +602,10 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
     is a Bun binary).
   - Indexes: FTS5 with a CJK tokenizer, plus vectors (`memory.md`).
   - Moving to HawDB is in `design/todo.md`.
+- **A slow disk (D1261).** Where a small read is a seek (a NAS's hard disk), the Log keeps up to 64 MB of itself in memory
+  (less where there is less memory: `logCacheKb`), so a turn doesn't lean on the system's file cache. A lookup for one
+  screen reads newest first and only as far as it takes. Reading the whole file ahead was measured and left out: with
+  the cache it saved nothing (`research/343`).
 - **What a start reads (D1242).** Every part rebuilds its state from the Log when Ducter starts, so what the parts read
   together decides how long an update is felt. Three rules for a part that reads at the start:
   - *Read a kind whole* (`fromSeq: 0, limit: Number.MAX_SAFE_INTEGER`). The first such read holds the kind
@@ -1134,7 +1147,7 @@ One function for the home and a worker, unless the last column says otherwise. A
 | Asked | Done by | Home and worker |
 |---|---|---|
 | plan, provision (clone, copy, branch) | `places.ts` | same; each looks for its own copy of the repository |
-| merge, open a PR, push, push a task's clone | `integrate.ts`, `clone-push.ts` | same; a worker's merge, PR and push have 4 minutes in all, inside the home's 5-minute wait |
+| merge, open a PR, push, push a task's clone | `integrate.ts`, `clone-push.ts`, `one-push.ts` | same; a worker's merge, PR and push have 4 minutes in all, inside the home's 5-minute wait |
 | branch on origin, branch rules, changes, evidence | `integrate.ts`, `branch-name.ts`, `evidence.ts` | same |
 | archive, copy facts, tidy copies and scratch, put copies back | `integrate.ts`, `copy-tidy.ts`, `scratch-tidy.ts` | same |
 | a plain folder's copy: prepare, finish, changes, undo, keep | `folder.ts` | same |

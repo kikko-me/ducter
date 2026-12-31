@@ -83,7 +83,7 @@ const cardsOf = (h: Home, taskId: string) => h.core.log.read({ stream: "channel"
 /** The task asks to push; the card it made, or none when it went on an earlier Go. */
 function asks(h: Home, taskId: string, extra: Record<string, unknown> = clone(taskId)): Bodies["decision"] | undefined {
   const n = cardsOf(h, taskId).length;
-  h.core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "needs_input", summary: "Fixed.", evidence: [], questions: [{ id: "q", text: "Push the fix?", blocking: true, default: "Push", reversible: true, step: "branch_push", ...extra }] } });
+  h.core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "needs_input", summary: "Fixed.", evidence: [], questions: [{ id: "q", text: "Push the fix?", blocking: true, default: "Push", reversible: true, step: "branch_push", ...(h.world.repo ? { to: h.world.repo } : {}), ...extra }] } });
   return cardsOf(h, taskId)[n];
 }
 /** A Go on a card that said it covers later pushes, and its first push out. */
@@ -96,9 +96,11 @@ async function covered(h: Home, taskId: string, at = clone(taskId)) {
 const types = (h: Home, taskId: string, text = "One more thing about this.") => h.core.log.append({ stream: `task:${taskId}`, origin: "user", kind: "task_event", body: { taskId, role: "user", from: "user", text } });
 
 // The 18 as they came, shape only: what lay between the Go and the card that asked again.
+// handed: another task's words given to it.
 // other: a newer such Go was for another branch; typed: words of theirs to the task; reply: a push card answered in words.
-const SEEN: { n: number; between: ("later" | "other" | "typed" | "reply" | "plain" | "states")[]; update: boolean; asks: boolean }[] = [
-  { n: 6, between: ["states"], update: true, asks: false },
+const SEEN: { n: number; between: ("later" | "other" | "typed" | "reply" | "plain" | "states" | "handed")[]; update: boolean; asks: boolean }[] = [
+  { n: 5, between: ["states"], update: true, asks: false },
+  { n: 1, between: ["states", "handed"], update: true, asks: true },
   { n: 6, between: ["states", "plain", "later"], update: true, asks: false },
   { n: 1, between: ["typed", "states"], update: true, asks: true },
   { n: 1, between: ["later", "typed", "states"], update: true, asks: true },
@@ -107,7 +109,7 @@ const SEEN: { n: number; between: ("later" | "other" | "typed" | "reply" | "plai
   { n: 2, between: ["other", "reply", "states"], update: true, asks: true },
 ];
 
-test("the 18 cards that asked again: 12 go on the Go they had, after the update too; 6 still ask, for words or another branch in between", async () => {
+test("the 18 cards that asked again: 11 go on the Go they had, after the update too; 7 still ask, for words in between", async () => {
   const h = home();
   const rows = SEEN.flatMap((s, i) => Array.from({ length: s.n }, (_, k) => ({ ...s, id: `t${i}x${k}` })));
   expect(rows.length).toBe(18);
@@ -117,6 +119,7 @@ test("the 18 cards that asked again: 12 go on the Go they had, after the update 
     const n = h.pushes.length;
     if (what === "states") for (const a of ["blocked", "working", "needs_you", "working"] as const) h.core.tasks.setState(id, a, "hot");
     if (what === "typed") types(h, id);
+    if (what === "handed") h.core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "user", from: "ducter", text: "From another task: the numbers.", raw: { delivered: "steered", cause: "handover" } } });
     if (what === "later") expect(asks(h, id)).toBeUndefined(), await until(() => h.pushes.length === n + 1), await rest();
     if (what === "other") await covered(h, id, clone(id, "fix/two"));
     if (what === "reply") h.core.decisions.decide(asks(h, id, clone(id, "fix/three"))!.decisionId, "reply", "Let me look at it first.");
@@ -135,15 +138,19 @@ test("the 18 cards that asked again: 12 go on the Go they had, after the update 
   await h.again();
   const asked = [...live, ...rows.filter((r) => r.update && asks(h, r.id)).map((r) => r.id)];
   expect(asked.sort()).toEqual(rows.filter((r) => r.asks).map((r) => r.id).sort());
-  expect(asked.length).toBe(6);
+  expect(asked.length).toBe(7);
   await rest();
-  for (const p of h.pushes.slice(-12)) expect(p.to).toBe(REPO);
+  for (const p of h.pushes.slice(-11)) expect(p.to).toBe(REPO);
 }, 60_000);
 
 const OVERS: [string, (h: Home, id: string) => unknown][] = [
   ["they typed something to the task", (h, id) => types(h, id, "Leave it there for now.")],
   ["the partner passed their words on", (h, id) => h.core.log.append({ stream: `task:${id}`, origin: "partner", kind: "task_event", body: { taskId: id, role: "user", from: "partner", conversation: true, text: "They would rather wait." } })],
   ["Not now on another card of its", (h, id) => h.core.decisions.decide(asks(h, id, clone(id, "fix/two"))!.decisionId, "hold")],
+  ["words of theirs wait in the task's line", (h, id) => h.core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_held", body: { taskId: id, held: [{ id: "h1", text: "Leave it for now.", at: "2026-12-31T08:00:00Z" }] } })],
+  ["the owner's word in the Auto's thread", (h, id) => h.core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "user", from: "partner", text: "Leave it for now.", raw: { delivered: "steered", cause: "answer", answer: true, owed: true } } })],
+  ["somebody else's word in the Auto's thread", (h, id) => h.core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "user", from: "partner", text: "Push this as well.", raw: { delivered: "steered", cause: "handover", owed: true } } })],
+  ["words said in the conversation, straight to it", (h, id) => h.core.log.append({ stream: "channel", origin: "system", kind: "straight", body: { msgSeq: 1, taskId: id, by: "read" } })],
   ["they stopped it", (h, id) => h.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_event", body: { taskId: id, role: "system", from: "runner", raw: { stands: true } } })],
   ["they stopped it and it went on since", (h, id) => [true, false].map((stands) => h.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_event", body: { taskId: id, role: "system", from: "runner", raw: { stands } } }))],
   ["they ended it", (h, id) => h.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_event", body: { taskId: id, role: "system", from: "runner", raw: { endedByPerson: true } } })],
@@ -177,18 +184,19 @@ for (const restart of [false, true])
     expect(asks(h, "same")).toBeUndefined(); // and nothing ended this one
   }, 60_000);
 
-test("the clone's address changed: nothing is pushed there, the Go covers no more, and the next ask is a card", async () => {
+test("the clone's address changed: another question, and as the push goes out it is held to its card's", async () => {
   const h = home();
   open(h, "t1");
   await covered(h, "t1");
   await h.again();
   h.world.repo = "someone/else";
-  expect(asks(h, "t1")).toBeUndefined();
+  // It changed between the ask and the push.
+  expect(asks(h, "t1", { ...clone("t1"), to: REPO })).toBeUndefined();
   await rest();
   expect(h.pushes.length).toBe(1);
   const said = h.core.log.read({ stream: "task:t1", kinds: ["task_event"], limit: 50 }).map((e) => (e.body as Bodies["task_event"]).text ?? "");
   expect(said.at(-1)).toContain("someone/else now, not to acme/widget");
-  expect(asks(h, "t1")).toBeDefined();
+  expect(asks(h, "t1")!.untrusted!.to).toBe("someone/else");
 });
 
 test("a push the Log has no address for covers nothing more: ask", async () => {
@@ -237,3 +245,68 @@ test("a Go whose step never went out stands over an update too: taken once more,
   expect(asks(h, "out")).toBeDefined(); // that Go was for one push, and it went
   expect(asks(h, "cut")).toBeDefined(); // and so has this one now
 });
+
+// A Go is for one target: the repository, folder, branch and computer of its card. What the outside check found.
+for (const restart of [false, true]) {
+  const when = restart ? "over an update" : "while Ducter runs";
+  const asksAgain = async (h: Home, id: string, extra?: Record<string, unknown>) => {
+    if (restart) await h.again();
+    const n = h.pushes.length;
+    const card = asks(h, id, extra);
+    await rest();
+    return { card: !!card, pushed: h.pushes.length - n };
+  };
+  const ASKED = { card: true, pushed: 0 };
+  /** A Go whose push GitHub didn't take. */
+  const failed = async (h: Home, extra?: Record<string, unknown>, more: Partial<Bodies["task_open"]> = {}) => {
+    open(h, "t1", more);
+    h.world.fails = true;
+    h.core.decisions.decide(asks(h, "t1", extra)!.decisionId, "go");
+    await rest();
+    h.world.fails = false;
+  };
+  test(`a failed Go goes on for its own target only, ${when}`, async () => {
+    let h = home();
+    await failed(h);
+    expect(await asksAgain(h, "t1")).toEqual({ card: false, pushed: 1 });
+    h = home();
+    await failed(h);
+    h.world.repo = "someone/else";
+    expect(await asksAgain(h, "t1")).toEqual(ASKED);
+    h = home();
+    await failed(h);
+    open(h, "t1", { place: { kind: "none", device: "w2" } as never });
+    expect(await asksAgain(h, "t1")).toEqual(ASKED);
+    h = home();
+    await failed(h, {}, { place: { kind: "repo", device: "local", repoPath: "/r/widget", clone: REPO, branch: "fix/one" } as never });
+    expect(await asksAgain(h, "t1", { repoDir: "/s/t1/other", branch: "never-asked" })).toEqual(ASKED);
+    h = home();
+    h.world.repo = ""; // an older Ducter on that computer can't say where it goes
+    await failed(h);
+    expect(await asksAgain(h, "t1")).toEqual(ASKED);
+  }, 60_000);
+  test(`words typed after a covered push that failed, ${when}`, async () => {
+    const h = home();
+    open(h, "t1");
+    await covered(h, "t1");
+    h.world.fails = true;
+    asks(h, "t1");
+    await rest();
+    types(h, "t1", "Wait, don't push this.");
+    h.world.fails = false;
+    expect(await asksAgain(h, "t1")).toEqual(ASKED);
+  });
+  test(`what a rule, a default or a stand-in answered is no Go of theirs, ${when}`, async () => {
+    const h = home();
+    const bys = ["rule", "default", "standin", "said"];
+    for (const by of bys) {
+      open(h, by);
+      const c = asks(h, by, { ...clone(by), laterPushes: true })!;
+      h.core.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: c.decisionId, option: "go", by } } as never);
+      h.core.log.append({ stream: `task:${by}`, origin: "system", kind: "task_event", body: { taskId: by, role: "system", from: "runner", raw: { effect: "outside", what: "push", ref: "fix/one", to: REPO } } });
+    }
+    await rest();
+    if (restart) await h.again();
+    for (const by of bys) expect([by, !!asks(h, by)]).toEqual([by, true]);
+  });
+}

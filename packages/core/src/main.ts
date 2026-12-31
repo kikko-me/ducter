@@ -159,11 +159,12 @@ export async function main(mods: BootModules = {}) {
     try {
       // Task-role tools (report_to_main, checkpoint) are the runner's; register them once.
       // The branch check reads the runner, created just below; reports only come after it is.
-      type Late = { branchChanges?(id: string): Promise<unknown>; checkEvidence?(id: string, ev: unknown[]): Promise<unknown[]> } | undefined;
+      type Late = { branchChanges?(id: string): Promise<unknown>; checkEvidence?(id: string, ev: unknown[]): Promise<unknown[]>; pushTarget?(id: string, at?: unknown): Promise<string | undefined> } | undefined;
       if (typeof runnerMod.registerTaskTools === "function")
         runnerMod.registerTaskTools(core, {
           branchChanges: (id: string) => (runner as Late)?.branchChanges?.(id),
           checkEvidence: (id: string, ev: unknown[]) => (runner as Late)?.checkEvidence?.(id, ev),
+          pushTarget: async (id: string, at?: unknown) => (runner as Late)?.pushTarget?.(id, at),
           // D142: a folder task's report says what it changed and until when it can be undone.
           folderChanges: (id: string) => (runner as { folderReport?(id: string): Promise<unknown> } | undefined)?.folderReport?.(id),
           // D206: the files a report shows, read where the task runs and copied into the home's media.

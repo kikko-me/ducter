@@ -1054,7 +1054,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     const place = tasks.get(taskId)?.place;
     const own = place?.kind === "repo" && !!place.branch;
     type Way = { what: string; run: () => Promise<{ ok: boolean; message: string; ref?: string; sha?: string; elsewhere?: true }> };
-    const branchWay: Way | undefined = own || !at ? (step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId, undefined, to) }) : undefined;
+    // D1272: a Go is for the branch its card named: the task's own one only when it is that one.
+    const branchWay: Way | undefined = (own && (!at || at.branch === place.branch)) || !at ? (step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false, ...(to ? { to } : {}) }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId, undefined, to) }) : undefined;
     const cloneWay: Way | undefined = at ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }, to) } : undefined;
     // D973: done only with what came back (the PR's link, the commit the remote holds).
     const back = (r: { ok: boolean; ref?: string; sha?: string }) => (r.ok ? (step === "pr_open" ? prLink(r.ref) : readBack(r.sha)) : undefined);
@@ -1066,7 +1067,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (by && !by.still()) return { ok: false, text: "Nothing more was tried: the user said or changed something meanwhile." };
       const r = await way.run().catch((err: Error) => ({ ok: false, message: err.message }) as Awaited<ReturnType<Way["run"]>>);
       // D1272: the Go was for the repository the first push went to.
-      if (r.elsewhere) return { ok: false, elsewhere: true, text: `${r.message} The user's earlier Go was for the other one, so it doesn't cover this push. If it is meant to go there, ask with step branch_push, naming the repository in the question.` };
+      if (r.elsewhere) return { ok: false, elsewhere: true, text: `${r.message} The user's Go was for the repository on its card, so it doesn't cover this. If it is meant to go there, ask with step ${step} again, naming the repository in the question.` };
       const got = back(r);
       if (got) {
         if (step === "pr_open") log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `pr_${taskId}`, taskId, state: "done", text: `Ducter opened this task's draft PR ${on}: ${got}`, act: "open_pr", ref: got, ...(by ? { by: "rule" as const, ...(by.quote ? { said: by.quote } : {}) } : {}) } });

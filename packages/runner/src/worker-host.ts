@@ -161,6 +161,8 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     // D939: on the person's Go, the task's own clone in its scratch folder here, checked here
     // (clone-push.ts); a branch already on GitHub at its commit is only given its PR.
     clonePush: (a) => here.clonePush(String(a.taskId ?? ""), { dir: String(a.dir ?? ""), branch: String(a.branch ?? "") }, a.pr === true, typeof a.to === "string" ? a.to : undefined),
+    // D1272: where a push would go, for the card that asks for it.
+    pushTarget: (a) => here.pushTarget(String(a.taskId ?? ""), a.place, a.at && typeof a.at.dir === "string" && typeof a.at.branch === "string" ? { dir: a.at.dir, branch: a.at.branch } : undefined),
     // D1150: a done report's refs, looked at in this computer's own copy.
     evidence: async (a) => (Array.isArray(a.evidence) ? here.evidence(a.place, String(a.cwd ?? ""), a.evidence) : undefined),
     changes: (a) => here.changes(a.place),
