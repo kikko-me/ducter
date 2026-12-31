@@ -61,6 +61,8 @@ var sharedControls = map[string]bool{
 	"workHeadFacts": true, "relayLine": true, "againLine": true,
 	// D1160: the note under quoted lines: its words at rest open the field (linequotes.go)
 	"lineNote": true,
+	// D1285: a change's page: a card folded by its own head, a count that opens its list and that list's rows, words shown whole, lines left out
+	"cardFold": true, "listOpener": true, "listGo": true, "wordsFold": true, "restLine": true,
 	// D519: the one composer and its send, the section head, the tag, the time column, a menu's opener
 	"composerBox": true, "sendButton": true, "secHead": true, "tag": true, "timeCol": true, "menuOpener": true,
 	// D533: a rule row edited in place, a line of words, a number with its unit
