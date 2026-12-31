@@ -8,13 +8,32 @@ import type { GoalBody, GoalFrom } from "@ducter/protocol/src/goal.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 
 const at = (log: LogStore, seq: number): LogEvent | undefined => ((e) => (e?.seq === seq ? e : undefined))(log.read({ fromSeq: seq, limit: 1 })[0]);
-const openOf = (log: LogStore, taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0] as LogEvent<"task_open"> | undefined;
+
+/** Every task's opening as far as this file asks about it, read once for all (D1242): never its brief. */
+type Opened = { seq: number; at: string } & Pick<Bodies["task_open"], "cause" | "goal" | "origin" | "own">;
+const opensOf = new WeakMap<LogStore, { upTo: number; by: Map<string, Opened> }>();
+function openOf(log: LogStore, taskId: string): Opened | undefined {
+  let o = opensOf.get(log);
+  if (!o) opensOf.set(log, (o = { upTo: 0, by: new Map() }));
+  const head = log.head();
+  if (head > o.upTo) {
+    for (const e of log.read({ fromSeq: o.upTo ? o.upTo + 1 : 0, kinds: ["task_open"], limit: Number.MAX_SAFE_INTEGER }) as LogEvent<"task_open">[]) {
+      const { taskId: id, cause, goal, origin, own } = e.body;
+      if (!o.by.has(id)) o.by.set(id, { seq: e.seq, at: e.ts, cause, goal, origin, own });
+    }
+    o.upTo = head;
+  }
+  return o.by.get(taskId);
+}
 
 /** What the door that opens a task knows about where it came from, as the record. */
 export function recordCause(log: LogStore, input: { own?: string; origin?: "you"; goalFrom?: GoalFrom }): TaskCause | undefined {
   const f = input.goalFrom;
   if (f?.turn?.length) {
-    const seqs = [...new Set(f.turn)].sort((a, b) => a - b);
+    const sorted = (l: number[]) => [...new Set(l)].sort((a, b) => a - b);
+    const from = sorted((f.said ?? []).filter((s) => f.turn!.includes(s) && at(log, s)?.kind === "user_msg"));
+    if (from.length) return { said: from };
+    const seqs = sorted(f.turn);
     return seqs.every((s) => at(log, s)?.kind === "user_msg") ? { said: seqs } : { turn: seqs };
   }
   if (f?.message) return { message: f.message };
@@ -35,7 +54,7 @@ function jobs(log: LogStore): Jobs {
   if (!j) jobsOf.set(log, (j = { upTo: 0, replyTo: new Map(), jobs: new Map() }));
   const head = log.head();
   if (head <= j.upTo) return j;
-  for (const e of log.read({ fromSeq: j.upTo + 1, kinds: ["ack", "job_status"], limit: Number.MAX_SAFE_INTEGER })) {
+  for (const e of log.read({ fromSeq: j.upTo ? j.upTo + 1 : 0, kinds: ["ack", "job_status"], limit: Number.MAX_SAFE_INTEGER })) {
     if (e.kind === "ack") {
       const b = e.body as Bodies["ack"];
       if (b.replyTo) j.replyTo.set(b.jobId, b.replyTo);
@@ -68,11 +87,14 @@ export function mayStandUnder(log: LogStore, taskId: string, seq: number): boole
 /** The messages the partner's own lines about a task answered, where its card may stand, oldest first. */
 export const answeredOn = (log: LogStore, taskId: string): number[] => ((j) => (j.jobs.get(taskId) ?? []).flatMap((id) => j.replyTo.get(id) ?? []))(jobs(log)).filter((s) => mayStandUnder(log, taskId, s));
 
+/** Whether the Log holds this task's opening. */
+export const hasOpened = (log: LogStore, taskId: string): boolean => !!openOf(log, taskId);
+
 /** What started a task; undefined: no record says. */
 export function causeOf(log: LogStore, taskId: string): TaskCause | undefined {
   const open = openOf(log, taskId);
   if (!open) return undefined;
-  const b = open.body;
+  const b = open;
   if (b.cause) return b.cause;
   if (b.goal) {
     const root = log.read({ stream: "goals", kinds: ["goal"], text: b.goal, limit: 5 }).map((e) => e.body as GoalBody).find((g) => g.goalId === b.goal)?.root;
@@ -95,7 +117,7 @@ export const startedBy = (log: LogStore, taskId: string): number => ((m) => (m.l
 /** The person's words that started a task, to be quoted: one message's, or what they typed when they opened it (seq 0, it has no bubble). */
 export function startWords(log: LogStore, taskId: string): { seq: number; at: string; text: string } | undefined {
   const c = causeOf(log, taskId);
-  if (c && "own" in c) return ((e) => (e?.body.own?.trim() ? { seq: 0, at: e.ts, text: e.body.own.trim() } : undefined))(openOf(log, taskId));
+  if (c && "own" in c) return ((o) => (o?.own?.trim() ? { seq: 0, at: o.at, text: o.own.trim() } : undefined))(openOf(log, taskId));
   const m = saidOf(log, taskId);
   const text = m.length === 1 ? String(m[0]!.body.text ?? "").trim() : "";
   return text ? { seq: m[0]!.seq, at: m[0]!.ts, text } : undefined;

@@ -229,7 +229,7 @@ import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
 import { cantRun, helpsAnother, hold, incomingStand, madePartners, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
 import { createMoveDoor, type MoveDoor } from "./move-door.ts";
-import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, placedAt, placeOfWords, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
+import { onComputer, browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, placedAt, placeOfWords, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
 import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
 import { answerClones, remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
@@ -4539,6 +4539,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     options: (p?: Place) => newTaskOptions(newTaskDeps, p),
     // D1266: the folder their words are about, while they type; and another one for a task that runs already.
     placeOf: (words: string, device?: string) => placeOfWords(newTaskDeps, words, device),
+    placeOfRepo: async (repo: string, device: string) => placeForRepo((await newTaskOptions(newTaskDeps)).places.filter((p) => onComputer(newTaskDeps, p.place, device)), repo)?.place,
     async changePlace(taskId: string, place: Place) {
       if (!runner?.restartAt) return { ok: false, message: "Its folder can't be changed here." };
       const { place: at, ...over } = await placedAt(newTaskDeps, place);

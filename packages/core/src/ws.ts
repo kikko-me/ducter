@@ -340,6 +340,8 @@ export interface WsDeps {
 export interface NewTaskFrames {
   open(input: NewTaskInput): Promise<NewTaskResult>;
 placeOf?(words: string, device?: string): Promise<import("@ducter/protocol").PlaceChoice | undefined>;
+  /** D1266: a repository's copy on one computer; undefined: none there. */
+  placeOfRepo?(repo: string, device: string): Promise<import("@ducter/protocol").Place | undefined>;
   changePlace?(taskId: string, place: Place): Promise<{ ok: boolean; message?: string }>;
   options(place?: Place): Promise<Omit<Extract<ServerFrame, { t: "task_new_options" }>, "t">>;
   /** D186: add a folder as a project; absent where projects aren't kept. device (D197): a worker it is on. */
@@ -2868,6 +2870,8 @@ export function createWsHandler(deps: WsDeps) {
         // D357: handed over from Tasks (no place given): the repository's own folder when there is one.
         // D395: the one resolver task_open uses: the computer with its code (or a clone there first).
         const handedTo = async () => {
+          // D1266: on the computer they picked, only a copy there.
+          if (typeof f.find === "object" && f.find.device) return pick?.where ? deps.newTask!.placeOfRepo?.(pick.where, f.find.device).catch(() => undefined) : undefined;
           const r = pick?.where ? await core.places?.preflight({ place: { kind: "none" }, remote: pick.where, texts: [pick.title ?? ""], userTexts: [] }).catch(() => undefined) : undefined;
           return r?.ok && r.place.kind === "repo" ? r.place : placeForRepo((await deps.newTask!.options().catch(() => ({ places: [] }))).places, pick?.where)?.place;
         };
@@ -2887,7 +2891,8 @@ export function createWsHandler(deps: WsDeps) {
             words: wordsIn,
             ...(!pick && ws.data.client !== "cli" ? { typed: true as const } : {}),
             ...(place ? { place } : {}),
-            ...(f.find && (f.place || !place) ? { find: typeof f.find === "object" && typeof f.find.device === "string" ? { device: f.find.device } : (true as const) } : {}),
+            // D1266: a to-do from a repository says which one it is; with no copy of that here, its title is not read for another.
+            ...(f.find && (f.place || !place) && !(pick?.kind === "github" && pick.where) ? { find: typeof f.find === "object" && typeof f.find.device === "string" ? { device: f.find.device } : (true as const) } : {}),
             ...(typeof f.harness === "string" && f.harness ? { harness: f.harness } : {}),
             ...(typeof f.model === "string" && f.model ? { model: f.model } : {}),
             ...(typeof f.effort === "string" && f.effort ? { effort: f.effort } : {}),

@@ -285,6 +285,14 @@ function PromptCard({ task, b, label }: { task: Task; b: Block & { text: string;
   );
 }
 
+function placedName(task: Task): string {
+  const p = placeOf(task);
+  return task.card?.project || (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "").replace(/\/+$/, "").split("/").pop() || "";
+}
+
+/** D1266: the folder a task that has begun would leave its work in when it starts over in another; "" for one that hasn't. */
+export const leftIn = (task: Task): string => (task.card?.placeBy && task.card.attention !== "queued" ? placedName(task) : "");
+
 /**
  * D1266: the folder Ducter took from their words, under those words, with one tap to another while the task is
  * open; and before that, that it is being looked for. Nothing for a folder they picked themselves, or for none.
@@ -295,7 +303,7 @@ function PlacedLine({ task }: { task: Task }) {
   if (c.placing && c.attention === "queued") return <div class="placed">{t("task.placing")}</div>;
   if (!c.placeBy) return null;
   const p = placeOf(task);
-  const name = c.project || (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "").replace(/\/+$/, "").split("/").pop();
+  const name = placedName(task);
   if (!name) return null;
   return (
     <div class="placed">

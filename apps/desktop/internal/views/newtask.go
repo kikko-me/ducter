@@ -289,7 +289,22 @@ func (a *App) readPlaceOfWords(c *ui.Context) {
 		}
 	}
 	words := strings.TrimSpace(nt.words)
-	if nt.placeKey != "" || words == nt.readWords {
+	if nt.placeKey != "" {
+		return
+	}
+	// A to-do from a repository says which one it is; its title is never read for another.
+	if it := nt.item; it != nil && it.Kind == "github" && it.Where != "" {
+		nt.read, nt.readWords, nt.readAsk = nil, words, ""
+		for _, p := range a.newTaskPlaces() {
+			if strings.HasSuffix(strings.ToLower(p.Remote), "/"+strings.ToLower(it.Where)) && (nt.computer == "" || a.placeComputer(p.Place) == nt.computer) {
+				pl := p
+				nt.read = &pl
+				return
+			}
+		}
+		return
+	}
+	if words == nt.readWords {
 		return
 	}
 	if words == "" {
@@ -303,16 +318,6 @@ func (a *App) readPlaceOfWords(c *ui.Context) {
 		c.After(left)
 		return
 	}
-	// A to-do from a repository says which one it is.
-	if it := nt.item; it != nil && it.Kind == "github" && it.Where != "" {
-		for _, p := range a.newTaskPlaces() {
-			if strings.HasSuffix(strings.ToLower(p.Remote), "/"+strings.ToLower(it.Where)) {
-				pl := p
-				nt.read, nt.readWords, nt.readAsk = &pl, words, ""
-				return
-			}
-		}
-	}
 	if len([]rune(words)) < readMin || !a.S.Welcomed || a.Status != client.Connected {
 		return
 	}
@@ -320,6 +325,22 @@ func (a *App) readPlaceOfWords(c *ui.Context) {
 	nt.readWords, nt.readAsk, nt.readAt = words, fmt.Sprintf("p%d-%d", now.UnixMilli(), a.nextClient), now
 	c.After(readWait)
 	a.send(protocol.TaskNewPlace{T: "task_new_place", Words: words, ClientID: nt.readAsk, Device: a.ntReadOn()})
+}
+
+// ntOften is the folder most of their own work was in lately (D1266), to tap
+// while there is none; never chosen for them.
+func (a *App) ntOften(places []protocol.PlaceChoice) *protocol.PlaceChoice {
+	nt := &a.nt
+	if nt.placeKey != "" || nt.read != nil || (nt.item != nil && nt.item.Where != "") {
+		return nil
+	}
+	for _, p := range places {
+		if p.Often && (nt.computer == "" || a.placeComputer(p.Place) == nt.computer) {
+			p := p
+			return &p
+		}
+	}
+	return nil
 }
 
 // ntReadOn is the computer they picked themselves for No folder: a folder is
@@ -860,6 +881,12 @@ func (a *App) newTaskPills(c *ui.Context) {
 	place := a.chosenPlace(places)
 	ui.Row(c.Key("nt-pills")).Gap(t.S2).Wrap().AlignItems(ui.Center).Children(func() {
 		a.placePill(c, places, place)
+		if p := a.ntOften(places); p != nil {
+			name := a.placeName(*p)
+			if a.quietLink(c, "nt-often", a.L.T("newtask.often", name), a.L.T("newtask.often.about", name)) {
+				a.pickPlace(*p)
+			}
+		}
 		if place.Place.Kind == "repo" {
 			a.branchPill(c, place)
 		}
@@ -877,9 +904,14 @@ func (a *App) placePill(c *ui.Context, places []protocol.PlaceChoice, chosen pro
 	nt := &a.nt
 	name := a.placeName(chosen)
 	e, click := a.pill(c, "nt-place", spoken(a.L, a.L.T("newtask.where"), name), nt.placeOpen, func() {
-		a.glyph(c, 16, drawFolder(t.InkMuted))
+		// The glyph's own place turns while the words are read: nothing in the row moves.
+		if nt.placeKey == "" && nt.readAsk != "" {
+			ui.Box(c.Key("nt-reading")).Size(16, 16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Spinner(c).Size(12, 12) })
+		} else {
+			a.glyph(c, 16, drawFolder(t.InkMuted))
+		}
 		uiText(c, name).FontSize(t.SM).FontWeight(700).TextColor(t.Ink).SingleLine().MaxWidth(200).AccessHidden(true)
-		if nt.adding != "" || (nt.placeKey == "" && nt.readAsk != "") {
+		if nt.adding != "" {
 			ui.Spinner(c).Size(12, 12)
 		}
 	})

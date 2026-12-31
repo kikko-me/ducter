@@ -142,6 +142,7 @@ describe("New task: when it starts (D185)", () => {
     expect(placeLine({ place: { kind: "folder", device: "local", path: "/home/wey/notes" }, name: "notes" } as any)).toEqual({ path: "~/notes", computer: "" });
     A.receive({ ...options, places: [mac, hel, { place: { kind: "none" }, name: "" }] });
     A.nt.words = "Fix the card.";
+    A.pickPlace(mac); // D1266: no folder is chosen for them
     A.nt.branch = "worktree-x";
     A.startNewTask();
     expect(sent.at(-1)).toMatchObject({ t: "task_new", place: { kind: "repo", device: "dev_mac", repoPath: "/Users/weyl/dev/ducter", baseBranch: "worktree-x" } });

@@ -584,6 +584,8 @@ const sameDevice = (d: NewTaskDeps, a: string | undefined, b: string): boolean =
   return id(a) === id(b);
 };
 
+export const onComputer = (d: NewTaskDeps, p: Place, device: string): boolean => p.kind !== "none" && sameDevice(d, deviceOf(p), device);
+
 /** D1266: a chosen folder with its project, as a task's opening records it. */
 export async function placedAt(d: NewTaskDeps, place: Place): Promise<PlaceFound> {
   const pid = await projectOfPlace(d, place).catch(() => undefined);
@@ -774,6 +776,11 @@ export async function newTaskOptions(d: NewTaskDeps, at?: Place, limit = 12): Pr
   return { places, candidates, ...(models?.length ? { models } : {}), ...(folders.length ? { ducterFolders: folders } : {}) };
 }
 
+/** D1266: how far back, and from how many tasks of theirs on, a folder is one they often work in. */
+const OFTEN_DAYS = 60;
+const OFTEN_MIN = 2;
+const placeId = (p: Place) => (p.kind === "repo" || p.kind === "folder" ? `${p.device || "local"} ${resolve(expandHome(pathOf(p)))}` : "");
+
 /** The folders alone, with where each computer's Ducter folder is. */
 async function listPlaces(d: NewTaskDeps, at?: Place, limit = 12): Promise<{ places: PlaceChoice[]; folders: DucterFolderView[] }> {
   const git = d.git ?? realGit;
@@ -820,6 +827,10 @@ async function listPlaces(d: NewTaskDeps, at?: Place, limit = 12): Promise<{ pla
   };
   const used = [...seen.values()].filter(known).sort((a, b) => Number(own.has(b)) - Number(own.has(a)) || (b.usedAt ?? "").localeCompare(a.usedAt ?? ""));
   const places = used.slice(0, limit);
+  // D1266: how much of the person's own work each folder had lately; read below, once each one's repository is known.
+  const recent = new Date(Date.now() - OFTEN_DAYS * 86_400_000).toISOString();
+  const times = new Map<string, number>();
+  for (const c of cards) if (c.openedAt > recent && isTheirs(c.taskId)) times.set(placeId(c.place), (times.get(placeId(c.place)) ?? 0) + 1);
   // D203, D204: the projects in each computer's Ducter folder (the home's own, each worker's
   // report), after the ones used or added, most recently touched first; a worker away or slow adds none. Their branches
   // are read only for the one asked about (`at`): a card lists them, a pick reads them.
@@ -863,6 +874,19 @@ async function listPlaces(d: NewTaskDeps, at?: Place, limit = 12): Promise<{ pla
       if (remote) c.remote = remote;
     }),
   );
+  // D1266: copies of one repository count together, and stand by the copy listed first. A folder used once says nothing yet.
+  const sum = new Map<string, { n: number; at: PlaceChoice }>();
+  for (const c of places) {
+    const n = times.get(placeId(c.place)) ?? 0;
+    const dev = c.place.kind === "repo" || c.place.kind === "folder" ? c.place.device : undefined;
+    if (!n || !(isLocal(dev) || !d.computers?.workers || d.computers.workers().some((w) => w.online && (w.id === dev || w.name === dev)))) continue;
+    const g = c.remote ?? placeId(c.place);
+    const had = sum.get(g);
+    if (had) had.n += n;
+    else sum.set(g, { n, at: c });
+  }
+  const most = [...sum.values()].sort((a, b) => b.n - a.n)[0];
+  if (most && most.n >= OFTEN_MIN) most.at.often = true;
   // D197: places on more than one computer: each says which (the client puts it after the path).
   const computerOf = (dev: string | undefined) => (isLocal(dev) ? (d.computers?.homeName() ?? "") : (d.computers?.nameOf(dev!) ?? dev!));
   const devOf = (c: PlaceChoice) => (c.place.kind === "repo" || c.place.kind === "folder" ? c.place.device : undefined);

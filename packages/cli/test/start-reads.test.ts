@@ -34,7 +34,7 @@ const MORE: Record<string, { rows: number }> = {
 
 /** The kinds a start reads whole, each once, for everybody. One more is fetched and parsed at every start: is it needed there? */
 const KINDS = new Set<string>([
-  "ask_read", "asks", "body_selected", "bridge_msg", "bring", "checkpoint", "connection_call", "copy_tidied", "decision",
+  "ack", "ask_read", "asks", "body_selected", "bridge_msg", "bring", "checkpoint", "connection_call", "copy_tidied", "decision",
   "decision_back", "decision_later", "decision_resolved", "decision_seen", "finds", "folder_moved", "handoff", "handover",
   "import_removed", "import_run", "job_status", "keep", "keep_round", "living_msg", "mend", "next_step", "owned_news",
   "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",

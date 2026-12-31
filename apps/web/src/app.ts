@@ -1953,6 +1953,13 @@ class AppState {
     return places.find((p) => placeKey(p.place) === key) ?? places.find((p) => p.place.kind === "none") ?? places[0]!;
   }
 
+  /** D1266: the folder most of their own work was in lately, to tap while there is none; never chosen for them. */
+  ntOften(places = this.newTaskPlaces()): PlaceChoice | undefined {
+    const on = this.nt.computer;
+    if (this.nt.placeKey || this.nt.read?.place || this.nt.item?.where) return undefined;
+    return places.find((p) => p.often && (!on || this.placeComputer(p.place) === on));
+  }
+
   /** D1266: the computer they picked themselves for No folder, as a place names it: a folder is read only there. */
   private ntReadOn(): string | undefined {
     const d = this.nt.computer ? (this.devices ?? []).find((x) => x.id === this.nt.computer) : undefined;
@@ -1963,13 +1970,16 @@ class AppState {
   readPlaceOfWords() {
     const nt = this.nt;
     const words = nt.words.trim();
-    if (nt.placeKey || nt.read?.words === words) return;
-    // A to-do from a repository says which one it is.
+    if (nt.placeKey) return;
+    // A to-do from a repository says which one it is; its title is never read for another.
     const repo = nt.item?.kind === "github" && nt.item.where ? nt.item.where.toLowerCase() : "";
     if (repo) {
-      const place = (this.newTaskOptions?.places ?? []).find((p) => p.remote?.toLowerCase().endsWith(`/${repo}`));
-      if (place) return (nt.read = { words, ask: "", place }), this.changed();
+      const on = nt.computer;
+      const place = (this.newTaskOptions?.places ?? []).find((p) => p.remote?.toLowerCase().endsWith(`/${repo}`) && (!on || this.placeComputer(p.place) === on));
+      if (nt.read?.words === words && !nt.read.ask && placeKey(nt.read.place?.place ?? { kind: "none" }) === placeKey(place?.place ?? { kind: "none" })) return;
+      return (nt.read = { words, ask: "", ...(place ? { place } : {}) }), this.changed();
     }
+    if (nt.read?.words === words) return;
     if (words.length < PLACE_WORDS_MIN || this.status !== "connected") return void (nt.read && !words && ((nt.read = undefined), this.changed()));
     const ask = `p${++this.nextClient}`;
     nt.read = { words, ask, ...(nt.read?.place ? { place: nt.read.place } : {}) };

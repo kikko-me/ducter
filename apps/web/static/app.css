@@ -6462,6 +6462,14 @@ ol.tries b {
   color: var(--ink-muted);
   flex: none;
 }
+.nt-reading {
+  display: inline-grid;
+  place-items: center;
+}
+/* D1266: the folder they often work in, to tap: words beside the pill, no fill, so nothing looks chosen. */
+.nt-often {
+  max-width: 220px;
+}
 .nt-glyph.faint {
   color: var(--faint);
 }

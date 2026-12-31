@@ -238,7 +238,12 @@ func (a *App) addFolderSheet(c *ui.Context) {
 		a.enter(c, panel)
 		a.heading(c, title, t.XL)
 		if forTask != nil {
-			uiText(c.Key("af-for"), a.L.T("cant.pick.sub", forTask.Title())).FontSize(t.SM).TextColor(t.InkMuted).MaxWidth(readMeasure)
+			line := a.L.T("cant.pick.sub", forTask.Title())
+			// D1266: one that works already starts over there; what it changed is never lost, nor carried along.
+			if left := leftIn(forTask); left != "" {
+				line = a.L.T("cant.pick.over", forTask.Title(), left)
+			}
+			uiText(c.Key("af-for"), line).FontSize(t.SM).TextColor(t.InkMuted).MaxWidth(readMeasure)
 		}
 		ok, old := a.afComputers()
 		// 1. The computer: named only when there is a choice; each its own

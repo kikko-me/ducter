@@ -237,7 +237,7 @@ function endsUpThere(b: { place: Place; untrusted?: unknown; autoRun?: unknown; 
 }
 
 /** D1266: a report about one project was pushed into another, because the task happened to stand there. */
-const OTHER_REPO = "What this task makes goes into the repository it is about, or none: never commit or push it into another one because you happen to be there; a result with no repository of its own is a file, not a commit.";
+const OTHER_REPO = "Commit or push only into the repository the work is about, never another one because you stand there; a result with no repository is a file.";
 
 function placeLine(p: Place, cwd: string, noReportTool = false): string {
   switch (p.kind) {
@@ -248,7 +248,7 @@ function placeLine(p: Place, cwd: string, noReportTool = false): string {
       // the user can undo everything with one tap; what can't be undone is asked first.
       return `the folder ${cwd}. It is the user's own folder, not a git repo: your changes land in it directly and they see them at once. Ducter keeps a copy of the folder from before your first change, so the user can undo everything you change with one tap; you don't make backups or commits. Write only inside this folder. Ask first (${noReportTool ? "in your plain-text reply" : `report_to_main, state "needs_input"`}, with no default) before deleting more than 10 files at once, and before writing anything outside this folder.`;
     case "none":
-      return `a scratch directory ${cwd} (no project attached). If the work is about a repository, find its copy on this computer (or clone it into your scratch directory) and work in a git worktree of your own there, never in the user's own checkout. ${OTHER_REPO}`;
+      return `a scratch directory ${cwd} (no project attached). If the work is about a repository, find its copy on this computer (or clone it here) and work in a git worktree of your own, never in the user's checkout. If nothing says which repository, ask before you change code, with the likeliest as the default. ${OTHER_REPO}`;
     case "browser":
       return `a browser (see "Your browser" below), with a scratch directory ${cwd} for notes and files.`;
   }

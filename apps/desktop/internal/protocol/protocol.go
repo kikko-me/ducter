@@ -5265,6 +5265,9 @@ type PlaceChoice struct {
 	// Found: a repo that computer reported, no task there yet and not
 	// added (D203); its branches come when it is asked for as the place.
 	Found bool `json:"found,omitempty"`
+	// Often: the folder most of the person's own work was in lately (D1266), at most one:
+	// offered beside No folder, never chosen for them.
+	Often bool `json:"often,omitempty"`
 }
 
 // BrowseFolder is one subfolder in a folder_browse_result (D203): its

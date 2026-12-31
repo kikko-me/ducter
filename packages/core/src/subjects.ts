@@ -14,7 +14,7 @@ import { channelOf, subjectKey, subjectLine, subjectStateOf, words } from "@duct
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { HandoffBody } from "@ducter/protocol/src/handoff.ts";
 import { leftStopped } from "@ducter/protocol/src/truth.ts";
-import { answeredOn, mayStandUnder, replyToOf, startedBy } from "./cause.ts";
+import { answeredOn, mayStandUnder, replyToOf, startedBy, hasOpened } from "./cause.ts";
 import { langOfText } from "./lang.ts";
 import { neverStarted } from "./registry.ts";
 
@@ -414,11 +414,13 @@ export function createSubjects(d: SubjectsDeps): Subjects {
 
   // D1266: a card an older Ducter hung under whatever was said last leaves it, once: it stays only under the
   // message its task's record names, or one a line of the partner's about it answered.
-  for (const c of [...byKey.values()]) {
-    if (!c.msgSeq || !c.taskId || !openOf(c.taskId) || answeredOn(log, c.taskId).includes(c.msgSeq)) continue;
+  // Read for all of them first, then written: a line written between would have the Log read again for each.
+  const misplaced = [...byKey.values()].flatMap((c) => {
+    if (!c.msgSeq || !c.taskId || !hasOpened(log, c.taskId) || answeredOn(log, c.taskId).includes(c.msgSeq)) return [];
     const from = startedBy(log, c.taskId);
-    if (from !== c.msgSeq) put({ ...c, msgSeq: from });
-  }
+    return from === c.msgSeq ? [] : [{ ...c, msgSeq: from }];
+  });
+  for (const c of misplaced) put(c);
   const onEvent = (e: LogEvent): void => {
     switch (e.kind) {
       case "task_open": {

@@ -368,15 +368,27 @@ func (a *App) placedLine(c *ui.Context, task *store.Task) {
 			uiText(c, a.L.T("task.placing")).FontSize(t.SM).TextColor(t.InkMuted)
 			return
 		}
-		name := card.Project
-		if name == "" {
-			name = lastPath(placePath(card.Place))
-		}
-		uiText(c, a.L.T("task.placed", name)).FontSize(t.SM).TextColor(t.InkMuted).Shrink(1).MinWidth(0)
+		uiText(c, a.L.T("task.placed", placedName(card))).FontSize(t.SM).TextColor(t.InkMuted).Shrink(1).MinWidth(0)
 		if a.quietLink(c, "placed-change:"+task.ID, a.L.T("task.placed.change"), spoken(a.L, a.L.T("task.placed.change"), a.L.T("cant.pick.title"))) {
 			a.openFolderFor(task.ID, card.Place.Device)
 		}
 	})
+}
+
+func placedName(card *protocol.TaskCard) string {
+	if card.Project != "" {
+		return card.Project
+	}
+	return lastPath(placePath(card.Place))
+}
+
+// leftIn is the folder a task that has begun would leave its work in when it
+// starts over in another (D1266); "" for one that hasn't.
+func leftIn(task *store.Task) string {
+	if c := task.Card; c != nil && c.PlaceBy != "" && c.Attention != protocol.Queued {
+		return placedName(c)
+	}
+	return ""
 }
 
 // recalledLine is D617's quiet line under the brief: what memory brought into

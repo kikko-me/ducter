@@ -2938,6 +2938,7 @@ export interface PlaceChoice {
   added?: boolean; // D186: a project the user added by hand (listed even with no task yet)
   computer?: string; // D197: the computer it is on, only when the places span more than one
   remote?: string; // D202: a repo's origin URL, normalized (host/owner/repo), so its copy on another computer is found
+  often?: true; // D1266: where the person's own work went most, lately; at most one. Offered beside No folder, never chosen for them
   found?: true; // D203, D204: a project in that computer's Ducter folder (no task there yet, not added); its branches come when it is asked for as `place`
 }
 

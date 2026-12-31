@@ -5608,7 +5608,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /** D1266: it stops working where it was put; its own copy goes when nothing was done in it, and stays when something was. */
-  async function leavePlace(t: TaskRt): Promise<void> {
+  async function leavePlace(t: TaskRt): Promise<string | undefined> {
     const { ops, session } = t;
     const place = core.tasks.get(t.id)?.place ?? t.card.place;
     t.session = undefined;
@@ -5617,7 +5617,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     await session?.close().catch(() => {});
     await t.sidecar?.close().catch(() => false);
     t.sidecar = t.sidecarInput = undefined;
-    if (place.kind === "repo") await ops.archive(place, { unstarted: true }).catch(() => undefined);
+    // Its own copy goes only when there is nothing in it: what it changed or committed stays, and the line says where.
+    const r = place.kind === "repo" ? await ops.archive(place, { unstarted: true }).catch(() => undefined) : undefined;
+    return r && !r.removed && !r.gone ? r.message : undefined;
   }
 
   /** D395: the start again itself (restartAt's and reopen's), under t.restarting. */
@@ -5640,7 +5642,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return { ok: false, message: (err as Error).message };
     }
     if (o?.clearLock) resolved = { ...resolved, clearLock: true };
-    if (o?.over) await leavePlace(t);
+    const kept = o?.over ? await leavePlace(t) : undefined;
     t.ops = ops;
     t.dropped = false;
     const body: Bodies["task_open"] = { ...opened, place: resolved.place, harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}) };
@@ -5653,7 +5655,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.card = { ...t.card, place: resolved.place, project: body.project };
     t.base = { ...specFor(taskId, body, resolved.cwd, true), harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}), ...(t.base.effort ? { effort: t.base.effort } : {}) };
     t.spec = withBrowser(t.base, t.sidecar, partnerNameOf(t.persona));
-    logEvent(t, { role: "system", from: "runner", text: `starting again on ${ops.device?.name ?? "this computer"}`, raw: { restarted: { device: ops.device?.id ?? "local", ...(resolved.clone ? { clone: true } : {}), ...(o?.over ? { over: true } : {}) } } });
+    logEvent(t, { role: "system", from: "runner", text: `starting again on ${ops.device?.name ?? "this computer"}${kept ? `. ${kept}` : ""}`, raw: { restarted: { device: ops.device?.id ?? "local", ...(resolved.clone ? { clone: true } : {}), ...(o?.over ? { over: true } : {}) } } });
     setState(t, "queued", "provisioning");
     t.started = launch(t, { body, later: false, briefIn: body.brief, title: t.card.title, persona: t.persona, partnerName: partnerNameOf(t.persona) }, resolved);
     return { ok: true };
