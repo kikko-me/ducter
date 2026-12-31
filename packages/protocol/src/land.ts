@@ -10,7 +10,7 @@ export type LandRow = [c: number, r: number];
 /** A piece of ground with a landmark: a group, a repository, or an Auto that holds something. */
 export interface LandPlace {
   /** What its things' `place` says: `kind` and `id`. */
-  kind: "group" | "project" | "auto";
+  kind: "group" | "work" | "project" | "auto";
   id: string;
   name: string;
   /** Where its landmark stands: the first row. */

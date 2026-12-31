@@ -26,6 +26,8 @@ interface Saved {
   /** Each place's ground and landmark, by name (LandPlace). */
   grounds: Record<string, string>;
   marks: Record<string, string>;
+  /** What each place's sign says: the things on its ground may belong elsewhere by now. */
+  signs: Record<string, ThingPlace>;
   /** The day it was last tidied, and what moved then. */
   day: string;
   moved: LandMove[];
@@ -43,6 +45,8 @@ export interface LandInput {
 export interface Land {
   /** The land as it is with these on hand. */
   of(i: LandInput): LandView;
+  /** The person put these in a group, or took them out: they walk at once. Any other change of place waits for the morning. */
+  put(ids: readonly string[]): void;
   /** The person has the page in front of them: the first time in a day it is tidied, at the next drawing. */
   opened(): void;
 }
@@ -50,6 +54,7 @@ export interface Land {
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const only = <T>(v: unknown, is: (x: unknown) => x is T): Record<string, T> => (isRecord(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, T] => is(e[1]))) : {});
 const isText = (x: unknown): x is string => typeof x === "string";
+const isPlace = (x: unknown): x is ThingPlace => isRecord(x) && isText(x.kind) && isText(x.id) && isText(x.name);
 
 /** A project goes by its own key: moving the home renames the folder in it (home-moves.ts). */
 const placeId = (p: ThingPlace | undefined): string => (!p ? NOPLACE : p.kind === "project" ? p.id : `${p.kind}:${p.id}`);
@@ -61,7 +66,7 @@ export function createLand(o: { dataDir: string }): Land {
   /** Pictures and grounds outlive a table that can't be used. */
   const afresh = (day: string, was?: Partial<Saved>) => {
     rule = new LandRule();
-    s = { version: 1, rule: RULE, table: rule.t, looks: only(was?.looks, isText), grounds: {}, marks: {}, day, moved: [], planted: [] };
+    s = { version: 1, rule: RULE, table: rule.t, looks: only(was?.looks, isText), grounds: {}, marks: {}, signs: {}, day, moved: [], planted: [] };
   };
   const load = (day: string): boolean => {
     let j: Partial<Saved> | undefined;
@@ -73,7 +78,7 @@ export function createLand(o: { dataDir: string }): Land {
     if (!isRecord(j) || j.rule !== RULE || !isLandTable(j.table)) return afresh(day, isRecord(j) ? j : undefined), true;
     rule = new LandRule(j.table);
     s = {
-      version: 1, rule: RULE, table: rule.t, looks: only(j.looks, isText), grounds: only(j.grounds, isText), marks: only(j.marks, isText), day: isText(j.day) ? j.day : day,
+      version: 1, rule: RULE, table: rule.t, looks: only(j.looks, isText), grounds: only(j.grounds, isText), marks: only(j.marks, isText), signs: only(j.signs, isPlace), day: isText(j.day) ? j.day : day,
       moved: Array.isArray(j.moved) ? j.moved.filter((m) => isRecord(m) && isText(m.why) && isText(m.p)) : [], planted: Array.isArray(j.planted) ? j.planted.filter(isText) : [],
     };
     return false;
@@ -95,6 +100,7 @@ export function createLand(o: { dataDir: string }): Land {
   };
 
   let open = false;
+  const walks = new Set<string>();
   /** What of it is on hand: the rest keeps its seat, undrawn, until the morning. */
   const update = ({ things, autos, day }: LandInput, first: boolean): void => {
     const land = s!, { t } = rule;
@@ -118,12 +124,17 @@ export function createLand(o: { dataDir: string }): Land {
         rule.gone(x.id); // out of the garden: it goes on
         land.planted = land.planted.filter((id) => id !== x.id);
         rule.arrive(x.id, p);
-      } else if (at !== p) rule.learn(x.id, p);
+      } else if (at === p) continue;
+      // Known only now, or put there by the person: at once. Else what stands stays where it is until the morning.
+      else if (at === NOPLACE || walks.has(x.id)) rule.learn(x.id, p);
+      else rule.turn(x.id, p);
     }
+    walks.clear();
+    for (const x of mine) if (x.place) land.signs[placeId(x.place)] = { kind: x.place.kind, id: x.place.id, name: x.place.name };
     for (const k of [...keeps].sort()) {
       const id = `auto:${k}`;
-      if (rule.of(id).length) rule.gone(id);
-      else if (!seated.has(id)) rule.arrive(id, SLOPE);
+      if (t.place[id] && rule.of(id).length) rule.gone(id);
+      else if (rule.where(id) === undefined) rule.arrive(id, SLOPE);
     }
     // A clock that went back (another computer, another time zone) is no new morning.
     if (day < land.day) land.day = day;
@@ -153,6 +164,7 @@ export function createLand(o: { dataDir: string }): Land {
       for (const id of all.filter((id) => !stay.has(id)).slice(0, all.length - LOOKS_MAX)) delete land.looks[id];
     }
     land.grounds = rule.grounds(NAMES.grounds, land.grounds, (p) => (p.startsWith("auto:") ? "straw" : undefined), first || tidied);
+    for (const p in land.signs) if (!t.place[p] && !t.left[p]) delete land.signs[p];
     for (const p in land.marks) if (!t.place[p] && !t.left[p]) delete land.marks[p];
     for (const p in t.place) {
       if (land.marks[p] || p.startsWith("auto:")) continue; // an Auto's is its mill
@@ -162,7 +174,7 @@ export function createLand(o: { dataDir: string }): Land {
   };
 
   const view = ({ things }: LandInput): LandView => {
-    const { t } = rule, { looks, grounds, marks, day, moved } = s!;
+    const { t } = rule, { looks, grounds, marks, signs, day, moved } = s!;
     const here = new Map(things.filter((x) => !x.auto).map((x) => [x.id, x]));
     const seats = Object.entries(t.seat).flatMap(([k, x]) => {
       if (x.p === SLOPE || !here.has(x.id)) return [];
@@ -172,7 +184,7 @@ export function createLand(o: { dataDir: string }): Land {
     const places: LandPlace[] = [];
     for (const [p, P] of Object.entries(t.place).sort(([, a], [, b]) => a.n - b.n)) {
       const on = rule.on(p).filter((k) => here.has(t.seat[k]!.id));
-      const place = on.length ? here.get(t.seat[on[0]!]!.id)!.place : undefined;
+      const place = on.length ? signs[p] : undefined;
       if (place) places.push({ ...place, at: [P.c, P.r], rows: Math.max(...on.map((k) => +k.split(",")[1]!)) - P.r + 1, ground: grounds[p]!, ...(marks[p] ? { mark: marks[p] } : {}) });
     }
     return {
@@ -180,11 +192,12 @@ export function createLand(o: { dataDir: string }): Land {
       seats,
       slope: Object.entries(t.seat).flatMap(([k, x]) => (x.p === SLOPE ? [{ keep: x.id.slice(5), i: +k.split(",")[2]! }] : [])),
       garden: t.garden.flatMap((g, i) => (g && here.get(g.id)?.state === "done" ? [{ id: g.id, i, look: looks[g.id]! }] : [])),
-      ...(moved.length ? { tidied: { day, moved: moved.map(({ why, p, id }) => ({ why, ...(p !== NOPLACE ? { place: p.replace(/^(group|auto):/, "") } : {}), ...(id ? { id } : {}) })) } } : {}),
+      ...(moved.length ? { tidied: { day, moved: moved.map(({ why, p, id }) => ({ why, ...(p !== NOPLACE ? { place: p.replace(/^(group|auto|work):/, "") } : {}), ...(id ? { id } : {}) })) } } : {}),
     };
   };
 
   return {
+    put: (ids) => ids.forEach((id) => walks.add(id)),
     opened: () => void (open = true),
     of(i) {
       let first = s ? false : load(i.day);

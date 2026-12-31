@@ -8,10 +8,10 @@
 //    beneath if that is open. No room at all: it stands in the meadow, as things without a place do, and a place's first
 //    one, until the next morning.
 // 3. Morning, the first opening of a new day: a place with two or more things in the meadow is founded; what stood away walks
-//    home; at most two places without room are given some, by moving the place or what is beneath it, whichever is less.
+//    home, from another place's ground too; at most two places without room are given some, by moving the place or what is beneath it, whichever is less.
 // 4. Ground is only for what stands on it. A place with nothing left keeps its spot for 14 mornings, undrawn.
 // 5. What is done goes, once, to the garden: nine spots, the first open one, else where the oldest stood. Cleared in the morning.
-// 6. An Auto that holds nothing stands on the slope and takes no row. One that holds work is a place from its first piece on, eight to a row.
+// 6. A group is a place from its first thing on: somebody made it. An Auto that holds nothing stands on the slope and takes no row. One that holds work is a place from its first piece on, eight to a row.
 export const NOPLACE = "~";
 /** The place an Auto on the slope has. */
 export const SLOPE = "auto";
@@ -20,6 +20,8 @@ const KEEP = 14, WEEK = 7, SPARE = 2, MOVES = 2, COLS = 3, SCREEN = 7;
 /** Ground that is something else: the river's bend, the garden, the question. */
 const taken = (c: number, r: number) => (c === 0 && r > 3 && r < 7) || (c === 1 && r === 6) || (c === 2 && r > 4 && r < 8);
 const isAuto = (p: string) => p.startsWith("auto:");
+/** A place with one thing on it already: any other needs two. */
+const atOnce = (p: string) => isAuto(p) || p.startsWith("group:");
 /** A row's seats in the order they are filled: under the landmark comes last. */
 const inRow = (p: string, n: number) => (isAuto(p) ? [0, 1, 2, 3, 4, 5, 6, 7] : n ? [1, 2, 3, 0] : [1, 2, 3]);
 const room = (p: string, h: number) => (isAuto(p) ? 8 * h : 4 * h - 1);
@@ -129,7 +131,7 @@ export class LandRule {
       seat[`s,0,${i}`] = { id, p };
       return;
     }
-    if (isAuto(p) && !place[p]) this.found(p, 1);
+    if (atOnce(p) && !place[p]) this.found(p, 1);
     const P = place[p];
     const free = () => this.seats(p).find((k) => !seat[k]);
     let at = free();
@@ -165,6 +167,11 @@ export class LandRule {
   learn(id: string, p: string): void {
     this.gone(id);
     this.arrive(id, p);
+  }
+  /** It belongs to another place now, and walks there in the morning. */
+  turn(id: string, p: string): void {
+    const k = this.where(id);
+    if (k) this.t.seat[k]!.p = p;
   }
   /** It is nowhere any more, and not because it was done. */
   gone(id: string): void {
@@ -264,7 +271,7 @@ export class LandRule {
   fill(things: readonly { id: string; p: string }[]): void {
     const many = new Map<string, number>();
     for (const { p } of things) if (p !== NOPLACE && p !== SLOPE) many.set(p, (many.get(p) ?? 0) + 1);
-    const placed = [...many].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]);
+    const placed = [...many].filter(([p, n]) => n > 1 || atOnce(p)).sort((a, b) => b[1] - a[1]);
     // Room to grow only as far as one screen allows: for two more each, else one, else none.
     let best = this.t, deep = Infinity;
     for (const spare of [SPARE, 1, 0]) {
@@ -273,7 +280,7 @@ export class LandRule {
         l.found(p, rowsFor(p, n + (isAuto(p) ? 0 : spare)));
         for (const t of things) if (t.p === p) l.arrive(t.id, p);
       }
-      for (const { id, p } of things) if (!((many.get(p) ?? 0) > 1)) l.arrive(id, p);
+      for (const { id, p } of things) if (!placed.some(([q]) => q === p)) l.arrive(id, p);
       const rows = 1 + Math.max(0, ...Object.keys(l.t.seat).flatMap((k) => (k[0] === "s" ? [] : [+k.split(",")[1]!])));
       if (rows < deep) (deep = rows), (best = l.t);
       if (deep <= SCREEN) break;
@@ -316,12 +323,23 @@ export class LandRule {
     }
     for (const p in place) this.grow(p);
 
+    // What stands on another place's ground makes room; those that find their own today walked, the others stand in the meadow.
+    const strays = new Set<string>();
+    for (const [k, s] of Object.entries(seat)) {
+      const [c, r] = k.split(",").map(Number) as [number, number];
+      const on = k[0] === "s" ? undefined : this.holder(c, r);
+      if (on === undefined || on === s.p) continue;
+      delete seat[k];
+      seat[this.lone()] = s;
+      strays.add(s.id);
+    }
+
     const near: Record<string, number> = {};
     for (const k in seat) {
       const p = seat[k]!.p;
       if (k[0] !== "s" && p !== NOPLACE && !place[p]) near[p] = (near[p] ?? 0) + 1;
     }
-    for (const p of Object.keys(near).filter((p) => near[p]! > 1).sort((a, b) => near[b]! - near[a]!)) {
+    for (const p of Object.keys(near).filter((p) => near[p]! > 1 || atOnce(p)).sort((a, b) => near[b]! - near[a]!)) {
       this.found(p, rowsFor(p, near[p]! + SPARE));
       out.push({ why: "found", p });
       this.home(p, out);
@@ -369,6 +387,7 @@ export class LandRule {
     }
     for (const p in place) this.home(p, out);
     this.tidy();
+    for (const id of strays) if (!out.some((m) => m.id === id)) out.push({ why: "aside", p: seat[this.where(id)!]!.p, id });
     return out;
   }
 }

@@ -65,12 +65,13 @@ export interface ThingWait {
 }
 
 /**
- * Where a thing stands, on the list and the land alike: the first there is of the person's own group, its repository (of its
- * folder, else of its pull request), and the Auto that took it. None: nothing says. An Auto's own card has none: it is a place itself.
+ * Where a thing stands, on the list and the land alike: the first there is of a group (the person's own before one their
+ * partner made; the big work's it belongs to), the big work it belongs to, the Auto that took it, and its repository (of its
+ * folder, else of its pull request). None: nothing says. An Auto's own card has none: it is a place itself.
  */
 export interface ThingPlace {
-  kind: "group" | "project" | "auto";
-  /** The group's id, the project's key, the Auto's Keep. */
+  kind: "group" | "work" | "project" | "auto";
+  /** The group's id, the big work's thing, the project's key, the Auto's Keep. */
   id: string;
   name: string;
 }
