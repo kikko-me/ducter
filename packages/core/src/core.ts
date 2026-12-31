@@ -75,6 +75,7 @@ import { recentFolders } from "./first-words.ts";
 import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
+import { createEdits } from "./edits.ts";
 import { createSeen } from "./seen.ts";
 import { createTasksOpened } from "./tasks-opened.ts";
 import { withSharedWaits } from "./shared-wait.ts";
@@ -4672,7 +4673,15 @@ export function startCore(opts: CoreOptions = {}): Core {
   // on the interface the home listens on).
   const hostname = opts.hostname ?? (process.env.DUCTER_HOST || "127.0.0.1");
   const previews = createPreviews({ hostname, route: (id) => runner?.pageRoute?.(id), loopback: loopbackOf });
-  const workbench = createWbFrames({ log, looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: (id) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id)) }), previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
+  /** Merged, put down or replaced: nothing to come back to in its change. */
+  const changeClosed = (id: string) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id));
+  const workbench = createWbFrames({ log, looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: changeClosed }), edits: createEdits({ dataDir, clock, closed: changeClosed }), standing: (id) => {
+    const c = tasks.get(id);
+    if (!c) return undefined;
+    // Its last report or its last step, whichever is later: a check it ran since is never denied.
+    const saidAt = () => (c.lastReport ? log.read({ stream: `task:${id}`, kinds: ["report", "task_event"], has: ["summary", "tool"], limit: 1 }).at(-1)?.ts : undefined);
+    return { pr: !!c.prs?.some((p) => p.state === "open"), repo: c.place.kind === "repo", saidAt };
+  }, previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
     const dev = tasks.get(id)?.place.device;
     const l = dev && dev !== "local" ? workersRef?.link(dev) : undefined;
     return l ? { id: l.id, name: l.name } : undefined;

@@ -1,0 +1,143 @@
+// D1285: what the person wrote in a task's change themselves: kept, found again where it went, said when the task
+// writes over it, and nothing called saved while its computer is away.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Place } from "@ducter/protocol";
+import type { WbAnswer, WbRequest } from "@ducter/protocol/src/workbench.ts";
+import { wbOp } from "../../runner/src/workbench.ts";
+import { createEdits, EDITS_DIR } from "../src/edits.ts";
+import { createWbFrames } from "../src/workbench.ts";
+
+let dir: string, root: string, now: number, closed: boolean, away: boolean, older: boolean, pr: boolean, saidAt: string | undefined;
+let frames: ReturnType<typeof createWbFrames>;
+const file = (t?: string, p = "a.ts") => (t === undefined ? readFileSync(join(root, p), "utf8") : (writeFileSync(join(root, p), t), t));
+const git = (...a: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.email=t@t", "-c", "user.name=t", ...a]);
+const start = () => {
+  const place = { kind: "repo", repoPath: root, worktree: root, branch: "ducter/t", baseBranch: "main" } as Place;
+  const runner = {
+    workbench: async (taskId: string, req: WbRequest) => {
+      if (away) throw Object.assign(new Error("offline"), { code: "offline" });
+      if (older && (req.op === "edit" || req.op === "edit_look")) throw Object.assign(new Error("unsupported"), { code: "unsupported" });
+      const a = await wbOp({ taskId, cwd: root, place, dataDir: join(dir, "data") }, req);
+      return older && a.op === "changes" ? { ...a, editable: undefined } : a;
+    },
+  };
+  frames = createWbFrames({ log: { read: () => [] } as never, runner: () => runner as never, exclude: () => [], edits: createEdits({ dataDir: join(dir, "data"), clock: { now: () => now }, closed: () => closed }), standing: () => ({ pr, repo: true, saidAt: () => saidAt }) });
+};
+const TEN = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "ducter-edits-")));
+  root = join(dir, "app");
+  now = Date.parse("2027-01-01T20:58:00Z");
+  closed = away = older = pr = false;
+  saidAt = undefined;
+  Bun.spawnSync(["git", "init", "-q", "-b", "main", root]);
+  file(TEN), file("words\n", "notes.md");
+  git("add", "."), git("commit", "-qm", "init"), git("switch", "-qc", "ducter/t");
+  start();
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+const ask = async <K extends WbAnswer["op"]>(req: WbRequest & { op: K }) => {
+  const r = await frames.handle("t1", req);
+  if (!r.ok) throw new Error(r.error);
+  return r.answer as Extract<WbAnswer, { op: K }>;
+};
+const edit = (id: string, from: number, to: number, text: string | null, more: object = {}, path = "a.ts") => ask({ op: "edit", path, was: file(undefined, path), from, to, text, id, ...more });
+const changes = () => ask({ op: "changes" });
+
+test("their line is found again wherever the task's work moves it, after a restart too", async () => {
+  await edit("e1", 5, 5, "five");
+  file(`0\n${file()}`);
+  start();
+  expect((await changes()).edits).toMatchObject([{ id: "e1", path: "a.ts", from: 6, to: 6, text: "five", before: "5" }]);
+  // Another of theirs higher up in the same file.
+  await edit("e2", 1, 1, "zero\nand more");
+  expect((await changes()).edits).toMatchObject([{ id: "e1", from: 7 }, { id: "e2", from: 1, to: 2 }]);
+});
+
+test("the task writes over it: said with both, until they let it go or put theirs back", async () => {
+  await edit("e1", 5, 5, "five");
+  file(file().replace("five", "FIVE!"));
+  const [e] = (await changes()).edits!;
+  expect(e).toMatchObject({ text: "five", now: "FIVE!", from: 5, to: 5 });
+  await ask({ op: "edit_done", id: "e1" });
+  expect((await changes()).edits).toBeUndefined();
+  await edit("e2", 7, 7, "seven");
+  file(file().replace("seven", "7th"));
+  const [o] = (await changes()).edits!;
+  await edit("e3", o!.from, o!.to, o!.text);
+  expect(file()).toContain("seven");
+  expect((await changes()).edits).toMatchObject([{ id: "e3", text: "seven" }]);
+});
+
+test("the task takes the line out, or the whole file", async () => {
+  await edit("e1", 5, 5, "five");
+  file(file().replace("five\n", ""));
+  expect((await changes()).edits).toMatchObject([{ text: "five", now: null, from: 5, to: 4 }]);
+  rmSync(join(root, "a.ts"));
+  expect((await changes()).edits).toMatchObject([{ text: "five", now: null }]);
+});
+
+test("undone after the task wrote elsewhere: theirs is taken back, the task's stays", async () => {
+  const a = await edit("e1", 5, 5, "five");
+  file(file().replace("9\n", "nine\n"));
+  await ask({ op: "edit", path: "a.ts", was: a.text, from: a.from, to: a.to, text: "5", id: "e1", undo: true });
+  expect(file()).toBe(TEN.replace("9\n", "nine\n"));
+  expect((await changes()).edits).toBeUndefined();
+  // And after it wrote on the same line: nothing is touched.
+  const b = await edit("e2", 5, 5, "five");
+  file(file().replace("five", "V"));
+  const no = await ask({ op: "edit", path: "a.ts", was: b.text, from: b.from, to: b.to, text: "5", id: "e2", undo: true });
+  expect(no.saved).toBeUndefined();
+  expect(no).toMatchObject({ now: "V", yours: "5" });
+  expect(file()).toContain("V\n");
+});
+
+test("code changed since the task last said how it stands: said; words, or before any result: not", async () => {
+  await edit("e1", 5, 5, "five");
+  expect((await changes()).unchecked).toBeUndefined();
+  saidAt = new Date(now - 60_000).toISOString();
+  expect((await changes()).unchecked).toBe(true);
+  saidAt = new Date(now + 60_000).toISOString();
+  expect((await changes()).unchecked).toBeUndefined();
+  await ask({ op: "edit_done", id: "e1" });
+  saidAt = new Date(now - 60_000).toISOString();
+  await edit("e2", 1, 1, "word", {}, "notes.md");
+  expect((await changes()).edits).toHaveLength(1);
+  expect((await changes()).unchecked).toBeUndefined();
+});
+
+test("a pull request is open: what isn't in it says so", async () => {
+  git("update-ref", "refs/remotes/origin/ducter/t", "main");
+  await edit("e1", 5, 5, "five");
+  expect((await changes()).edits![0]!.out).toBeUndefined();
+  pr = true;
+  expect((await changes()).edits![0]!.out).toBe(true);
+  git("commit", "-qam", "x"), git("update-ref", "refs/remotes/origin/ducter/t", "HEAD");
+  expect((await changes()).edits![0]!.out).toBeUndefined();
+});
+
+test("its computer away, or with an older Ducter: not saved, and nothing kept of it", async () => {
+  away = true;
+  await expect(edit("e1", 5, 5, "five")).rejects.toThrow("offline");
+  away = false;
+  older = true;
+  await expect(edit("e1", 5, 5, "five")).rejects.toThrow("unsupported");
+  expect((await changes()).editable).toBeUndefined();
+  expect(existsSync(join(dir, "data", EDITS_DIR))).toBe(false);
+  expect(file()).toBe(TEN);
+});
+
+test("readable by them alone, and gone a day after the task is closed", async () => {
+  await edit("e1", 5, 5, "five");
+  const kept = join(dir, "data", EDITS_DIR, "t1");
+  expect(statSync(kept).mode & 0o777).toBe(0o700);
+  expect(statSync(join(kept, "edits.json")).mode & 0o777).toBe(0o600);
+  closed = true;
+  now += 2 * 24 * 3_600_000;
+  utimesSync(join(kept, "edits.json"), new Date(now - 25 * 3_600_000), new Date(now - 25 * 3_600_000));
+  await frames.handle("t2", { op: "edit", path: "a.ts", was: file(), from: 1, to: 1, text: "one", id: "x" });
+  expect(existsSync(kept)).toBe(false);
+});

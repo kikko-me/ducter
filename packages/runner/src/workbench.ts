@@ -245,6 +245,111 @@ function write(ctx: WbCtx, path: string, text: unknown, base: unknown): WbAnswer
   return { op: "write", path: rel, version: versionOf(bytes) };
 }
 
+// ---------- an edit in place (D1285) ----------
+
+/** Where the lines from..to of `was` stand in `now`; hit: something on them changed, too. `whole`: their place in `was`
+ *  as far as that change goes, when it can't be told line by line. */
+async function placeLines(was: string, now: string, from: number, to: number): Promise<{ from: number; to: number; hit: boolean; whole: [number, number] }> {
+  if (was === now) return { from, to, hit: false, whole: [from, to] };
+  const dir = mkdtempSync(join(tmpdir(), "ducter-edit-"));
+  let out = "";
+  try {
+    const a = join(dir, "a"), b = join(dir, "b");
+    writeFileSync(a, was, { mode: 0o600 }), writeFileSync(b, now, { mode: 0o600 });
+    out = await noIndex(a, b, ["-U0", "--no-ext-diff", "--text", "--diff-algorithm=histogram"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  let by = 0, first: { a: number; b: number; c: number; d: number; by: number } | undefined, last = first;
+  for (const m of out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const a = Number(m[1]), b = Number(m[2] ?? 1), c = Number(m[3]), d = Number(m[4] ?? 1);
+    // Lines put in between two others belong to neither.
+    const before = b ? a + b - 1 < from : a < from, after = b ? a > to : a >= to;
+    if (after) break;
+    if (!before) (first ??= { a, b, c, d, by }), (last = { a, b, c, d, by });
+    by += d - b;
+  }
+  if (!first || !last) return { from: from + by, to: to + by, hit: false, whole: [from, to] };
+  // One change of as many lines as it had: line by line, and what stands beside is left alone.
+  if (first === last && first.b === first.d) return { from: from + first.by, to: to + first.by, hit: true, whole: [from, to] };
+  const whole: [number, number] = [first.b ? Math.min(from, first.a) : from, last.b ? Math.max(to, last.a + last.b - 1) : to];
+  return { from: whole[0] < first.a || !first.b ? whole[0] + first.by : first.d ? first.c : first.c + 1, to: whole[1] + last.by + last.d - last.b, hit: true, whole };
+}
+
+const linesOf = (text: string) => text.split("\n");
+const cr = (l: string | undefined) => !!l?.endsWith("\r");
+const bare = (t: string) => t.replace(/\r$/gm, "");
+
+/** The file as bytes and as text, its mark at the start (a BOM) apart. */
+function whole(abs: string): { bytes: Buffer; text: string; bom: boolean } {
+  const st = statSync(abs);
+  if (!st.isFile()) throw new WbFail("missing");
+  if (st.size > WB_READ_CAP) throw new WbFail("too_big");
+  const bytes = readFileSync(abs), text = textOf(bytes);
+  if (text === undefined) throw new WbFail("binary");
+  return { bytes, text, bom: bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf };
+}
+
+/** Some lines rewritten in the file as it is now; `write` false: only where they stand. */
+async function edit(ctx: WbCtx, req: Extract<WbRequest, { op: "edit" | "edit_look" }>, write: boolean): Promise<WbAnswer> {
+  const { from, to } = req;
+  if (typeof req.was !== "string" || (req.text !== null && typeof req.text !== "string") || !Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from - 1) throw new WbFail("failed");
+  if (req.was.length > WB_WRITE_CAP || (req.text?.length ?? 0) > WB_WRITE_CAP) throw new WbFail("too_big");
+  const was = linesOf(req.was);
+  if (to > was.length || from > was.length + 1) throw new WbFail("failed");
+  const { abs, rel, root } = confine(ctx, req.path);
+  // An agent that writes the file again and again leaves a moment between two of them.
+  for (const until = Date.now() + 5000; ; await Bun.sleep(5)) {
+    if (Date.now() > until) throw new WbFail("busy");
+    const f = whole(abs), now = linesOf(f.text);
+    const at = await placeLines(req.was, f.text, from, to);
+    const some = (l: string[]) => (l.length ? bare(l.join("\n")) : null);
+    const there = some(now.slice(at.from - 1, Math.max(at.from - 1, at.to)));
+    const typed = req.text === null ? [] : linesOf(bare(req.text));
+    const said = { op: "edit" as const, path: rel, version: versionOf(f.bytes), text: f.text, from: at.from, to: Math.max(at.from - 1, at.to) };
+    const out = !write && !at.hit && (req as { out?: boolean }).out && (await notOnBranch(ctx, root, rel, f.text, at.from, at.to)) ? { out: true as const } : {};
+    if (at.hit) {
+      const yours = some([...was.slice(at.whole[0] - 1, from - 1), ...typed, ...was.slice(to, at.whole[1])]);
+      // The same words from both, or it was saved and the answer never came: it is there.
+      if (there === yours) return { ...said, saved: true, ...out };
+      return { ...said, now: there, yours, ...out };
+    }
+    if (!write) return { ...said, ...out };
+    const eol = cr(was[from - 1]) || (from === was.length && cr(was[from - 2])) ? "\r" : "";
+    const mine = typed.map((l, i, all) => (i === all.length - 1 && at.to === now.length ? l : l + eol));
+    const next = [...now.slice(0, at.from - 1), ...mine, ...now.slice(at.to)].join("\n");
+    const bytes = Buffer.concat([f.bom ? f.bytes.subarray(0, 3) : Buffer.alloc(0), Buffer.from(next)]);
+    if (bytes.length > WB_WRITE_CAP) throw new WbFail("too_big");
+    const tmp = `${abs}.ducter-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`;
+    try {
+      writeFileSync(tmp, bytes, { mode: 0o600, flag: "wx" });
+      chmodSync(tmp, statSync(abs).mode & 0o7777);
+      // The task may have written while this was made: then it is made again, from what is there.
+      if (!readFileSync(abs).equals(f.bytes)) continue;
+      renameSync(tmp, abs);
+    } finally {
+      rmSync(tmp, { force: true });
+    }
+    return { ...said, version: versionOf(bytes), text: next, to: at.from + mine.length - 1, saved: true };
+  }
+}
+
+/** Whether the pull request's branch, as last pushed, has these lines otherwise. Unknown: nothing is said. */
+async function notOnBranch(ctx: WbCtx, root: string, path: string, text: string, from: number, to: number): Promise<boolean> {
+  const p = ctx.place;
+  if (p.kind !== "repo" || !p.branch) return false;
+  const known = async (r: string) => (await git(root, ["rev-parse", "--verify", "-q", "--end-of-options", r])).ok;
+  let ref = `refs/remotes/origin/${p.branch}`;
+  if (!(await known(ref))) {
+    // Under another name there; the branch it started from is not it.
+    const up = await git(root, ["rev-parse", "--abbrev-ref", "@{upstream}"]);
+    ref = up.ok ? up.out.trim() : "";
+    if (!ref || ref === p.baseBranch || ref.endsWith(`/${p.baseBranch}`)) return false;
+  }
+  const there = await git(root, ["show", `${ref}:./${path}`]);
+  return !there.ok || (await placeLines(text, there.out, from, Math.max(from, to))).hit;
+}
+
 // ---------- changes ----------
 
 /** Lines changed in all, past which the patches aren't read for the order. */
@@ -615,8 +720,13 @@ export async function wbOp(
       return read(ctx, req.path);
     case "write":
       return write(ctx, req.path, req.text, req.base);
-    case "changes":
-      return changesOf(ctx, o.folder);
+    case "edit":
+    case "edit_look":
+      return edit(ctx, req, req.op === "edit");
+    case "changes": {
+      const a = await changesOf(ctx, o.folder);
+      return a.op === "changes" ? { ...a, editable: true } : a;
+    }
     case "diff":
       return fileDiff(ctx, req.path, typeof req.was === "string" ? req.was : undefined);
     case "revert": {

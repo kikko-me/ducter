@@ -48,6 +48,23 @@ export interface WbLook {
   gone: string[];
 }
 
+/** D1285: a line the person wrote in the task's change themselves, kept until the task is closed or they let it go. */
+export interface WbEdit {
+  id: string;
+  path: string;
+  /** Where its lines stand in the file now. */
+  from: number;
+  to: number;
+  /** What they wrote, and what stood there before it. null: no line at all, taken out or not there yet. */
+  text: string | null;
+  before: string | null;
+  at: string;
+  /** The task wrote over it since: what stands there now (from..to). */
+  now?: string | null;
+  /** A pull request is open, and this isn't in it. */
+  out?: true;
+}
+
 /** A web page the task runs: a port listening on the task's computer. */
 export interface WbPort {
   port: number;
@@ -71,6 +88,15 @@ export type WbRequest =
   | { op: "diff"; path: string; since?: string; was?: string }
   // Files whose end stood still on their screen, by the version that was shown.
   | { op: "seen"; visit: string; files: { path: string; version: string }[] }
+  // D1285: some lines rewritten in the file as it is now. was: the whole file as they had it, from and to its lines:
+  // what the task changed elsewhere meanwhile stays, and where it changed the same lines nothing is written.
+  // text null: those lines are taken out; to is from - 1 where there is no line and one is put in.
+  // id: the client's own word for this edit; undo: it puts back what that edit replaced.
+  | { op: "edit"; path: string; was: string; from: number; to: number; text: string | null; id?: string; undo?: true }
+  // The same, only looked at. out: whether the pull request's branch has those lines, too.
+  | { op: "edit_look"; path: string; was: string; from: number; to: number; text: string | null; out?: boolean }
+  // The task wrote over it, and that is fine with them.
+  | { op: "edit_done"; id: string }
   // Puts one file back as its base has it (repo: the merge base; a folder: D142's per-file undo).
   | { op: "revert"; path: string }
   | { op: "ports" }
@@ -113,7 +139,11 @@ export type WbAnswer =
       tooBig?: boolean;
     }
   | { op: "write"; path: string; version: string }
-  | { op: "changes"; kind: "repo" | "folder" | "none"; base?: string; /** D1285: in the order to read them; an older computer sends them by path, without `alike`. */ files: WbChange[]; more: number; alike?: import("./read-order.ts").WbAlike[]; /** Only when they looked before. */ look?: WbLook }
+  // saved: it is in the file. Else, of an edit, `now` is what the task wrote on the same lines (from..to), and nothing was
+  // written; `yours` is theirs for just those lines. text: the whole file as it is.
+  | { op: "edit"; path: string; version: string; text: string; from: number; to: number; saved?: true; now?: string | null; yours?: string | null; /** Not on the pull request's branch. */ out?: true }
+  | { op: "edit_done"; id: string }
+  | { op: "changes"; /** Its computer can take an edit in place. */ editable?: true; /** What they wrote in it themselves. */ edits?: WbEdit[]; /** They edited code after the task last said how it stands. */ unchecked?: true; kind: "repo" | "folder" | "none"; base?: string; /** D1285: in the order to read them; an older computer sends them by path, without `alike`. */ files: WbChange[]; more: number; alike?: import("./read-order.ts").WbAlike[]; /** Only when they looked before. */ look?: WbLook }
   | { op: "diff"; path: string; patch: string; binary?: boolean; truncated?: boolean; /** The version it leads to. */ version?: string; /** It is against what they saw (`since`), not the base. */ since?: true }
   | { op: "seen"; kept: string[] }
   | { op: "revert"; path: string; message: string }
