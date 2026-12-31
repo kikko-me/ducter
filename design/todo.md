@@ -5983,6 +5983,18 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
 - **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.
 
+## A line that promises and starts nothing, after D1266
+
+- [ ] **"I'm on it" with no call made.** Haiku as the partner did it in 2 of 50 correction turns on the final commit (research/344). The
+  look at a turn's end finds what was tried and failed, or left without a line; here nothing was tried. Code doesn't read words for
+  a promise (D490): it goes by the `[[later]]` mark, and there was none. Main isn't measured on that wording. Trigger: seen once in
+  a real conversation.
+- [ ] **What a turn left, kept until it is over.** When they write again first, what hadn't begun is quoted once to the turn that reads
+  their words, and nothing is kept after it: a partner that overlooks the quote leaves a promise with nothing behind it, as before D1266.
+  Records that end only by a fact about themselves are on the branch `ducter/left-records` with both test files (left, zz-left2: seven
+  fail). Open question: who says that a thing is over. Code guessed it from letters and lines and was wrong in a new sentence each round.
+  Trigger: a promise seen on hel whose quote was overlooked.
+
 ## A new session of the partner's, after D1281
 
 - [ ] **Drop `patches/@botiverse%2Foar@…patch`** when Ducter takes an OAR with oarstack/oar#1882 in it. Until then each OAR update has to

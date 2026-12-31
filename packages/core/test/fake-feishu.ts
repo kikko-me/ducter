@@ -30,6 +30,7 @@ export function fakeFeishu(o: { appId?: string; appSecret?: string; name?: strin
 
   const server = Bun.serve({
     port: 0,
+    hostname: "127.0.0.1", // on all addresses, another program holding 127.0.0.1 on that port would answer instead
     async fetch(req, srv) {
       const url = new URL(req.url);
       if (url.pathname === "/socket") return srv.upgrade(req, { data: {} }) ? undefined : new Response("no", { status: 400 });

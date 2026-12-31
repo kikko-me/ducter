@@ -73,7 +73,7 @@ func (a *App) backstory(c *ui.Context, d *store.DecisionState, taskTitle string,
 	}
 	b := d.Backstory
 	// Only on a card that still needs the person: an answered card is history, and stays quiet.
-	if b == nil || b.Origin.Seq <= 0 || !openAsk(d) {
+	if b == nil || (b.Origin.Seq <= 0 && !b.Origin.Own) || !openAsk(d) {
 		return
 	}
 	// Nothing happened since and its own words are right above: the card stands alone as before.

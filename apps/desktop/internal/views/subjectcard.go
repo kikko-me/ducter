@@ -20,6 +20,31 @@ import (
 // pebble in the gutter left of that card, a right click says 回复 / Reply,
 // and the reply names the card, so core routes the words to its task.
 
+// Client-only states of a card: a report's "it stopped to wait" that isn't the
+// person's to answer (D1266).
+const (
+	cardStopped = "stopped"
+	cardWaits   = "waits"
+)
+
+// cardState is a card's state as it is now. The card keeps "it stopped to
+// wait" from the report; whether that is the person's is the task's one state
+// (D661), the same word its row in Tasks says.
+func (a *App) cardState(card protocol.SubjectCard) string {
+	if card.State != protocol.SubjectWaiting || card.TaskID == "" {
+		return card.State
+	}
+	if x := a.S.Task(card.TaskID); x != nil && x.Attention() == protocol.Blocked {
+		switch a.signOf(x) {
+		case signStopped:
+			return cardStopped
+		case signWaiting, signRounds:
+			return cardWaits
+		}
+	}
+	return card.State
+}
+
 // subjectStateWord is the card's state as its one word, top-level (the state
 // is a fact of its own, never joined to the line with a separator).
 func (a *App) subjectStateWord(state string) string {
@@ -28,6 +53,10 @@ func (a *App) subjectStateWord(state string) string {
 		return a.L.T("subject.waiting")
 	case protocol.SubjectLeft:
 		return a.L.T("subject.left") // D1164
+	case cardStopped:
+		return a.L.T("onhand.state.stopped")
+	case cardWaits:
+		return a.L.T("onhand.state.waiting")
 	case protocol.SubjectDone:
 		return a.L.T("subject.done")
 	case protocol.SubjectFailed:
@@ -50,16 +79,21 @@ func (a *App) subjectLine(line string) string {
 // subjectCards draws the cards of the work this message started, under its
 // words. A row opens the task that keeps the card.
 func (a *App) subjectCards(c *ui.Context, e *store.Entry) {
-	if len(e.Cards) == 0 {
+	cards := a.cardsUnder(e)
+	if len(cards) == 0 {
 		return
 	}
 	t := a.T
 	ui.Row(c.Key(fmt.Sprint("subjects:", e.FirstSeq))).Padding(4, 0, 0, 0).Children(func() {
 		ui.Spacer(c)
 		ui.Column(c.Key("stack")).Gap(4).MaxWidth(t.BubbleMeasure).MaxWidthPercent(76).Children(func() {
-			for _, card := range e.Cards {
+			for _, card := range cards {
 				card := card
-				rt := &replyTo{seq: e.FirstSeq, from: "partner", quote: card.Title, subject: card.Key, state: card.State, cardLine: card.Line}
+				at := e.FirstSeq
+				if a.cardsStay[at] != nil {
+					at = card.MsgSeq // it stands elsewhere now: a reply names it there
+				}
+				rt := &replyTo{seq: at, from: "partner", quote: card.Title, subject: card.Key, state: card.State, cardLine: card.Line, cardTask: card.TaskID}
 				ui.Column(c.Key("card:"+card.Key)).Padding(4, 4, 4, 4).Radius(16).Background(t.Surface).Border(1, t.Line).Children(func() {
 					a.subjectCardRow(c, card, rt)
 				})
@@ -70,6 +104,7 @@ func (a *App) subjectCards(c *ui.Context, e *store.Entry) {
 
 func (a *App) subjectCardRow(c *ui.Context, card protocol.SubjectCard, rt *replyTo) {
 	t := a.T
+	card.State = a.cardState(card)
 	word := a.subjectStateWord(card.State)
 	line := a.subjectLine(card.Line)
 	ink := t.InkMuted
@@ -116,8 +151,10 @@ func (a *App) subjectCardRow(c *ui.Context, card protocol.SubjectCard, rt *reply
 			})
 		}
 		k := subjectMark(card.State)
-		if card.State == protocol.SubjectLeft {
+		if card.State == protocol.SubjectLeft || card.State == cardStopped {
 			ui.Box(c.Key("mark")).Size(20, 20).Shrink(0).AccessHidden(true).Draw(drawStoppedMark(t.InkMuted)) // the row's own glyph
+		} else if card.State == cardWaits {
+			ui.Box(c.Key("mark")).Size(20, 20).Shrink(0).AccessHidden(true).Draw(drawClock(t.Waiting.Ink))
 		} else if k == "working" {
 			ui.Box(c.Key("pulse")).Size(20, 20).Radius(10).Background(t.Working.Surface).Shrink(0).AccessHidden(true).Draw(drawPulseDisc(t.Working.Dot, phaseOf("subject"+card.Key), a.aliveResting(c)))
 		} else {

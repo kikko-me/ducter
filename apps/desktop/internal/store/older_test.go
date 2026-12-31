@@ -181,3 +181,39 @@ func TestOlderPageAroundAFetchedQuestion(t *testing.T) {
 		t.Errorf("%d lines, want %d", got, want)
 	}
 }
+
+// D1266: a row stands under one message; when it moved, the older page it left
+// doesn't bring it back.
+func TestMovedRowStaysInOnePlace(t *testing.T) {
+	card := func(msg int64, id string) protocol.SubjectCard {
+		return protocol.SubjectCard{Key: "task:" + id, MsgSeq: msg, Title: id, State: "working", TaskID: id}
+	}
+	evs := []protocol.LogEvent{
+		ev(1, "channel", protocol.KindUserMsg, protocol.UserMsg{Text: "订四个人的位子"}),
+		ev(2, "channel", protocol.KindSubjectCard, protocol.SubjectCardBody{Card: card(1, "t1")}),
+		ev(3, "channel", protocol.KindSubjectCard, protocol.SubjectCardBody{Card: card(1, "t2")}),
+		ev(4, "channel", protocol.KindUserMsg, protocol.UserMsg{Text: "改成六个人"}),
+		ev(5, "channel", protocol.KindSubjectCard, protocol.SubjectCardBody{Card: card(1, "t1"), Removed: true}),
+		ev(6, "channel", protocol.KindSubjectCard, protocol.SubjectCardBody{Card: card(4, "t1")}),
+	}
+	for _, cut := range []int64{0, 4, 6} {
+		s := New()
+		s.Apply(protocol.ServerFrame{T: "welcome", Persona: "default", PersonaName: "Ducter", HeadSeq: 6})
+		s.Apply(protocol.ServerFrame{T: "events", Events: pick(evs, func(q int64) bool { return q >= cut })})
+		if cut > 0 {
+			s.OlderAsked(cut)
+			s.Apply(protocol.ServerFrame{T: "channel_history", BeforeSeq: cut, Events: pick(evs, func(q int64) bool { return q < cut })})
+		}
+		got := ""
+		for _, e := range s.Channel {
+			got += fmt.Sprintf("%d:", e.FirstSeq)
+			for _, c := range e.Cards {
+				got += c.TaskID
+			}
+			got += " "
+		}
+		if got != "1:t2 4:t1 " {
+			t.Errorf("paged at %d: %q", cut, got)
+		}
+	}
+}

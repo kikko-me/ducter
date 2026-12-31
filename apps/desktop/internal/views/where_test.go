@@ -204,7 +204,8 @@ func TestNewTaskComputerPart(t *testing.T) {
 		t.Fatalf("not started: %q", app.nt.err)
 	}
 	f := (*sent)[len(*sent)-1].(protocol.TaskNew)
-	if f.Place == nil || f.Place.Kind != "none" || f.Place.Device != "MacBook" || f.Harness != "claude-code" {
+	// D1266: no folder picked: the home reads their words, on the computer they chose.
+	if on, ok := f.Find.(map[string]string); f.Place != nil || !ok || on["device"] != "MacBook" || f.Harness != "claude-code" {
 		t.Errorf("sent %+v place %+v", f, f.Place)
 	}
 }

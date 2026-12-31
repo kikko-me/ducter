@@ -11,7 +11,7 @@ test("a stop handed over while the partner was down is heard at the start; the r
   const fc = fakeCore(new FakeClock(), mkdtempSync(join(tmpdir(), "ducter-next-restart-")));
   const heard: string[] = [];
   const boot = () =>
-    createPartner(fc.core, fakeRunner((input, s) => (heard.push(input), s.say("ok"), s.end())).runner, { persistState: true, prewarm: false, settleMs: 0, onError: () => {}, spine: false, memory: fakeMemory().memory, bridge: null });
+    createPartner(fc.core, fakeRunner((input, s) => (heard.push(input), s.say(input.includes("[matters]") ? "[[A]] ok" : "ok"), s.end())).runner, { persistState: true, prewarm: false, settleMs: 0, onError: () => {}, spine: false, memory: fakeMemory().memory, bridge: null });
   const p = boot();
   p.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "hello" } }));
   await p.idle();

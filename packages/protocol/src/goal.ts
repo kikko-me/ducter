@@ -20,6 +20,8 @@ export interface GoalBody {
 export interface GoalFrom {
   /** The events that woke the partner's turn. */
   turn?: number[];
+  /** Of those, the messages the lines handed to this task were copied from (D1266): whatever else woke the turn, it started from these. */
+  said?: number[];
   /** The message a door took the work from. */
   message?: string;
   /** The routine this is a round of. */

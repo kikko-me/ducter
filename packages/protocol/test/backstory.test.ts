@@ -30,6 +30,7 @@ describe("the backstory line (前因后果)", () => {
     expect(needsBackstory(backstory({ total: 0, steps: [] }), 0)).toBe(true); // card is first: the origin isn't above
     expect(needsBackstory(undefined, 10)).toBe(false);
     expect(needsBackstory(backstory({ origin: { seq: 0, at: "", text: "" } }), 10)).toBe(false); // no person's message
+    expect(needsBackstory(backstory({ origin: { seq: 0, at: "", text: "Plan the garden", own: true } }))).toBe(true); // D1266: typed in New task
   });
 
   test("the collapsed quote is the person's own words, cut at a word's end, with the time", () => {

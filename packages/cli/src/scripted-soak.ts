@@ -128,10 +128,26 @@ export async function soakTaskTurn(t: ScriptedTurn, mcp: Mcp | undefined, callTo
   });
 }
 
+/** D1266: a turn of several things begins each with its letter ("[A] [user] …"): the lines without it, and whose each is. */
+export function lettered(input: string): { text: string; of?: string }[] {
+  const several = /^\[matters\] /m.test(input);
+  let of: string | undefined;
+  return input.split("\n").map((l) => {
+    const m = several ? /^\s*\[([A-Z])\] (?=\[)/.exec(l) : null;
+    if (m) of = m[1];
+    else if (/^\[/.test(l)) of = undefined;
+    return { text: (m ? l.slice(m[0].length) : l).trim(), ...(of ? { of } : {}) };
+  });
+}
+
 /** The partner's soak turn: every soak line of the input, chats first and asks last. */
 export async function soakPartnerTurn(t: ScriptedTurn, mcp: Mcp | undefined, callTool: Call) {
-  const lines = t.input.split("\n").map((l) => l.trim());
+  const all = lettered(t.input);
+  const lines = all.map((l) => l.text);
   const users = lines.filter((l) => l.startsWith("[user] ") && isSoak(l)).map((l) => l.slice(7));
+  const ofLine = (text: string) => all.find((l) => l.text.endsWith(text))?.of;
+  const say = (text: string, line: string) => t.say(ofLine(line) ? `[[${ofLine(line)}]] ${text}\n` : text);
+  const whose = (line: string) => (ofLine(line) ? { for: [ofLine(line)!] } : {});
   const cmd = (c: string) => users.filter((u) => u.startsWith(`#soak ${c} `));
   const call = async (name: string, args: object) => {
     if (!mcp) return "";
@@ -139,31 +155,32 @@ export async function soakPartnerTurn(t: ScriptedTurn, mcp: Mcp | undefined, cal
     await t.tool(`mcp__ducter__${name}`, JSON.stringify(args), async () => (said = await callTool(mcp, name, args)));
     return said;
   };
-  const said: string[] = [];
+  const said: { text: string; line: string }[] = [];
   for (const l of lines) {
     const fired = l.match(/^\[timer fired\] soak-wait (\S+)/);
-    if (fired) said.push(`timer ${fired[1]}`);
+    if (fired) said.push({ text: `timer ${fired[1]}`, line: l });
     const ans = l.match(/^\[your question answered: (\w+)[^\]]*\] "soak ask (\S+)\?"/);
-    if (ans) said.push(`answered ${ans[2]} ${ans[1]}`);
+    if (ans) said.push({ text: `answered ${ans[2]} ${ans[1]}`, line: l });
   }
-  for (const u of cmd("chat")) said.push(`ok ${u.split(" ")[2]}`);
-  if (said.length) t.say(said.join("\n") + "\n");
+  for (const u of cmd("chat")) said.push({ text: `ok ${u.split(" ")[2]}`, line: u });
+  if (said.some((s) => ofLine(s.line))) for (const s of said) say(s.text, s.line);
+  else if (said.length) t.say(said.map((s) => s.text).join("\n") + "\n");
   for (const u of cmd("task")) {
     const s = parseSoakTask(u)!;
-    t.say(`On it: soak ${s.tok}\n`);
-    const task = { title: `soak ${s.tok}`, brief: u, ...(s.repo ? { place: { kind: "repo", repoPath: s.repo, ...(s.dev ? { device: s.dev } : {}) } } : s.dev ? { place: { kind: "none", device: s.dev } } : {}) };
+    say(`On it: soak ${s.tok}\n`, u);
+    const task = { ...whose(u), title: `soak ${s.tok}`, brief: u, ...(s.repo ? { place: { kind: "repo", repoPath: s.repo, ...(s.dev ? { device: s.dev } : {}) } } : s.dev ? { place: { kind: "none", device: s.dev } } : {}) };
     // Separate work, said so by asking again, as a partner does.
     if ((await call("task_open", task)).includes("this message follows task")) await call("task_open", task);
   }
   for (const u of cmd("send")) {
     const [, , tok, taskId] = u.split(" ");
-    t.say(`Passing ${tok} on.\n`);
-    await call("task_send", { taskId, text: `#soak note ${tok}` });
+    say(`Passing ${tok} on.\n`, u);
+    await call("task_send", { ...whose(u), taskId, text: `#soak note ${tok}` });
   }
   for (const u of cmd("wait")) {
     const tok = u.split(" ")[2]!;
     const sec = Number(u.match(/sec=(\d+)/)?.[1] ?? 30);
-    t.say(`I'll look again at ${tok}.\n`);
+    say(`I'll look again at ${tok}.\n`, u);
     await call("wait_until", { at: new Date(Date.now() + sec * 1000).toISOString(), reason: `soak-wait ${tok}` });
   }
   for (const u of cmd("ask")) {

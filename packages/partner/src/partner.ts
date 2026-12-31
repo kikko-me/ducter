@@ -52,7 +52,8 @@
 //   that arrived while down) are queued again; user messages that already got a reply are not.
 import { offer } from "@ducter/protocol/src/offer.ts";
 import { carriedWords } from "./carried-words.ts";
-import { namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
+import { type Earlier, heardBy, namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
+import { type Matter, mattersLine, mattersOf, namedMatters, oneMatter, partsOf, viewOf, wholeOf } from "./matters.ts";
 import { type MarkedWords, markWords, noMarks } from "../../protocol/src/marked-note.ts";
 import { APP_GUIDE } from "./app-guide.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -75,6 +76,7 @@ import { inTables } from "../../protocol/src/said-in.ts";
 import type { DeviceResources } from "../../protocol/src/index.ts";
 import type { CoreApi, HarnessEvent, HarnessSession, OpenStep, Partner, Runner, SendImage, ToolHandler, TurnEnded, WebLookPort, WorkingMemoryView } from "../../protocol/src/internal.ts";
 import { createDid } from "../../core/src/did.ts";
+import { causeOf } from "../../core/src/cause.ts";
 import { cacheTtlMs, harnessAsksOneHour, resolveWindows, WINDOW_MAX, WINDOW_MIN } from "../../protocol/src/harness-facts.ts";
 import { jsonArg, jsonText, TAKEN_WITHOUT } from "../../protocol/src/tool-schema.ts";
 
@@ -256,6 +258,27 @@ interface TurnState {
   /** D373: a finished task taken up again before any line: the next line said is its ack. */
   lateContinue?: string;
   userTexts: string[];
+  /** D1266: the separate things this turn holds, when there are several (matters.ts); how each one sees the turn; which one the pending line names. */
+  matters?: Matter[];
+  views?: Map<string, TurnState>;
+  /** D1266: what they were told of each, by letter: a line about A and C is one about A, and one about C. */
+  toldOf?: Map<string, Told>;
+  pendingFor?: string[];
+  /** D1266: lines about the turn's other things, written before the calls they may be the first words of: said as that call's line, else when the partner goes on. */
+  parked?: { ids: string[]; text: string; mark?: string; list?: true; stale?: true; at: { looked: number; handed: number } }[];
+  /** D1266: when the line being said was written, for one that stood by. */
+  saidAt?: { looked: number; handed: number };
+  /** D1266: calls made with no line before them in a turn of several things: the partner's own words about that thing
+   *  are its line, however late in the turn; code's own goes out only when none came (`say`). */
+  owedLines?: { of: TurnState; say: () => void; timer: ReturnType<typeof setTimeout> }[];
+  /** D1266: which messages of theirs went to which task this turn, and the parts of them it was told are its own. */
+  given?: { taskId: string; title: string; said: number[]; open: number[]; asks: string[] }[];
+  /** D1266: what it wrote without saying which one it is about (or as if two were one): asked about once. */
+  unclear?: string[];
+  sayAsked?: true;
+  laterFor?: string[];
+  /** D1266: which of the turn's things the last call about a task named, as core asks for their word on it. */
+  callOf?: Map<string, TurnState>;
   /** D1198: the tasks that have this turn's words of the person's: said to each once. */
   wordsTo?: Set<string>;
   /** Experiment (research/277): the tools this turn called, by name (keep_example's second offer). */
@@ -373,6 +396,22 @@ interface TurnState {
   heldPromise?: boolean;
   /** D570: the lines this turn already put in the conversation (messages and acks): the same words never go out twice in one turn. */
   saidLines?: Set<string>;
+  /** D1266: a line about this one of the turn's things is out: a call for it needs no line of code's. */
+  spoke?: boolean;
+  /** D1266: `say` told them of this one of the turn's things, when this many look-ups had come back (`lookedUp`):
+   *  written again with nothing learnt since, it is the same in other words. */
+  toldAt?: number;
+  /** D1266: the turn's things a call that did something named: by letter, or by their task or message. */
+  called?: Set<string>;
+  /** D1266: hand-overs that came back and weren't made again since; `hands`: how many calls have begun or ended. */
+  returned?: Returned[];
+  hands?: number;
+  lookedUp?: number;
+  /** D1266: the same for a line it wrote: written again after a call that only handed work over, what is new in it is the partner's to `say`. */
+  wroteAt?: { looked: number; handed: number };
+  handedOver?: number;
+  /** D1266: it wrote words they have read already, and only those. */
+  repeated?: boolean;
   /** research/244 rule 10: the subject this turn is about (its task, its to-do): D570's window
    *  widened from one turn to the subject. */
   subject?: string;
@@ -505,6 +544,10 @@ const FOLLOWS_HOURS = 12;
 const FINISHED = new Set(["done", "done_claimed", "failed"]);
 /** D939 (D): an Auto's run ended this recently is still its work's one task (a word to it takes it up again, D934). */
 const AUTO_RUN_RECENT_MS = 6 * 3_600_000;
+/** D1266: calls that bring the partner nothing new to tell: work handed over, words said. */
+const HANDS_OR_SAYS_RE = /(^|__)(say|task_open|task_send)$/;
+/** D1266: how long a call of a turn of several things waits for the partner's own line before code says one. */
+const OWED_LINE_MS = 30_000;
 /** D479: a start that failed on its place (CantStart.why): sending to it again would start it there again. */
 const PLACE_CANT = new Set(["no_folder", "no_repo", "clone_failed"]);
 /** A partner tool call as the step the user sees (D104); undefined keeps the current step. */
@@ -727,7 +770,8 @@ export function inGroups(queue: readonly LogEvent[], markOf: (e: LogEvent) => st
 }
 
 /** A turn woken only by Bridge messages (no user message, no answered card). */
-function bridgeOnly(t: TurnState | null): boolean {
+function bridgeOnly(of: TurnState | null): boolean {
+  const t = wholeOf(of); // what woke the turn, whichever of its things a call is for
   if (!t) return false;
   const kinds = new Set(t.triggers.map((e) => e.kind));
   return kinds.has("bridge_msg") && !kinds.has("user_msg") && !kinds.has("decision_resolved");
@@ -847,6 +891,7 @@ export function untrustedOfTurn(
   t: Pick<TurnState, "triggers" | "outside" | "goneFor"> | null,
   o: { trustedAgent?: boolean; opening?: boolean; originals?: Bodies["bridge_msg"][]; markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted } } = {},
 ): TaskUntrusted | undefined {
+  t = wholeOf(t); // it read all of the turn, whichever of its things a call is for
   if (!t) return undefined;
   const from = new Set<UntrustedFrom>(t.outside ?? []);
   const letter = (b: NonNullable<TurnState["goneFor"]>[number]) => {
@@ -907,8 +952,15 @@ export function takeLaterMark(text: string): { text: string; later: boolean } {
   return out === text ? { text, later: false } : { text: out.replace(/[ \t]+$/gm, "").trimEnd(), later: true };
 }
 
+/** D1266: how far a turn has told them of one of its things. */
+type Told = Pick<TurnState, "acked" | "spoke" | "openAcked" | "toldAt" | "wroteAt">;
+
 /** D1250: what a turn wrote that wasn't shown, and what the person had read by then. */
-interface Owes { text: string; replyTo?: number; saidLines?: Set<string>; again?: true; said?: true }
+interface Owes { text: string; replyTo?: number; saidLines?: Set<string>; again?: true; said?: true; /** D1266: the turn's separate things, which its text marks. */ matters?: Matter[]; /** D1266: those the person has nothing of, by letter. */ untold?: string[]; /** Calls that handed work over, came back and were never made again: nothing they were for has begun. */ undone?: Returned[]; /** This look may make calls: the turn was the person's own words with nothing from outside in it, and no guard had refused. */ calls?: true; /** What that turn opened: the same call made again in the look opens nothing twice. */ sigs?: Map<string, Promise<unknown>>; /** What it answered instead of telling. */ why?: string; }
+
+/** D1266: a hand-over of the partner's that came back; `maybe`: another call went through since, and which work that was isn't known. */
+interface Returned { tool: string; title: string; taskId?: string; ids: string[]; error: string; at: number; maybe?: true; /** Only the call was written wrong: made right, it may run. Any other refusal is a guard's answer, never tried again unseen. */ mend?: true }
+
 
 /** D490: words compared for memory_add's `said`: width, case and spacing aside, quotes and end stops trimmed. */
 const normSaid = (s: string) =>
@@ -1146,6 +1198,11 @@ const asksBrief = (words: string[]): string =>
   words.length < 1
     ? ""
     : `\n\nWhat is yours of their message (the user sees each under it, each ticking off on its own; anything else in it is taken care of elsewhere):\n${words.map((w, i) => `${i + 1}. ${w}`).join("\n")}\nIn report_to_main, give each one's state in \`asks\`, in this order, with a short note of what came of it (the answer, "added", "PR opened"). A progress report with \`asks\` ticks off the ones already done while you go on.`;
+/** D1266: what a task opened now starts from: the events of the thing it is for, and the messages of theirs in it. */
+const startedFrom = (t: TurnState): { turn: number[]; said?: number[] } => {
+  const said = t.triggers.flatMap((e) => (e.origin !== "user" && e.kind !== "web_look" ? [] : e.kind === "user_msg" ? [e.seq] : e.kind === "web_look" ? [(e.body as Bodies["web_look"]).replyTo ?? 0] : [])).filter((n) => n > 0);
+  return { turn: t.triggers.map((e) => e.seq), ...(said.length ? { said: [...new Set(said)] } : {}) };
+};
 /** D67 (2): when a reversible ask's default applies if the model names no time. */
 const ASK_DEFAULT_MINUTES = 10;
 const generatedAck = (lang: LangTag | undefined, title: string, held?: boolean) => said(lang, held ? "ackHeld" : "ack", { title });
@@ -1368,7 +1425,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   let requeuing = false; // queueing the triggers a restart left over
   let turn: TurnState | null = null;
   /** The person's newest word in this turn (their message, their tap on a card), for this task when one is given. */
-  const turnWord = (taskId?: string, strict = false) => wordFor(turn?.triggers ?? [], ctx.decision, taskId, strict);
+  const turnWord = (taskId?: string, strict = false) => wordFor(((taskId && wholeOf(turn)?.callOf?.get(taskId)) || turn)?.triggers ?? [], ctx.decision, taskId, strict);
   core.turnWords?.set(core.persona.id, (taskId) => turnWord(taskId));
   // D746: the files each task has shown in the conversation, by content hash: the same file is
   // shown once. A file counts only once a message carrying it is appended (a retried turn keeps it).
@@ -1427,6 +1484,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   let heldFromLast: { text: string; replyTo?: number }[] = [];
   /** D1250: what the last home hadn't asked about yet, unseen: asked at the start. */
   let owedFromLast: Owes[] = [];
+  /** D1266: what a turn left when they had written again, in words: quoted once to the turn that reads those, which judges. */
+  let leftOver: string[] = [];
   let harnessCompacted = false; // the harness compacted the live session itself: re-cut at the next turn
 
   if (persist) {
@@ -1440,7 +1499,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (Array.isArray(s.groupOwed)) groupOwed = s.groupOwed.filter((x) => typeof x === "string");
       if (Array.isArray(s.groupTold)) groupTold = s.groupTold.filter((x) => typeof x === "string");
       if (Array.isArray(s.heldBack)) heldFromLast = s.heldBack.filter((x) => typeof x?.text === "string" && !!x.text.trim());
-      if (Array.isArray(s.owes)) owedFromLast = s.owes.filter((x) => typeof x?.text === "string" && !!x.text.trim()).map((x) => ({ ...x, saidLines: new Set(Array.isArray(x.saidLines) ? x.saidLines : []) }));
+      if (Array.isArray(s.owes)) owedFromLast = s.owes.filter((x) => typeof x?.text === "string" && (!!x.text.trim() || !!x.untold?.length || !!x.undone?.length)).map((x) => ({ ...x, saidLines: new Set(Array.isArray(x.saidLines) ? x.saidLines : []) }));
       if (Array.isArray(s.promises)) promises = s.promises.filter((p) => typeof p?.text === "string" && Array.isArray(p.tasks)).slice(-PROMISES_MAX);
       if (Array.isArray(s.recent)) recent = s.recent.filter((r) => typeof r?.text === "string" && typeof r?.subject === "string" && Number.isFinite(r?.at)).slice(-40);
       lastSessionId = s.sessionId;
@@ -1468,7 +1527,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   const saveState = () => {
     if (!persist) return;
-    const owes = [...owedFromLast, ...(unsaid ? [unsaid] : []), ...owing.values()].filter((o) => !o.said).map((o) => ({ ...o, saidLines: [...(o.saidLines ?? [])] }));
+    const owes = [...owedFromLast, ...(unsaid ? [unsaid] : []), ...(unclear ? [unclear] : []), ...clearing.values(), ...owing.values()].filter((o) => !o.said).map(({ sigs: _, ...o }) => ({ ...o, saidLines: [...(o.saidLines ?? [])] }));
     const late = [...new Set([...deferred, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
     try {
       // Whole or not at all: a kill in the middle of it, or a backup reading it, never meets half a file.
@@ -1623,6 +1682,17 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!a) return undefined;
       const m = core.log.read({ fromSeq: a.msgSeq, limit: 1 })[0];
       return m && when - Date.parse(m.ts) <= 24 * 3600_000 ? a : undefined;
+    },
+    openQuestions: (seq) => {
+      const evs = core.log.read({ stream: "channel", kinds: ["decision", "decision_resolved"], beforeSeq: seq, limit: 500 });
+      const over = new Set(evs.flatMap((e) => (e.kind === "decision_resolved" ? [(e.body as Bodies["decision_resolved"]).decisionId] : [])));
+      const by = new Map<string, { question: string; taskId?: string; yours?: true }>();
+      for (const e of evs) {
+        const b = e.body as Bodies["decision"];
+        if (e.kind !== "decision" || over.has(b.decisionId) || (b.taskId && core.tasks.get(b.taskId)?.attention !== "needs_you")) continue;
+        by.set(b.decisionId, { question: b.question, ...(b.taskId ? { taskId: b.taskId } : {}), ...(e.origin === "partner" ? { yours: true as const } : {}) });
+      }
+      return [...by.values()];
     },
     // D373: the task the conversation was on right before this message (the last task opened, or
     // finished, or continued, in the conversation), within FOLLOWS_HOURS. A follow-up carries it on.
@@ -1865,7 +1935,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   const appendAiMsg = (text: string, decisionId?: string, mark?: string, list?: true) => {
     const raw = decisionId ? text.trim() : dedupeUtterance(text, turn?.saidLines);
-    if (!raw) return;
+    if (!raw) return void (turn && text.trim() && (turn.repeated = true));
+    if (turn) (turn.spoke = true), decisionId || takeOwed(turn);
     // research/244 §5.2: Ducter talking to itself is not conversation. A turn woken only by its
     // own local traffic acts (opens the helper's task) and writes no line of its own.
     if (!decisionId && turn?.internal) return;
@@ -2057,6 +2128,222 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     return undefined;
   };
+  // ---------- one turn, several separate things (D1266, matters.ts) ----------
+  const groupsNow = () => (core as { taskGroups?: TaskGroupsPort }).taskGroups;
+  /** What a task goes back to: the messages, the Auto's round or the hand-over it came from, by record; a task opened on another's news goes back with that one. */
+  const asksOf = (taskId: string, depth = 0): string[] => {
+    const c = causeOf(core.log, taskId);
+    const hand = groupsNow()?.of?.(taskId);
+    const set = hand?.hand ? [`hand:${hand.id}`] : [];
+    if (c && "said" in c) return [...c.said.map((n) => `said:${n}`), ...set];
+    if (c && "routine" in c) return [`routine:${c.routine}`, ...set];
+    if (c && "turn" in c && depth < 5) {
+      const from = new Set(c.turn.map((n) => core.log.read({ fromSeq: n, limit: 1 })[0]).map((e) => (e?.kind === "report" ? asksOf((e.body as Bodies["report"]).taskId, depth + 1).join() : "")));
+      const one = [...from][0];
+      if (from.size === 1 && one) return [...one.split(","), ...set];
+    }
+    return [`task:${taskId}`, ...set];
+  };
+  /** The message a line about these events answers, by record; none when they don't say one. */
+  const replyOf = (events: readonly LogEvent[]): number | undefined => {
+    const msg = events.findLast((e) => e.kind === "user_msg");
+    if (msg) return msg.seq;
+    // D154: a result said again in the user's language answers what the first one did.
+    const again = events.find((e) => e.seq < 0 && e.kind === "ai_msg" && (e.body as Bodies["ai_msg"]).replyTo !== undefined);
+    if (again) return (again.body as Bodies["ai_msg"]).replyTo;
+    // D380: a quick web look's answer replies to the question it looked up.
+    const look = events.find((e) => e.kind === "web_look");
+    if (look) return (look.body as Bodies["web_look"]).replyTo;
+    // The message the reports' own work answers, when it is one: of several, none is picked.
+    const to = new Set(events.flatMap((e) => (e.kind === "report" ? [jobs.get((e.body as Bodies["report"]).taskId)?.replyTo] : [])));
+    return to.size === 1 ? [...to][0] : undefined;
+  };
+  /** The turn as the things named see it: whose words, what a line answers, its own ack. None named: a line that says nothing of what it is about. */
+  const faceOf = (of: TurnState, ids: readonly string[]): TurnState => {
+    const t = wholeOf(of);
+    const mine = (t.matters ?? []).filter((m) => ids.includes(m.id));
+    if ((t.matters?.length ?? 0) < 2 && !t.owes?.undone) return t;
+    const key = mine.map((m) => m.id).join(" ");
+    const had = t.views?.get(key);
+    if (had) return had;
+    const events = mine.flatMap((m) => m.events);
+    const tasks = new Set(mine.flatMap((m) => m.tasks));
+    const about = (x: Shown) => tasks.has(showTask.get(x) ?? "");
+    // Kept by letter, whatever way they are named together: several are told when each was.
+    const all = (t.toldOf ??= new Map());
+    const each: Told[] = mine.length ? mine.map((m) => all.get(m.id) ?? ((x: Told) => (all.set(m.id, x), x))({})) : [{}];
+    const put = (x: Told) => each.forEach((k) => Object.assign(k, x));
+    const v = viewOf<TurnState>(t, {
+      triggers: events,
+      userTexts: events.flatMap((e) => (e.kind === "user_msg" ? [(e.body as Bodies["user_msg"]).text] : [])),
+      subject: subjectOf(events),
+      replyTo: replyOf(events),
+      quiet: events.length > 0 && events.every((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "needs_input"),
+      get acked() { return each.every((x) => x.acked); },
+      set acked(b) { put({ acked: b }); },
+      get spoke() { return each.every((x) => x.spoke); },
+      set spoke(b) { put({ spoke: b }); },
+      get openAcked() { return each.every((x) => x.openAcked); },
+      set openAcked(b) { put({ openAcked: b }); },
+      get toldAt() { return each.every((x) => x.toldAt !== undefined) ? Math.min(...each.map((x) => x.toldAt!)) : undefined; },
+      set toldAt(n) { put({ toldAt: n }); },
+      get wroteAt() { return each.every((x) => x.wroteAt) ? each[0]!.wroteAt : undefined; },
+      set wroteAt(w) { put({ wroteAt: w }); },
+      unboundAck: null,
+      asked: false,
+      looked: false,
+      handed: false,
+      relayed: false,
+      lastOpenFailed: false,
+      lateContinue: undefined,
+      redirectJob: undefined,
+      openWeighed: undefined,
+      wordsTo: undefined,
+      lined: undefined,
+      openedIds: undefined,
+      early: [],
+      dayAfter: events.some((e) => e.kind === "day_after") ? t.dayAfter : undefined,
+      // What the reports showed goes under the words about them, and under no others.
+      get shows() { return ((l) => (l.length ? l : undefined))((t.shows ?? []).filter(about)); },
+      set shows(l) { t.shows = [...(t.shows ?? []).filter((x) => !about(x)), ...(l ?? [])]; },
+      get taskUi() { return ((l) => (l.length ? l : undefined))((t.taskUi ?? []).filter(about)); },
+      set taskUi(l) { t.taskUi = [...(t.taskUi ?? []).filter((x) => !about(x)), ...(l ?? [])]; },
+      get picks() { return t.picks && tasks.has(t.picks.taskId) ? t.picks : undefined; },
+      set picks(p) { if (p || (t.picks && tasks.has(t.picks.taskId))) t.picks = p; },
+    });
+    (t.views ??= new Map()).set(key, v);
+    return v;
+  };
+  const facesOf = (t: TurnState): TurnState[] => {
+    for (const m of several(t) ? t.matters! : []) faceOf(t, [m.id]);
+    return [...(t.views?.values() ?? []), t];
+  };
+  /** Runs what reads the open turn as one of its faces; nothing in it may wait. */
+  const seenAs = <R>(v: TurnState, f: () => R): R => {
+    const was = turn;
+    turn = v;
+    try {
+      return f();
+    } finally {
+      turn = was;
+    }
+  };
+  const wholeTurn = (): TurnState | null => wholeOf(turn);
+  const several = (t: TurnState | null): boolean => (wholeOf(t)?.matters?.length ?? 0) > 1;
+  /** One thing of the turn in a few words, for the partner. */
+  const matterWords = (m: Matter): string => theirWords(m, 80);
+  const theirWords = (m: Matter, max: number): string => {
+    const words = m.events.map((e) => {
+      const b = e.body as { taskId?: string; decisionId?: string; question?: string };
+      if (e.kind === "user_msg") return `their message "${clipLine(redactSecrets(wordsOfMessage(e.body as Bodies["user_msg"]).text || (e.body as Bodies["user_msg"]).text, []), max)}"`;
+      if (e.kind === "decision_resolved") return `their answer to "${clipLine(ctx.decision(b.decisionId ?? "")?.question ?? "", 60)}"`;
+      if (e.kind === "web_look") return `what the look-up found on "${clipLine(b.question ?? "", 60)}"`;
+      if (e.kind === "bridge_msg") return "a message from another agent";
+      return b.taskId ? `news of "${clipLine(core.tasks.get(b.taskId)?.title ?? jobs.get(b.taskId)?.title ?? b.taskId, 60)}"` : e.kind.replace(/_/g, " ");
+    });
+    return `${m.id}: ${[...new Set(words)].slice(0, 4).join(", ")}`;
+  };
+  const mattersNow = (t: TurnState): string => (t.matters ?? []).map(matterWords).join("; ");
+  /**
+   * Which of the turn's things a call is for, as the call says. With one, that one. With several of which some are the
+   * person's words, an id it doesn't name or doesn't know comes back at once: words are never given to a task to be safe.
+   */
+  const callFor = (of: TurnState | null, named: unknown, not: string, messageId?: unknown): { t: TurnState | null } | { error: string } => {
+    // Asked to make a call again: with that turn's words, and under the line they have read already.
+    const again = (v: TurnState) => (v.owes?.undone && v.owes.saidLines?.size && (v.openAcked = true), v);
+    if (!several(of)) return { t: of?.owes?.undone && of.matters?.length === 1 ? again(faceOf(of, [of.matters[0]!.id])) : of };
+    const t = wholeOf(of)!;
+    const { ids, unknown } = namedMatters(named, t.matters!);
+    if (ids.length && !unknown.length) return { t: again(faceOf(t, ids)) };
+    const by = typeof messageId === "string" ? t.matters!.find((m) => m.events.some((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).messageId === messageId.trim())) : undefined;
+    if (by) return { t: faceOf(t, [by.id]) };
+    if (!unknown.length && !t.matters!.some((m) => m.theirs)) return { t: t.pendingFor?.length ? faceOf(t, t.pendingFor) : t };
+    return { error: `${not}: ${unknown.length ? `there is no ${unknown.join(", ")} in this turn` : "it doesn't say which of this turn's things it is for"}. ${mattersNow(t)}. Call it again with \`for\`: only the ones this work is for; their words go with it, the others' don't.` };
+  };
+  /** The turn as a call with no `for` field sees it: by the line before it, else the only words of the person's, else as nothing in particular. */
+  const callFace = (t: TurnState | null): TurnState | null => {
+    if (!t || !several(t) || wholeOf(t) !== t) return t;
+    const own = t.matters!.filter((m) => m.theirs);
+    return faceOf(t, t.pendingFor?.length ? t.pendingFor : own.length === 1 ? [own[0]!.id] : []);
+  };
+  /** A mark written by habit in a turn of one thing never reaches the person. */
+  const unmarked = (text: string): string => (/\[\[/.test(text) ? partsOf(text, []).map((p) => p.text).join("\n\n") : text);
+  /** The line before a call about something else goes out first, as its own. */
+  const settleLine = (t: TurnState | null) => {
+    const w = wholeOf(t);
+    if (!t || t === w) return;
+    if (!w!.pending?.trim() || !w!.pendingFor?.length) return unpark(t);
+    const mine = new Set((w!.matters ?? []).filter((m) => m.events.some((e) => t.triggers.includes(e))).map((m) => m.id));
+    if (!w!.pendingFor.some((id) => mine.has(id)) && !park(w!)) seenAs(w!, flushPending);
+    unpark(t);
+  };
+  /** How far the turn has come: what was looked up, what was handed over. */
+  const progress = (w: TurnState) => ({ looked: w.lookedUp ?? 0, handed: w.handedOver ?? 0 });
+  /** The line stands by while another thing's is written: the call it announces takes it, however many lines were written first. */
+  const park = (w: TurnState): boolean => {
+    const ids = w.pendingFor ?? [];
+    if (!w.pending?.trim() || w.owes || !oneMatter(ids, w.matters!) || faceOf(w, ids).acked) return false;
+    const had = w.parked?.find((p) => p.ids.join(" ") === ids.join(" "));
+    if (had) return false;
+    (w.parked ??= []).push({ at: progress(w), ids, text: w.pending, ...(w.pendingMark ? { mark: w.pendingMark } : {}), ...(w.pendingList ? { list: true as const } : {}) });
+    (w.pending = null), (w.pendingFor = w.pendingMark = w.pendingList = undefined);
+    return true;
+  };
+  /** The line written for this one, back in hand for its call. */
+  const unpark = (t: TurnState | null) => {
+    const w = wholeOf(t);
+    if (!t || t === w || !w?.parked?.length || w.pending?.trim()) return;
+    const mine = new Set(w.matters!.filter((m) => m.events.some((e) => t.triggers.includes(e))).map((m) => m.id));
+    const i = w.parked.findIndex((p) => p.ids.some((id) => mine.has(id)));
+    if (i < 0) return;
+    const [p] = w.parked.splice(i, 1);
+    (w.pending = p!.text), (w.pendingFor = p!.ids), (w.pendingMark = p!.mark), (w.pendingList = p!.list);
+  };
+  /** The lines no call took, each said as its own. */
+  const flushParked = (w: TurnState, which: (p: NonNullable<TurnState["parked"]>[number]) => boolean = () => true) => {
+    const out = (w.parked ?? []).filter(which);
+    if (!out.length) return;
+    w.parked = w.parked!.filter((p) => !out.includes(p));
+    const now = { pending: w.pending, pendingFor: w.pendingFor, pendingMark: w.pendingMark, pendingList: w.pendingList };
+    for (const p of out) {
+      (w.pending = p.text), (w.pendingFor = p.ids), (w.pendingMark = p.mark), (w.pendingList = p.list);
+      w.saidAt = p.at;
+      seenAs(faceOf(w, p.ids), flushPending);
+      w.saidAt = undefined;
+    }
+    Object.assign(w, now);
+  };
+
+  /** Which part of their message is this task's: the parts the call names, else what other tasks have of it. */
+  const partOf = (t: TurnState | null, asks: string[], not?: string) => asksBrief(asks) || ((x) => (x ? `\n\n${x}` : ""))(othersPart(sharedWith(t, not)));
+  /** Their words went to work that is there already: its row stands under them, by the Log. */
+  const sentOn = (t: TurnState | null, taskId: string) => {
+    const seq = t && !t.internal ? saidIn(t).at(-1) : undefined;
+    if (seq !== undefined) core.log.append({ stream: "channel", origin: "partner", kind: "sent_on", body: { msgSeq: seq, taskId } });
+  };
+  const saidIn = (t: TurnState) => t.triggers.flatMap((e) => (e.kind === "user_msg" && e.origin === "user" ? [e.seq] : []));
+  /** What of the same message is another task's, for one that wasn't told which part is its own: by their parts, else by what each is called. */
+  const othersPart = (gs: readonly { title: string; asks: string[] }[]) =>
+    gs.length ? `Part of the user's message is taken care of elsewhere: ${gs.flatMap((g) => (g.asks.length ? g.asks : [g.title])).map((x) => `"${clipLine(x, 80)}"`).join(", ")}. Leave that to those tasks; yours is the rest.` : "";
+  /** The tasks that have a part of what this one hears. */
+  const sharedWith = (t: TurnState | null, not?: string) => {
+    const open = new Set(t ? heardBy(t.triggers, not).open : []);
+    return (wholeOf(t)?.given ?? []).filter((g) => g.taskId !== not && g.said.some((n) => open.has(n)));
+  };
+  /** What went to a task this turn. One that had the whole message, before part of it was another's, is told so. */
+  const gave = (t: TurnState | null, id: string, title: string, asks: string[]) => {
+    const heard = heardBy(t?.triggers ?? [], id);
+    if (!t || !heard.said.length) return;
+    const now = { taskId: id, title, ...heard, asks };
+    for (const g of wholeOf(t).given ?? []) {
+      if (g.taskId === id || g.asks.length || !g.open.some((n) => heard.said.includes(n))) continue; // it knows which part is its own
+      const text = markWords({ words: [], came: [], note: othersPart([now]), who: partnerName() });
+      if (core.tasks.get(g.taskId)) void runner.send(g.taskId, text, undefined, undefined, undefined, undefined, { cause: "partner", keep: true }).catch(onError);
+      else groupsNow()?.addToHeld(core.persona.id, g.taskId, text);
+    }
+    (wholeOf(t).given ??= []).push(now);
+  };
+
   const corrections: string[] = [];
   /** D462, D490: a [[later]] line in a turn where nothing brings the partner back: held (or, `said`, already out) for one correction round. */
   let promised: { text: string; mark?: string; list?: true; replyTo?: number; said?: true } | undefined;
@@ -2088,7 +2375,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * D1224: a correction round that can't be had now (its AI failed, or waits) ends here: it is in no Log, so
    * what it held back is said as it was (after a restart, from the state). Gives back what is not a round of Ducter's own.
    */
-  function sayHeldLine({ text, replyTo }: { text: string; replyTo?: number }) {
+  function sayHeldLine({ text, replyTo, matters }: { text: string; replyTo?: number; matters?: Matter[] }): void {
+    // D1266: each part under what it names; one that names nothing claims nothing.
+    if (matters?.length) {
+      for (const p of partsOf(text, matters)) sayHeldLine({ text: p.text, ...((n) => (n === undefined ? {} : { replyTo: n }))(oneMatter(p.ids, matters) ? replyOf(matters.filter((m) => p.ids.includes(m.id)).flatMap((m) => m.events)) : undefined) });
+      return;
+    }
     const lately = core.log.read({ stream: "channel", beforeSeq: core.log.head() + 1, limit: 20, kinds: ["ai_msg", "ack"] });
     if (!text.trim() || lately.some((e) => e.origin === "partner" && (e.body as { text: string }).text.includes(text.trim()))) return;
     core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text, ...(replyTo !== undefined ? { replyTo } : {}) } });
@@ -2097,9 +2389,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     owedStill(batch);
     for (const e of batch) {
       if (e.seq > 0) continue;
-      const h = roundHolds.get(e.seq);
+      const h = roundHolds.get(e.seq) ?? clearing.get(e.seq);
       if (h) sayHeldLine(h);
-      roundHolds.delete(e.seq);
+      roundHolds.delete(e.seq), clearing.delete(e.seq);
     }
     return batch.filter((e) => e.seq > 0);
   }
@@ -2113,6 +2405,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   /** Experiment (research/277): keep_example offered once more after this turn, and that offer's seq. */
   let exampleOffer: { id: string; title: string; line: string } | undefined;
   let exampleOfferSeq = 0;
+  /** D1266: what a turn wrote without saying which of its things it is about: written again once, unseen. */
+  let unclear: Owes | undefined;
+  const clearing = new Map<number, Owes>();
   /** D1250: what a turn wrote that wasn't shown, asked about once, unseen; by that question's seq until it is settled. */
   let unsaid: Owes | undefined;
   const owing = new Map<number, Owes>();
@@ -2127,10 +2422,123 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       kind: "ai_msg",
       body: replyTo !== undefined ? { text, replyTo } : { text },
     });
-  const askOwed = (o: Owes) => {
+  const askClear = (o: Owes) => {
+    synthetic(`You wrote this in a turn that holds several separate things, and it doesn't say which it is about, so it wasn't shown: "${o.text.slice(0, 2000)}". They are ${o.matters!.map(matterWords).join("; ")}. Write it again now, the same words and nothing new, as one message for each thing, each beginning with its mark, like [[${o.matters![0]!.id}]].`, undefined);
+    clearing.set(syntheticSeq, o);
+  };
+  const owedWords = (o: Owes): string => {
     const read = [...(o.saidLines ?? [])].join("\n").slice(0, 2000);
-    synthetic(`You wrote this after you handed work to a task, so it wasn't shown: "${o.text.slice(0, 2000)}".${read ? ` What they have read from you this turn: "${read}".` : ""} If the first holds something they haven't read and need to (an answer, a question about what no task does, or that something failed, couldn't be done or didn't start), call say with just that part, as they will read it. If it only says that work started, is running or will be reported, don't call say, not even to say so: end the turn empty. Only say works in this turn, and nothing you write reaches them.`, o.replyTo);
+    const unshown = `You wrote this after you handed work to a task, so it wasn't shown: "${o.text.slice(0, 2000)}".${read ? ` What they have read from you this turn: "${read}".` : ""} If the first holds something they haven't read and need to (an answer, a question about what no task does, or that something failed, couldn't be done or didn't start), call say with just that part, as they will read it. If it only says that work started, is running or will be reported, don't call say, not even to say so: end the turn empty. Only say works in this turn, and nothing you write reaches them.`;
+    return [...(o.text.trim() ? [unshown] : []), ...(o.undone?.length ? [undoneWords(o)] : []), ...(o.untold?.length ? [untoldWords(o)] : [])].join("\n\n");
+  };
+  const askOwed = (o: Owes) => {
+    synthetic(owedWords(o), o.replyTo);
     owing.set(syntheticSeq, o);
+  };
+  /** Words of theirs, whatever came with them (a link, words passed along). */
+  const isTheirWord = (e: LogEvent): boolean => {
+    if (e.kind !== "user_msg" || e.origin !== "user" || (e.stream !== "channel" && !e.stream.startsWith("channel:"))) return false;
+    const b = e.body as Bodies["user_msg"];
+    return !b.thread && !b.passed && !b.relayed && !b.app?.ask;
+  };
+  const unreadOwn = () => queue.filter(isTheirWord);
+  const leaveOver = (o: Pick<Owes, "matters" | "undone" | "untold" | "saidLines">) => {
+    const all = o.matters ?? [];
+    const theirs = (ids: readonly string[]) => ((ms) => (ms.length ? ms : all.filter((m) => m.theirs)))(all.filter((m) => ids.includes(m.id))).map((m) => theirWords(m, 300).replace(/^\w+: /, "")).join(" or ");
+    const read = clipLine([...(o.saidLines ?? [])].join(" / "), 400);
+    leftOver.push(
+      ...(o.undone ?? []).map((u) => `${u.tool} "${clipLine(u.title, 60)}" came back (${u.ids.length || all.length < 2 ? clipLine(u.error, 260) : "it didn't say which of their messages it was for"}), and nothing was opened or sent by it${all.length ? `; it was about ${theirs(u.ids)}` : ""}${read ? `; they had read from you: "${read}"` : ""}.`),
+      ...(o.untold ?? []).map((id) => `Nothing was done or said yet about ${theirs([id])}.`),
+    );
+  };
+  /**
+   * D1266: they wrote again before the look began ("don't change it yet"): it is given those words, opens nothing,
+   * and what hadn't begun goes to the turn that reads them. False: nothing is left to look at.
+   */
+  const lookNow = (e: LogEvent, o: Owes): boolean => {
+    const words = unreadOwn().map((x) => (x.body as Bodies["user_msg"]).text.trim()).filter(Boolean);
+    if (!unreadOwn().length) return true;
+    leaveOver(o);
+    delete o.undone;
+    delete o.untold;
+    delete o.calls;
+    if (!o.text.trim()) return owing.delete(e.seq), false;
+    (e.body as { text: string }).text = `${owedWords(o)}\n\nThey have written since: "${clipLine(words.join(" / "), 600)}". You answer that in the next turn, not in this one; say nothing it has made wrong or needless.`;
+    return true;
+  };
+  const leftNote = (): string => `[note] How it stood just before these words, told you this once:\n${leftOver.map((x) => `- ${x}`).join("\n")}\nTheir words now come first, and you judge by them: what they still want done, do now, with the call made right; what they call off or put off, leave.`;
+  const undoneWords = (o: Owes) => {
+    const read = o.text.trim() ? "" : [...(o.saidLines ?? [])].join("\n").slice(0, 2000);
+    const one = o.undone!.length === 1;
+    const which = (o.matters?.length ?? 0) > 1 ? ` The turn's things: ${o.matters!.map(matterWords).join("; ")}.` : "";
+    return `${one ? "A call of your last turn" : "Calls of your last turn"} came back and ${one ? "was" : "were"} never made again, so what ${one ? "it was" : "they were"} for has not begun: ${o.undone!.map((u) => `${u.tool} "${clipLine(u.title, 60)}" (${clipLine(u.error, 260)})`).join("; ")}.${which}${read ? ` What they have read from you: "${read}".` : ""} ${o.calls ? "For each, make the call now so that it works, with no line of yours. If it can't be or isn't to be done, call say" : "It isn't to be called again in this turn. If a line they have read says it is under way, or they don't know what it waits for, call say"} once with what stands now, taking back any line that said it was under way.${o.calls ? "" : " If they know already, write only why, for Ducter's log."}${o.undone!.some((u) => u.maybe) ? " If another call of that turn did this very work, write only which one." : ""} Only say reaches them in this turn.`;
+  };
+  /** The turn was the person's own words, with nothing from outside in it: what a guard would mark or stop is not in a look's own words. */
+  const ownWordsOnly = (t: TurnState): boolean => personSaidOf(wholeOf(t)) && !wholeOf(t)!.readOutside && !bridgeOnly(t) && !untrustedOfTurn(t, { opening: true, markOf: taskMark });
+  /** The look is over and a call is still not made, with no word of it to them: Ducter says so itself, once. */
+  const endUndone = (o: Owes, left: readonly Returned[]) => {
+    if (o.said) return;
+    for (const u of left) {
+      if ((u.maybe || !u.mend) && o.why) continue;
+      const theirs = o.matters?.find((m) => u.ids.includes(m.id)) ?? (o.matters?.length === 1 ? o.matters[0] : undefined);
+      const replyTo = theirs ? replyOf(theirs.events) : o.replyTo;
+      core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: said(userLang() ?? NO_WORDS_YET, "notBegun", { title: u.title }), ...(replyTo !== undefined ? { replyTo } : {}) } });
+    }
+  };
+  /** Refusals with nothing left to do: the task has the words already, or the person answers it themselves. */
+  const moot = new WeakSet<object>();
+  const nothingToDo = <T extends object>(r: T): T => (moot.add(r), r);
+  /** Refusals of how a call was written, not of what it does. */
+  const mends = new WeakSet<object>();
+  const mendable = <T extends object>(r: T): T => (mends.add(r), r);
+  /** D1266: a hand-over's own record: which came back, and which was made good since. Code knows it whatever was written. */
+  const handing = <A extends object, R>(tool: string, run: (a: A) => Promise<R>) => async (a: A): Promise<R> => {
+    const w = wholeTurn();
+    const began = w ? (w.hands = (w.hands ?? 0) + 1) : 0;
+    const r = await run(a);
+    if (!w || w.internal) return r;
+    const at = (w.hands = (w.hands ?? 0) + 1);
+    const { title, taskId, for: named } = a as { title?: unknown; taskId?: unknown; for?: unknown };
+    const ids = several(w) ? namedMatters(named, w.matters!).ids : [];
+    const back = (r ?? {}) as { ok?: unknown; error?: unknown };
+    const same = (u: Returned) => (typeof title === "string" && u.title.trim() === title.trim()) || (!!u.taskId && u.taskId === taskId);
+    if (back.ok === false) {
+      if (moot.has(back)) return r;
+      const name = typeof title === "string" && title.trim() ? title.trim() : typeof taskId === "string" ? (core.tasks.get(taskId)?.title ?? taskId) : "";
+      w.returned = [...(w.returned ?? []).filter((u) => !same(u)), { tool, title: name, ...(typeof taskId === "string" ? { taskId } : {}), ids, error: String(back.error ?? ""), at, ...(mends.has(back) ? { mend: true as const } : {}) }];
+      return r;
+    }
+    for (const id of ids) (w.called ??= new Set()).add(id);
+    // One call makes good one that had come back before it began: the same work by name, else the same thing's, else the turn's only one.
+    const open = (w.returned ?? []).filter((u) => u.at < began);
+    const good = open.find(same) ?? open.find((u) => u.ids.some((id) => ids.includes(id))) ?? (several(w) ? undefined : open[0]);
+    w.returned = w.returned?.filter((u) => u !== good);
+    return r;
+  };
+  const untoldWords = (o: Owes) => {
+    const what = o.untold!.flatMap((id) => o.matters!.filter((m) => m.id === id).map(matterWords));
+    return `Your last turn held several separate things, and the user has nothing of ${what.length > 1 ? "these" : "this one"}: ${what.join("; ")}. For each: if they should hear of it (what came of it, an answer), call say once, its text beginning with its mark, like [[${o.untold![0]!}]]; ${o.calls ? "if it still needs work, make the call for it now" : "no other call works in this turn"}. If there is nothing to tell them, write only why, for Ducter's log: [[${o.untold![0]!}]] nothing to tell, because … Nothing about the turn's other things. Only say reaches them in this turn.`;
+  };
+  /**
+   * D1266: the turn's things the person has nothing of: no line, no call that did something about it, no row or card
+   * on their screen. Counted from what was recorded, never from its words.
+   */
+  const untoldOf = (t: TurnState, from: number): string[] => {
+    if (!several(t)) return [];
+    const evs = core.log.read({ stream: "channel", fromSeq: from + 1, limit: 200 }).filter((e) => e.origin !== "user");
+    return t.matters!.flatMap((m) => {
+      // A task's question and an answer to it are cards of their own; a stopped task handed to the partner is no news of theirs.
+      const left = m.events.filter((e) => e.kind !== "next_step" && e.kind !== "task_talk" && !(e.kind === "report" && (e.body as Bodies["report"]).state === "needs_input") && !(e.kind === "decision_resolved" && m.tasks.length));
+      if (!left.length || t.called?.has(m.id)) return [];
+      const views = facesOf(t).filter((v) => v !== t && m.events.some((e) => v.triggers.includes(e)));
+      if (views.some((v) => v.spoke || v.acked || v.openAcked || v.toldAt !== undefined || v.relayed || v.asked || v.looked || v.handed || v.wordsTo?.size)) return [];
+      const seen = evs.some((e) => {
+        const b = e.body as { replyTo?: number; msgSeq?: number; aboutTask?: string; taskId?: string; card?: { msgSeq?: number }; removed?: boolean };
+        const under = e.kind === "subject_card" ? (b.removed ? undefined : b.card?.msgSeq) : (b.replyTo ?? b.msgSeq);
+        return (typeof under === "number" && m.said.includes(under)) || ((e.kind === "decision" || e.kind === "ai_msg") && m.tasks.includes(b.aboutTask ?? b.taskId ?? ""));
+      });
+      return seen ? [] : [m.id];
+    });
   };
   /** The unseen question got no answer: asked once more, then the text goes out as it was written (too much beats nothing). */
   const owedStill = (batch: LogEvent[], now = false) => {
@@ -2139,7 +2547,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!o) continue;
       owing.delete(e.seq);
       if (o.said) continue;
-      if (o.again || now) sayHeldLine(o);
+      if (o.again || now) sayHeldLine(o), o.undone && endUndone(o, o.undone);
       else askOwed({ ...o, again: true });
     }
   };
@@ -2159,11 +2567,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (e.kind === "decision") return !b.taskId;
         if (e.kind === "waiter") return b.state === "armed";
         if (e.kind === "todo_set" || e.kind === "setting_said" || e.kind === "passed_on") return e.origin !== "user";
-        return e.origin !== "user" && b.replyTo !== undefined && to.has(b.replyTo);
+        // Of several things, a line that names none may be theirs; one about a task's own news isn't.
+        if (b.replyTo === undefined) return several(t) && e.kind === "ai_msg" && !(b as { aboutTask?: string }).aboutTask;
+        return e.origin !== "user" && to.has(b.replyTo);
       });
     if (t.asked || t.handed || reached()) return; // asked, handed: their card or line is up, whoever wrote it
     // A line held back for its one correction round goes out there, or as it was.
-    if (!t.unshown?.length && (promised || relang.length)) return;
+    if (!t.unshown?.length && (promised || relang.length || unclear)) return;
     const lang = t.lang ?? userLang() ?? NO_WORDS_YET;
     const words = [...new Set(t.wrote ?? [])].join("\n\n");
     // Words that answered an open card settled it there: its own line says so.
@@ -2186,6 +2596,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       );
       roundHolds.set(syntheticSeq, { text: p.said ? "" : p.text, ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}), ...(p.mark ? { mark: p.mark } : {}), ...(p.list ? { list: p.list } : {}) });
     }
+    if (unclear) askClear(unclear), (unclear = undefined);
     if (unsaid) askOwed(unsaid), (unsaid = undefined);
     if (relang.length) {
       // D154: a result in a language the user doesn't read was held back; say it once more.
@@ -2241,6 +2652,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // "已经交给它去做了，做完会告诉您结果。"). D373: to a finished task, the line is that task's
   // ack (it goes back to work under it); else a message.
   const takeSendLine = (t: TurnState, taskId: unknown) => {
+    settleLine(t);
     if (t.acked || t.pending === null || !t.pending.trim()) return;
     const line = t.pending;
     const mark = t.pendingMark;
@@ -2252,12 +2664,34 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (c && FINISHED.has(c.attention) && !t.continued?.has(c.taskId)) {
       t.pendingList = list;
       continueJob(t, c.taskId, appendAck(t, line).jobId);
-    } else appendAiMsg(line, undefined, mark, list);
+    } else seenAs(t, () => appendAiMsg(line, undefined, mark, list));
     t.acked = true;
   };
   const replyToFor = (t: TurnState) => t.replyTo ?? t.triggers[t.triggers.length - 1]?.seq ?? core.log.head();
-  const appendAck = (t: TurnState, text: string): { jobId: string } => {
+  /** The first line of a call that came without one, in a turn of several things: code's own waits for the partner's. */
+  const oweLine = (t: TurnState, text: string): { jobId: string } => {
+    const w = wholeOf(t)!;
     const jobId = newId("job");
+    const owed = {
+      of: t,
+      say: () => {
+        w.owedLines = w.owedLines?.filter((o) => o !== owed);
+        clearTimeout(owed.timer);
+        if (!t.spoke && !t.acked && !t.failedOpens?.has(jobId)) appendAck(t, text, jobId);
+      },
+      timer: setTimeout(() => owed.say(), OWED_LINE_MS),
+    };
+    (w.owedLines ??= []).push(owed);
+    return { jobId };
+  };
+  const owedFor = (w: TurnState, of: readonly LogEvent[]) => (w.owedLines ?? []).filter((o) => o.of.triggers.some((e) => of.includes(e)));
+  /** The partner's own words about it are out: they are that call's first line. */
+  const takeOwed = (t: TurnState) => {
+    const w = wholeOf(t)!;
+    if (t !== w) for (const o of owedFor(w, t.triggers)) (o.of.acked = t.acked = true), o.say();
+  };
+  const sayOwed = (w: TurnState) => [...(w.owedLines ?? [])].forEach((o) => o.say());
+  const appendAck = (t: TurnState, text: string, jobId = newId("job")): { jobId: string } => {
     // research/244 §5.2: no ack line for Ducter's own local traffic (its task cards say it opened).
     if (t.internal) {
       t.acked = true;
@@ -2356,15 +2790,37 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (t.openWeighed || t.carried || !t.userTexts.length) return undefined;
     const u = [...t.triggers].reverse().find((e) => e.kind === "user_msg" && !(e.body as Bodies["user_msg"]).reply && !(e.body as Bodies["user_msg"]).forwarded);
     const f = u ? ctx.follows?.(u.seq) : undefined;
+    // D1266: its news is another thing of this very turn: these words came before it, and aren't about it because it is near.
+    if (f && several(t) && wholeOf(t).matters!.some((m) => m.tasks.includes(f.taskId) && !m.events.includes(u!))) return undefined;
     return f && FINISHED.has(f.attention) && !f.merged ? f : undefined;
   };
   const notShown = (t: TurnState, text: string) => {
-    (t.unshown ??= []).push(text);
+    const ids = several(t) ? wholeOf(t).matters!.filter((m) => m.events.every((e) => t.triggers.includes(e))).map((m) => m.id) : [];
+    (t.unshown ??= []).push(ids.length && wholeOf(t) !== t ? `[[${ids.join(" ")}]] ${text}` : text);
     (t.wrote ??= []).push(text);
     opts.unsaid?.(text);
   };
   const flushPending = () => {
-    if (!turn || turn.pending === null) return;
+    if (!turn || (turn.pending === null && !turn.parked?.length)) return;
+    // D1266: each line as the thing it names sees the turn; one that names none, or two as one, isn't shown yet.
+    if (several(turn) && wholeOf(turn) === turn) {
+      const t = turn;
+      const ids = t.pendingFor ?? [];
+      flushParked(t);
+      if (t.owes || !t.pending?.trim()) return void (t.pending = null);
+      if (oneMatter(ids, t.matters!)) return void seenAs(faceOf(t, ids), flushPending), void (t.pending = null), void (t.pendingFor = undefined);
+      // Everything in it was handed on: only what they are still owed, as after any ack.
+      if (!ids.length && t.matters!.every((m) => ((v) => v.acked || v.spoke)(faceOf(t, [m.id])) || owedFor(t, m.events).length > 0)) notShown(t, t.pending!.trim());
+      else (t.unclear ??= []).push(`${ids.length ? `[[${ids.join(" ")}]] ` : ""}${t.pending!.trim()}`);
+      (t.pending = null), (t.pendingFor = t.pendingMark = t.pendingList = undefined);
+      return;
+    }
+    if (turn.pending === null) return;
+    // D1266: `say` told them this already, and nothing was learnt since.
+    if (turn.toldAt !== undefined && turn.toldAt === (wholeOf(turn)!.lookedUp ?? 0)) {
+      (turn.wrote ??= []).push(turn.pending), opts.unsaid?.(turn.pending);
+      return void ((turn.pending = null), (turn.pendingMark = turn.pendingList = undefined));
+    }
     const rawPending = turn.pending;
     const mark = turn.pendingMark;
     const list = turn.pendingList;
@@ -2377,6 +2833,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (list && turn.lastSaid !== undefined) listedUnder(turn.lastSaid, list);
       return;
     }
+    const now0 = turn.saidAt ?? progress(wholeOf(turn)!);
+    if (turn.wroteAt?.looked === now0.looked && turn.wroteAt.handed < now0.handed && !turn.owes) return notShown(turn, p);
     if (!turn.acked) (turn.wrote ??= []).push(p); // whatever becomes of it below
     // D373: the line after a call that took a finished task up again is that task's ack.
     const late = turn.lateContinue;
@@ -2410,8 +2868,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D478: several results at once are said as the partner wrote them; the [results] line tells it
     // what the app already shows under each (no code cuts clauses from its words any more).
     appendAiMsg(p, undefined, mark, list);
+    if (wholeOf(turn) !== turn) turn.wroteAt = now0;
   };
   const claimAck = (t: TurnState): { jobId: string } | null => {
+    settleLine(t); // the stream may have come in behind the call: a line about another thing is never this one's
     if (t.unboundAck) {
       if (t.pending !== null) {
         const remaining = dedupeUtterance(t.pending, t.saidLines);
@@ -2437,7 +2897,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * the one ack; a later one gets its own job line and says nothing.
    */
   const openLine = (t: TurnState, title: string, held?: boolean): { jobId: string } => {
-    const ack = claimAck(t) ?? (t.openAcked ? { jobId: newId("job") } : appendAck(t, ackFor(t, title, mine(), held)));
+    if (t.spoke && several(t)) t.acked = true; // its line is out already: what comes after is about running work
+    const ack = claimAck(t) ?? (t.openAcked || (t.spoke && several(t)) ? { jobId: newId("job") } : (several(t) ? oweLine : appendAck)(t, ackFor(t, title, mine(), held)));
     t.openAcked = true;
     return ack;
   };
@@ -2583,7 +3044,28 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     if (ev.role === "assistant" && ev.text !== undefined && !ev.tool) {
       // D490: the partner's own [[later]] (this line promises to come back) never reaches the person.
-      const lm = takeLaterMark(ev.text);
+      // D1266: a turn of several things is written as several messages, whether in one block or more.
+      if (several(turn) && !turn.owes) {
+        flushParked(turn, (p) => !!p.stale); // it went on past the calls: no call is coming for these
+        for (const p of partsOf(ev.text, turn.matters!)) {
+          const lm = takeLaterMark(p.text);
+          const theirsNow = p.ids.join(" ");
+          // A block of its own belongs under the line before it, when that is about the same thing.
+          if (turn.pending?.trim() && (turn.pendingFor ?? []).join(" ") === theirsNow && ((b) => b.ui.length > 0 && !wordsOnly(b.text, b.ui).trim())(parseRich(lm.text, userLang()))) {
+            turn.pending = `${turn.pending.trimEnd()}\n\n${lm.text.trim()}`;
+            continue;
+          }
+          if (!park(turn)) flushPending();
+          turn.heldAcross = false;
+          const { text, mark } = takeRecallMark(lm.text);
+          const { text: words, list } = takeMemoryListMark(text);
+          if (lm.later) (turn.later = words.trim() || turn.later), (turn.laterFor = p.ids);
+          (turn.pending = words), (turn.pendingFor = p.ids), (turn.pendingMark = mark), (turn.pendingList = list);
+        }
+        return;
+      }
+      if ((turn.owes?.untold || turn.owes?.undone) && ev.text.trim()) turn.owes.why = [turn.owes.why, ev.text.trim()].filter(Boolean).join("\n");
+      const lm = takeLaterMark(unmarked(ev.text));
       const said = lm.text;
       // D462: the correction's "OK" (its held line needed no tool): the line goes out as it was.
       if (turn.heldPromise && /^\s*(OK|好)[.。!！]?\s*$/i.test(said)) return;
@@ -2619,6 +3101,17 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     if (ev.tool) {
       (turn.toolsUsed ??= new Set()).add(ev.tool.name);
+      if (ev.tool.output !== undefined || ev.tool.ok !== undefined) {
+        for (const p of turn.parked ?? []) p.stale = true;
+        const w = wholeOf(turn)!;
+        if (several(w) && ev.tool.ok !== false && !LOOKUP_RE.test(ev.tool.name) && !/"ok"\s*:\s*false/.test(ev.tool.output ?? "")) {
+          const input = (ev.tool.input ?? {}) as { for?: unknown };
+          const holds = JSON.stringify(input);
+          const named = new Set(namedMatters(input.for, w.matters!).ids);
+          for (const m of w.matters!) if (named.has(m.id) || [...m.tasks, ...m.events.flatMap((e) => (e.kind === "bridge_msg" ? [(e.body as Bodies["bridge_msg"]).messageId] : []))].some((id) => holds.includes(`"${id}"`))) (w.called ??= new Set()).add(m.id);
+        }
+        if (several(w)) HANDS_OR_SAYS_RE.test(ev.tool.name) ? (w.handedOver = (w.handedOver ?? 0) + 1) : (w.lookedUp = (w.lookedUp ?? 0) + 1);
+      }
       // Handing more work to an existing task is an action like opening one: the line before
       // it is the ack, and a short line after it is filler (live: "已经交给它去做了，做完会告诉您结果。").
       if (TASK_SEND_RE.test(ev.tool.name)) {
@@ -2632,6 +3125,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // D479: a send to a task that couldn't start on its place may be refused (its place still
         // doesn't hold): its line waits, the ack of the task opened again in its stead, or of the send.
         if (typeof to === "string" && placeStuck(to)) return;
+        // D1266: which of the turn's things it is for decides whose line that is: the call itself takes it.
+        if (several(turn)) return;
         takeSendLine(turn, to);
       }
       if (TASK_OPEN_RE.test(ev.tool.name) && turn.carried && carriedTask(turn.carried, (ev.tool.input as { title?: unknown } | undefined)?.title, false)) {
@@ -2659,7 +3154,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           }
         } else if (!(callId && turn.openCallsEnded?.has(callId))) {
           const handled = turn.opensSeen <= turn.opensHandled; // the MCP handler already acked it
-          if (!handled) {
+          // D1266: a turn of several things: the head says which this is for, and its line and early start go with that one.
+          if (!handled && several(turn)) {
+            const input = (ev.tool.input ?? {}) as Record<string, unknown>;
+            const of = kind === "tool_call_head" ? callFor(turn, input.for, "") : undefined;
+            if (of && "t" in of && of.t && of.t !== turn) {
+              const v = of.t;
+              settleLine(v);
+              seenAs(v, () => openEarly(v, input, callId));
+            }
+          } else if (!handled) {
             // No-op if there is no pending text or an ack is already waiting.
             const ack = claimAck(turn);
             // No line before the call: ack by its head as soon as that streams in, instead of after the whole
@@ -2774,7 +3278,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const replyTo = replyToFor(t);
     const named = namedBy(head, title);
     const { name, checks } = named;
-    const card = runner.openTaskEarly({ persona: core.persona.id, title, ...(name ? { name } : {}), ...(checks ? { checks } : {}), place, marked: true, ...who, language: taskLanguage(t), goalFrom: { turn: t.triggers.map((e) => e.seq) } }, brief, media).then(
+    const card = runner.openTaskEarly({ persona: core.persona.id, title, ...(name ? { name } : {}), ...(checks ? { checks } : {}), place, marked: true, ...who, language: taskLanguage(t), goalFrom: startedFrom(t) }, brief, media).then(
       (c) => c,
       () => null,
     );
@@ -3112,13 +3616,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       .catch(wordsWhole)
       .finally(() => (condensing = undefined)));
 
-  function buildInput(batch: LogEvent[], fresh: boolean, note?: string): string {
+  function buildInput(batch: LogEvent[], fresh: boolean, matters: readonly Matter[], note?: string): string {
     // Things the user did by button since our last turn (merge, open PR): context, not triggers.
     const noted = fresh ? [] : userActions.splice(0);
     // D539 (D528): the person's zone, so every time this turn reads (and says) is theirs, never UTC.
     setRenderZone(core.zone?.());
     const heard = renderAside(aside.splice(0), (seq) => core.log.read({ fromSeq: seq, limit: 1 })[0], ctx, new Set(batch.map((e) => e.seq)), fresh);
-    const deltas = [...noted.map((e) => renderTrigger(e, ctx)), ...(heard ? [heard] : []), ...batch.map((e) => `${renderTrigger(e, ctx)}${helpLine(e.kind === "user_msg" ? core.straightHelps?.(e.seq) : undefined, (id) => core.tasks.get(id)?.attention)}`)];
+    // D1266: each thing by its letter, before its lines.
+    const marks = new Map(matters.length > 1 ? matters.flatMap((m) => m.events.map((e) => [e, m] as const)) : []);
+    const deltas = [...noted.map((e) => renderTrigger(e, ctx)), ...(heard ? [heard] : []), ...batch.map((e) => `${((m) => (m ? `[${m.id}] ` : ""))(marks.get(e))}${renderTrigger(e, ctx)}${helpLine(e.kind === "user_msg" ? core.straightHelps?.(e.seq) : undefined, (id) => core.tasks.get(id)?.attention)}`)];
+    if (batch.some((e) => marks.has(e))) deltas.push(mattersLine(matters));
     // Spike (J-Q7): a task opened for another agent's request owes that agent its outcome.
     for (const e of batch) {
       if (e.kind !== "report") continue;
@@ -3192,9 +3699,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // What Ducter's code told the user since the last turn (follow-through, a lost send), so the
     // partner knows what an answer like "好" refers to.
     for (const t of codeSaid.splice(0)) deltas.push(`[Ducter told the user, for you] ${t} (Already on screen: don't say it again or restate it.)`);
-    const done = batch.filter((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "done").length;
-    if (done >= 2 && !lastUser)
-      deltas.push(`[results] ${done} tasks finished together: one message, one short line per task saying what now works, in the user's terms. Under it the app already shows each one's tests and their counts, commits, branches and Merge: your words carry none of them.`);
+    // Of one ask: work of different asks is said apart (D1266).
+    for (const m of matters.length > 1 ? matters : [{ id: "", events: batch }]) {
+      const done = m.events.filter((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "done").length;
+      if (done >= 2 && !m.events.some((e) => e.kind === "user_msg"))
+        deltas.push(`[results]${m.id ? ` ${m.id}:` : ""} ${done} tasks finished together: one message, one short line per task saying what now works, in the user's terms. Under it the app already shows each one's tests and their counts, commits, branches and Merge: your words carry none of them.`);
+    }
     const batchSeqs = new Set([...batch, ...queue].map((e) => e.seq)); // D236: what waits for its own turn is not history yet
     // The spine as of this cut (fresh sessions only), and gated recall outside what the model
     // already has in front of it. Recall is an L4 delta: the next re-cut leaves it out (folded).
@@ -3538,7 +4048,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const begunAt = now();
     // research/244 rule 10: never say a report older than the subject's last result.
     // Nor answer a question its own task has answered by now, or that went to other work (D1236).
-    const live = freshReports(batch).filter((e) => e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false);
+    const live = freshReports(batch).filter((e) => (e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false) && (!owing.has(e.seq) || lookNow(e, owing.get(e.seq)!)));
     if (!live.length) {
       handledSeq = Math.max(handledSeq ?? 0, ...batch.map((e) => e.seq));
       saveState();
@@ -3548,22 +4058,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     batch = live;
     const userEvents = batch.filter((e) => e.kind === "user_msg");
     const userTexts = userEvents.map((e) => (e.body as Bodies["user_msg"]).text);
-    let replyTo: number | undefined = userEvents[userEvents.length - 1]?.seq;
-    // D154: a result said again in the user's language answers what the first one did.
-    for (const e of batch) if (replyTo === undefined && e.seq < 0 && e.kind === "ai_msg") replyTo = (e.body as Bodies["ai_msg"]).replyTo;
-    // D380: a quick web look's answer replies to the question it looked up.
-    for (const e of batch) if (replyTo === undefined && e.kind === "web_look") replyTo = (e.body as Bodies["web_look"]).replyTo;
-    if (replyTo === undefined) {
-      for (const e of batch) {
-        if (e.kind === "report") {
-          const j = jobs.get((e.body as Bodies["report"]).taskId);
-          if (j?.replyTo !== undefined) {
-            replyTo = j.replyTo;
-            break;
-          }
-        }
-      }
-    }
+    // D1266: the separate things in it, by record; Ducter's question about an earlier turn is asked over that one's.
+    const asked0 = batch.map((e) => clearing.get(e.seq) ?? owing.get(e.seq)).find((o) => o?.matters);
+    const matters = asked0?.matters ?? mattersOf(batch, { asksOf: (id) => asksOf(id), taskOfCard: (id) => ctx.decision(id)?.taskId });
+    const own = matters.filter((m) => m.theirs);
+    // Of several things a line that names none answers no message, unless only one of them is theirs.
+    const replyTo = matters.length > 1 && !asked0 ? (own.length === 1 ? replyOf(own[0]!.events) : undefined) : replyOf(batch);
     // D292: the turn's language: the setting, else the conversation's (this turn's words are in
     // the Log already), else this turn's own words.
     const lang = userLang() ?? languageOfTexts(userTexts);
@@ -3614,7 +4114,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     for (const e of userEvents) await core.takenBackSettled?.(e.seq).catch(() => {});
     const inLine = redo ? ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, [...redo.seqs]) ?? []) : [];
     const writing = now();
-    const input = buildInput(batch, fresh, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), waitingNote(behind)].filter(Boolean).join("\n"));
+    const quoted = batch.some(isTheirWord) && leftOver.length > 0;
+    const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), quoted ? leftNote() : undefined, waitingNote(behind)].filter(Boolean).join("\n"));
     laps.push({ step: "the first message written", ms: now() - writing });
     contextTokens += estTokens(input);
     if (fresh) (startOurs = estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
@@ -3626,7 +4127,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const internal = batch.length > 0 && batch.every((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).local);
     const results = batch.filter((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "done").length;
     if (core.noticedSources) core.noticedSources.links = core.noticedSources.whys = undefined; // D388: only a noticed call of this turn counts
-    turn = { begunAt, triggers: batch, subject: subjectOf(batch), userTexts, checked: new Set(), replyTo, pending: null, unboundAck: null, opensSeen: 0, opensHandled: 0, lang, quiet, internal, results, recalls: 0, noted: [], early: [], goneFor: askedAbout(batch) };
+    turn = { begunAt, triggers: batch, subject: subjectOf(batch), userTexts, checked: new Set(), replyTo, pending: null, unboundAck: null, opensSeen: 0, opensHandled: 0, lang, quiet, internal, results, recalls: 0, noted: [], early: [], goneFor: askedAbout(batch), ...(matters.length > 1 ? { matters } : {}) };
     // D831: the hub stamps every partner call of this turn with who woke it (the person's own
     // message or not), so a rule change on a bound Auto knows it is the keeper's own word.
     (core.mcp as typeof core.mcp & { setTurnPersonSaid?: (persona: string, said: boolean) => void }).setTurnPersonSaid?.(core.persona.id, personSaidOf(turn));
@@ -3678,7 +4179,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (taskUi.length) turn.taskUi = taskUi.slice(0, RICH_LIMITS.blocks);
     if (redo) turn.carried = redo;
     const asked = batch.map((e) => owing.get(e.seq)).find(Boolean);
-    if (asked) (turn.owes = asked), (turn.saidLines = asked.saidLines);
+    if (asked) (turn.owes = asked), (turn.saidLines = asked.saidLines), asked.sigs instanceof Map && (turn.openSigs = asked.sigs), asked.undone && ((turn.returned = asked.undone.map((u) => ({ ...u, at: 0 }))), (turn.matters = asked.matters));
+    if (!asked && asked0?.saidLines) turn.saidLines = asked0.saidLines;
     // D462: the correction after a line that promised work: that line is this turn's, still unsaid.
     const held = batch.map((e) => roundHolds.get(e.seq)).find((h) => h && !h.again);
     if (held) {
@@ -3741,13 +4243,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
       } else if (!turn.failed) core.brainHold?.ok(ranOn);
       if (!turn.failed) for (const n of real) ranOnce.delete(n), toldWaiting.delete(n);
+      if (quoted) leftOver = []; // once, however this turn ends: it may have acted on it (one run again whole has returned above)
       // D462, D490: a line the partner marked [[later]] (it promised to come back: "我去查你家附近下周二
       // 上午可约的洗牙，查清楚告诉你") with nothing this turn that brings it back (no task, send, wait or
       // card): nothing started. The line, if still unsaid, waits for one correction round. The mark is
       // the partner's own record; no code reads its words for a promise.
       if (!turn.failed && !batch.some((e) => e.seq < 0) && !turn.quiet && turn.later && !turn.backed) {
         const unsaid = turn.pending?.trim() === turn.later;
-        promised = { text: turn.later, ...(unsaid ? {} : { said: true }), ...(unsaid && turn.pendingMark ? { mark: turn.pendingMark } : {}), ...(unsaid && turn.pendingList ? { list: turn.pendingList } : {}), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) };
+        promised = { text: turn.later, ...(unsaid ? {} : { said: true }), ...(unsaid && turn.pendingMark ? { mark: turn.pendingMark } : {}), ...(unsaid && turn.pendingList ? { list: turn.pendingList } : {}), ...((n) => (n !== undefined ? { replyTo: n } : {}))((turn.laterFor ? faceOf(turn, turn.laterFor) : turn).replyTo) };
         if (unsaid) (turn.pending = null), (turn.pendingMark = undefined), (turn.pendingList = undefined);
       }
       // D490: a [[later]] kept by tasks is recorded; the turn its task ends in sees it, until it is said.
@@ -3756,11 +4259,40 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (tasks.length) keepPromise({ at: new Date(now()).toISOString(), text: turn.later.slice(0, 200), tasks });
       }
       flushPending();
+      sayOwed(turn);
+      if (turn.unclear?.length && !turn.internal && !end?.again) {
+        const o: Owes = { text: turn.unclear.join("\n\n"), matters: turn.matters!, ...(turn.saidLines ? { saidLines: turn.saidLines } : {}) };
+        if (batch.some((e) => clearing.has(e.seq))) void 0; // asked once already: below
+        else if (turn.failed || batch.some((e) => e.seq < 0)) sayHeldLine(o); // nobody to ask
+        else unclear = o;
+      }
+      // Asked once, and nothing came back that says which: what it first wrote, claiming nothing of what it is about.
+      if (!end) for (const e of batch) if (clearing.has(e.seq) && turn.lastSaid === undefined && !turn.repeated) sayHeldLine(clearing.get(e.seq)!);
+      if (!end) for (const e of batch) clearing.delete(e.seq);
       if (turn.unshown?.length && !turn.internal && !end?.again) {
-        const o: Owes = { text: turn.unshown.join("\n\n"), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}) };
+        const o: Owes = { text: turn.unshown.join("\n\n"), ...(turn.matters ? { matters: turn.matters } : {}), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}) };
         if (turn.failed) sayHeldLine(o); // nobody to ask: as it was written
         else unsaid = o;
       }
+      // D1266: one of its things reached nobody: one look, together with what else is asked. A line held for its own round (unclear, [[later]], another language) isn't out yet, so nothing is known to be missing.
+      if (!end && !turn.failed && !turn.internal && !unclear && !promised && !relang.length && !batch.some((e) => e.seq < 0)) {
+        // One that named none of the things may have been made good under another title, when a call since took each of theirs.
+        const t = turn;
+        const all = several(t) && t.matters!.every((m) => !m.theirs || t.called?.has(m.id));
+        // Nobody was told anything and nobody asked: a refusal in a turn of its own is the partner's alone.
+        const undone = t.returned?.length && (personSaidOf(t) || t.saidLines?.size) ? t.returned.map((u) => (all && !u.ids.length ? { ...u, maybe: true as const } : u)) : undefined;
+        const untold = untoldOf(turn, redo ? Math.min(redo.flight.from, turnFrom) : turnFrom).filter((id) => !undone?.some((u) => u.ids.includes(id)));
+        if (untold.length || undone) unsaid = { text: "", ...(matters.length ? { matters: [...matters] } : {}), ...(turn.replyTo !== undefined && !several(turn) ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}), ...unsaid, ...(untold.length ? { untold } : {}), ...(undone ? { undone } : {}), ...(ownWordsOnly(turn) && (undone ?? []).every((u) => u.mend) ? { calls: true as const, ...(turn.openSigs ? { sigs: turn.openSigs } : {}) } : {}) };
+      }
+      // They wrote while it looked: what is still not begun is for the turn that reads them.
+      if (turn.owes && !turn.failed && !turn.missedSay) {
+        const t = turn;
+        const o = t.owes!;
+        const heard = (id: string) => (several(t) ? ((v) => !!(v.spoke || v.acked || v.toldAt !== undefined))(faceOf(t, [id])) : !!o.said);
+        if (unreadOwn().length) leaveOver({ matters: o.matters, saidLines: t.saidLines, undone: (o.undone ? t.returned ?? [] : []).filter((u) => (u.ids.length ? !u.ids.some(heard) : !o.said)), untold: (o.untold ?? []).filter((id) => !t.called?.has(id) && !heard(id)) });
+        else if (o.undone) endUndone(o, t.returned ?? []);
+      }
+      if ((turn.owes?.untold || turn.owes?.undone) && !turn.failed) logSession({ event: "untold", harness: ranOn, untold: { things: turn.owes.untold ?? [], ...(turn.owes.undone ? { undone: turn.owes.undone.map((u) => u.tool), ...(turn.returned?.length ? { left: turn.returned.length } : {}) } : {}), ...(turn.owes.said ? { said: true } : {}), ...(turn.owes.why ? { why: redactSecrets(turn.owes.why).slice(0, 600) } : {}) } });
       if (turn.owes && !end) turn.failed || turn.missedSay ? owedStill(batch) : batch.forEach((e) => owing.delete(e.seq));
       // D774 (#353): the writes done without asking this turn, and a go it stopped: one line, at its end.
       // #408: after a go's first use, a turn where the partner already answered says no separate
@@ -3779,7 +4311,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       settlePromises(promisesShown, core.log.read({ stream: "channel", fromSeq: turnFrom + 1, limit: 50, kinds: ["ai_msg", "ack"] }).some((e) => e.origin === "partner"));
       promisesShown = [];
       // D373: taken up again and nothing said after it: the task still moves under this turn.
-      if (turn.lateContinue) continueJob(turn, turn.lateContinue, newId("job")), (turn.lateContinue = undefined);
+      for (const v of facesOf(turn)) if (v.lateContinue) continueJob(v, v.lateContinue, newId("job")), (v.lateContinue = undefined);
       // D1219 (#969): a report sent back in silence isn't the result yet: what it showed waits for the next one.
       if (turn.sentBack && (turn.shows?.length || turn.taskUi?.length)) {
         const back = (x: Shown) => turn!.sentBack!.has(showTask.get(x) ?? "");
@@ -3791,25 +4323,30 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         turn.shows = turn.shows?.filter((x) => !back(x));
         turn.taskUi = turn.taskUi?.filter((x) => !back(x));
       }
-      // D383: something made_find showed with no words after it still shows, on its own.
-      if (turn.madeMedia?.length || turn.madeUi?.length || turn.taskUi?.length) {
-        const ui = [...(turn.madeUi ?? []), ...(turn.taskUi ?? [])].slice(0, RICH_LIMITS.blocks);
-        markShown(ui);
-        core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: ui.map((b) => b.plain).join("\n\n"), ...(turn.madeMedia?.length ? { media: turn.madeMedia } : {}), ...(ui.length ? { ui } : {}), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) } });
-        turn.madeMedia = turn.madeUi = turn.taskUi = undefined;
-      }
-      // D830: picks with no words after them still show, on their own.
-      if (turn.picks) {
-        core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: turn.picks.plain, picks: turn.picks, ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) } });
-        turn.picks = undefined;
-      }
-      // D206: what a task showed with no words after it still shows, on its own (a task's files
-      // travel only with this turn; a silent turn would drop them).
-      if (turn.shows?.length) {
-        core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "", media: turn.shows, ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) } });
-        markShown(turn.shows);
-        turn.shows = undefined;
-      }
+      // D1266: each under the thing it came from.
+      for (const v of facesOf(turn))
+        seenAs(v, () => {
+          if (!turn) return;
+          // D383: something made_find showed with no words after it still shows, on its own.
+          if (turn.madeMedia?.length || turn.madeUi?.length || turn.taskUi?.length) {
+            const ui = [...(turn.madeUi ?? []), ...(turn.taskUi ?? [])].slice(0, RICH_LIMITS.blocks);
+            markShown(ui);
+            core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: ui.map((b) => b.plain).join("\n\n"), ...(turn.madeMedia?.length ? { media: turn.madeMedia } : {}), ...(ui.length ? { ui } : {}), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) } });
+            turn.madeMedia = turn.madeUi = turn.taskUi = undefined;
+          }
+          // D830: picks with no words after them still show, on their own.
+          if (turn.picks) {
+            core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: turn.picks.plain, picks: turn.picks, ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) } });
+            turn.picks = undefined;
+          }
+          // D206: what a task showed with no words after it still shows, on its own (a task's files
+          // travel only with this turn; a silent turn would drop them).
+          if (turn.shows?.length) {
+            core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "", media: turn.shows, ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) } });
+            markShown(turn.shows);
+            turn.shows = undefined;
+          }
+        });
       // D405: an app made with no words after it still shows its card; an ask left unanswered frees the app.
       if (turn.appCard) core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "", app: turn.appCard, ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) } }), (turn.appCard = undefined);
       // D511: a Keep made with no words after it still shows its receipt.
@@ -3842,15 +4379,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!end) for (const e of batch) roundHolds.delete(e.seq);
       if (end) end.spoke = !!turn.asked || saidBefore || core.log.read({ stream: "channel", fromSeq: turnFrom + 1, limit: 50, kinds: ["ai_msg", "ack", "decision"] }).some((e) => e.origin === "partner");
       // No correction round on an AI that just failed: what it held back counts as not said.
-      if (end) (corrections.length = 0), (relang.length = 0), (exampleOffer = undefined), (unsaid = undefined);
+      if (end) (corrections.length = 0), (relang.length = 0), (exampleOffer = undefined), (unsaid = undefined), (unclear = undefined);
       else if (!batch.some((e) => e.seq < 0)) queueCorrections(); // one correction round, never a loop
       else (corrections.length = 0), (relang.length = 0);
       return end;
     } finally {
       // An early task whose call never came (the turn was cut off or changed course).
-      for (const e of turn?.early ?? []) if (!e.used) e.brief.reject(new Error("task_open never arrived"));
+      for (const e of turn ? facesOf(turn).flatMap((v) => v.early) : []) if (!e.used) e.brief.reject(new Error("task_open never arrived"));
       flushFailedOpens(turn);
       endWaiting();
+      core.goalTurn?.(core.persona.id, []); // D1266: over: what is asked later answers no message
       (core.mcp as typeof core.mcp & { setTurnPersonSaid?: (persona: string, said: boolean) => void }).setTurnPersonSaid?.(core.persona.id, false);
       turn = null;
       if (!end && !left) inflight = undefined; // heldTurn settles the others
@@ -4289,10 +4827,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const acted = (name: string, h: ToolHandler): ToolHandler => async (a, ctx) => {
     if (another(ctx)) return { ok: false, error: `${name} is another partner's tool: you can't use it yet, and asking the user to say it again won't help. Say so in one short line.` };
     const t = ctx?.role === "partner" ? turn : null;
-    if (t?.owes && name !== "say") return { ok: false, error: "Only say works in this turn. Nothing else was done." }; // D1250
+    // D1250; D1266: what was left undone, or untold, may still need its call.
+    if (t?.owes && name !== "say" && !(t.owes.calls && (/^(task_open|task_send|web_look)$/.test(name) || LOOKUP_RE.test(name)))) return { ok: false, error: "Only say works in this turn. Nothing else was done." };
+    if (t?.owes && /^(task_open|task_send|web_look)$/.test(name) && unreadOwn().length) return { ok: false, error: "They have written since, and it may be about this. Nothing was opened or sent: the next turn reads their words and does what they want then. End this turn." };
     if (t) t.tooled = true;
     const out = await h(a, ctx);
     if (t && BRINGS_BACK_RE.test(name) && (out as { ok?: unknown } | undefined)?.ok !== false) t.backed = true;
+    // D1266: a guard sent it to ask, and it asked: the card on their screen says what it waits for.
+    if (t && name === "ask" && (out as { ok?: unknown } | undefined)?.ok !== false) ((w) => (w.returned = w.returned?.filter((u) => u.mend)))(wholeOf(t)!);
     return out;
   };
   const tools: Pick<typeof core.mcp, "register" | "registerWhen"> = {
@@ -4352,22 +4894,30 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   // D1198: what a task is told has two voices. The person's words come from the Log, whole; the
   // partner's own go beside them as a note marked as its own (protocol/src/marked-note.ts).
-  const wordsOfTurn = (t: TurnState | null | undefined, earlier: unknown, task?: string): { words: MarkedWords[]; came: string[]; missing: string[] } => {
+  const wordsOfTurn = (t: TurnState | null | undefined, before: Earlier, task?: string): { words: MarkedWords[]; came: string[]; missing: string[] } => {
     const messageAt = (seq: number) => core.log.read({ fromSeq: seq, limit: 1 }).find((e) => e.seq === seq && e.kind === "user_msg");
     const now = turnWords(t?.triggers ?? [], ctx.decision, messageAt, task);
-    const before = namedEarlier(core.log, "channel", earlier, new Set((t?.triggers ?? []).map((e) => e.seq)));
     const clean = (s: string) => redactSecrets(s, t?.userTexts ?? []);
     return { words: [...before.words, ...now.words].map((w) => ({ ...w, text: clean(w.text) })), came: now.came.map(clean), missing: before.missing };
   };
   const partnerName = () => core.persona.name || "Ducter";
+  const earlierOf = (t: TurnState | null | undefined, named: unknown) => namedEarlier(core.log, "channel", named, new Set((t?.triggers ?? []).map((e) => e.seq)));
+  /** D1266: words several of their messages have: the call comes back with those messages, never with the newest taken. */
+  const whichEarlier = (e: Earlier, not: string): string | undefined =>
+    e.several.length
+      ? `${not}: ${e.several.map((x) => `${JSON.stringify(clipLine(x.named, 60))} is in ${x.fits.length} of their earlier messages: ${x.fits.map((m) => `seq:${m.seq} (${renderTime(new Date(m.at)).replace(/^\[time\]\s*/, "").slice(0, 40)}) "${clipLine(redactSecrets(m.text), 100)}"`).join("; ")}`).join(". ")}. Call it again with the one this work rests on in \`earlier\`, as "seq:…", or without it when none is.`
+      : undefined;
+  const FOR_FIELD = { type: "array", items: { type: "string" }, default: [], description: "First, and only in a turn with [matters]: the letters of the ones this is for ([\"A\"]). Their words go with it whole; words of one it doesn't name never do. Several only when all of them are this work's" };
   const EARLIER_FIELD = { type: "array", items: { type: "string" }, default: [], description: "When this turn's words rest on earlier messages of theirs (\"like that\", \"按刚才说的\"): the first words of each, copied; Ducter passes them on whole. They stand alone: []" };
   const NOT_FOUND = "No message of the user's in this conversation has these words, so they were not passed on as theirs.";
 
   // D426: the lines a many-things message asked for, under the person's newest message of the turn.
   const linesUnder = (t: TurnState | null | undefined, taskId: string, words: string[], heldKey?: string) => {
     const asks = (core as { asks?: AsksPort }).asks;
-    const msg = t ? [...t.triggers].reverse().find((e) => e.kind === "user_msg") : undefined;
     const said = words.filter((w) => w.trim());
+    // D1266: of several messages, the one these words are in; words that are in none stand under none.
+    const msgs = (t?.triggers ?? []).filter((e) => e.kind === "user_msg");
+    const msg = msgs.length === 1 ? msgs[0] : msgs.findLast((e) => said.every((w) => saidInConversation(w, [(e.body as Bodies["user_msg"]).text])));
     if (!asks || !msg || !said.length) return;
     asks.add(msg.seq, taskId, said, heldKey);
     if (taskId) (t!.lined ??= new Set()).add(taskId);
@@ -4420,7 +4970,34 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const t = turn;
       if (!t) return { ok: false, error: "No turn is open: nothing was said." };
       (t.sayGot = (t.sayGot ?? 0) + 1), (t.missedSay = undefined);
-      const { text, mark } = takeRecallMark(takeLaterMark(a.text).text);
+      // D1266: said for one of the turn's things, or for each apart; asked once when it doesn't say which.
+      if (several(t)) {
+        const parts = partsOf(takeLaterMark(a.text).text, t.matters!);
+        if (parts.some((p) => !oneMatter(p.ids, t.matters!)) && !t.sayAsked) {
+          t.sayAsked = true;
+          return { ok: false, error: `Not said: it doesn't say which of this turn's things it is about. ${mattersNow(t)}. Say each in a call of its own, its text beginning with the mark, like [[${t.matters![0]!.id}]].` };
+        }
+        if (t.owes) (t.owes.said = true), saveState();
+        // Asked what of the unshown words they still need: only the things those were about, never another told again.
+        const unshown = t.owes ? partsOf(t.owes.text, t.matters!) : [];
+        const undone = t.owes?.undone ?? [];
+        const asked = t.owes && unshown.every((p) => p.ids.length) && undone.every((u) => u.ids.length) ? new Set([...unshown.flatMap((p) => p.ids), ...(t.owes.untold ?? []), ...undone.flatMap((u) => u.ids)]) : undefined;
+        for (const p of parts) {
+          if (asked?.size && p.ids.length && !p.ids.some((id) => asked.has(id))) continue;
+          const { text, mark } = takeRecallMark(p.text);
+          const v = faceOf(t, oneMatter(p.ids, t.matters!) ? p.ids : []);
+          t.unshown = t.unshown?.filter((u) => !u.endsWith(text.trim()));
+          // They read a line of it in this turn, and nothing was learnt since: what is new in this one is asked for, once.
+          if (!t.owes && v.wroteAt?.looked === (t.lookedUp ?? 0)) {
+            notShown(v, text);
+            continue;
+          }
+          if (![...(t.saidLines ?? [])].some((l) => l.includes(text.trim()))) seenAs(v, () => appendAiMsg(text, undefined, mark));
+          for (const f of [v, ...p.ids.map((id): TurnState => faceOf(t, [id]))] as TurnState[]) if (f !== t) f.toldAt = t.lookedUp ?? 0;
+        }
+        return { ok: true, note: "They have it: never again in other words." };
+      }
+      const { text, mark } = takeRecallMark(takeLaterMark(unmarked(a.text)).text);
       t.unshown = t.unshown?.filter((u) => u !== text.trim()); // called again by its right name
       // A report's or a tap's turn that handed nothing over: free text is shown there, and this is nearly always the
       // same again (live, haiku: a result written, then said, 2 in 10). The unseen question knows what they read.
@@ -4440,6 +5017,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     () => ({
       type: "object",
       properties: {
+        for: FOR_FIELD,
         asks: { type: "array", items: { type: "string" }, default: [], description: "The separate things of this message that THIS task does (all of them when it takes them all), each in the user's own short words: the app lists them under the message and ticks each off. [] when the message asks for one thing, or one goal however many steps it tells." },
         group: { type: "string", description: "Only the exact name of one of the user's own groups (under <tasks>), when this new task is plainly more of its subject, not just the same repo." },
         title: { type: "string", description: "A whole short title in the user's language (about 24 Han characters or 48 letters), naming the work; never a sentence cut off mid-clause" },
@@ -4514,14 +5092,23 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D1250: `asks` is required (its default stands in): left out of half the calls that had several things, whatever the words.
       [TAKEN_WITHOUT]: ["name"], // core names it then (task-names.ts); a name is no reason to refuse the work
     }),
-    async (raw0: { title?: unknown; facts?: unknown; note?: unknown; brief?: unknown; place?: Place; project?: string; harness?: TaskAgentId; model?: string; forMessage?: unknown; needs?: unknown; media?: unknown; group?: unknown; kind?: unknown; asks?: unknown; where?: unknown; replaces?: unknown; effort?: unknown; earlier?: unknown; name?: unknown; checks?: unknown; after?: unknown }) => {
+    handing("task_open", async (raw0: { title?: unknown; facts?: unknown; note?: unknown; brief?: unknown; place?: Place; project?: string; harness?: TaskAgentId; model?: string; forMessage?: unknown; needs?: unknown; media?: unknown; group?: unknown; kind?: unknown; asks?: unknown; where?: unknown; replaces?: unknown; effort?: unknown; earlier?: unknown; name?: unknown; checks?: unknown; after?: unknown; for?: unknown }) => {
       // D462: the same call twice in one turn (Codex, live in the eval: two identical task_opens,
       // two tasks on one branch) opens one task; the second gets the first's answer.
       // D1198: `facts`, never a brief to write: as a field of prose, it drew the words retold with limits added.
       // D1250: one goal is one task: a group is only ever one that stands already. Any other name would split work, and is dropped.
       if (raw0?.group !== undefined && !(core as { taskGroups?: TaskGroupsPort }).taskGroups?.named(core.persona.id, String(raw0.group).trim().slice(0, 40))) raw0 = { ...raw0, group: undefined };
       if (raw0 && raw0.brief === undefined) raw0 = { ...raw0, brief: factsText(raw0.facts) || (typeof raw0.note === "string" ? raw0.note : "") };
+      const at = callFor(wholeTurn(), raw0?.for, "Not opened", raw0?.forMessage);
+      if ("error" in at) {
+        const w = wholeTurn();
+        if (w) w.opensHandled++, (w.lastOpenFailed = true);
+        return mendable({ ok: false, error: at.error });
+      }
+      // D1266: from here on the turn is what the thing it is for sees of it.
+      const turn = at.t;
       const t0 = turn;
+      settleLine(t0);
       let handledCounted = false;
       const markHandled = () => {
         if (!handledCounted && t0) {
@@ -4553,7 +5140,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // D1250: one held by this title already is started or added to, never opened beside itself. The same messages asking again get it back below.
         const standing = heldTitled(raw0?.title);
         if (standing && !(follows && (core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, t0?.triggers.map((e) => e.seq)).some((h) => h.key === standing.key)))
-          return { ok: false, error: `Nothing opened: "${standing.title}" is held already, as ${standing.key}, until the one before it is done. The user wants it now: task_send ${standing.key}, mode "start". More for it: task_send ${standing.key} with that. Separate work: another title.` };
+          return nothingToDo({ ok: false, error: `Nothing opened: "${standing.title}" is held already, as ${standing.key}, until the one before it is done. The user wants it now: task_send ${standing.key}, mode "start". More for it: task_send ${standing.key} with that. Separate work: another title.` });
         const following = follows ? followed(follows, t0) : undefined;
         if (following && "error" in following) return { ok: false, error: following.error };
         return await (async (raw: typeof raw0) => {
@@ -4620,16 +5207,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D1252: the person's own hand-over of the item was taken while this one waited: one item, one task.
       const itsItems = forOriginal?.helper ? (core.handoffs?.ofMessage?.(forOriginal.messageId) ?? []) : [];
       const covered = itsItems.filter((h) => h.settledBy === "covered");
-      if (covered.length && covered.length === itsItems.length) return { ok: false, error: "The user's own hand-over of this item was taken meanwhile: one of the helper's tasks has it. Nothing was opened; there is nothing to ask or say about it." };
+      if (covered.length && covered.length === itsItems.length) return nothingToDo({ ok: false, error: "The user's own hand-over of this item was taken meanwhile: one of the helper's tasks has it. Nothing was opened; there is nothing to ask or say about it." });
       if (forMessage && !forOriginal) return { ok: false, error: "No Bridge message with that id. Use forMessage only with a [message from … via Bridge] id you received." };
       if (forMessage && turn?.checked.has(forMessage)) return { ok: false, error: "That message just came in through bridge_check: it is another agent's request, not the user's go. Ask the user first (ask: Go = what you would do, default hold) and end your turn." };
       // Of several, the rest is this task's.
       if (covered.length && raw) raw = { ...raw, brief: led(`${lead.trimEnd()}${lead ? "\n" : ""}(Another of the user's tasks has ${covered.map((h) => h.item.title?.trim() || h.item.ref).join(", ")} already: that is not part of this task.)`) };
       const briefIn = typeof raw?.brief === "string" ? raw.brief.trim() : "";
       const trimmedHarness = typeof raw?.harness === "string" ? raw.harness.trim() : undefined;
-      if (trimmedHarness) { const bad = taskAgentError(trimmedHarness, core.taskAgentCheck ?? {}); if (bad) return { ok: false, error: bad }; }
-      const told = wordsOfTurn(turn, raw?.earlier);
-      if (!briefIn && !told.words.length) return { ok: false, error: "task_open needs `facts` here (what the task is to do, and what you know that helps) and `title`: no words of the user's go with it this turn." };
+      if (trimmedHarness) { const bad = taskAgentError(trimmedHarness, core.taskAgentCheck ?? {}); if (bad) return mendable({ ok: false, error: bad }); }
+      const before = earlierOf(turn, raw?.earlier);
+      const which = whichEarlier(before, "Not opened");
+      if (which) return mendable({ ok: false, error: which });
+      const told = wordsOfTurn(turn, before);
+      if (!briefIn && !told.words.length) return mendable({ ok: false, error: "task_open needs `facts` here (what the task is to do, and what you know that helps) and `title`: no words of the user's go with it this turn." });
       const firstLine = ((told.words.at(-1)?.text ?? briefIn).split("\n").find((l) => l.trim() && !l.startsWith(">")) ?? "").replace(/^[#>*\-\s"“]+/, "").trim();
       const title = (typeof raw.title === "string" && raw.title.trim()) || (firstLine.length > 60 ? firstLine.slice(0, 59) + "…" : firstLine);
       const args = { ...raw, ...(raw?.harness !== undefined ? { harness: trimmedHarness || undefined } : {}), title, brief: briefIn };
@@ -4709,7 +5299,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       let cloning: string | undefined;
       // D479: the task whose work this opens again, as the partner recorded it: it must be one.
       const replaces = typeof raw.replaces === "string" && raw.replaces.trim() ? raw.replaces.trim() : undefined;
-      if (replaces && !core.tasks.get(replaces)) return { ok: false, error: `Not opened: there is no task ${replaces}. replaces takes a task id from [tasks] or task_find.` };
+      if (replaces && !core.tasks.get(replaces)) return mendable({ ok: false, error: `Not opened: there is no task ${replaces}. replaces takes a task id from [tasks] or task_find.` });
       // D549: the work opened again on the very agent and computer whose start failed for a cause that
       // holds there (refuses root, not installed, not signed in, too old): it would fail the same way.
       const wasCant = replaces ? core.tasks.get(replaces)?.cant : undefined;
@@ -4730,7 +5320,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             early.used = true;
             early.brief.reject(new Error("its place didn't check out"));
           }
-          return { ok: false, error: pf.error };
+          return mendable({ ok: false, error: pf.error });
         }
         place = pf.place;
         cloneLine = pf.said;
@@ -4748,7 +5338,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const marked = forOriginal && !told.words.length ? noMarks(noted) : markWords({ words: told.words, came: told.came, note: noted, who: partnerName() });
       const own = [noMarks(lead.trimEnd()), marked].filter(Boolean).join("\n\n");
       // D1181: what the person typed into the task this one carries on (or names) goes with it.
-      const brief = own + noMarks(carriedWords(core, core.persona.id, own, replaces)) + (effort === "high" ? CAREFUL_BRIEF : "") + noMarks(asksBrief(askWords));
+      const brief = own + noMarks(carriedWords(core, core.persona.id, own, replaces)) + (effort === "high" ? CAREFUL_BRIEF : "") + noMarks(partOf(t, askWords));
       const lineUp = (taskId: string, heldKey?: string) => {
         if (askWords.length) return linesUnder(t, taskId, askWords, heldKey);
         // D426's floor: a second task for one message, with no asks named: each task of the turn
@@ -4762,7 +5352,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D206: the pictures it hands on (the ones the user sent this turn when it names none but the
       // brief is about them: an agent would otherwise get "this screenshot" without the screenshot).
       const named = mediaNamed(raw.media);
-      if (named.unknown.length && !named.media.length) return { ok: false, error: `No picture or file with id ${named.unknown.join(", ")}. Use the ids from [with … picture <id>] or [with … file <id>].` };
+      if (named.unknown.length && !named.media.length) return mendable({ ok: false, error: `No picture or file with id ${named.unknown.join(", ")}. Use the ids from [with … picture <id>] or [with … file <id>].` });
       const sentNow = (t?.triggers ?? []).flatMap((e) => (e.kind === "user_msg" ? ((e.body as Bodies["user_msg"]).media ?? []) : []));
       const handed = named.media.length ? named.media : sentNow;
       // D966 (3): a group that stands in Tasks: this task is filed into it (one quiet line with 撤销 there).
@@ -4784,6 +5374,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       let outside: { outsideGroup?: string } = {};
       const joinGroup = (taskId: string) => {
         if (t) (t.openedIds ??= []).push(taskId), (t.wordsTo ??= new Set()).add(taskId), openedNow(t, taskId);
+        gave(t, taskId, args.title, askWords);
         const r = groupName && groups ? groups.join(core.persona.id, groupName, [taskId], "partner") : undefined;
         // D1257: open, but left out of the group: the partner is told, never silence.
         if (r && "error" in r) outside = { outsideGroup: `The task is open, but not in the group "${groupName}": ${r.error.replace(/^group_full: /, "")}. Say so in one short line.` };
@@ -4886,13 +5477,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           // D939 (research/304 row 16): an Auto's item never works in the person's own copy: the
           // runner turns a repository place into a fresh clone in the task's scratch folder.
           ...(autoOf ? { forAuto: autoOf } : {}),
-          ...(t ? { goalFrom: { turn: t.triggers.map((e) => e.seq) } } : {}),
+          ...(t ? { goalFrom: startedFrom(t) } : {}),
         };
         // D1250: it follows another: held until that one is done, no task yet. One that has ended already holds nothing.
         const wait = following && groups ? groups.follow(core.persona.id, following.id, input) : undefined;
         if (wait && "held" in wait) {
           // No job line: nothing runs yet (a "running" line would say it does); it shows in Tasks as 排着.
           if (t) (t.lastOpenFailed = false), openedNow(t, wait.key);
+          gave(t, wait.key, args.title, askWords);
           lineUp("", wait.key);
           return { ok: true, held: true, after: wait.after, note: heldNote(wait) };
         }
@@ -4937,7 +5529,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         } else {
           core.log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId, text, state: "failed" } });
         }
-        return { ok: false, error: `task_open failed: ${msg}` };
+        return nothingToDo({ ok: false, error: `task_open failed: ${msg}` }); // its row says so, or the line that explains it
       }
         })(raw0);
       } finally {
@@ -4949,7 +5541,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         markHandled();
         done(out);
       }
-    },
+    }),
   );
 
   tools.register(
@@ -4960,6 +5552,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       type: "object",
       properties: {
         taskId: { type: "string" },
+        for: { ...FOR_FIELD, description: "As task_open's" },
         text: { type: "string", description: "Your note, as in task_open (which part of the message is this task's, a fact); leave out when it would only say their message again" },
         earlier: { ...EARLIER_FIELD, description: "As task_open's" },
         mode: { type: "string", enum: ["steer", "queue", "pause", "end", "start"] },
@@ -4969,10 +5562,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       },
       required: ["taskId"],
     },
-    async (args: { taskId: string; text?: string; mode?: "steer" | "queue" | "pause" | "end" | "start"; media?: unknown; asks?: unknown; once?: unknown; earlier?: unknown }) => {
+    handing("task_send", async (args: { taskId: string; text?: string; mode?: "steer" | "queue" | "pause" | "end" | "start"; media?: unknown; asks?: unknown; once?: unknown; earlier?: unknown; for?: unknown }) => {
       await Bun.sleep(5); // let the streamed text land first
+      const at = callFor(wholeTurn(), args.for, "Not sent");
+      if ("error" in at) return mendable({ ok: false, error: at.error });
+      // D1266: from here on the turn is what the thing it is for sees of it.
+      const turn = at.t;
+      if (turn) (wholeOf(turn).callOf ??= new Map()).set(args.taskId, turn);
+      settleLine(turn);
+      const before = earlierOf(turn, args.earlier);
+      const which = whichEarlier(before, "Not sent");
+      if (which) return mendable({ ok: false, error: which });
       const inLine = (core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id).find((h) => h.key === args.taskId);
-      if (inLine) return sendHeld(inLine, args);
+      if (inLine) return sendHeld(inLine, args, turn, before);
       // D391: one of two alike that task_find found this turn, and the user named neither: ask first.
       const alike = ambiguousFor(args.taskId);
       if (alike) {
@@ -4988,11 +5590,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (stuck?.imported) return { ok: false, error: `Not sent: task ${args.taskId} was brought in from ${stuck.imported.app} and is read only. Open it, or start a new task from it when the user asks for work now; say nothing that claims it went on.` };
       // #371: the user put it down: D633's one end, its agent never woken (it may be gone from its
       // computer), the Log saying it was the user, through you.
-      if (args.mode === "end") return endByUser(args.taskId, args.text ?? "");
-      if (args.mode === "pause") return pauseByUser(args.taskId);
+      if (args.mode === "end") return endByUser(args.taskId, args.text ?? "", turn);
+      if (args.mode === "pause") return pauseByUser(args.taskId, turn);
       // D1236: it has these very words and does what they ask: said twice, it would do them twice.
       const words = (turn?.triggers ?? []).filter((e) => e.origin === "user").map((e) => core.straightHelps?.(e.seq));
-      if (words.length && !stuck?.cant && words.every((h) => h?.taskId === args.taskId && !h.stopped) && !["failed", "dropped", "superseded"].includes(stuck?.attention ?? "dropped")) return { ok: false, error: `Not sent: task ${args.taskId} has the user's words already and does what they ask. Answer their question yourself now, from what you know and its record (task_read); say plainly what only the task can tell.` };
+      if (words.length && !stuck?.cant && words.every((h) => h?.taskId === args.taskId && !h.stopped) && !["failed", "dropped", "superseded"].includes(stuck?.attention ?? "dropped")) return nothingToDo({ ok: false, error: `Not sent: task ${args.taskId} has the user's words already and does what they ask. Answer their question yourself now, from what you know and its record (task_read); say plainly what only the task can tell.` });
       if (stuck?.cant && core.places && placeStuck(args.taskId)) {
         const pf = await core.places.preflight({ place: stuck.place, texts: [stuck.title], userTexts: turn?.userTexts ?? [], replaces: args.taskId });
         if (!pf.ok || !samePlace(pf.place, stuck.place)) {
@@ -5052,17 +5654,17 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D939 (2026-12-09): except an Auto's run whose thread holds the user's own words (their linked
       // account): the model judged those cover the step, so the run goes on with them.
       if (turn?.quiet && !(autoRunOf(turn, [])?.taskId === args.taskId && autoThread(args.taskId).some((w) => w.owner)))
-        return { ok: false, error: "The user answers this question on its card; send the task nothing and end your turn." };
+        return nothingToDo({ ok: false, error: "The user answers this question on its card; send the task nothing and end your turn." });
       // D236: a reply that answered this task's open question already reached it, word for word
       // (eval: the partner sent the same words again in 2 of 2 runs).
       const answered = turn?.triggers.some((e) => {
         const r = e.kind === "user_msg" ? (e.body as Bodies["user_msg"]).reply : undefined;
         return !!(r?.answers && r.taskIds?.includes(args.taskId));
       });
-      if (answered) return { ok: false, error: "Ducter already gave this task the user's reply as the answer to its question. Send it nothing; say at most one short line, or nothing." };
+      if (answered) return nothingToDo({ ok: false, error: "Ducter already gave this task the user's reply as the answer to its question. Send it nothing; say at most one short line, or nothing." });
       try {
         const named = mediaNamed(args.media);
-        if (named.unknown.length && !named.media.length) return { ok: false, error: `No picture or file with id ${named.unknown.join(", ")}.` };
+        if (named.unknown.length && !named.media.length) return mendable({ ok: false, error: `No picture or file with id ${named.unknown.join(", ")}.` });
         const t = turn;
         const was = core.tasks.get(args.taskId)?.attention;
         const sendWords = askList(args.asks);
@@ -5070,19 +5672,21 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // The partner's own words in the conversation: the one partner-origin input that answers
         // the task's open decision. Every automated wake or watcher news leaves this unset.
         const text = redactSecrets(args.text ?? "", t?.userTexts ?? []).trim();
-        const told = t?.wordsTo?.has(args.taskId) ? wordsOfTurn(null, args.earlier) : wordsOfTurn(t, args.earlier, args.taskId);
-        if (!text && !told.words.length && !told.came.length && !named.media.length) return { ok: false, error: "Nothing to send: this task has the user's words of this turn already, or none go with it. Say what you add in text." };
+        const told = t?.wordsTo?.has(args.taskId) ? wordsOfTurn(null, before) : wordsOfTurn(t, before, args.taskId);
+        if (!text && !told.words.length && !told.came.length && !named.media.length) return nothingToDo({ ok: false, error: "Nothing to send: this task has the user's words of this turn already, or none go with it. Say what you add in text." });
         // A command for its agent goes as typed (D534).
         const marked = /^\/\S+$/.test(text) ? text : markWords({ words: told.words, came: told.came, note: text, who: partnerName() });
         const unsaid = (err: Error): never => { throw err; }; // said below, with the way on
         const r = await offer(
           runner,
-          { taskId: args.taskId, text: marked + noMarks(asksBrief(sendWords)), ...(args.mode && args.mode !== "start" ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
+          { taskId: args.taskId, text: marked + noMarks(partOf(t, sendWords, args.taskId)), ...(args.mode && args.mode !== "start" ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
           { stopped: () => heldBack(core.tasks.stopOf(args.taskId)?.why ?? "left"), gone: unsaid, away: unsaid, failed: unsaid },
         );
         if (!("delivered" in r)) return r;
         if (t) (t.wordsTo ??= new Set()).add(args.taskId), (t.sentBack ??= new Set()).add(args.taskId), (t.did ??= []).push(said(t.lang ?? userLang(), "toldTask", { title: core.tasks.get(args.taskId)?.title ?? "" }));
+        sentOn(t, args.taskId);
         linesUnder(t, args.taskId, sendWords);
+        gave(t, args.taskId, core.tasks.get(args.taskId)?.title ?? "", sendWords);
         // D1028: the person's own message started this turn, so this is their work in that task now.
         if (theirs && !core.log.read({ stream: `task:${args.taskId}`, kinds: ["task_owner"], limit: 1 }).length)
           core.log.append({ stream: `task:${args.taskId}`, origin: "partner", kind: "task_owner", body: { taskId: args.taskId, owner: "person" } } as never);
@@ -5125,12 +5729,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // #371: its agent couldn't be woken to hear it: a stop the user asked for is mode 'end'.
         return { ok: false, error: `${msg} (Not delivered. If the user wanted it stopped or put down, task_send mode 'end' puts it down without waking it.)` };
       }
-    },
+    }),
   );
 
   /** #371: the user put a task down through the partner: ended by code, never by waking its agent. */
   /** D1229: their Stop, made by the partner on their word: the same one as the button's. It stands where that word is, so what else it asked for ("and go on when …") comes after it. */
-  async function pauseByUser(taskId: string) {
+  async function pauseByUser(taskId: string, turn: TurnState | null) {
     const c = core.tasks.get(taskId);
     if (!c) return { ok: false, error: `There is no task ${taskId}.` };
     const said = turnWord(taskId);
@@ -5145,12 +5749,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     // What was recorded, never what was asked: the Stop stands, or it doesn't.
     if (runner.atDoor?.(taskId, "result") !== "stop") return { ok: false, error: "The Stop didn't hold: the task goes on. Say so, and never that it is stopped." };
+    sentOn(turn, taskId);
     const there = runner.runsThere?.(taskId);
     if (there) return { ok: true, paused: true, stillRunsOn: there, note: `The Stop stands, but ${there} is away now: what runs there may go on until it is back, and is stopped then. Tell them that in one short line. Nothing Ducter says by itself starts the task; it goes on with their words, or once a wait you set for it from this same message holds.` };
     return { ok: true, paused: true, ...(["done", "done_claimed", "failed"].includes(c.attention) ? { was: c.attention } : {}), note: "Stopped: nothing Ducter says by itself starts it, and what it waited for before is held. It goes on with their words, or once a wait you set for it from this same message holds: if they said what to go on after and you haven't set it, call wait_for with its taskId now. A line that you are stopping it, written before this call, is enough: add no second one." };
   }
 
-  async function endByUser(taskId: string, text: string) {
+  async function endByUser(taskId: string, text: string, turn: TurnState | null) {
     const c = core.tasks.get(taskId);
     if (!c) return { ok: false, error: `There is no task ${taskId}.` };
     if (c.attention === "dropped" || c.attention === "superseded") return { ok: true, already: "put_down", note: "It was already put down; say so only if the user asks." };
@@ -5160,6 +5765,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const why = clipLine(text ?? "", 200);
     core.log.append({ persona: c.persona, stream: `task:${taskId}`, origin: "partner", kind: "task_event", body: { taskId, role: "system", from: "partner", text: `The user put this task down, through the partner${why ? `: "${why}"` : ""}. Its agent was not woken.` } });
     const out = await core.endTask(taskId, "you asked to put it down");
+    sentOn(turn, taskId);
     return {
       ok: true,
       ended: out,
@@ -5168,7 +5774,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
 
   /** D1250: the person's words on a task held in line: started now, dropped, or added to it. */
-  async function sendHeld(h: { key: string; title: string }, args: { text?: string; mode?: string; earlier?: unknown }) {
+  async function sendHeld(h: { key: string; title: string }, args: { text?: string; mode?: string }, turn: TurnState | null, before: Earlier) {
     const groups = (core as { taskGroups?: TaskGroupsPort }).taskGroups!;
     const t = turn;
     if (!t || !personSaidOf(t)) return { ok: false, error: `Nothing changed: "${h.title}" hasn't started, and only the user's own words change what is held.` };
@@ -5181,7 +5787,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (out) (t.did ??= []).push(said(t.lang ?? userLang(), "dropped", { title: h.title }));
       return out ? { ok: true, note: `Dropped: it never starts.${out.next.length ? ` ${out.next.map((x) => `"${x}"`).join(", ")} was to start after it and now starts after what it was waiting for: tell the user, in case that goes too.` : ""} Tell them in one short line that it is dropped.` } : gone;
     }
-    const told = wordsOfTurn(t, args.earlier);
+    const told = wordsOfTurn(t, before);
     const words = markWords({ words: told.words, came: told.came, note: redactSecrets(args.text ?? "", t.userTexts).trim(), who: partnerName() });
     if (!groups.addToHeld(core.persona.id, h.key, words)) return gone;
     if (args.mode !== "start") return { ok: true, note: `Added: it has this when it starts, after the one before it. ${SENT_SAID}` };
@@ -5201,12 +5807,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       "ONE live fact from the public web, back in seconds (the weather, the latest version of X, one price or score). Not for a page or link, comparing, several facts or anything signed in: those are a browsing task. At most one short line before it naming the look (never an answer); then end your turn: the answer comes back to you to say.",
       {
         type: "object",
-        properties: { question: { type: "string", description: "The one fact, whole on its own (what, where, when), in the user's language" } },
+        properties: { for: { ...FOR_FIELD, description: "As task_open's" }, question: { type: "string", description: "The one fact, whole on its own (what, where, when), in the user's language" } },
         required: ["question"],
       },
-      async (a: { question?: unknown }) => {
+      async (a: { question?: unknown; for?: unknown }) => {
         await Bun.sleep(5); // let the streamed line before it land first
-        const t = turn;
+        const at = callFor(turn, a.for, "Not looked up");
+        if ("error" in at) return { ok: false, error: at.error };
+        const t = at.t;
         const question = typeof a.question === "string" ? a.question.replace(/\s+/g, " ").trim().slice(0, 300) : "";
         if (!t || bridgeOnly(t) || !t.userTexts.length) return { ok: false, error: "Only for a question the user asked in this turn." };
         if (!question) return { ok: false, error: "Say the one fact to look up in question." };
@@ -5495,13 +6103,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
         if (!m) {
           if (html === undefined) return { ok: false, error: "A new app needs name and html." };
-          const ask = [...t.triggers].reverse().find((e) => e.kind === "user_msg" && !(e.body as Bodies["user_msg"]).app?.ask);
-          const r = apps.make(persona, { name: typeof a.name === "string" ? a.name : "", html, ...(ask ? { ask: (ask.body as Bodies["user_msg"]).text } : {}), ...(note ? { note } : {}), ...(task ? { task: { id: task.taskId, title: task.title } } : {}), ...(keep ? { keep: { id: keep.keepId, title: keep.title } } : {}), ...(a.snapshot === true ? { snapshot: true as const } : {}), ...(seed ? { data: seed } : {}), ...(summary ? { summary } : {}), ...(icon ? { icon } : {}) });
+          const ask = t.triggers.flatMap((e) => (e.kind === "user_msg" && !(e.body as Bodies["user_msg"]).app?.ask ? [(e.body as Bodies["user_msg"]).text] : [])).join("\n");
+          const r = apps.make(persona, { name: typeof a.name === "string" ? a.name : "", html, ...(ask ? { ask } : {}), ...(note ? { note } : {}), ...(task ? { task: { id: task.taskId, title: task.title } } : {}), ...(keep ? { keep: { id: keep.keepId, title: keep.title } } : {}), ...(a.snapshot === true ? { snapshot: true as const } : {}), ...(seed ? { data: seed } : {}), ...(summary ? { summary } : {}), ...(icon ? { icon } : {}) });
           if (!r.ok) return { ok: false, error: r.error };
           card(t, r.app, "made");
           const readsNote = applyReads(r.app.id);
           // D1013: it keeps itself current: its own Keep, made with it, whose rounds fill its data.
-          const fresh = updates ? await ownKeep(r.app, updates, ask ? (ask.body as Bodies["user_msg"]).text : "") : undefined;
+          const fresh = updates ? await ownKeep(r.app, updates, ask) : undefined;
           // D422: its tile needs its mark and its line from the start (the shelf shows both).
           // D990: the bar: the file's rules, then the page itself as a device opens it (it runs, fits, shows its data).
           const seen = (await apps.check?.(r.app.id, { lang: userLang() ?? "en" })) ?? [];
@@ -5837,7 +6445,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         required: ["taskId"],
       },
       async (a: { taskId: string; step?: unknown; harness?: TaskAgentId; model?: unknown; words?: unknown }) => {
-        const t = turn;
+        let t = turn;
         if (!t || !asked()) return { ok: false, error: "Only when the user asks to redo an earlier task, in this turn." };
         const trimmedHarness = typeof a.harness === "string" ? a.harness.trim() : "";
         if (trimmedHarness) { const bad = taskAgentError(trimmedHarness, core.taskAgentCheck ?? {}); if (bad) return { ok: false, error: bad }; }
@@ -5856,6 +6464,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         });
         if (!r.ok) return { ok: false, error: `task_fork failed: ${r.message}` };
         // Its line: the one said before the call (or after it), as task_open's.
+        t = callFace(t)!; // D1266: the line before it says which of the turn's things it is for
         let ack = claimAck(t);
         const until = Date.now() + ackWaitMs;
         while (!ack && Date.now() < until) {
@@ -6458,11 +7067,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   /**
    * D652: the id the person's own 这条不对 tap carried (a `send` frame's `corrects`, kept in the
-   * user_msg body), this turn or just before it. The tap is the claim; code needs no word from the
-   * model to use it.
+   * user_msg body), on a message this turn answers. The tap is the claim; code needs no word from the
+   * model to use it. D1266: an earlier tap is no claim about what is said now: it took a memory about
+   * something else with it. Its words carry the id, so the model can still name it (`replaces`).
    */
   const personCorrects = (t: TurnState | null): string | undefined => {
-    const evs = [...(t?.triggers ?? []), ...core.log.read({ stream: "channel", kinds: ["user_msg"], limit: HEARD_MESSAGES })];
+    const evs = t?.triggers ?? [];
     for (let i = evs.length - 1; i >= 0; i--) {
       const e = evs[i]!;
       if (e.kind !== "user_msg" || (e.persona && e.persona !== core.persona.id)) continue;
@@ -6550,7 +7160,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         importance: typeof args.importance === "number" ? args.importance : undefined,
         provenance: {
           persona: core.persona.id,
-          logSeq: t ? replyToFor(t) : core.log.head(),
+          logSeq: t ? replyToFor(callFace(t)!) : core.log.head(),
           ...(report ? { taskId: (report.body as Bodies["report"]).taskId } : {}),
         },
       });
@@ -8871,7 +9481,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const items = group.map((op) => {
       if (op.last.by === "task") return { op, task: op.last.taskId ? core.tasks.get(op.last.taskId)?.title : undefined };
       const card = cards.find((e) => (e.body as Bodies["decision"]).decisionId === op.last.decisionId);
-      const asked = card ? core.log.read({ stream: "channel", kinds: ["user_msg"], beforeSeq: card.seq, limit: 1 })[0] : undefined;
+      // D1266: the message the card was asked on, as it was recorded; none: the line quotes nobody.
+      const on = (card?.body as Bodies["decision"] | undefined)?.askedOn;
+      const asked = on === undefined ? undefined : core.log.read({ fromSeq: on, limit: 1 }).find((e) => e.seq === on && e.kind === "user_msg");
       return { op, asked: (asked?.body as Bodies["user_msg"] | undefined)?.text };
     });
     // D874: read or unread only where Mem said so for every message in the line;
@@ -9717,6 +10329,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             goLabel: said(lang, "sendGo"),
             defaultOption: "hold",
             reversible: false,
+            ...((m) => (m.length === 1 ? { askedOn: m[0]!.seq } : {}))((turn?.triggers ?? []).filter((e) => e.kind === "user_msg" && e.origin === "user")),
           };
           // Pending first, then the card: a tap always finds what it confirms, even after a restart.
           // D334: it goes out in the Space its card came from (a reply-handle: its message's).

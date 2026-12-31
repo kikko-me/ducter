@@ -586,6 +586,29 @@ describe("S3 / D110: follow-through on silence", () => {
     expect(t.partner.stats.bridgeFollowed).toBe(1);
   });
 
+  test("D1266: a card asked on two messages at once: the line quotes neither, never the later one", async () => {
+    const t = setup(async (_i, s, n) => {
+      if (n === 1) {
+        await t.fc.callTool("bridge_contacts", { query: "codex" });
+        await t.fc.callTool("bridge_send", { contact: "ct-codex", text: "bridge 那块写到哪了？" });
+      } else s.say("好。");
+      s.end();
+    }, world([]));
+    t.user("早"); // the next two come in while it answers this one
+    t.user("问问我那个 Codex：bridge 那块写到哪了");
+    t.user("顺便，周末去哪儿看红叶好");
+    await t.partner.idle();
+    expect((t.card() as Bodies["decision"]).askedOn).toBeUndefined();
+    t.tap(t.card().decisionId);
+    await t.partner.idle();
+    t.clock.advance(125 * 60_000);
+    t.user("在吗");
+    await t.partner.idle();
+    const lines = t.said().filter((x) => x.includes("还没收到"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain("红叶");
+  });
+
   test("D412: two questions to the same silent agent: one line for both, and none an hour later", async () => {
     const t = setup(async (_i, s, n) => {
       // Go sends by code (no turn): turns 0 and 1 are the two questions.

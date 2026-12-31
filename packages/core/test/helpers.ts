@@ -9,12 +9,12 @@ export function tempDir(): { dir: string; cleanup: () => void } {
   return testTempDir("ducter-core-");
 }
 
-export function openTask(log: LogStore, taskId: string, title = "Fix the flaky test", brief = "Fix it.") {
+export function openTask(log: LogStore, taskId: string, title = "Fix the flaky test", brief = "Fix it.", cause?: import("@ducter/protocol/src/cause.ts").TaskCause) {
   return log.append({
     stream: `task:${taskId}`,
     origin: "partner",
     kind: "task_open",
-    body: { taskId, title, project: "foo", place: { kind: "none" }, harness: "claude-code", brief },
+    body: { taskId, title, project: "foo", place: { kind: "none" }, harness: "claude-code", brief, ...(cause ? { cause } : {}) },
   });
 }
 

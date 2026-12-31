@@ -34,6 +34,7 @@ async function sheet(o: { ds?: any[]; places?: any[]; candidates?: any[]; ducter
   A.openNewTask();
   A.receive(devices(o.ds ?? [hel, mac]));
   A.receive({ t: "task_new_options", places: o.places ?? [helRepo, none], candidates: o.candidates ?? atHel, ...(o.ducterFolders !== undefined ? { ducterFolders: o.ducterFolders } : { ducterFolders: folders }) } as any);
+  if ((o.places ?? [helRepo])[0]!.place.kind !== "none") (A.pickPlace((o.places ?? [helRepo])[0]! as any), (sent.length = 0)); // D1266: nothing is picked for them; these start from a folder they picked
   return { A, sent };
 }
 
