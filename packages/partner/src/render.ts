@@ -362,7 +362,8 @@ export interface RenderCtx {
   /** D373: the task the conversation was on just before this user message (seq), if recent. */
   follows?(seq: number): Follows | undefined;
   /** D1266: the questions waiting for them when this message (seq) came. */
-  openQuestions?(seq: number): { question: string; taskId?: string }[];
+  /** `yours`: the partner put it up, not Ducter's own code (a Keep, a loop, a routine). */
+  openQuestions?(seq: number): { question: string; taskId?: string; yours?: true }[];
   /** D401: the rules Ducter kept from this user message by itself (who does which work), still kept. */
   kept?(seq: number): { text: string; harness: string; never?: boolean; kinds?: string[] }[];
   /** D499: a task's questions still open on their cards (id and words). */
@@ -724,7 +725,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       const said = quoted && !b.text.trim() ? "(no words: only the quotes below)" : b.text;
       // D1022: the first words in a while in a chat app's DM, read as for this partner (or an Auto it keeps).
       const rt = b.routed ? `\n${routedLine(b.routed, ctx)}` : "";
-      return `${b.thread ? `${threadBlock(b.thread)}\n` : ""}[user] ${said}${pics}${rt}${external}${quoted}${kept.length ? `\n${keptLine(kept)}` : ""}${tb.length ? `\n${takenBackLine(tb)}` : ""}${al}${f ? `\n${followsLine(f)}` : ""}${waiting.length > 1 ? `\n${questionsLine(waiting, before?.taskId)}` : waiting[0] && !waiting[0].taskId ? `\n${offerLine(waiting[0])}` : ""}`;
+      return `${b.thread ? `${threadBlock(b.thread)}\n` : ""}[user] ${said}${pics}${rt}${external}${quoted}${kept.length ? `\n${keptLine(kept)}` : ""}${tb.length ? `\n${takenBackLine(tb)}` : ""}${al}${f ? `\n${followsLine(f)}` : ""}${waiting.length > 1 ? `\n${questionsLine(waiting, before?.taskId)}` : waiting[0]?.yours && !waiting[0].taskId ? `\n${offerLine(waiting[0])}` : ""}`;
     }
     case "report": {
       const r = e.body as Bodies["report"];
