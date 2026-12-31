@@ -4,7 +4,7 @@
 // partner → runner → task → report path is the real one; only the model's words are canned.
 import { scriptedRuntime, type ScriptedTurn } from "@botiverse/oar/testing";
 import { SILENCE_START } from "../../core/src/silent-go.ts";
-import { soakPartnerTurn, soakTaskTurn } from "./scripted-soak.ts";
+import { lettered, soakPartnerTurn, soakTaskTurn } from "./scripted-soak.ts";
 
 type Mcp = { url: string; headers: Record<string, string> };
 
@@ -39,7 +39,7 @@ async function callTool(m: Mcp, name: string, args: unknown): Promise<string> {
 
 /** The newest trigger line the partner was given: "[user] …" or "[task … report: done] …" (partner/src/render.ts). */
 export function lastTrigger(input: string): { kind: "user" | "report" | "other"; text: string } {
-  const lines = input.split("\n").map((l) => l.trim()).filter((l) => /^\[(user|task )/.test(l));
+  const lines = lettered(input).map((l) => l.text).filter((l) => /^\[(user|task )/.test(l));
   const l = lines.pop() ?? "";
   if (l.startsWith("[user] ")) return { kind: "user", text: l.slice(7).slice(0, 160) };
   if (/^\[task [^\]]*report:/.test(l)) return { kind: "report", text: l };
@@ -78,11 +78,14 @@ async function turn(t: ScriptedTurn) {
     if (mcp) await t.tool("mcp__ducter__report_to_main", JSON.stringify({ state: "done" }), () => callTool(mcp, "report_to_main", { state: "done", summary }));
     return;
   }
-  if (/^\[(user\] #soak|timer fired\] soak-wait|your question answered[^\]]*\] "soak ask)/m.test(t.input)) return soakPartnerTurn(t, mcp, callTool);
+  const lines = lettered(t.input);
+  if (/^\[(user\] #soak|timer fired\] soak-wait|your question answered[^\]]*\] "soak ask)/m.test(lines.map((l) => l.text).join("\n"))) return soakPartnerTurn(t, mcp, callTool);
   const trig = lastTrigger(t.input);
+  const of = lines.findLast((l) => /^\[(user|task )/.test(l.text))?.of;
+  const mark = of ? `[[${of}]] ` : "";
   const cn = zh(trig.text);
   if (trig.kind === "report") {
-    t.say(cn ? "那个任务做完了。（演示模式）" : "That task is done. (Scripted demo.)");
+    t.say(mark + (cn ? "那个任务做完了。（演示模式）" : "That task is done. (Scripted demo.)"));
     return;
   }
   const said = trig.text;
@@ -96,12 +99,12 @@ async function turn(t: ScriptedTurn) {
     const repo = said.match(/~\/[\w./-]+/)?.[0]; // "在 vps-worker 上改 ~/dev/demo"
     // A repo named without a device works on this machine.
     const place = repo ? { kind: "repo", device: device ?? "local", repoPath: repo } : device ? { kind: "none", device } : undefined;
-    const args = { title, brief: said, ...(place ? { place } : {}) };
-    t.say(cn ? `好，我去做：${title}${device ? `（在 ${device} 上）` : ""}` : `On it: ${title}${device ? ` (on ${device})` : ""}`);
+    const args = { ...(of ? { for: [of] } : {}), title, brief: said, ...(place ? { place } : {}) };
+    t.say(mark + (cn ? `好，我去做：${title}${device ? `（在 ${device} 上）` : ""}` : `On it: ${title}${device ? ` (on ${device})` : ""}`));
     await t.tool("mcp__ducter__task_open", JSON.stringify(args), () => callTool(mcp, "task_open", args));
     return;
   }
-  t.say(cn ? `收到：「${said}」。（演示模式：没有接真实模型）` : `Got it: "${said}". (Scripted demo: no real model is connected.)`);
+  t.say(mark + (cn ? `收到：「${said}」。（演示模式：没有接真实模型）` : `Got it: "${said}". (Scripted demo: no real model is connected.)`));
 }
 
 /** Wraps @ducter/runner so createRunner uses the scripted runtime for every harness. */
