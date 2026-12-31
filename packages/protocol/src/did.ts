@@ -87,6 +87,8 @@ export interface DidItem {
   at: string;
   /** Who or what it reached: a person, an agent, a site, a calendar, a branch. */
   to?: string;
+  /** D1265: an agent it was sent to, as Agent messaging names it: clients say 你的 Claude Code（终端） from this; `to` is for older ones. */
+  peer?: { agent?: string; host?: string; mine?: boolean; selfNamed?: boolean; role?: string };
   /** Through what: an account or connection ("Gmail"), an app ("信息"), a line ("Tuwa"). */
   via?: string;
   /** The action itself as it was said then (the card's sentence, a message's start, an event's
@@ -115,6 +117,10 @@ export interface DidItem {
   files?: { added: number; changed: number; removed: number };
   /** It went out but the far side's answer is unknown (a call no one answered, a send not confirmed). */
   unsure?: "no_answer" | "unconfirmed" | "uncertain";
+  /** D1265: written, not delivered yet: it goes when Nowledge Mem answers again (`unsure` too, for older clients). */
+  waiting?: true;
+  /** D1265: that letter's opId: `letter_take_back` stops it. */
+  letter?: string;
   who: DidWho;
   go?: DidGo;
   where?: DidWhere;

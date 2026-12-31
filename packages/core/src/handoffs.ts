@@ -665,7 +665,13 @@ export function createHandoffs(o: {
   log.subscribe((e) => {
     if (backfilling || e.kind !== "bridge_msg") return;
     const b = e.body as Bodies["bridge_msg"];
-    if (b.direction !== "out" || !b.helper || !b.inReplyTo || !b.taskId || b.state !== "sent" || b.by === "task") return;
+    // D1265: whether the end of it reached the one that gave it, as its own letter stands.
+    if (b.direction === "out" && b.handoff) {
+      const h = byId.get(b.handoff);
+      const answer = b.state === "sent" ? undefined : b.state === "failed" ? "failed" : b.state === "waiting" || b.state === "sending" ? "waiting" : "unconfirmed";
+      if (h && h.answer !== answer) put({ ...h, answer });
+    }
+    if (b.direction !== "out" || !b.helper || !b.inReplyTo || !b.taskId || !["sent", "waiting", "unknown"].includes(b.state ?? "") || b.by === "task") return; // D1265: taken is taken, its letter on the way or not
     api.claim(b.inReplyTo, b.taskId, e.ts);
   });
   return api;

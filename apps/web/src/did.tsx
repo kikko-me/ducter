@@ -9,8 +9,9 @@ import { useEffect, useRef } from "preact/hooks";
 import { A } from "./app.ts";
 import { figArt } from "./partners.tsx";
 import { Btn, Facts } from "./controls.tsx";
-import { didCounts, didDecided, didFilters, didNothingOut } from "./did-counts.ts";
+import { didCounts, didDecided, didFilters, didNothingOut, didUnsure } from "./did-counts.ts";
 import { clock, day, keepClauses } from "./format.ts";
+import { peerCalled } from "./mem-view.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 type Result = Extract<ServerFrame, { t: "did_result" }>;
@@ -96,16 +97,26 @@ export function didOwn(it: DidItem): string | undefined {
   return it.line;
 }
 
+/** D1265: an agent, named as Agent messaging names it; one nobody named is 另一个 agent / another agent. */
+function agentOf(it: DidItem): string {
+  const p = it.peer;
+  if (p?.mine && p.selfNamed && p.agent) return p.role ? t("peer.yours.role", p.agent, p.role) : t("peer.yours", p.agent);
+  const w = peerCalled({ ...p, ...(it.to ? { to: it.to } : {}) }, "out");
+  return w.name ?? (w.host ? t("peer.in.host", w.host) : p?.mine ? t("peer.own.someone") : t("did.agent.someone"));
+}
+
 export function lineOf(it: DidItem): string {
   const app = it.via || t("did.app");
   // D832 (research/271 §4.1): a send in their words taken back in its window: it never went.
   if (it.undone && it.text !== undefined) return t(it.sub === "mail" ? "did.never.mail" : "did.never.message", it.to ?? "");
+  if (it.sub === "agent" && it.unsure) return t("did.l.kept", agentOf(it)); // D1265: written; "sent" only once Mem said so
   if (it.finish) return t(`did.l.finish.${it.finish.state}`, it.to ?? ""); // D1227
   switch (`${it.kind}.${it.sub}`) {
     case "sent.answer":
       return t("did.l.sent.answer", it.to ?? "");
-    case "sent.mail":
     case "sent.agent":
+      return t("did.l.sent.agent", agentOf(it));
+    case "sent.mail":
       return t(`did.l.${it.kind}.${it.sub}`, it.to ?? it.via ?? "");
     case "sent.message":
       return it.to ? t("did.l.sent.message", it.to) : t("did.l.sent.message.none");
@@ -180,7 +191,7 @@ function dayLabel(dayStart: number): { name: string; date?: string } {
 // ---------- pieces ----------
 
 function undo(it: DidItem) {
-  if (!it.undo && !it.undoWrite && !it.undoMem && !it.takeBack) return;
+  if (!it.undo && !it.undoWrite && !it.undoMem && !it.takeBack && !it.letter) return;
   D.undoing.add(it.id);
   // D961: two memories the partner settled: both kept in Mem, then the list is read again.
   if (it.undoMem) {
@@ -189,6 +200,8 @@ function undo(it: DidItem) {
     A.toast(t("did.undo.sent"));
     return;
   }
+  // D1265: a letter that waits: it never goes, and is no longer listed.
+  if (it.letter) return void (A.takeBackLetter(it.letter), setTimeout(() => ask(true), 600));
   // D965: an answer given as they said: taken back, the question is theirs again.
   if (it.takeBack) return void (A.standInUndo(it.takeBack.decisionId), setTimeout(() => ask(true), 600));
   // D774 (#353): a connection write done without asking: its inverse runs once, then the list is read again.
@@ -210,7 +223,7 @@ function correct(it: DidItem) {
 function Card({ it }: { it: DidItem }) {
   const openTask = it.taskId && A.S.tasks.get(it.taskId) ? it.taskId : undefined;
   const folderUndo = !!it.undo && Date.parse(it.undo.until) > Date.now() && !D.undoing.has(it.id);
-  const undoable = folderUndo || ((!!it.undoWrite || !!it.undoMem || !!it.takeBack) && !D.undoing.has(it.id));
+  const undoable = folderUndo || ((!!it.undoWrite || !!it.undoMem || !!it.takeBack || !!it.letter) && !D.undoing.has(it.id));
   const tint = TINT[it.kind];
   return (
     <div class={`pcard did ${it.kind}${it.undone && it.text !== undefined ? " never" : ""}`} data-id={it.id}>
@@ -229,7 +242,7 @@ function Card({ it }: { it: DidItem }) {
           <Facts
             class="did-facts"
             items={[
-              it.unsure && <b class="unsure">{t(`did.unsure.${it.unsure}`)}</b>,
+              it.unsure && <b class="unsure">{t(it.waiting ? "did.waiting" : `did.unsure.${it.unsure}`)}</b>,
               it.kind === "read" && it.count ? t("did.times", it.count) : null,
               it.files && it.files.added > 0 && t("did.files", it.files.added),
               it.files && it.files.changed > 0 && t("did.files.changed", it.files.changed),
@@ -253,7 +266,7 @@ function Card({ it }: { it: DidItem }) {
       {(openTask || it.link || undoable || it.correct) && (
         <span class="pacts on did-acts">
           {folderUndo && <span class="did-until">{t("did.undo.until", day(A.L, it.undo!.until))}</span>}
-          {undoable && <Btn kind="secondary" size="sm" label={t(it.takeBack ? "standin.undo" : "did.undo")} onClick={() => undo(it)} />}
+          {undoable && <Btn kind="secondary" size="sm" label={t(it.takeBack || it.letter ? "standin.undo" : "did.undo")} onClick={() => undo(it)} />}
           {it.correct && <Btn kind="text" size="sm" label={t(it.correct.kind === "edit" ? "did.edit" : "did.correct")} onClick={() => correct(it)} />}
           {it.link && <Btn kind="text" size="sm" label={t("did.see")} onClick={() => window.open(it.link, "_blank", "noopener")} />}
           {openTask && <Btn kind="text" size="sm" label={t("did.open")} onClick={() => (close(), A.go({ name: "task", id: openTask }))} />}
@@ -280,6 +293,7 @@ function Chips() {
 }
 
 /** D1222: settled without asking, with nothing changed by it: said as decided, never as a change. */
+const unsureOf = (items: DidItem[]) => ((n) => (n ? [t("did.n.unsure", n)] : []))(didUnsure(items)); // D1265
 const decidedOf = (items: DidItem[]) => ((n) => (n ? [t(n === 1 ? "did.n.decided.one" : "did.n.decided", n)] : []))(didDecided(items));
 
 /** Today with nothing sent, paid or called: the character with its notebook, and what did happen. */
@@ -306,7 +320,7 @@ function DayHead({ start, items, hero }: { start: number; items: DidItem[]; hero
         {l.date && <span class="did-date">{l.date}</span>}
       </h3>
       {/* Under the empty day's character the counts are said there, not twice. */}
-      {!hero && <Facts class="did-facts" items={[...n.map(([k, c]) => t(`did.n.${k}`, c)), ...decidedOf(items)]} />}
+      {!hero && <Facts class="did-facts" items={[...n.map(([k, c]) => t(`did.n.${k}`, c)), ...unsureOf(items), ...decidedOf(items)]} />}
     </div>
   );
 }
