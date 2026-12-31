@@ -78,7 +78,7 @@ export interface Loadout {
   // effort (D282): the same agent with another model or effort keeps its native session.
   // by (D376): the partner moved it for the person's follow-up (the note says so); D503 "limit": Ducter moved it, same agent and model, off a used-up account; else the person did.
   // fromPushed (#371): the person's Go to move a repo task from its branch as origin has it (the computer it leaves can't push); `behind` asks for it.
-  switchTask(taskId: string, harness: TaskAgentId, model: string | undefined, runner: Runner | undefined, device?: string, effort?: string, by?: "partner" | "limit", move?: { fromPushed?: boolean }): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: MoveRefused; /** D1159: the no as a code with its ways on. */ refusal?: Refusal }>;
+  switchTask(taskId: string, harness: TaskAgentId, model: string | undefined, runner: Runner | undefined, device?: string, effort?: string, by?: "partner" | "limit", move?: { fromPushed?: boolean; /** The person started this move themselves: only their own doors say it (D1277). */ byPerson?: true }): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: MoveRefused; /** D1159: the no as a code with its ways on. */ refusal?: Refusal }>;
   /**
    * D505: a task's browser asked for the person's sign-in to a site on a computer they don't sit at
    * (a server home). `to`: an awake computer already has that sign-in (Ducter's browser signed in
@@ -527,7 +527,7 @@ export function createLoadout(o: {
           if (c.waits) return refuse("device_away", { device: to.name });
           if (!runner?.moveTask) return { ok: false, message: "Moving a task to another computer isn't available here." };
           const home = comps.find((x) => x.home)?.name;
-          const r = await runner.moveTask(taskId, { device: to.home ? "local" : to.id, name: to.name, ...(home ? { homeName: home } : {}), ...(move?.fromPushed ? { fromPushed: true } : {}) }, harness, model);
+          const r = await runner.moveTask(taskId, { device: to.home ? "local" : to.id, name: to.name, ...(home ? { homeName: home } : {}), ...(move?.fromPushed ? { fromPushed: true } : {}), ...(move?.byPerson ? { byPerson: true } : {}) }, harness, model);
           if (!r.ok) return r.refused ? { ...r, refusal: moveRefusal(r.refused, to.home ? undefined : to.id, card.place.kind === "repo" ? card.place.branch : undefined) } : r;
           o.log.append({
             stream: "channel",

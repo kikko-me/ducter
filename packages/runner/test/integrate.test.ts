@@ -42,6 +42,13 @@ function repoWithTaskBranch(): Extract<Place, { kind: "repo" }> {
   return { kind: "repo", device: "local", repoPath: repo, worktree: wt, branch: "ducter/fix", baseBranch: "main" };
 }
 
+/** A repository on a server has a branch of its own; one with nothing in it takes no task's branch as its first (D1277). */
+function hasMain(bare: string) {
+  const of = (...a: string[]) => Bun.spawnSync(["git", "--git-dir", bare, "-c", "user.name=t", "-c", "user.email=t@t", ...a]).stdout.toString().trim();
+  of("symbolic-ref", "HEAD", "refs/heads/main");
+  of("update-ref", "refs/heads/main", of("commit-tree", "-m", "its own", of("hash-object", "-w", "-t", "tree", "/dev/null")));
+}
+
 test("merge: refuses edits it would overwrite and a base it can't move by itself, never forces; then merges with a merge commit", async () => {
   const p = repoWithTaskBranch();
   writeFileSync(join(p.worktree!, "a.txt"), "the task's\n");
@@ -141,6 +148,7 @@ test("open_pr with a signed-in gh pushes the branch and logs an outside effect",
   const p = repoWithTaskBranch();
   const remote = join(dir, "remote.git");
   Bun.spawnSync(["git", "init", "-q", "--bare", remote]);
+  hasMain(remote);
   sh(p.repoPath, "remote", "add", "origin", remote);
   const gh = join(dir, "gh");
   writeFileSync(gh, '#!/bin/sh\nif [ "$1" = auth ]; then exit 0; fi\necho https://github.com/me/repo/pull/7\n', { mode: 0o755 });
@@ -157,6 +165,7 @@ test("hel 2026-12-10 (e3hcw6by): a PR asked for with a clone named, on a task wi
   const p = repoWithTaskBranch();
   const remote = join(dir, "remote.git");
   Bun.spawnSync(["git", "init", "-q", "--bare", remote]);
+  hasMain(remote);
   sh(p.repoPath, "remote", "add", "origin", remote);
   const argsFile = join(dir, "gh-args");
   const gh = join(dir, "gh");
@@ -175,6 +184,7 @@ test("a PR is opened only with its link read back: no link is a failure that say
   const p = repoWithTaskBranch();
   const remote = join(dir, "remote.git");
   Bun.spawnSync(["git", "init", "-q", "--bare", remote]);
+  hasMain(remote);
   sh(p.repoPath, "remote", "add", "origin", remote);
   const gh = join(dir, "gh");
   writeFileSync(gh, '#!/bin/sh\nif [ "$1" = auth ]; then exit 0; fi\necho "Creating pull request for ducter/fix"\n', { mode: 0o755 });
@@ -189,6 +199,7 @@ test("D973: a push is done only with the commit the remote holds, read back from
   const p = repoWithTaskBranch();
   const remote = join(dir, "remote.git");
   Bun.spawnSync(["git", "init", "-q", "--bare", remote]);
+  hasMain(remote);
   sh(p.repoPath, "remote", "add", "origin", remote);
   const gh = join(dir, "gh");
   writeFileSync(gh, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -207,6 +218,7 @@ test("D201: a branch in Chinese is pushed and handed to gh as one argument, neve
   sh(p.worktree!, "branch", "-m", branch);
   const remote = join(dir, "remote.git");
   Bun.spawnSync(["git", "init", "-q", "--bare", remote]);
+  hasMain(remote);
   sh(p.repoPath, "remote", "add", "origin", remote);
   const argsFile = join(dir, "gh-args");
   const gh = join(dir, "gh");
@@ -222,6 +234,7 @@ test("D596: under the person's go, a PR ready for review with the task's own tit
   const p = repoWithTaskBranch();
   const remote = join(dir, "remote.git");
   Bun.spawnSync(["git", "init", "-q", "--bare", remote]);
+  hasMain(remote);
   sh(p.repoPath, "remote", "add", "origin", remote);
   const argsFile = join(dir, "gh-args");
   const gh = join(dir, "gh");
@@ -597,12 +610,19 @@ test("D157 (E3): moving a repo task pushes its branch first; uncommitted work st
   expect((await pushForMove(p)).message).toMatch(/no origin remote/);
   const bare = join(dir, "origin.git");
   Bun.spawnSync(["git", "init", "-q", "--bare", bare]);
+  hasMain(bare);
   sh(p.repoPath, "remote", "add", "origin", bare);
   writeFileSync(join(p.worktree!, "c.txt"), "c\n");
   sh(p.worktree!, "add", "c.txt");
   expect((await pushForMove(p)).message).toMatch(/uncommitted changes/);
   sh(p.worktree!, "commit", "-qm", "more");
-  expect(await pushForMove(p)).toMatchObject({ ok: true, ref: "ducter/fix" });
+  // D1277: held to one repository, it goes there or nowhere, whatever the settings say by now.
+  expect(await pushForMove(p, { to: "acme/widget" })).toMatchObject({ ok: false, elsewhere: true, message: `Ducter didn't push ducter/fix: it would go to ${bare} now, not to acme/widget. Nothing was pushed.` });
+  sh(p.repoPath, "config", "remote.origin.pushurl", "https://github.com/acme/widget.git");
+  expect(await pushForMove(p, { to: bare })).toMatchObject({ ok: false, elsewhere: true });
+  sh(p.repoPath, "config", "--unset", "remote.origin.pushurl");
+  expect(Bun.spawnSync(["git", "-C", bare, "branch", "--list"]).stdout.toString()).not.toContain("ducter/fix");
+  expect(await pushForMove(p, { to: bare })).toMatchObject({ ok: true, ref: "ducter/fix", to: bare });
   // The other computer: its own clone of the same origin, a worktree of the pushed branch.
   const other = join(dir, "other");
   Bun.spawnSync(["git", "clone", "-q", bare, other]);

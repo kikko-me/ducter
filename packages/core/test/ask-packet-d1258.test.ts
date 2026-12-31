@@ -123,3 +123,16 @@ test("what an agent said long before it is found all the same", async () => {
   for (const far of [0, 5, 6, 58, 59]) expect(after(far)).toBe(`Which look, ${far} steps ago?`);
   expect(after(60)).toBeUndefined(); // sixty back and no further, as ever
 });
+
+test("D1272: an answer typed on a card stands in the task too, as Ducter carried it there: one line of theirs, not two", async () => {
+  const log = await bigLog(400);
+  const put = (stream: string, kind: string, body: object, origin = "user") => log.append({ stream, origin, kind, body } as never);
+  put("channel", "decision", { decisionId: "x1", taskId: "t1", question: "Push #1?", goLabel: "Push", defaultOption: "hold", reversible: true }, "system");
+  put("task:t1", "task_event", { taskId: "t1", role: "user", from: "user", text: "Yes, push it" }); // typed there before: its own line
+  put("channel", "decision_resolved", { decisionId: "x1", option: "reply", by: "user", text: "Yes, push it" });
+  put("task:t1", "task_event", { taskId: "t1", role: "user", from: "user", text: "Yes, push it", raw: { delivered: "prompted", owed: true, answer: true } });
+  const said = async () => (await askPacket(deps(log), about(log))).packet.own.filter((x) => x.text === "Yes, push it").map((x) => x.reply === true);
+  expect(await said()).toEqual([false, true]);
+  put("task:t1", "task_event", { taskId: "t1", role: "user", from: "user", text: "Yes, push it" }); // and typed again: a line too
+  expect(await said()).toEqual([false, true, false]);
+});

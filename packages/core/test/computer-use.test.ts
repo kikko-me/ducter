@@ -8,7 +8,7 @@ import { startCore, type Core } from "../src/core.ts";
 import { stubRunner } from "../src/main.ts";
 import { computerAbilityOf } from "../src/computer/ability.ts";
 import { blockedMacApp, keyEffect } from "../src/computer/gate.ts";
-import { appsOf, elementsOf, registerComputerTools } from "../src/computer/tools.ts";
+import { COMPUTER_STOPPED, appsOf, elementsOf, registerComputerTools } from "../src/computer/tools.ts";
 import { refusalWords } from "../src/computer/driver.ts";
 import { workerPhoneOps } from "../src/android/remote.ts";
 import { tempDir } from "./helpers.ts";
@@ -141,6 +141,22 @@ describe("用电脑 on the home Mac", () => {
     await call("computer_ask_user", { what: "在 Keynote 里登录你的 iCloud" });
     expect(decisions.at(-1)).toMatchObject({ goLabel: "Done", defaultOption: "hold", computer: { kind: "user", app: "Keynote" } });
     expect(core.tasks.onHand().tasks.find((x) => x.taskId === "tk")?.computing).toEqual({ device: "local", app: "Keynote" });
+  });
+
+  test("D1272: Stop on their apps still stands after an update", async () => {
+    const call = (taskId: string, name: string, args: object = {}) => core.mcp.call({ role: "task", taskId }, name, args) as Promise<any>;
+    const c = await client();
+    for (const f of [1, 2]) c.send({ t: "computer_stop", taskId: "tk", f });
+    await c.until((x) => (x as { t: string }).t === "computer_stop_result");
+    await expect(call("tk", "computer_look", { app: "Keynote" })).rejects.toThrow(COMPUTER_STOPPED);
+    const marks = core.log.read({ stream: "task:tk", kinds: ["task_event"], limit: 100, has: ["takenOff"] });
+    expect(marks.map((e) => (e.body as Bodies["task_event"]).raw)).toEqual([{ takenOff: "computer", why: COMPUTER_STOPPED }]); // said once
+    // A task this start knows only from its Log.
+    core.log.append({ stream: "task:tu", origin: "partner", kind: "task_open", body: { taskId: "tu", title: "Q4", project: "", place: { kind: "none" }, harness: "claude-code", brief: "Q4", needs: { app: "Keynote" } } as any });
+    core.tasks.setState("tu", "working", "hot");
+    core.log.append({ ...marks[0]!, stream: "task:tu", body: { ...(marks[0]!.body as Bodies["task_event"]), taskId: "tu" } } as never);
+    await expect(call("tu", "computer_look", { app: "Keynote" })).rejects.toThrow(COMPUTER_STOPPED);
+    c.ws.close();
   });
 });
 

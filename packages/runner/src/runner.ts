@@ -29,6 +29,7 @@ import { scratchNote } from "./scratch-size.ts";
 import { RefusedError, refuse, refusalSaid, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import { markPrReady, readPrNow, type PrNow, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
 import type { CloneAt } from "./clone-push.ts";
+import type { PushTo } from "./one-push.ts";
 import { nameBranch } from "./branch-name.ts";
 import { createPlaceHost } from "./place-host.ts";
 import { DEVICE_BACK, DeviceOfflineError, deviceOf, isOffline, remoteOps, type PlaceOps } from "./remote.ts";
@@ -197,13 +198,15 @@ export interface RunnerExt extends Runner {
   openPr(taskId: string, pr?: PrOptions): Promise<ActionResult>;
   /** D780: push the task's own branch (never the base, never --force), as Ducter. */
   /** fromClone: the clone even when the task has its own branch (core's other way, D973). */
-  pushBranch(taskId: string, clone?: { at: CloneAt; pr?: boolean; fromClone?: boolean }): Promise<ActionResult>;
+  pushBranch(taskId: string, clone?: { at: CloneAt; pr?: boolean; fromClone?: boolean }, /** D1277: the repository it may go to, and no other; first: what the card said of it. */ to?: string, first?: import("@ducter/protocol/src/untrusted.ts").FirstPush): Promise<ActionResult>;
   /** D1065: mark a PR the task owns ready for review, as Ducter (the task's gate refuses it). */
   markReady(taskId: string, pr: string, head?: string): Promise<ActionResult>;
   readPr(pr: string): Promise<PrNow | undefined>;
   /** What the task's branch holds that its base doesn't; undefined when not a repo task or unknown. */
   branchChanges(taskId: string): Promise<BranchChanges | undefined>;
   /** A done report's evidence with `check` set where it can be checked here (evidence.ts); a worker's task: unchecked. */
+  /** D1277: the repository a push the task asks for would go to now. */
+  pushTarget(taskId: string, at?: CloneAt): Promise<PushTo | undefined>;
   checkEvidence(taskId: string, evidence: EvidenceRef[]): Promise<EvidenceRef[]>;
   /** Archives finished tasks idle past the archive horizon now; returns their ids (the timer runs it too). */
   sweepArchive(): Promise<string[]>;
@@ -5848,23 +5851,23 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     return outside(t, pr?.commit === undefined ? go() : critical(taskId, { ok: false, message: criticalHold ?? "" }, () => integrating(t, go)), pr?.ready ? "pr" : "draft_pr");
   }
 
-  async function pushBranchNow(taskId: string, clone?: Parameters<NonNullable<Runner["pushBranch"]>>[1]): Promise<ActionResult> {
+  async function pushBranchNow(taskId: string, clone?: Parameters<NonNullable<Runner["pushBranch"]>>[1], to?: string, first?: import("@ducter/protocol/src/untrusted.ts").FirstPush): Promise<ActionResult> {
     const t = get(taskId);
     if (setAside(t) === "lent") return refuse("in_terminal");
     const card = core.tasks.get(taskId) ?? t.card;
     // A PR asked for on a task with its own branch opens through openPr, whatever clone the
     // question also named (hel 2026-12-10, e3hcw6by: a plain push here was logged as the PR).
-    if (clone?.pr && !clone.fromClone && card.place.kind === "repo" && card.place.branch) return openPrNow(taskId, { ready: false });
+    if (clone?.pr && !clone.fromClone && card.place.kind === "repo" && card.place.branch) return openPrNow(taskId, { ready: false, ...(to ? { to } : {}) });
     // D939 (research/304 row 6): no branch of Ducter's (a fresh clone in its scratch folder, as an
     // Auto's work is): the clone its question named, checked and pushed by Ducter's own git.
     if (clone && (clone.fromClone || card.place.kind !== "repo" || !card.place.branch)) {
       // On a worker the clone is checked and pushed there; a branch already on GitHub at the
       // clone's commit (the task pushed an allowed ref itself) is only given its PR (clone-push.ts).
-      return outside(t, t.ops.clonePush(taskId, clone.at, !!clone.pr), clone.pr ? "draft_pr" : "push");
+      return outside(t, t.ops.clonePush(taskId, clone.at, !!clone.pr, to, first), clone.pr ? "draft_pr" : "push");
     }
     if (card.place.kind !== "repo" || !card.place.branch) return { ok: false, message: "This task has no branch of its own to push. If you work in a clone in your scratch folder, ask again with its repo_dir and branch." };
     if (card.place.baseBranch && card.place.branch === card.place.baseBranch) return { ok: false, message: `${card.place.branch} is the repository's own branch, not this task's: nothing was pushed.` };
-    return outside(t, t.ops.push(card.place), "push");
+    return outside(t, t.ops.push(card.place, to ? { to, ...(first ? { first } : {}) } : undefined), "push");
   }
 
   /**
@@ -5881,7 +5884,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     });
     const back = what === "push" ? readBack(r.sha) : prLink(r.ref);
     if (r.ok && back) {
-      logEvent(t, { role: "system", from: "runner", text: r.message, raw: { effect: "outside", what, ref: r.ref, readBack: back } });
+      logEvent(t, { role: "system", from: "runner", text: r.message, raw: { effect: "outside", what, ref: r.ref, readBack: back, ...(r.to ? { to: r.to } : {}) } });
       return r;
     }
     const out: ActionResult = r.ok ? { ...r, ok: false, message: `${r.message} But Ducter couldn't read it back from GitHub, so it isn't counted as done.` } : r;
@@ -6161,6 +6164,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return { media, refused, ...(evidenceDir ? { evidenceDir } : {}) };
     },
 
+    async pushTarget(taskId, at) {
+      const t = get(taskId);
+      return t.ops.pushTarget(taskId, core.tasks.get(taskId)?.place ?? t.card.place, at);
+    },
+
     async checkEvidence(taskId, evidence) {
       const t = tasks.get(taskId);
       if (!t) return evidence;
@@ -6346,7 +6354,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         const [canHere, canThere] = await Promise.all([t.ops, ops].map((o) => o.carry("can", {}).catch(() => undefined)));
         const loose = place.kind === "repo" && canHere && canThere ? await t.ops.carry("work_look", { place }).catch(() => undefined) : undefined;
         if (place.kind === "repo") {
-          pushed = await t.ops.push(place, loose?.files ? { open: true } : undefined).catch((err) => ({ ok: false, message: isOffline(err) ? `${from} can't be reached` : (err as Error).message }) as ActionResult);
+          pushed = await t.ops.push(place, { ...(loose?.files ? { open: true } : {}), ...(to.byPerson ? { first: "any" as const } : {}) }).catch((err) => ({ ok: false, message: isOffline(err) ? `${from} can't be reached` : (err as Error).message }) as ActionResult);
           if (!pushed.ok && !place.branch) return { ok: false, message: pushed.message };
           // D807: a path guessed from the one it had is used only as a copy of the task's own origin.
           if (!found && !pushed.origin) return notMoved(`Ducter can't tell which repository ${place.repoPath} is a copy of, so it can't find its copy on ${to.name}`, "no_origin");
@@ -6690,7 +6698,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return outside(get(taskId), markPrReady(pr, { ...(head ? { head } : {}), ...(opts.gh ? { gh: opts.gh } : {}), cwd: core.dataDir }), "pr");
     },
 
-    pushBranch: async (taskId, clone) => pushing(get(taskId), () => pushBranchNow(taskId, clone)),
+    pushBranch: async (taskId, clone, to, first) => pushing(get(taskId), () => pushBranchNow(taskId, clone, to, first)),
 
     async branchChanges(taskId) {
       const t = tasks.get(taskId);

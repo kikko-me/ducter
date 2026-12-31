@@ -5920,6 +5920,19 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
   the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
 
+## Yeses an update still forgets (D1272)
+
+Each asks again or does nothing; none lets something through. Few on hel: 2 Ducter-phone cards and 16 loans of a phone in all.
+
+- **A lent phone, and a Go to lend one that was not connected yet,** end with the update: one yes is one loan (D253), and
+  the home can't tell what the phone did meanwhile. *Trigger:* someone is asked twice for one errand.
+- **A Go for one tap on Ducter's phone or in an app of theirs, answered after the update, does nothing:** what it was for is in
+  memory (for an app, the card has its name and the gate its bundle). *Trigger:* the first such card; then the card carries it all.
+- **"Do it now on {other}" answered after an update** is taken as "wait for it" (`pendingWhere` in the runner).
+  *Trigger:* it happens once; then the card carries the place.
+- **A one-tap Go given but not used** (a phone's or an app's, 15 minutes), a payment's approval, and a send still in its undo
+  time: asked again on purpose, since the Log can't say it wasn't used.
+
 ## Where a reply's seconds go, after D1261 (research/343)
 
 - [ ] **On a real hard disk.** The 64 MB cache was measured in a lab that holds reads per second, and a start is as slow as
@@ -5927,3 +5940,4 @@ A finished task on a worker left eight phone emulators and their helpers running
 - [ ] **One compression window per connection** (70 % fewer bytes). Trigger: a try through a real Cloudflare tunnel.
 - [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
+- **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.
