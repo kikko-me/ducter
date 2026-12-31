@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.386 - 2027-01-01
+
+<!-- whats-new
+zh: 看到哪个数字不对，直接在改动里改掉，不用跟它解释
+en: See a wrong number in a change? Fix it right there
+-->
+
+**Fix a line of a change yourself**
+
+- In Changes, press E on a line, or Edit beside its note, and type. Not on a phone, where a note does it.
+- The edit goes into the task's own working copy. The task isn't interrupted, and keeps it when it goes on.
+- If the task was writing in the same file, both are kept. On the same line, you see both and choose.
+- Undo is right under the line. What you typed and didn't save waits for you, also after you quit.
+- The end of the page says when no tests have run since your edit, or when it isn't in the open pull request yet.
+
 ## 0.1.385 - 2027-01-01
 
 <!-- whats-new

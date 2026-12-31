@@ -25,7 +25,7 @@ import (
 // saved until the computer that holds the file has said so.
 
 // editWait is how long an answer may take before the box says there is none.
-const editWait = 40 * time.Second
+const editWait = 45 * time.Second
 
 // lineEdit is one being typed, or typed and not saved.
 type lineEdit struct {

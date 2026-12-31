@@ -254,6 +254,35 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   change, with no choice and nothing at the end, also when they looked before. One file that can't be told is shown. In
   a list cut short, a file past its end is not called back as it was.
 
+**Editing in place (the fourth part).**
+
+- **Who:** someone who sees one wrong number and would rather fix it than explain it. *Before:* a sentence, a turn, a
+  wait. *After:* the number is right, and the task knows.
+- **E** on a line, or **直接改 / Edit** in its note's box, opens the line, or the picked lines, to type in. ⌘Return
+  or ⌘S saves, Esc closes. Not on a phone, where a note does it; not on a removed line, nor on conflict marks.
+- **It is the person's edit, in the task's own working copy.** No commit of its own. The task isn't woken. At its next
+  turn it is told which files the person changed, and to keep those changes; that is rebuilt from the Log, so a
+  restart between the two loses nothing.
+- **The task may be writing in the same second.** The home sends the whole file as the person had it; the computer that
+  holds it places the lines in the file as it is now, compares the bytes just before writing, and replaces the file
+  whole, with its mode, line endings and byte mark kept. Lines changed elsewhere stay, and the box says so while they
+  type. On the same lines nothing is written: both versions are shown, with 用它的 and 用我的 (raised). A save asked
+  twice is written once.
+- **The file's lines stand still while its box is open**; the rest of the page goes on.
+- **Written over later**, the page says 它又改了你改过的这行 / It changed the line you edited, with both.
+- **撤销 / Undo** stays under the line until they leave the page, and is another edit by the same rules.
+- **Nothing typed is lost, and nothing is called saved until that computer said so.** Closed with something typed:
+  没保存 / Not saved, with 接着改 / Keep editing, also after a restart (the words, never the file, and nothing that
+  looks like a key). A computer, or Ducter itself, out of reach is said in the box at once; no answer in 45 seconds is
+  said as not knowing.
+- **What was checked is not what will be merged.** The end says 你改过之后还没跑过测试 / No tests have run since your
+  edit, with 让它跑一遍 / Have it run them, until the task has worked on it again. Merge isn't blocked. A pull
+  request already open doesn't hold the edit: 你改的只在工作副本里，还没进 PR, with 放进 PR, which goes through the task
+  and its usual permissions. Each is their own words to the task, on their press only.
+- A computer with an older Ducter, a file over 1 MB: no E; 查看完整文件 / See the whole file still has its editor.
+- Built in `runner/src/workbench.ts` (`edit`, `placeLines`), `core/src/edits.ts` (what stands, `<home>/edits/<task>/`),
+  `line-edit.tsx`, `changesedit.go`.
+
 **How the order was chosen.** 30 merged pull requests of this repository, each with a later fix that shows
 which file held the mistake. Where that file stood: its middle place, and how often in the first 3 and first 5.
 
