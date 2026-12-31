@@ -630,9 +630,9 @@
     "carrier": "",
     "project": "webshop",
     "mark": "working",
-    "tone": "failed",
-    "en": "CI failed",
-    "zh": "CI 未通过"
+    "tone": "",
+    "en": "Some checks failed; being fixed",
+    "zh": "检查没全过，正在改"
    },
    {
     "id": "checkout",
@@ -656,8 +656,8 @@
     "id": "docs",
     "carrier": "",
     "project": "docs",
-    "mark": "failed",
-    "tone": "failed",
+    "mark": "waiting",
+    "tone": "",
     "en": "Conflicts with main",
     "zh": "和 main 有冲突"
    },
@@ -665,10 +665,10 @@
     "id": "refunds",
     "carrier": "",
     "project": "api",
-    "mark": "failed",
-    "tone": "failed",
-    "en": "CI failed",
-    "zh": "CI 未通过"
+    "mark": "waiting",
+    "tone": "",
+    "en": "Some checks failed; nobody is on it yet",
+    "zh": "检查没全过，还没人在改"
    },
    {
     "id": "search",

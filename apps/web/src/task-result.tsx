@@ -196,7 +196,7 @@ export function WaitsLine({ task, id, n, at }: { task: Task; id: string; n: numb
 
 // ---------- a result, as a card ----------
 
-const TONE: Partial<Record<string, TagTone>> = { merged: "on", ready: "needs", failing: "failed", changes: "failed", conflict: "failed", closed: "" };
+const TONE: Partial<Record<string, TagTone>> = { merged: "on", ready: "needs", closed: "" };
 const STATE_TONE: Record<string, string> = { done: "done", progress: "working", needs_input: "needs", blocked: "waiting", failed: "failed", dropped: "quiet" };
 
 function StateMark({ state }: { state: string }) {
