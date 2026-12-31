@@ -6,7 +6,7 @@
 import type { Bodies, CheckSpec, RoutineView, UntilView, WaiterView } from "@ducter/protocol";
 import { detect, inLanguage, scriptOfLang, words as byLang } from "@ducter/protocol/src/lang.ts";
 import { DEFAULT_EVERY_MS, describeCheck, describePredicate } from "@ducter/protocol/src/checks.ts";
-import { awaitedThing, comesAt, waitsSince } from "@ducter/protocol/src/wait-time.ts";
+import { comesAt, waitForm, waitsSince } from "@ducter/protocol/src/wait-time.ts";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { A } from "./app.ts";
@@ -54,7 +54,7 @@ export function waitLine(reason: string): string {
   if (d && !inLanguage(r, A.L.lang) && (d.sure || d.script !== scriptOfLang(A.L.lang))) return t("wait.quote", r);
   // "Waiting until the domain renewal email arrives": a capital that only starts the sentence goes.
   if (A.L.style.cased && /^[A-Z][a-z]/.test(r)) r = r[0]!.toLowerCase() + r.slice(1);
-  return t(awaitedThing(r) ? "wait.thing" : "wait.line", !A.L.style.spaced && /^[A-Za-z0-9#]/.test(r) ? ` ${r}` : r);
+  return t(`wait.${waitForm(r)}`, !A.L.style.spaced && /^[A-Za-z0-9#]/.test(r) ? ` ${r}` : r);
 }
 
 /** What a task's own wait is for; the time of its next round says what the round does, which nothing waits for (D1229). */
@@ -238,6 +238,8 @@ export function waitedWords(w: WaiterView | undefined, now = Date.now()): string
 /** From two days on a wait stands out. */
 export const waitsLong = (w: WaiterView | undefined, now = Date.now()): boolean => !w?.limit && now - Date.parse(waitsSince(w) ?? "") >= 48 * 3600_000;
 /** D1280: the time this wait may promise (comesAt), with what its task waits for. */
+/** Two days or more, and nobody knows until when. */
+export const longWait = (x: Task, now = Date.now()): boolean => ((w) => attention(x) === "blocked" && waitsLong(w, now) && !(Date.parse(comesOf(w) ?? "") > now))(A.S.waiterFor(x.id));
 export const comesOf = (w: WaiterView | undefined): string | undefined => {
   const waits = w?.taskId ? A.S.tasks.get(w.taskId)?.card?.truth?.wait : undefined;
   return comesAt(w, waits?.besides ? "" : waits?.key); // a wait besides that has its own time

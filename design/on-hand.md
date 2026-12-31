@@ -720,6 +720,7 @@ Owed: a live picture inside the peek (a second live stream per client).
 | Fold | What goes in | Line | Opens |
 |---|---|---|---|
 | Quiet waits | A waiting task that still looks on its own, whose card and looks haven't changed for 24 h (D467: one with nothing to bring it back has stopped and stands in 待你处理) | 还有 n 个，一天多没有动静 / n more, quiet for over a day | Tap (this session), Find, or 等结果 in the strip |
+| Long waits (D1280) | Waiting for two days or more with no known end; never in the fold above. The oldest first, after the other waits, three in sight | 还有 n 个，也等了两天以上 / n more, waiting for over two days | Tap (this session), Find, or 等结果 in the strip |
 | Seen results | Done today that isn't a new result, missed waits, ended calls | 还有 n 个，你都看过了 / n more you've seen | Tap (kept per device), Find, or 今天做完 in the strip |
 | Yesterday (D467) | Finished before today, still in the home's day window | 还有 n 个是昨天做完的 / n more done yesterday | Tap (this session), Find; from one |
 

@@ -16,8 +16,8 @@ func TestWaitTimesMatchTheWeb(t *testing.T) {
 		t.Fatal(err)
 	}
 	var f struct {
-		Things struct{ For, Until []string }
-		Cases  []struct {
+		Forms map[string][]string
+		Cases []struct {
 			Why, Key, Comes string
 			Wait            protocol.Waiter
 		}
@@ -25,10 +25,10 @@ func TestWaitTimesMatchTheWeb(t *testing.T) {
 	if err := json.Unmarshal(raw, &f); err != nil || len(f.Cases) == 0 {
 		t.Fatal(err, len(f.Cases))
 	}
-	for want, rs := range map[bool][]string{true: f.Things.For, false: f.Things.Until} {
+	for want, rs := range f.Forms {
 		for _, r := range rs {
-			if awaitedThing(r) != want {
-				t.Errorf("%q: a thing %v, want %v", r, !want, want)
+			if got := waitForm(r); got != want {
+				t.Errorf("%q: said as a %s, want %s", r, got, want)
 			}
 		}
 	}

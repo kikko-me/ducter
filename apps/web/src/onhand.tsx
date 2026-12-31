@@ -44,7 +44,8 @@ import { openPile, PileBlock, pileTaken } from "./pile.tsx";
 import { openHand } from "./handover.tsx";
 import type { PileView } from "@ducter/protocol";
 import { HandBlock } from "./handover.tsx";
-import { comesOf, GoOn, Groove, heldStands, limitAt, limitState, untilLine, WaitBubble, waitCaption, waitedWords, waitLine, waitSaid } from "./work.tsx";
+import { waitsSince } from "@ducter/protocol/src/wait-time.ts";
+import { comesOf, GoOn, Groove, heldStands, limitAt, limitState, longWait, untilLine, WaitBubble, waitCaption, waitedWords, waitLine, waitSaid } from "./work.tsx";
 import { isNewResult, lookedAt, statusOf, type Status } from "./seen.ts";
 import { PartnerMark } from "./partners.tsx";
 import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type Aside, type BoardGroup, type MemberRow } from "./groups-view.ts";
@@ -1300,7 +1301,7 @@ export function matches(task: Task, q: string): boolean {
 // ---------- the keys, the focus and the selection ----------
 
 /** The list's state that outlives a render: the row the keys are on, what is selected, Find. */
-export const L = { /** D966: a group's head narrows the board to its tasks ("" none). */ group: "", walked: false, focus: "", /** D1154: Find stands in the line's place, opened from its glyph. */ seek: false, sel: new Set<string>(), anchor: "", find: "", order: [] as string[], /** D1152: the Autos whose rounds are open in the List. */ rounds: new Set<string>(), /** D1234: the rounds drawn as their Auto's row, and that Auto: such a row opens the Auto. */ autoOf: new Map<string, string>(), /** D1154: by project, the projects whose finished ones are open. */ doneIn: new Set<string>(), filter: 0, quietOn: false, /** D1122: 进行中 past eight is open. */ wayOn: false, usual: "", source: "", /** D1154: how All tasks is arranged on this device, its filter and sort. */ by: readBy() as By, compact: readCompact(), tfilter: {} as import("@ducter/protocol").TaskFilter, sort: "urgency" as import("@ducter/protocol").TaskSort, pickOp: "" as "" | import("@ducter/protocol").BulkOp, gPending: 0, /** D702: the keyboard has been used in this list, so its one quiet hint shows. */ keysUsed: false, /** D676 (research/247 §5.4): the phone's Compact is picking (Select, or a held row): a tap picks. */ picking: false };
+export const L = { /** D966: a group's head narrows the board to its tasks ("" none). */ group: "", walked: false, focus: "", /** D1154: Find stands in the line's place, opened from its glyph. */ seek: false, sel: new Set<string>(), anchor: "", find: "", order: [] as string[], /** D1152: the Autos whose rounds are open in the List. */ rounds: new Set<string>(), /** D1234: the rounds drawn as their Auto's row, and that Auto: such a row opens the Auto. */ autoOf: new Map<string, string>(), /** D1154: by project, the projects whose finished ones are open. */ doneIn: new Set<string>(), filter: 0, quietOn: false, longOn: false, /** D1122: 进行中 past eight is open. */ wayOn: false, usual: "", source: "", /** D1154: how All tasks is arranged on this device, its filter and sort. */ by: readBy() as By, compact: readCompact(), tfilter: {} as import("@ducter/protocol").TaskFilter, sort: "urgency" as import("@ducter/protocol").TaskSort, pickOp: "" as "" | import("@ducter/protocol").BulkOp, gPending: 0, /** D702: the keyboard has been used in this list, so its one quiet hint shows. */ keysUsed: false, /** D676 (research/247 §5.4): the phone's Compact is picking (Select, or a held row): a tap picks. */ picking: false };
 
 /** D661 (private research, 2026-11-27 §3.3 rule 5): who else holds the outside thing, in words: a task's
  *  agent on its computer ("Mac 上的 Antigravity" / "Antigravity on Mac"), a Keep by its name, a
@@ -1850,6 +1851,8 @@ export function foldCounts(statuses: Status[]): string {
 export const FIND_FROM = 10;
 /** D287: from how many a fold folds (fewer stay in sight: a fold of one hides more than it saves). */
 export const FOLD_FROM = 3;
+/** Of those that have waited for two days or more, so many stand in sight. */
+const LONG_SHOWN = 3;
 
 // ---------- the list ----------
 
@@ -2141,10 +2144,13 @@ export function OnHandList({ room }: { room: Room }) {
   const endedCalls = calls.filter((c) => callEnded(c.state) && c.state !== "held");
   // D297: tasks waiting on one account's limit share one reset: drawn together under one line.
   const limitGroups = groupLimits(waiting.filter((x) => !quietWait(x)));
-  const causeGroups = groupCauses(waiting.filter((x) => !quietWait(x)));
+  const causeGroups = groupCauses(waiting.filter((x) => !quietWait(x) || longWait(x)));
   const gathered = [...causeGroups, ...limitGroups].flatMap((g) => g.tasks);
   const grouped = new Set(gathered.map((x) => x.id));
-  const quiet = waiting.filter((x) => quietWait(x));
+  // D1280 (7): what has waited two days or more with no known end never folds away: the oldest first, after the rest.
+  const long = waiting.filter((x) => !grouped.has(x.id) && longWait(x)).sort((a, b) => (waitsSince(A.S.waiterFor(a.id)) ?? "").localeCompare(waitsSince(A.S.waiterFor(b.id)) ?? ""));
+  const longShown = L.longOn || f === 3 || q ? long : long.slice(0, LONG_SHOWN);
+  const quiet = waiting.filter((x) => quietWait(x) && !grouped.has(x.id) && !long.includes(x));
   // D1276: a failure stays in sight until this device opened it, though it finished before this device kept track.
   const fresh = (x: Task) => statusOf(x.id, attention(x), x.card?.updatedAt) === "new" || (attention(x) === "failed" && !looked(x));
   const newer = done.filter(fresh);
@@ -2157,7 +2163,7 @@ export function OnHandList({ room }: { room: Room }) {
   // carries it, in the order it was opened, so a step landing moves nothing. What draws together (one
   // account's limit) and the folded quiet waits stand after the rows.
   const wayRows = wayOrder(
-        [...(show(2) ? [...working, ...goingTs] : []), ...(show(3) ? [...waiting.filter((x) => !grouped.has(x.id) && !(quietFolds && quiet.includes(x)))] : [])].map((x) => ({ kind: "task" as const, id: x.id, task: x, part: "inprogress", carrier: carrierOf(keepsOn ?? [], x.id), done: false, at: 0 })),
+        [...(show(2) ? [...working, ...goingTs] : []), ...(show(3) ? [...waiting.filter((x) => !grouped.has(x.id) && !long.includes(x) && !(quietFolds && quiet.includes(x)))] : [])].map((x) => ({ kind: "task" as const, id: x.id, task: x, part: "inprogress", carrier: carrierOf(keepsOn ?? [], x.id), done: false, at: 0 })),
         { keeps: keepsOn ?? [], going: isGoing, began: (x) => Date.parse(x.card?.openedAt ?? "") || 0 },
       );
   // D1234: the fold takes only what waits, as in the sidebar.
@@ -2166,8 +2172,8 @@ export function OnHandList({ room }: { room: Room }) {
   const wayShown = L.wayOn ? wayRows : wayCut.rows;
   const wayBy = new Set(wayRows.map((r) => r.carrier));
   const wayHeads = [...wayBy].some(Boolean);
-  const wayRest = [...gathered, ...(quietFolds && quietOpen ? quiet : [])];
-  const wayN = q || filtered || f ? wayRows.length + (show(3) ? gathered.length + (quietFolds ? quiet.length : 0) : 0) : wayCount(lens);
+  const wayRest = [...gathered, ...longShown, ...(quietFolds && quietOpen ? quiet : [])];
+  const wayN = q || filtered || f ? wayRows.length + (show(3) ? gathered.length + long.length + (quietFolds ? quiet.length : 0) : 0) : wayCount(lens);
   const doneOpen = !seenFolds || doneOpenKept() || f === 4 || !!q;
   // The order the keys walk, as drawn.
   const gIds = (lane: number) => groupsIn(lane).flatMap((b) => b.rows.flatMap((r) => (r.kind === "task" && b.ids.has(r.taskId) ? [r.taskId] : [])));
@@ -2223,6 +2229,8 @@ export function OnHandList({ room }: { room: Room }) {
           {show(3) && causeGroups.map((g) => <CauseGroup key={g.cause.key} g={g} room={room} />)}
           {show(3) && limitGroups.map((g) => <LimitGroup key={g.key} g={g} room={room} />)}
           {show(3) && !filtered && looseWs.map((w) => <LooseWait key={w.waiterId} w={w} />)}
+          {show(3) && long.length > 0 && <Rows tasks={longShown} room={room} />}
+          {show(3) && long.length > LONG_SHOWN && f !== 3 && !q && <FoldLine words={L.longOn ? t("onhand.fold.close") : t("onhand.wait.long", long.length - LONG_SHOWN)} open={!!L.longOn} onToggle={() => ((L.longOn = !L.longOn), A.changed())} />}
           {show(3) && quietFolds && f !== 3 && !q && <FoldLine words={t("onhand.wait.quiet", quiet.length)} open={quietOpen} onToggle={() => ((L.quietOn = !L.quietOn), A.changed())} />}
           {show(3) && quietFolds && quietOpen && <Rows tasks={quiet} room={room} />}
         </Section>

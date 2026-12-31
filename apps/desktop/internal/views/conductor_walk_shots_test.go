@@ -166,12 +166,16 @@ func TestConductorStepTwo(t *testing.T) {
 	if os.Getenv("DUCTER_CONDUCTOR_LANG") == "en" {
 		lang, tag = i18n.EN, "en"
 	}
+	tall := 1900
+	if os.Getenv("DUCTER_CONDUCTOR_LONG") != "" { // a home with waits of days (DEMO_LONG)
+		tall = 2800
+	}
 	for _, look := range []string{"light", "dark"} {
 		for _, w := range []int{1400, 1000} {
 			h := newLive(t, url, lang)
 			h.app.LocaleFixed, h.app.L = true, i18n.New(lang)
 			h.app.Local.SetAppearance(look)
-			h.tt = ui.NewTesterWith(h.app.View, w, 1900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			h.tt = ui.NewTesterWith(h.app.View, w, tall, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			h.tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})
 			quiet(h, 500*time.Millisecond)
 			h.app.Route = RouteOnHand

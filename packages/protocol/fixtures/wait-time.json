@@ -119,8 +119,8 @@
    "comes": ""
   }
  ],
- "things": {
-  "for": [
+ "forms": {
+  "thing": [
    "a new commit",
    "the domain renewal email",
    "acme/app#482",
@@ -129,22 +129,32 @@
    "every check to pass",
    "Lin to review #465",
    "the shop's refund",
-   "an answer"
+   "an answer",
+   "their answer",
+   "its review"
   ],
-  "until": [
+  "line": [
    "PR #1592 passes",
    "CI is green",
    "the build finishes",
-   "the tests pass",
    "the fix goes to main",
    "you say go",
    "Friday",
    "tomorrow 9:00",
    "the PR got merged",
-   "the build and deploy finish",
    "acme/app#482 merges",
    "the page is ready to print",
+   "their answer arrives"
+  ],
+  "named": [
+   "the bank's statements",
    "the week's numbers",
+   "the tests pass",
+   "the build and deploy finish",
+   "two inns to answer",
+   "legal review",
+   "CI",
+   "新的提交",
    ""
   ]
  }

@@ -1,9 +1,11 @@
 package views
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
@@ -101,5 +103,46 @@ func TestRowsUnderASharedLine(t *testing.T) {
 	w.ArmedAt, w.WaitedFrom = "", ""
 	if s := app.rowSays(task, in); s.time != "" {
 		t.Fatalf("the records don't say, the row does: %q", s.time)
+	}
+}
+
+// D1280 (7): what has waited two days or more with no known end stands in sight, the oldest first, three of them.
+func TestLongWaitsStayInSight(t *testing.T) {
+	app, _, _ := limitApp(t, i18n.EN)
+	ago := func(d time.Duration) string { return app.Now().Add(-d).UTC().Format(time.RFC3339) }
+	var cards []protocol.TaskCard
+	var ws []protocol.Waiter
+	for i, days := range []int{3, 7, 5, 4, 6} {
+		id := "t_long" + string(rune('a'+i))
+		old := ago(time.Duration(days) * 24 * time.Hour)
+		cards = append(cards, protocol.TaskCard{TaskID: id, Title: "Long " + string(rune('a'+i)), Attention: protocol.Blocked, OpenedAt: old, UpdatedAt: old, Place: protocol.Place{Kind: "none"}})
+		ws = append(ws, protocol.Waiter{WaiterID: "w_" + id, TaskID: id, State: protocol.WaiterArmed, Reason: "their answer", Check: &protocol.CheckSpec{Argv: []string{"x"}}, ArmedAt: old, NextLookAt: ago(-time.Minute)})
+	}
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &protocol.OnHand{Tasks: cards, Waiters: ws}})
+	app.Route = RouteOnHand
+	order := func() string { // without the fixture's own four, which wait for a known reset
+		var ids []string
+		for _, id := range app.oh.order {
+			if strings.HasPrefix(id, "t_long") {
+				ids = append(ids, id)
+			}
+		}
+		return strings.Join(ids, " ")
+	}
+	tt := ui.NewTesterWith(app.View, 1400, 1400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Frame()
+	tt.Frame()
+	if got := order(); got != "t_longb t_longe t_longc" {
+		t.Fatalf("in sight: %q", got)
+	}
+	if !hasText(tt, "2 more, waiting for over two days") || hasText(tt, "5 more, quiet for over a day") {
+		t.Fatalf("the fold: %q", texts(tt))
+	}
+	if err := tt.Click("2 more, waiting for over two days"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := order(); got != "t_longb t_longe t_longc t_longd t_longa" {
+		t.Fatalf("opened: %q", got)
 	}
 }

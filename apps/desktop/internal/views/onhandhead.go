@@ -28,6 +28,8 @@ const (
 	// foldFrom is from how many a fold folds: one or two quiet waits or
 	// seen results stay in sight (a fold of one hides more than it saves).
 	foldFrom = 3
+	// longInSight: of those that have waited for two days or more, so many stand in sight.
+	longInSight = 3
 	// cardGap is the room between cards.
 	cardGap = 12
 )

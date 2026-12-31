@@ -131,10 +131,7 @@ func (a *App) waitLine(reason string) string {
 	if a.L.Cased() && len(r) > 1 && r[0] >= 'A' && r[0] <= 'Z' && r[1] >= 'a' && r[1] <= 'z' {
 		r = strings.ToLower(r[:1]) + r[1:]
 	}
-	if awaitedThing(r) {
-		return a.L.T("wait.thing", r) // "Waiting for a new commit"
-	}
-	return a.L.T("wait.line", r)
+	return a.L.T("wait."+waitForm(r), r)
 }
 
 // groove is a wait's deadline: a sunken clay groove from when it started

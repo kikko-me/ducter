@@ -103,32 +103,44 @@ func (a *App) besides(task *store.Task, cause string) string {
 }
 
 var (
-	finiteWord = regexp.MustCompile(`^(?:i|you|we|they|he|she|it|and|or|is|are|was|were|be|been|has|have|had|can|could|will|would|may|does|do|did|got|get|goes|came|come|went|says|said|ends|when|if|once|after|before)$`)
-	maybeVerb  = regexp.MustCompile(`[^s'’]s$`)
+	clauseWord = regexp.MustCompile(`^(?:i|you|we|they|he|she|it|when|if|once|after|before|today|tonight|tomorrow|next|noon|midnight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|is|are|was|were|has|have|had|can|could|will|would|may|does|do|did|got|gets|goes|came|comes|went|says|said|passes|merges|finishes|arrives|succeeds|completes|reaches|becomes|responds|confirms|agrees|decides|approves|lands|ends|begins)$`)
+	maybeVerb  = regexp.MustCompile(`[^s'’]s$|^(?:and|or)$`)
 	plainWord  = regexp.MustCompile(`^[a-z]+$`)
-	article    = regexp.MustCompile(`(?i)^(?:an?|the|your|another)$`)
+	article    = regexp.MustCompile(`(?i)^(?:an?|the|your|their|its|our|my|his|her|another)$`)
 	prWord     = regexp.MustCompile(`#\d+$`)
 )
 
-// awaitedThing: in English, what it waits for is a thing ("a new commit", "CI to go green"), said after "Waiting
-// for", and not a clause ("CI is green"), said after "until". Only where the form shows it. The web's awaitedThing.
-func awaitedThing(reason string) bool {
+// waitForm is how an English line names what is awaited, by its form alone: a thing ("Waiting for a new commit"), a
+// clause or a time (line: "Waiting until CI is green"), or, when the form doesn't show which, a name that reads right
+// for both (named: "Waiting: the bank's statements"). The web's waitForm, over the same cases.
+func waitForm(reason string) string {
 	r := strings.TrimSpace(reason)
 	if strings.HasSuffix(r, ".") || strings.HasSuffix(r, "!") {
 		r = r[:len(r)-1]
 	}
 	ws := strings.Fields(r)
-	if len(ws) == 0 {
-		return false
-	}
 	head, inf := ws, false
 	if to := slices.Index(ws, "to"); to > 0 && to+1 < len(ws) && plainWord.MatchString(ws[to+1]) {
 		head, inf = ws[:to], true
 	}
-	for i, w := range head {
-		if finiteWord.MatchString(strings.ToLower(w)) || (i > 0 && maybeVerb.MatchString(w)) {
-			return false
+	for _, w := range head {
+		if clauseWord.MatchString(strings.ToLower(w)) {
+			return "line"
 		}
 	}
-	return inf || (len(ws) > 1 && article.MatchString(ws[0])) || (len(ws) == 1 && prWord.MatchString(ws[0]))
+	for i, w := range head {
+		if i > 0 && maybeVerb.MatchString(w) {
+			return "named"
+		}
+	}
+	if inf || (len(ws) > 1 && article.MatchString(ws[0])) || (len(ws) == 1 && prWord.MatchString(ws[0])) {
+		return "thing"
+	}
+	return "named"
+}
+
+// longWait: it has waited two days or more, and nobody knows until when.
+func (a *App) longWait(task *store.Task) bool {
+	w := a.S.WaiterFor(task.ID)
+	return task.Attention() == protocol.Blocked && a.waitsLong(w) && !a.comesOf(w).After(a.Now())
 }

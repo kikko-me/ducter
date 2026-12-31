@@ -17,14 +17,17 @@ export function comesAt(w: Wait | undefined, key = ""): string | undefined {
 /** Since when it waits, by the records; undefined: they don't say. */
 export const waitsSince = (w: Wait | undefined): string | undefined => w?.waitedFrom ?? w?.armedAt;
 
-const FINITE = /^(?:i|you|we|they|he|she|it|and|or|is|are|was|were|be|been|has|have|had|can|could|will|would|may|does|do|did|got|get|goes|came|come|went|says|said|ends|when|if|once|after|before)$/;
-/** In English, what it waits for is a thing ("a new commit", "CI to go green"), said after "Waiting for", and not a
- *  clause ("CI is green"), said after "until". Only where the form shows it; else false. The Mac's awaitedThing. */
-export function awaitedThing(reason: string): boolean {
+const CLAUSE = /^(?:i|you|we|they|he|she|it|when|if|once|after|before|today|tonight|tomorrow|next|noon|midnight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|is|are|was|were|has|have|had|can|could|will|would|may|does|do|did|got|gets|goes|came|comes|went|says|said|passes|merges|finishes|arrives|succeeds|completes|reaches|becomes|responds|confirms|agrees|decides|approves|lands|ends|begins)$/;
+/** How an English line names what is awaited, by its form alone: a thing ("Waiting for a new commit"), a clause or a
+ *  time ("Waiting until CI is green"), or, when the form doesn't show which, a name that reads right for both
+ *  ("Waiting: the bank's statements"). The Mac's waitForm. */
+export function waitForm(reason: string): "thing" | "line" | "named" {
   const ws = reason.trim().replace(/[.!]$/, "").split(/\s+/);
   const to = ws.indexOf("to");
   const head = to > 0 && /^[a-z]+$/.test(ws[to + 1] ?? "") ? ws.slice(0, to) : ws;
-  // A verb may be hiding in any word that ends in s; a possessive and "ss" are none.
-  if (head.some((w, i) => FINITE.test(w.toLowerCase()) || (i > 0 && /[^s'’]s$/.test(w)))) return false;
-  return head !== ws || /^(?:an?|the|your|another)$/i.test(ws[0]!) && ws.length > 1 || (ws.length === 1 && /#\d+$/.test(ws[0]!));
+  if (head.some((w) => CLAUSE.test(w.toLowerCase()))) return "line";
+  // A verb may hide in any word that ends in s (a possessive and "ss" don't), and after "and".
+  if (head.some((w, i) => i > 0 && (/[^s'’]s$/.test(w) || /^(?:and|or)$/.test(w)))) return "named";
+  const thing = head !== ws || (ws.length > 1 && /^(?:an?|the|your|their|its|our|my|his|her|another)$/i.test(ws[0]!)) || (ws.length === 1 && /#\d+$/.test(ws[0]!));
+  return thing ? "thing" : "named";
 }

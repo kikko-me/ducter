@@ -58,6 +58,7 @@ export const onhandWords: { zh: Record<string, string>; en: Record<string, strin
     // D645 (private research, 2026-11-27 §3.7, B1): no computer could read GitHub for it; the fix in words.
     "onhand.github.blind": "看不到 GitHub：%s 上没有 gh。装上 gh，或在 %s 上读。",
     "onhand.wait.quiet": "还有 %d 个，一天多没有动静",
+    "onhand.wait.long": "还有 %d 个，也等了两天以上",
     "onhand.wait.since": "上次有动静是%s",
     "onhand.done.seen": "还有 %d 个，你都看过了",
     "onhand.done.more": "还有 %d 个",
@@ -377,6 +378,7 @@ export const onhandWords: { zh: Record<string, string>; en: Record<string, strin
     "onhand.holder.on": "%[2]s on %[1]s",
     "onhand.github.blind": "Can't see GitHub: no gh on %s. Install gh there, or read it on %s.",
     "onhand.wait.quiet": "%d more, quiet for over a day",
+    "onhand.wait.long": "%d more, waiting for over two days",
     "onhand.wait.since": "last change %s",
     "onhand.done.seen": "%d more you've seen",
     "onhand.done.more": "%d more",

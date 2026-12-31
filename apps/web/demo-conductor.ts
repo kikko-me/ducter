@@ -203,6 +203,13 @@ for (const [id, z, e, r, n, ok, rz, re] of [...held, ...(many ? heldMore : [])])
   wait(id, w(rz, re), w(`改好了，也复查过了，就差端到端测试。`, `Done and reviewed; only the end-to-end test is left.`));
 }
 
+// ---- DEMO_LONG=<n>: so many that have waited for days, some with a tool that looked and found nothing ----
+for (let i = 0; i < Number(process.env.DEMO_LONG ?? 0); i++) {
+  await open(`long${i}`, w(`等了很久的第 ${i + 1} 件事`, `A long wait, number ${i + 1}`), i % 2 ? "app" : "server", (100 + i * 24) * HOUR);
+  await at((50 + ((i * 5) % 12) * 17) * HOUR);
+  wait(`long${i}`, w("对方回信", "their answer"), w("问过了，还没回。", "Asked; no answer yet."));
+}
+
 // ---- waiting for others ----
 await open("jump", w("列表滚动会跳一下", "The list jumps while scrolling"), "app", 7 * HOUR);
 await at(22 * MIN);
