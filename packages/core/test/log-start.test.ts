@@ -259,7 +259,7 @@ test("lines shown right once are not gone through again at the next start, until
   expect(changed()).toBe(true);
   // Forgetting washes the file with a table of its own: that says nothing about the lines.
   const again = openLog({ path, persona: "p", starting: true });
-  again.forgetIn(3, { text: "" } as never);
+  again.forget!({});
   again.close();
   expect(known()).toBe(true);
   // Anything else that changed the schema: looked at in full, and made again.

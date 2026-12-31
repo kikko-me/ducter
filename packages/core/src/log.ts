@@ -581,9 +581,9 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       const now = new Date(clock.now()).toISOString();
       // What Try again found and waits for a start has words of before.
       const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
-      if ("again" in o) return bringWords(db, () => new Map(), o.again), start?.forget(), reads.redone(), lies(), washSoon();
+      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), start?.forget(), reads.redone(), lies(), washSoon();
       const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
-      db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))();
+      lines.through(() => db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))());
       start?.forget();
       reads.redone(), lies(), washSoon();
     },
