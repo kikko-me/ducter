@@ -27,7 +27,3 @@ export function createTakenOff(log: Pick<LogStore, "read" | "append">, thing: Ta
     },
   };
 }
-
-/** A card by its id, as it was asked. */
-export const cardOf = (log: Pick<LogStore, "read">, decisionId: string): Bodies["decision"] | undefined =>
-  log.read({ kinds: ["decision"], text: decisionId, limit: 5 }).map((e) => e.body as Bodies["decision"]).find((d) => d.decisionId === decisionId);

@@ -5912,8 +5912,8 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 
 - **A lent phone, and a Go to lend one that was not connected yet,** end with the update: one yes is one loan (D253), and
   the home can't tell what the phone did meanwhile. *Trigger:* someone is asked twice for one errand.
-- **A Go on an app of theirs (`computer`) answered after the update does nothing:** the card has the app's name, the gate its
-  bundle. *Trigger:* the first such card; then the card carries the bundle.
+- **A Go for one tap on Ducter's phone or in an app of theirs, answered after the update, does nothing:** what it was for is in
+  memory (for an app, the card has its name and the gate its bundle). *Trigger:* the first such card; then the card carries it all.
 - **"Do it now on {other}" answered after an update** is taken as "wait for it" (`pendingWhere` in the runner).
   *Trigger:* it happens once; then the card carries the place.
 - **A one-tap Go given but not used** (a phone's or an app's, 15 minutes), a payment's approval, and a send still in its undo

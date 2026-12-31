@@ -14,7 +14,6 @@ import { createPhoneLive, type PhoneLive, type PhoneSink } from "./live.ts";
 import { remotePhoneDevice } from "./remote.ts";
 import type { Fetcher, InstallResult, License } from "./sdk.ts";
 import { registerPhoneTools, type PhoneTools } from "./tools.ts";
-import { cardOf } from "../taken-off.ts";
 import type { PhoneSaved } from "../saved/phone.ts";
 import { HANDSET_BLIND, HANDSET_MINE_NONE, type Handsets } from "../handset/index.ts";
 import { whichPhone } from "@ducter/protocol";
@@ -293,8 +292,7 @@ export function createDucterPhone(o: DucterPhoneOptions): DucterPhone {
       const r = e.body as Bodies["decision_resolved"];
       const at = askTimers.get(r.decisionId);
       if (at) clearTimeout(at), askTimers.delete(r.decisionId);
-      // D1272: a card from before an update: what its Go is for stands on the card.
-      const g = pendingGo.get(r.decisionId) ?? (r.option === "go" ? ((d) => (d?.taskId && d.phone?.kind === "go" && ACTIVE.has(o.tasks.get(d.taskId)?.attention ?? "") ? { taskId: d.taskId, app: d.phone.app, label: d.phone.label, effect: d.phone.effect as any } : undefined))(cardOf(o.log, r.decisionId)) : undefined);
+      const g = pendingGo.get(r.decisionId);
       if (!g) return;
       pendingGo.delete(r.decisionId);
       if (r.option === "go") tools.allow(g.taskId, { app: g.app, label: g.label, effect: g.effect });
