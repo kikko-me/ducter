@@ -16,7 +16,9 @@
 //     with them (a hand-off from no task, agent or chat). What an Auto finds by itself is all its own card holds;
 //   - they gave it words of their own (D1028) and it got another title: an Auto's round or a review they turned into
 //     something else.
-// A join that may hide one all the same stands alone until it was read (thing-ask.ts), and joins only when two answers
+// An Auto's own work stands under it, whatever the person answers or tells it there; a request of their own (task_owner's
+// `request`) or a group of theirs takes it out, once and for good.
+// A join that may hide one all the same stands alone (or under the Auto that took it) until it was read (thing-ask.ts), and joins only when two answers
 // both call it a part: a check with another title, or with words of theirs; what a thing of theirs handed over, unless
 // it is that thing's own pull request. And no link either:
 //   - what they put on its own (单独放): never joined again;
@@ -31,7 +33,7 @@
 // The links are folded as events come; a task's thing is worked out when it is asked for and kept until a
 // link changes. Nothing here decides anything but how the page is drawn.
 import type { TaskCause } from "@ducter/protocol/src/cause.ts";
-import type { Bodies, HandoffBody, LogEvent, OnHandTruth, TaskCard, ThingAsk, ThingCounts, ThingFailing, Things, ThingState, ThingView, ThingWait } from "@ducter/protocol";
+import type { Bodies, HandoffBody, LogEvent, OnHandTruth, TaskCard, ThingAsk, ThingCounts, ThingFailing, Things, ThingPlace, ThingState, ThingView, ThingWait } from "@ducter/protocol";
 import { checksNext, failedChecks, workerOn } from "@ducter/protocol/src/failing-checks.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { KeepBody } from "@ducter/protocol/src/keeps.ts";
@@ -47,9 +49,11 @@ export const autoThing = (keepId: string): string => `${AUTO}${keepId}`;
 const autoIn = (id: string): string | undefined => (id.startsWith(AUTO) ? id.slice(AUTO.length) : undefined);
 
 export interface ThingLinks {
+  /** The pull requests it was handed over for. */
+  about(taskId: string): string[];
   /** The thing a task belongs to: a task's id (its own, when nothing links it) or `auto:<keepId>`. */
   of(taskId: string): string;
-  /** The joins nobody has read yet, each standing alone until then; `open` says which tasks matter now. */
+  /** The joins nobody has read yet, each standing alone until then, or under the Auto that took it; `open` says which tasks matter now. */
   doubts(open: Iterable<string>): ThingDoubt[];
   /** The person put it on its own. */
   apart(taskId: string): boolean;
@@ -113,7 +117,8 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
   /** The hand-offs each task took, as each stood when it did: a record that goes on with another task leaves this one's link. */
   const took = new Map<string, Map<string, Took>>();
   const runOf = new Map<string, string>();
-  const owned = new Set<string>();
+  /** Tasks they gave words to (D1028). request: whether those were a request of their own; undefined: from before that was recorded. */
+  const owned = new Map<string, boolean | undefined>();
   /** When a line of a message of theirs first named the task. */
   const asked = new Map<string, number>();
   /** Whose account posted a message where an Auto listens, and the accounts known to be the person's (D946): theirs in every channel. */
@@ -219,8 +224,11 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
       return true;
     }
     if (e.kind === "task_owner") {
-      const id = (e.body as Bodies["task_owner"]).taskId;
-      return owned.has(id) ? false : (owned.add(id), true);
+      const { taskId: id, request } = e.body as Bodies["task_owner"];
+      // Once a request of theirs, always one; an answer or an instruction later says nothing new of it.
+      if (owned.has(id) && (owned.get(id) || request === undefined || owned.get(id) === request)) return false;
+      owned.set(id, request);
+      return true;
     }
     return false;
   };
@@ -267,8 +275,9 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
     const retitled = t.titles.length > 1;
     // The person gave it words of their own and it got another title for them: it is what they made of it. An Auto's round too.
     // (Whichever came first: both are often of one turn.)
-    if (retitled && owned.has(taskId)) return undefined;
-    if (known(t.checks)) return { to: t.checks, ...(retitled || owned.has(taskId) ? { how: "check" as const } : {}) };
+    const words = owned.has(taskId) && owned.get(taskId) !== false;
+    if (retitled && words) return undefined;
+    if (known(t.checks)) return { to: t.checks, ...(retitled || words ? { how: "check" as const } : {}) };
     // Opened for it: given before the task was there.
     const gave = [...(took.get(taskId)?.values() ?? [])].filter((h) => h.at <= t.at);
     const givers = [...new Set(gave.map((h) => h.giver ?? ""))];
@@ -281,6 +290,8 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
       return { to, ...(!same && !autoIn(from(taskId, to)) ? { how: "handed" as const } : {}) };
     }
     const helper = gave[0]?.helper ?? t.forAuto;
+    // Its place is under the Auto, unless it holds a request of their own: that takes it out, for good.
+    if (owned.get(taskId)) return undefined;
     const round = run && autoOf(`routine:${run}`);
     if (round) return { to: autoThing(round) };
     const keep = helper && autoOf(`helper:${helper}`);
@@ -291,7 +302,10 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
     const was = read.get(taskId);
     if (was?.by === "user" && !was.part) return undefined;
     const s = step(taskId);
-    return s && (!s.how || was?.part) ? s.to : undefined;
+    if (!s || !s.how || was?.part) return s?.to;
+    // Handed over by a thing of theirs, and not known to be a part of it: the Auto that took it has it.
+    const keep = s.how === "handed" && !owned.get(taskId) ? autoOf(`helper:${[...(took.get(taskId)?.values() ?? [])].find((h) => h.at <= opened.get(taskId)!.at)?.helper ?? ""}`) : undefined;
+    return keep && autoThing(keep);
   };
   /** The top of what a task came from, asked while its own step is being worked out. */
   const from = (taskId: string, to: string): string => {
@@ -338,6 +352,7 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
 
   return {
     of,
+    about: (id) => [...(took.get(id)?.values() ?? [])].flatMap((h) => h.pr ?? []),
     doubts(open) {
       const out = new Map<string, ThingDoubt>();
       for (const id of open)
@@ -377,7 +392,7 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
 }
 
 export interface ThingsInput {
-  links: Pick<ThingLinks, "of" | "mainOf" | "openedAt" | "auto" | "followed" | "apart" | "via">;
+  links: Pick<ThingLinks, "about" | "of" | "mainOf" | "openedAt" | "auto" | "followed" | "apart" | "via">;
   /** The cards as they are sent, each with its truth. */
   tasks: readonly TaskCard[];
   truth: Pick<OnHandTruth, "needsYou" | "working" | "waiting">;
@@ -393,6 +408,10 @@ export interface ThingsInput {
   asks?: (taskId: string) => readonly (readonly string[])[] | undefined;
   /** The name this gave a task in the place of one that said nothing. */
   given?: (taskId: string) => string | undefined;
+  /** The person's own group a task is in. */
+  groupOf?: (taskId: string) => { id: string; name: string } | undefined;
+  /** The project a repository on GitHub (`owner/repo`) is. */
+  projectOf?: (repo: string) => { key: string; name: string } | undefined;
   /** What lists call a task that isn't on hand, and whose it is. */
   card: (taskId: string) => Pick<TaskCard, "persona" | "title" | "name" | "role" | "attention" | "was"> | undefined;
 }
@@ -443,6 +462,25 @@ function askOf(c: TaskCard, sentences: readonly (readonly string[])[] | undefine
 }
 /** Of several waits the one that says most is shown. */
 const saysLittle = (w: ThingWait) => (w.aside || w.line || w.what ? 0 : w.at || w.long ? 1 : 2);
+
+/** Where it stands (ThingPlace has the order), by its own records: its main task's first, then its parts', the oldest first. */
+function placeOf(i: ThingsInput, tasks: readonly TaskCard[], main: TaskCard | undefined, mainId: string | undefined, via: ThingView["via"]): ThingPlace | undefined {
+  const cards = main ? [main, ...tasks.filter((c) => c !== main)] : tasks;
+  const ids = [...new Set([...(mainId ? [mainId] : []), ...cards.map((c) => c.taskId)])];
+  for (const id of ids) {
+    const g = i.groupOf?.(id);
+    if (g) return { kind: "group", id: g.id, name: g.name };
+  }
+  const at = cards.find((c) => c.projectKey);
+  if (at) return { kind: "project", id: at.projectKey!, name: at.projectName || at.projectKey!.split("/").at(-1)! };
+  // Work on a pull request says its repository when its folder doesn't (a review has none of its own).
+  for (const pr of [...ids.flatMap((id) => i.links.about(id)), ...cards.flatMap((c) => (c.prs ?? []).map((p) => p.pr))]) {
+    const repo = prIdentity(pr)?.split("#")[0];
+    const p = repo && i.projectOf?.(repo);
+    if (p) return { kind: "project", id: p.key, name: p.name };
+  }
+  return via && { kind: "auto", id: via.auto, name: via.name };
+}
 
 /** Each thing on hand, from the cards and the one truth. */
 export function thingsOf(i: ThingsInput): Things {
@@ -513,6 +551,8 @@ export function thingsOf(i: ThingsInput): Things {
     const own = mainId ? i.given?.(mainId) : undefined;
     const by = mainId ? i.links.via(mainId) : undefined;
     const taker = by ? i.links.auto(by) : undefined;
+    const via = taker ? { auto: by!, name: taker.title } : undefined;
+    const place = keepId ? undefined : placeOf(i, tasks, main, mainId, via);
     const today = state === "done" && tasks.some((c) => stateOf(c) === "done" && doneToday(c.updatedAt, i.day));
     // Its own task's words first, else those of the part at work that spoke last.
     const doing = tasks.filter((c) => now.includes(c.taskId) && c.gist?.doing).sort((a, b) => Number(b.taskId === mainId) - Number(a.taskId === mainId) || b.gist!.at.localeCompare(a.gist!.at))[0]?.gist?.doing;
@@ -531,7 +571,8 @@ export function thingsOf(i: ThingsInput): Things {
       ...(now.length ? { now } : {}),
       ...(state === "working" && doing ? { doing } : {}),
       ...(wait ? { wait } : {}),
-      ...(taker ? { via: { auto: by!, name: taker.title } } : {}),
+      ...(via ? { via } : {}),
+      ...(place ? { place } : {}),
       ...(i.links.apart(id) ? { apart: true as const } : {}),
       ...(failing.length ? { failing } : {}),
       askedAt: (keepId ? undefined : i.links.openedAt(id)) ?? tasks[0]?.openedAt ?? "",

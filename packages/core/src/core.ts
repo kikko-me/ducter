@@ -255,7 +255,9 @@ import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
 import { createTaskNames, type NameAsk } from "./task-names.ts";
-import { createThingLinks, nameOf, thingsOf } from "./things.ts";
+import { ownGroup } from "@ducter/protocol/src/task-groups.ts";
+import { canonicalProjectKey } from "@ducter/protocol/src/folder-info.ts";
+import { autoThing, createThingLinks, nameOf, thingsOf } from "./things.ts";
 import { createWaitWords } from "./wait-words.ts";
 import { createThingReader } from "./thing-ask.ts";
 import { createThingNames } from "./thing-names.ts";
@@ -1666,12 +1668,14 @@ export function startCore(opts: CoreOptions = {}): Core {
   // own (D1028) leaves the Auto's items but still runs by its file, so its records stay its.
   const helperIndex = { tasks: new Map<string, string>(), came: new Map<string, string>(), ins: [] as { helper: string; at: number }[], questions: new Set<string>() };
   const ownedByPerson = new Set<string>();
+  const requested = new Set<string>(); // D1259: of those, the ones whose words were a request of their own
   const indexHelper = (e: LogEvent) => {
     // D1028: a task the person gave work of their own leaves the helper's items for good, and so
     // does one they typed into themselves.
     if (e.kind === "task_owner") {
       const own = (e.body as Bodies["task_owner"]).taskId;
       ownedByPerson.add(own);
+      if ((e.body as Bodies["task_owner"]).request) requested.add(own);
       helperIndex.tasks.delete(own);
       return;
     }
@@ -1693,8 +1697,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D1028: words the person typed straight into a helper's task make it theirs (said once, kept).
     if (e.kind === "task_event") {
       const b = e.body as Bodies["task_event"];
-      if (b.role === "user" && b.from === "user" && helperIndex.tasks.has(b.taskId) && !ownedByPerson.has(b.taskId))
-        log.append({ stream: `task:${b.taskId}`, origin: "user", kind: "task_owner", body: { taskId: b.taskId, owner: "person" } } as never);
+      if (b.role === "user" && b.from === "user" && helperIndex.came.has(b.taskId)) {
+        // D1259: an answer to what it asks is no request of their own.
+        const request = !tasks.get(b.taskId)?.pendingDecisionId;
+        if (request ? !requested.has(b.taskId) : !ownedByPerson.has(b.taskId)) log.append({ stream: `task:${b.taskId}`, origin: "user", kind: "task_owner", body: { taskId: b.taskId, owner: "person", request } });
+      }
       return;
     }
     if (e.kind !== "bridge_msg" && e.kind !== "task_owner") return;
@@ -1850,7 +1857,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
     const tasks = withChecksNext(carded, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)); // D1260
     // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
-    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), theirs: (id) => !!nextSteps?.theirs(id), say: waitWords.of, asks: asksOf, given: givenName });
+    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), theirs: (id) => !!nextSteps?.theirs(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: ownGroupOf, projectOf: (repo) => projectAt(repo, o.projectList) });
     const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (givenName(id) ?? nameOf(c)))(cardOf(id)) || undefined });
     if (back) things.back = back;
     thingNames.see(things.list);
@@ -1858,6 +1865,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     return { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things };
   };
   const thingLinks = createThingLinks({ log });
+  const ownGroupOf = (id: string) => ((g) => (g && ownGroup(g) ? { id: g.id, name: g.name } : undefined))(taskGroups.of(id));
+  /** The project a repository on GitHub is: one the person has, under the name they gave it, else by its own. */
+  const projectAt = (repo: string, list: OnHand["projectList"]) => ((key) => ({ key, name: list?.find((p) => p.key === key)?.name || repo.split("/").at(-1)! }))(projects.canonical(canonicalProjectKey(`github.com/${repo}`)));
   const waitWords = createWaitWords({ log, ...(opts.things?.waits ? { ask: opts.things.waits } : {}), ...(opts.things?.settleMs !== undefined ? { settleMs: opts.things.settleMs } : {}) });
   const thingsBack = createThingsBack({ log, ...(opts.clock ? { clock: opts.clock } : {}) });
   /** What is still open: only its joins are worth a reading. */
@@ -4772,6 +4782,10 @@ export function startCore(opts: CoreOptions = {}): Core {
         if (!c || thingLinks.apart(id) === on) return false;
         log.append({ persona: c.persona, stream: `task:${id}`, origin: "user", kind: "thing_link", body: { taskId: id, part: !on, by: "user" } });
         return true;
+      },
+      /** They put these in a group of theirs: one that stood under an Auto is a thing of its own from then on. */
+      placed(ids: readonly string[]) {
+        for (const id of ids) if (thingLinks.of(id).startsWith(autoThing(""))) this.apart(id, true);
       },
     },
     core: api, settlePins, going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, taskList: { onRest: (fn: () => void) => pieceCheckRef?.onRest(fn) ?? (() => {}), visit: (id: string) => pieceListsRef?.visit(id), agreed: (id: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }) => (!agreedRef ? false : op === "both" ? !!o.id && agreedRef.keepBoth(id, o.id) : op === "edit" ? agreedRef.edit(id, o).ok : !!o.id && agreedRef.answer(id, o.id, op === "yes")), of: listViewOf, whole: (id: string) => pieceListsRef?.under(id)?.taskId ?? id, act: (id: string, op: "off" | "on" | "good" | "again" | "rest", item?: string) => !pieceListsRef ? false : op === "rest" ? (pieceCheckRef?.rest(id) ?? false) : op === "good" && !item ? pieceCheckRef?.state(id) === "given" && pieceListsRef.allGood(id) : op === "good" || op === "again" ? ((p) => !!p && (op === "good" ? (pieceListsRef.say(id, p.id, true), true) : p.state === "open" || (pieceCheckRef?.rest(id, p.id) ?? false)))(pieceListsRef.of(id).pieces.find((p) => p.id === item)) : (pieceListsRef.setList(id, op === "on"), true) }, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });

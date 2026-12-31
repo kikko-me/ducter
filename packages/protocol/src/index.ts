@@ -932,7 +932,9 @@ export interface Bodies {
   task_named: { taskId: string; name?: string; by: "partner" | "ducter"; as?: import("./task-name.ts").CheckKind; of?: string; none?: true; /** D1259: the name that said nothing, which this one takes the place of, once (thing-names.ts). */ was?: string };
   // D1028: the person gave this task work of their own (their words, relayed in a turn their message
   // started, or typed into it): it is theirs from now on, never an Auto's item or round.
-  task_owner: { taskId: string; owner: "person" };
+  // request (D1259): the words were a request of their own, so it is one of their things, not only its Auto's; false:
+  // an answer, or an instruction that went to several. Absent: from before that was recorded.
+  task_owner: { taskId: string; owner: "person"; request?: boolean };
   // role "user" + from "user" = text the user sent straight into the task (logged by the runner).
   task_event: {
     taskId: string;

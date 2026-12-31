@@ -1063,6 +1063,11 @@ Missing means an older home, never "nothing on hand". Nothing is drawn by it yet
   `things_look` when the page comes in front of them and when it leaves.
 - **Names** (`thing-names.ts`): only one that says nothing is replaced, once; `was` keeps the old ones.
 
+**Where a thing stands (D1287).** `ThingView.place` is the one answer for the list and the land: the person's own group, its
+repository (its folder's, else its pull request's), else the Auto that took it. An Auto's own work stands inside that Auto's
+card, whatever the person answers or tells it there; only a request of their own, or their putting it in a group
+(放进分组… / Put in a group…, on the thing's main task), takes it out, and it stays out.
+
 ## 列表 / List (D662, private research, 2026-11-27 §3.5; D702: the one toolbar, the filter-on head, adaptive columns, one PR fact, the keys behind ?, the places in the rail)
 
 **Who.** The heavy multi-agent developer: 20 to 100 tasks over four to six repositories, three

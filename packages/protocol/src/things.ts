@@ -64,6 +64,17 @@ export interface ThingWait {
   aside?: true;
 }
 
+/**
+ * Where a thing stands, on the list and the land alike: the first there is of the person's own group, its repository (of its
+ * folder, else of its pull request), and the Auto that took it. None: nothing says. An Auto's own card has none: it is a place itself.
+ */
+export interface ThingPlace {
+  kind: "group" | "project" | "auto";
+  /** The group's id, the project's key, the Auto's Keep. */
+  id: string;
+  name: string;
+}
+
 export interface ThingView {
   id: ThingId;
   /** The Auto (its Keep) it is. */
@@ -94,6 +105,7 @@ export interface ThingView {
   wait?: ThingWait;
   /** The person asked for it and this Auto took it: 交给了 {name} / Given to {name}. */
   via?: { auto: string; name: string };
+  place?: ThingPlace;
   /** The person put it on its own (单独放 / Show on its own): offer to put it back. */
   apart?: true;
   failing?: ThingFailing[];

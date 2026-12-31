@@ -5954,3 +5954,5 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **Drop `patches/@botiverse%2Foar@…patch`** when Ducter takes an OAR with oarstack/oar#1882 in it. Until then each OAR update has to
   carry it: `scripts/check-patches.ts` says when it is gone, and `agent-leaves-d1281.test.ts` fails without. Trigger: the next OAR update.
 - [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.
+- **D1287, an Auto's own page and its card disagree about one kind of task.** One the person only gave an instruction or an answer stays in the Auto's card on Tasks, but leaves the Auto's page (D1028 lets it go on any word). *Trigger:* the first drawing of `ThingView.place`.
+- **D1287, a heap that is really the person's own.** Over eight things of one repository with no group: sorted once into parts of the product by the small model, twice in different orders, and only what stands together both times gets a heading. *Trigger:* measured on a second, everyday board.

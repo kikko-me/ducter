@@ -297,7 +297,7 @@ export interface WsDeps {
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
   /** D1259: the Tasks page came in front of the person or left, and a task put on its own. */
-  things?: { look(who: object, on: boolean): void; apart(taskId: string, on: boolean): boolean };
+  things?: { look(who: object, on: boolean): void; apart(taskId: string, on: boolean): boolean; placed(taskIds: readonly string[]): void };
   taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again" | "rest", id?: string): boolean | Promise<boolean>; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
@@ -3136,6 +3136,7 @@ export function createWsHandler(deps: WsDeps) {
         // D966: a group taken apart lets go of its pin and its place; its to-dos go back to 最近.
         if (f.op === "dissolve" && f.groupId) deps.sidebar?.forget({ kind: "group", id: f.groupId });
         else await deps.settlePins?.();
+        if ((f.op === "make" || f.op === "add") && Array.isArray(f.taskIds)) deps.things?.placed(f.taskIds.filter((x) => typeof x === "string"));
         if (gcid) send(ws, { t: "task_group_result", ok: true, clientId: gcid, ...("group" in r && r.group ? { groupId: (r.group as { id: string }).id } : {}) });
         return;
       }

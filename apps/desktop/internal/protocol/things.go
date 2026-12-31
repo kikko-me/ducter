@@ -46,6 +46,15 @@ type ThingVia struct {
 	Name string `json:"name"`
 }
 
+// ThingPlace is where a thing stands, on the list and the land alike. Kind is
+// group (the person's own), project (its repository) or auto (the Auto that
+// took it); ID is the group's, the project's key or the Keep's.
+type ThingPlace struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // ThingView is one thing and how it stands.
 type ThingView struct {
 	// ID is its first task's, or "auto:" and the Keep's.
@@ -73,6 +82,8 @@ type ThingView struct {
 	Doing string `json:"doing,omitempty"`
 	// Wait is there whenever State is waiting, and for stopped when something is known.
 	Wait *ThingWait `json:"wait,omitempty"`
+	// Place: nil when nothing says where it stands.
+	Place *ThingPlace `json:"place,omitempty"`
 	// Apart: the person put it on its own.
 	Apart     bool           `json:"apart,omitempty"`
 	Failing   []ThingFailing `json:"failing,omitempty"`

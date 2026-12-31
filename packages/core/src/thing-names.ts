@@ -5,7 +5,7 @@
 import type { ThingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { nameWidth } from "@ducter/protocol/src/names.ts";
-import { cleanName, sameName, TASK_NAME_ASK, TASK_NAME_MAX } from "@ducter/protocol/src/task-name.ts";
+import { cleanName, sameName, saysNothing, TASK_NAME_ASK, TASK_NAME_MAX } from "@ducter/protocol/src/task-name.ts";
 import type { NameAsk } from "./task-names.ts";
 
 export interface ThingWork {
@@ -17,6 +17,7 @@ export interface ThingWork {
   does?: string;
 }
 
+export { saysNothing };
 const flat = (s: string, n: number) => s.replace(/\s+/g, " ").slice(0, n);
 export function thingNamesPrompt(works: readonly ThingWork[], taken: readonly string[] = [], refused: Record<string, string> = {}): string {
   return [
@@ -33,17 +34,6 @@ export function thingNamesPrompt(works: readonly ThingWork[], taken: readonly st
   ].join("\n");
 }
 
-const REPO = /[\w.-]+\/[\w.-]+/g;
-const NUMBER = /(?:\b(?:PRs?|issues?)\s*)?#\s?\d+(?:\s*[–-]\s*#?\d+)?|\b(?:PRs?|issues?)\s*\d+|^\d+$/gi;
-/** The name tells nobody what the thing is: a number, or a repository or project, with at most a verb beside it. */
-export function saysNothing(name: string, project = ""): boolean {
-  const bare = name.replace(REPO, " ").replace(NUMBER, " ");
-  const short = project.split("/").at(-1) ?? "";
-  const rest = (short ? bare.replace(new RegExp(short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " ") : bare).replace(/[^\p{L}\p{N}]+/gu, "");
-  if (!rest) return true;
-  // "接手 #12", "Mem #12": what is left beside the number is a verb or a product, never the thing.
-  return new RegExp(NUMBER.source, "i").test(name) && nameWidth(rest) <= 7;
-}
 /** Why a written name can't be kept; undefined: it can. */
 const refuse = (raw: unknown, x: ThingWork, others: readonly string[]): string | undefined => {
   if (typeof raw !== "string") return "none";
