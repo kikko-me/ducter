@@ -8,7 +8,7 @@
 // are grouped by task once and the mail is kept as a window; both catch up from the Log's head
 // on the next use (never a second read of what was read), and each task has a version that moves
 // when anything its rounds read moved, so a finished task's rounds are worked out once.
-import type { EventKind, LogEvent } from "@ducter/protocol";
+import type { Bodies, EventKind, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 
 /** The channel's decisions and waits read at first use (what taskRounds read on every call before). */
@@ -84,5 +84,25 @@ export function createRoundIndex(log: LogStore, o: { sharedWindow?: number; mail
       return versions.get(taskId) ?? 0;
     },
     readCount: () => read,
+  };
+}
+
+/**
+ * D1273: the two marks a task's rounds are made of beside its reports and wakes: its review reports, and each outside
+ * thing that ended. Asked of the tasks' own lines (`lines`), which hold both: an Auto's task has tens of thousands of
+ * its agent's steps, and going through them for a few marks was most of what a start waited for (hel: 52,000 pages
+ * for 2,400 rows, none of them read ahead).
+ */
+export function roundMarks(log: Pick<LogStore, "read">, taskId: string, limit: number): { reviews: LogEvent[]; settled: LogEvent[] } {
+  const q = { stream: `task:${taskId}`, kinds: ["task_event"] as EventKind[], limit, lines: true };
+  return {
+    reviews: log.read({ ...q, text: "review_report" }).filter((e) => {
+      const tool = (e.body as Bodies["task_event"]).tool;
+      return !!tool && /(^|__)review_report$/.test(tool.name);
+    }),
+    settled: log.read({ ...q, has: ["settled"] }).filter((e) => {
+      const raw = (e.body as Bodies["task_event"]).raw as { settled?: { text?: string } } | undefined;
+      return !!raw?.settled?.text;
+    }),
   };
 }

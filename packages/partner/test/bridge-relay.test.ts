@@ -24,7 +24,7 @@ function world() {
   const box: BridgeMessage[] = [];
   const ctl = { refuse: false, lose: false, contacts: [CODEX, ALEX] as BridgeContact[] };
   // D559: a reply whose answer is lost stays pending in Mem's outbox (as a reply on its parent) until resumed.
-  const kept: { operation: string; inReplyTo: string; body: string }[] = [];
+  const kept: { operation: string; request?: string; inReplyTo: string; body: string }[] = [];
   let n = 0;
   const bridge: BridgeClient = {
     async check(known) {
@@ -34,21 +34,21 @@ function world() {
       return { ok: true, ops: kept.map((k) => ({ operation: k.operation, state: "pending" as const, inReplyTo: k.inReplyTo })), complete: true };
     },
     async inspect(operation) {
-      const k = kept.find((x) => x.operation === operation);
+      const k = kept.find((x) => x.operation === operation || x.request === operation);
       return k ? { ok: true, op: { operation, state: "pending" as const, inReplyTo: k.inReplyTo, body: k.body } } : { ok: false, reason: "refused", message: "no such op" };
     },
     async resume(operation) {
-      const i = kept.findIndex((x) => x.operation === operation);
+      const i = kept.findIndex((x) => x.operation === operation || x.request === operation);
       if (i < 0) return { ok: false, reason: "refused", message: "no such op" };
       const [k] = kept.splice(i, 1);
       replies.push({ messageId: k!.inReplyTo, text: k!.body });
       return { ok: true, messageId: `bm-o${++n}` };
     },
-    async reply(messageId, text) {
+    async reply(messageId, text, _s, _r, request) {
       if (ctl.refuse) return { ok: false, reason: "refused", message: "no" };
       if (ctl.lose) {
         ctl.lose = false;
-        kept.push({ operation: `op-${++n}`, inReplyTo: messageId, body: text });
+        kept.push({ operation: `op-${++n}`, ...(request ? { request } : {}), inReplyTo: messageId, body: text });
         return { ok: false, reason: "unavailable", message: "connection reset" };
       }
       replies.push({ messageId, text });
@@ -267,7 +267,7 @@ describe("a task's message out: a card first, then Ducter sends it with the task
     expect(decisions().at(-1)!.question).toContain("reviewer (Alex)");
   });
 
-  test("D559: a lost send that went as a reply on the agent's own message is recovered from Mem's outbox, never sent twice", async () => {
+  test("D559: a lost send that went as a reply on the agent's own message is found by its own id and resumed, never sent twice", async () => {
     const { fc, w, partner, tool, decisions, outs, tap } = setup("pi");
     const hander: Bodies["bridge_msg"] = { direction: "in", messageId: "bm-h1", from: "Bridge agent", agent: "Bridge agent", host: "claude-code", mine: true, text: "Task: make the open assertion cross-platform." };
     fc.core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: hander });
@@ -282,7 +282,7 @@ describe("a task's message out: a card first, then Ducter sends it with the task
     await settle();
     expect(outs().at(-1)!.state).toBe("sent");
     expect(w.replies).toEqual([{ messageId: "bm-h1", text: 'Ducter\'s task "Fix the Linux CI":\nDid your branch touch live.test.ts?' }]);
-    // Found in the outbox and resumed: never taken for "not in Mem" and written again.
+    // Never written again.
     expect(outs().some((b) => b.state === "failed")).toBe(false);
   });
 

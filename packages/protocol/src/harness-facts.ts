@@ -1467,7 +1467,8 @@ export function resolveWindows(file: WindowsInput | undefined, env: Record<strin
   const p = file?.partner ?? {};
   const t = file?.tasks ?? {};
   const pw = pick("partner.window", WINDOW_ENV.partnerWindow, p.window, inWindow, WINDOW_DEFAULTS.partner.window);
-  const pr = pick("partner.recutAt", WINDOW_ENV.partnerRecutAt, p.recutAt, (n) => n >= 20_000 && n <= pw - 20_000, Math.min(WINDOW_DEFAULTS.partner.recutAt, pw - 20_000));
+  const prSet = pick("partner.recutAt", WINDOW_ENV.partnerRecutAt, p.recutAt, (n) => n >= 20_000 && n <= pw - 20_000, 0);
+  const pr = prSet || Math.min(WINDOW_DEFAULTS.partner.recutAt, pw - 20_000);
   const pc = pick("partner.compactAt", WINDOW_ENV.partnerCompactAt, p.compactAt, (n) => n >= pr + 10_000 && n <= pw, pw);
   const tw = pick("tasks.window", WINDOW_ENV.taskWindow, t.window, inWindow, WINDOW_DEFAULTS.tasks.window);
   const tcDefault = tw === WINDOW_DEFAULTS.tasks.window ? WINDOW_DEFAULTS.tasks.compactAt : Math.round(tw * 0.8);
@@ -1478,7 +1479,7 @@ export function resolveWindows(file: WindowsInput | undefined, env: Record<strin
   const yw = env.DUCTER_YOUR_WORDS === "off" || ywRaw === 0 || ywRaw === "0" || ywRaw === "off" ? 0 : pick("partner.yourWords", WINDOW_ENV.partnerYourWords, p.yourWords, (n) => n >= YOUR_WORDS_MIN && n <= YOUR_WORDS_MAX, WINDOW_DEFAULTS.partner.yourWords);
   const trRaw = env[WINDOW_ENV.partnerTrimReplies];
   const tr = trRaw !== undefined && trRaw !== "" ? /^(1|on|true|yes)$/i.test(trRaw) : p.trimReplies === true;
-  return { windows: { partner: { window: pw, recutAt: pr, compactAt: pc, yourWords: yw, trimReplies: tr }, tasks: { window: tw, compactAt: tc } }, problems };
+  return { windows: { partner: { window: pw, recutAt: pr, ...(prSet ? {} : { recutAuto: true }), compactAt: pc, yourWords: yw, trimReplies: tr }, tasks: { window: tw, compactAt: tc } }, problems };
 }
 
 /** Where a task is asked to save its progress: a little before its compaction point. */

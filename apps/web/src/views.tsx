@@ -45,7 +45,7 @@ import { RenameLine } from "./rename-line.tsx";
 import { giveAnswer, useAskKeys } from "./ask-keys.ts";
 import { Keys } from "./keymap.tsx";
 import { closingWords, computerApart, computerOf, computers, computerState, manyComputers, whereAsk, watchesBrowser, whereCandReason } from "./where.ts";
-import { ago, behind, cjkPad, clock, colTime, day, deviceLabel, duration, harnessName, inPlaceTune, keepClauses, modelName, padEnd, phaseLine as phaseWords, receiptWords, sameWords, splitOutcome, spoken, when } from "./format.ts";
+import { ago, behind, cjkPad, clock, colTime, dateWords, day, deviceLabel, duration, harnessName, inPlaceTune, keepClauses, modelName, padEnd, phaseLine as phaseWords, receiptWords, sameWords, splitOutcome, spoken, when } from "./format.ts";
 import { markdown } from "./markdown.ts";
 import { SetLines, setLinesFor } from "./set-said.tsx";
 import { mermaidRef } from "./mermaid-view.tsx";
@@ -901,6 +901,7 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
       {open && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
       {/* D780: a task that started from untrusted content: why this asks, one plain line. */}
       {open && d.untrusted && <UntrustedLine from={d.untrusted.from} />}
+      {open && <WroteLine at={d.wrote} />}
       {/* #379: what the round the Keep asks about did, before End. */}
       {open && <KeepRoundLine d={d} />}
       {d.routineId && <RoutineFacts routineId={d.routineId} />}
@@ -1179,6 +1180,15 @@ export function RulePrBody({ pr }: { pr: NonNullable<DecisionState["rulePr"]> })
   );
 }
 
+/** D1265: a letter's card that stood for over a day: when its words were written, before the tap (theirs is their yes to them now). */
+export function WroteLine({ at }: { at?: string }) {
+  if (!at || !(Date.now() - Date.parse(at) >= 86_400_000)) return null;
+  return (
+    <div class="untrusted-line" role="note" dir="auto">
+      {t("letter.wrote", dateWords(A.L, at))}
+    </div>
+  );
+}
 export function UntrustedLine({ from }: { from: readonly string[] }) {
   const xs = from.map((k) => t(`untrusted.from.${k}`));
   if (!xs.length) return null;
@@ -1910,6 +1920,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       {open && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
       {/* D780: a task that started from untrusted content: why this asks. */}
       {open && d.untrusted && <UntrustedLine from={d.untrusted.from} />}
+      {open && <WroteLine at={d.wrote} />}
       {/* D946: an Auto's run: which gate or rule stopped it, its link, and Change this rule. */}
       {open && d.stop && <AutoStopLine d={d} />}
       {/* D946: a rule change opened as a pull request: the edit, before Merge on GitHub. */}

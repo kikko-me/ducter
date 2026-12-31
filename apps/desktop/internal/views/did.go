@@ -398,14 +398,20 @@ func (a *App) didDayName(day, now time.Time) string {
 // then the empty day or its cards.
 func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 	t := a.T
-	counts, decided, letGo := map[string]int{}, 0, false
+	counts, decided, unsure, letGo := map[string]int{}, 0, 0, false
 	for _, it := range g.items {
 		if it.Decided {
 			decided++
 			letGo = letGo || it.LetGo
 		}
 		// D832 (research/271 §4.1): a send in their words taken back in its window never went.
-		if it.Decided || it.Undone && it.Text != "" {
+		if it.Decided || it.Waiting || it.Undone && it.Text != "" {
+			letGo = letGo || it.Waiting // D1265: "nothing was sent" is not to be claimed beside one on its way
+			continue
+		}
+		if it.Unsure == "unconfirmed" { // D1265: never confirmed: said beside the counts, not in them
+			unsure++
+			letGo = true
 			continue
 		}
 		counts[it.Kind]++
@@ -424,6 +430,10 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 					continue
 				}
 				uiText(c.Key("n:"+k.kind), k.n).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").
+					Padding(2, t.S2).Radius(t.RadiusXS).Background(t.SurfaceSunken).SingleLine()
+			}
+			if unsure > 0 {
+				uiText(c.Key("n:unsure"), a.L.T("did.n.unsure", unsure)).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").
 					Padding(2, t.S2).Radius(t.RadiusXS).Background(t.SurfaceSunken).SingleLine()
 			}
 			// Under the empty day's character it is said there, not twice.
@@ -492,6 +502,18 @@ func (a *App) didEmptyDay(c *ui.Context, items []*protocol.DidItem) {
 // clients had disagreed on four of the six).
 func didTint(kind string) string { return didTints[kind] }
 
+// didAgent (D1265) names an agent as Agent messaging names it; one nobody named is 另一个 agent / another agent.
+func (a *App) didAgent(it *protocol.DidItem) string {
+	b := protocol.BridgeMsg{Direction: "out", To: it.To}
+	if p := it.Peer; p != nil {
+		b.Agent, b.Host, b.Mine, b.SelfNamed, b.Role = p.Agent, p.Host, p.Mine, p.SelfNamed, p.Role
+	}
+	if name, host := peerCalled(&b); name == "" && host == "" && !b.Mine {
+		return a.L.T("did.agent.someone")
+	}
+	return a.peerWhoOf(&b)
+}
+
 // didLine is what it did, in plain words from the table by kind and sub.
 func (a *App) didLine(it *protocol.DidItem) string {
 	l := a.L
@@ -504,6 +526,10 @@ func (a *App) didLine(it *protocol.DidItem) string {
 		return l.T("did.never.message", it.To)
 	}
 	switch {
+	case s == "agent" && it.Unsure != "": // D1265: written; "sent" only once Mem said so
+		return l.T("did.l.kept", a.didAgent(it))
+	case k == "sent" && s == "agent":
+		return l.T("did.l.sent.agent", a.didAgent(it))
 	case it.Finish != nil: // D1227: a pull request Ducter finished
 		return l.T("did.l.finish."+it.Finish.State, it.To)
 	case k == "changed" && s == "calendar":
@@ -704,7 +730,11 @@ func (a *App) didCard(c *ui.Context, it *protocol.DidItem) {
 					title.SingleLine()
 				}
 				if it.Unsure != "" {
-					uiText(c.Key("unsure"), a.L.T("did.unsure."+it.Unsure)).FontSize(t.XS).FontWeight(700).TextColor(t.NeedsYou.Ink).
+					word := "did.unsure." + it.Unsure
+					if it.Waiting {
+						word = "did.waiting"
+					}
+					uiText(c.Key("unsure"), a.L.T(word)).FontSize(t.XS).FontWeight(700).TextColor(t.NeedsYou.Ink).
 						Padding(1, t.S2).Radius(t.RadiusXS).Background(t.NeedsYou.Surface).SingleLine().Shrink(0)
 				}
 				ui.Spacer(c)
@@ -764,7 +794,7 @@ func (a *App) didActs(c *ui.Context, it *protocol.DidItem) {
 				ui.Box(c.Key("undo-wait")).Size(t.ControlSM, t.ControlSM).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Spinner(c).Size(14, 14)
 				})
-			} else if a.buttonFor(c, a.L.T(map[bool]string{true: "standin.undo", false: "did.undo"}[it.TakeBack != nil]), about, btnSecondary, t.ControlSM, t.Surface) {
+			} else if a.buttonFor(c, a.L.T(map[bool]string{true: "standin.undo", false: "did.undo"}[it.TakeBack != nil || it.Letter != ""]), about, btnSecondary, t.ControlSM, t.Surface) {
 				a.didUndo(it)
 			}
 		}
@@ -800,6 +830,9 @@ func (a *App) didUndoable(it *protocol.DidItem) bool {
 	}
 	if it.TakeBack != nil && it.TakeBack.DecisionID != "" {
 		return true // D965: an answer given as they said
+	}
+	if it.Letter != "" {
+		return true // D1265: a letter that waits
 	}
 	return it.Undo != nil && it.Undo.TaskID != "" && store.ParseTime(it.Undo.Until).After(a.Now())
 }
@@ -839,6 +872,10 @@ func (a *App) didUndo(it *protocol.DidItem) {
 	}
 	if it.UndoMem != nil { // D961: both memories kept in Mem
 		a.send(protocol.MemUndo{T: "mem_undo", Seq: it.UndoMem.Seq})
+		return
+	}
+	if it.Letter != "" { // D1265: it never goes, and is no longer listed
+		a.actHandoff("letter:"+it.Letter, "letter_take_back", it.Letter)
 		return
 	}
 	if it.TakeBack != nil { // D965: taken back, the question is theirs again

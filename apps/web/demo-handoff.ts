@@ -80,6 +80,9 @@ for (const [i, s] of states.entries()) {
   core.handoffs.finish(rec.handoffId, end as "done" | "returned" | "declined", { why: s.why, outcome: s.outcome, say: false });
 }
 
+// D1265: how the end of it stands with the one that gave it (waiting | unconfirmed | failed).
+if (process.env.DEMO_ANSWER) for (const x of core.handoffs.all().filter((x) => ["returned", "declined"].includes(x.state))) log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", opId: `a_${x.handoffId}`, to: "Codex", text: x.why ?? "", state: process.env.DEMO_ANSWER, handoff: x.handoffId } as never });
+
 // D1252: the person's own, over the cap they set: it waits, the row says for what, and a card asks once.
 if (process.env.DEMO_CAP) {
   for (const x of core.handoffs.open().filter((x) => x.own)) await core.handoffs.withdraw(x.handoffId, { say: false });

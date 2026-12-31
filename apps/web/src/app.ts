@@ -1009,6 +1009,13 @@ class AppState {
     this.send({ t: "handoff_take", id, clientId: aid });
     this.changed();
   }
+  /** D1265: 撤回 on a letter to another agent that waits for Nowledge Mem. */
+  takeBackLetter(id: string) {
+    const aid = this.actBegin(`letter:${id}`);
+    if (!aid) return;
+    this.send({ t: "letter_take_back", id, clientId: aid });
+    this.changed();
+  }
   withdrawHandoff(key: string, id: string) {
     const aid = this.actBegin(key);
     if (!aid) return;
