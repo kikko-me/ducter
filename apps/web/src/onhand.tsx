@@ -802,7 +802,7 @@ export function groupCauses(tasks: Task[]): { cause: WaitCause; tasks: Task[] }[
 
 export function causeWords(c: WaitCause): string {
   if (c.kind === "pr") return ((n) => (c.what ? t("wait.cause.pr", n, c.what) : t("wait.cause.pr.bare", n)))(c.key.split("#").at(-1)!);
-  return c.kind === "device" ? t("wait.cause.device", computerName(c.what)) : t("wait.cause.check", waitLine(c.what));
+  return c.kind === "device" ? t("wait.cause.device", computerName(c.what)) : t("wait.cause.check", c.what);
 }
 
 function CauseGroup({ g, room }: { g: ReturnType<typeof groupCauses>[number]; room: Room }) {

@@ -241,6 +241,10 @@ func (a *App) storyOf(task *store.Task) rowStory {
 		if w, ok := a.laterRow(task); ok {
 			return rowStory{words: w}
 		}
+		// D1277: what is left is theirs, though no question stands.
+		if t := task.TruthNow(); t != nil && t.Wait != nil && t.Wait.Yours != "" {
+			return rowStory{words: a.L.T("wait.yours", t.Wait.Yours)}
+		}
 		// D261: a wait always says what it waits for. A waiter names it; else
 		// the state's reason; else what the task last reported; else that it
 		// stopped without saying (true, and worth a look).
@@ -285,6 +289,9 @@ func (a *App) storyOf(task *store.Task) rowStory {
 			if s.bad {
 				mark = "error"
 			} else if mark == "voice" {
+				if silent := a.silentFor(task); silent != "" {
+					return rowStory{words: silent} // D1277: its last words are old
+				}
 				mark = ""
 			}
 			return rowStory{mark: mark, words: s.words}
@@ -583,7 +590,13 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	// D297: tasks waiting on one account's limit share one reset: drawn
 	// together under one line, after the other fresh waits.
 	groups := a.groupLimits(fresh)
+	causes := a.groupCauses(fresh)
 	grouped := map[string]bool{}
+	for _, g := range causes {
+		for _, x := range g.tasks {
+			grouped[x.ID] = true
+		}
+	}
 	for _, g := range groups {
 		for _, x := range g.tasks {
 			grouped[x.ID] = true
@@ -597,6 +610,9 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	}
 	fresh = rest
 	var inGroups []*store.Task
+	for _, g := range causes {
+		inGroups = append(inGroups, g.tasks...)
+	}
 	for _, g := range groups {
 		inGroups = append(inGroups, g.tasks...)
 	}
@@ -738,6 +754,10 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 			}
 			if !show(3) {
 				return
+			}
+			for _, g := range causes {
+				a.causeHead(c, g)
+				a.taskCards(c.Key("cause:"+g.cause.Key), g.tasks)
 			}
 			for _, g := range groups {
 				a.limitGroupHead(c, g)

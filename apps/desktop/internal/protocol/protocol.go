@@ -1693,6 +1693,25 @@ type TruthWait struct {
 	Back  string `json:"back,omitempty"`
 	Blind bool   `json:"blind,omitempty"`
 	Fix   string `json:"fix,omitempty"`
+	// Key (D1277) is the first thing it waits for, as two tasks can share it; Yours, with key "person", the step
+	// that is theirs.
+	Key   string `json:"key,omitempty"`
+	Yours string `json:"yours,omitempty"`
+}
+
+// WaitCause (D1277) is one thing three or more tasks wait for, from the home's records alone.
+type WaitCause struct {
+	Key   string   `json:"key"`
+	Kind  string   `json:"kind"` // pr | limit | device | check
+	What  string   `json:"what"`
+	Tasks []string `json:"tasks"`
+	Mend  string   `json:"mend,omitempty"` // on | checks | none
+}
+
+// TasksOpened (D1277) tells the home that Tasks was opened, and on which face: nothing else.
+type TasksOpened struct {
+	T    string `json:"t"`
+	Face string `json:"face"`
 }
 
 // TaskTruth is one task's derived state (D661).
@@ -1794,6 +1813,7 @@ type OnHandTruth struct {
 	Stopped  []TruthItem `json:"stopped"`
 	Done     []TruthItem `json:"done"`
 	Failed   []TruthItem `json:"failed"`
+	Causes   []WaitCause `json:"causes,omitempty"`
 	AsOf     int64       `json:"asOf"`
 	At       string      `json:"at"`
 }
