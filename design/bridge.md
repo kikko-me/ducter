@@ -1018,15 +1018,32 @@ S3  confirmed, sent, no answer, ≥ 2 h, user active in the last 15 min, not qui
 
 Every outgoing op (D106), logged before the CLI call:
     pending ─tap hold→ held
-    pending ─tap go→ sending ─→ sent | failed (refused) | waiting (Mem busy, not admitted) | unknown
-         (D294: Mem's 503/busy is retried after 0.4 s and 1.2 s, a send only when Mem says it was not admitted;
-          reads retry the same way; a card whose agent has no mailbox is never offered)
-    unknown / sending left by a crash ─next check (and 30 s after)→ bridge outbox → inspect → resume (same op)
-         → sent | failed | never arrived (whole outbox read, ≥ 2 min after the try) → waiting
-         | still unknown after 3 looks Mem answered → unconfirmed (say once; never resent)
-    waiting (D1265: written, not delivered yet) ─Mem answers, its turn in its thread→ sending (same op, same request id)
-         older than a day → the partner looks first (`letter_old`): same words go, changed ones replace it, else let go
+    pending ─tap go→ (Mem's outbox read, D1265) ─no answer→ waiting
+                                              ─answers→ sending ─→ sent | failed (refused) | unknown (no clear answer, 503 too)
+         (D294: a read is tried again after 0.4 s and 1.2 s on Mem's 503/busy; a send only on Local, with its request id;
+          a card whose agent has no mailbox is never offered)
+    unknown / sending left by a crash ─next check (and 30 s after)→ inspect its own operation or request id → resume (same op)
+         → sent | failed | after 3 looks Mem answered → unconfirmed (said once to the partner or the task; never resent)
+    waiting (D1265: written, never handed over) ─Mem answers, no pause, its turn in its thread→ sending (same op, same request id)
+         words older than a day → the partner looks first (`letter_old`): same words go, changed ones replace it, else let go
+         撤回 / Take back (its row, or the partner on the person's word) → failed, `dropped: "back"`
+    this home moved, was taken back over, or its Log is another file than the one that ran here
+         → every letter not settled → unconfirmed
 ```
+
+**Which letters end as unknown (D1265).** Only one handed to Mem that Mem can't account for. Numbers are what the
+rules allow, not yet measured in a real outage (`todo.md`):
+
+| When | On Local (Mem knows the request id) | On Cloud (the CLI takes none) |
+|---|---|---|
+| Mem is down altogether | none: nothing is tried | none |
+| Mem reads but takes no letters, or answers 500 or 503 | the first letter, then one try after 10, 30 and 60 minutes, so at most three in the first hour or so and one an hour after, only while letters wait; each settles if Mem later finds its request | the same, and each stays unknown unless Mem's failed answer named the operation |
+| Ducter is stopped, or the line drops, during the call (about a second) | settled by its request id | that one letter |
+| A move, or a folder put back from a copy | every letter then waiting or under way: usually none | the same |
+
+A whole computer put back from a snapshot looks the same from inside: a letter that waited in the snapshot and has gone
+since would go again. A card not yet tapped in such a copy still sends on a new tap. Cloud's own prepared
+originals with an idempotency key would settle the Cloud column; the CLI doesn't offer them (`todo.md`).
 
 **When the home reads its mailbox (D335, D400).** Before nmem 0.10.121 `bridge inbox` was pull-only; 0.10.121
 adds `inbox --watch` (changes as JSON lines, never acknowledges) and `inbox --wait` (1–5 s). One read is a short
@@ -1106,9 +1123,9 @@ Clients don't render the quiet lines yet. Unknown kinds are skipped.
 - **Idempotency.**
   - *Incoming:* the Log is the ledger. Ids already logged are never opened again, across restarts.
   - *Outgoing (D106):* every op is in the Log before its CLI call, once per state. An unknown outcome is recovered
-    with `bridge outbox` → `inspect` → `resume` on the same operation, never a second send or reply. Only one Mem's whole
-    outbox shows never arrived, and one Mem said it didn't admit, is tried again, as the same operation with the request id the
-    Log kept for it (D1265); later letters in its thread wait behind it, until it is settled or said as unknown. The same
+    with `inspect` → `resume` on that same operation, by the id Mem gave it or the request id it went with, never a second
+    send or reply, and never by its words, a clock or what the outbox lacks (D1265). Only one never handed to Mem goes later;
+    later letters in its thread wait behind it, until it is settled or said as unknown. The same
     reply text to the same message goes once.
 - **What never crosses:**
   - the Log wholesale, transcripts, diffs, Working Memory, other tasks' content;

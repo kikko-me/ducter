@@ -11,7 +11,8 @@ line.
 
 ## While Nowledge Mem is in trouble, after D1264
 
-- [ ] **Kept mail (D1265) hasn't met a real outage.** Read hel's Log after the next one: each letter that waited, when it went, and that none arrived twice. Trigger: Mem's next hours in trouble.
+- [ ] **Kept mail (D1265) hasn't met a real outage.** Read hel's Log after the next one: each letter that waited, when it went, that none arrived twice, and how many ended as unknown against `bridge.md`'s table. Trigger: Mem's next hours in trouble.
+- [ ] **On Cloud a letter whose answer is lost stays unknown (D1265).** Mem's Cloud mailbox can prepare an original with an idempotency key and resume it; the nmem CLI the home uses can't. Trigger: the CLI takes a request id on Cloud, or offers prepare.
 - [ ] **The first try of a fact carries no id of its own,** so one Mem took while answering 500 could be saved twice. Trigger: the first double seen.
 
 ## Background jobs that show life, after D1253

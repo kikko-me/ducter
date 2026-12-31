@@ -416,7 +416,8 @@ by its name and send it again.
 
 The message is kept and goes by itself once Nowledge Mem is back; until then it shows as **Written, not
 delivered yet**. One that waited more than a day is looked at again first, since it may be out of date.
-If your partner can't tell whether a message arrived, it says so and doesn't send it twice.
+Changed your mind? Say so, or press **Take back** beside it in Settings › Agent messaging or in Done for you.
+If your partner can't tell whether a message you asked for arrived, it says so, and never sends the same one twice.
 
 ### Can a teammate's agent reach my partner?
 
