@@ -76,10 +76,8 @@ func linesBench(t *testing.T, lang i18n.Lang, w, h int, dark bool) (*App, *ui.Te
 		tt.Frame()
 	}
 	task := app.S.Task("t_tea")
-	b := app.benchOf(task.ID)
-	b.sel = "src/checkout/total.ts"
 	app.benchShow(task, "changes")
-	app.benchDiff(task.ID, b.sel)
+	step()
 	step()
 	return app, tt, sent, step, &file
 }
@@ -87,12 +85,14 @@ func linesBench(t *testing.T, lang i18n.Lang, w, h int, dark bool) (*App, *ui.Te
 // numberAt is the place of a line's number in the diff.
 func numberAt(t *testing.T, app *App, tt *ui.Tester, side editor.DiffSide, line int) (float32, float32) {
 	t.Helper()
-	d := app.benchOf("t_tea").diff["src/checkout/total.ts"]
+	d := app.benchOf("t_tea").page.files["src/checkout/total.ts"].pieces[0].d
 	box, ok := tt.Access("diff-lines")
 	if !ok {
 		t.Fatal("no diff on screen")
 	}
-	return box.Bounds.X + 14, box.Bounds.Y + float32(d.LineTop(side, line)) + 8
+	// Its top is under the file's name (the room over the first lines): counted from its end.
+	top := box.Bounds.Y + box.Bounds.H - float32(d.LineTop(editor.DiffNew, d.New.LineCount()))
+	return box.Bounds.X + 14, top + float32(d.LineTop(side, line)) + 8
 }
 
 // D1160: a drag over the numbers quotes a range, a press a line, the note is
@@ -192,17 +192,18 @@ func TestLineQuotesByThePlus(t *testing.T) {
 // The keyboard: Return quotes the caret's line, ⇧Return grows it; chips alone may go.
 func TestLineQuotesByKeyboard(t *testing.T) {
 	app, tt, sent, step, _ := linesBench(t, i18n.ZH, 1400, 900, false)
-	d := app.benchOf("t_tea").diff["src/checkout/total.ts"]
+	d := app.benchOf("t_tea").page.files["src/checkout/total.ts"].pieces[0].d
 	d.Focus()
 	step()
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyDown)
+	for range 3 { // line 5 is long: it takes two rows here
+		tt.Key(0, ui.KeyDown)
+	}
 	step()
 	tt.Key(0, ui.KeyEnter)
 	step()
 	qs := app.lineQuotesOf("t_tea")
 	if len(qs) != 1 || qs[0].Lines.From != 6 || qs[0].Lines.To != 6 {
-		t.Fatalf("Return: %+v", qs)
+		t.Fatalf("Return: %d %+v", len(qs), qs[0].Lines)
 	}
 	*sent = nil
 	if !app.SendToTaskMode("t_tea", "", "") {

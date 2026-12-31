@@ -99,7 +99,7 @@ function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines a
 export function CodeRows({ task, path, rows, html, file, among }: { task: Task; path: string; rows: PatchLine[]; html: string[]; file?: boolean; among?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
-  const [shown, setShown] = useState(among && rows.length > LONG ? START : PAGE);
+  const [shown, setShown] = useState(among && rows.length > LONG ? START + 1 : PAGE);
   // The lines being picked: where it began and where it is now (a drag's, the keyboard's).
   const [pick, setPick] = useState<[number, number] | undefined>();
   const dragging = useRef<[number, number] | undefined>();

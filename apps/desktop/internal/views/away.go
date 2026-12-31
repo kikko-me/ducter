@@ -59,7 +59,7 @@ func finishedOf(task *store.Task) *finishedCard {
 		f.failedIDs = []string{task.ID}
 	}
 	if !store.Ended(att) {
-		if p := task.Place(); att != protocol.Failed && p.Kind == "repo" && task.CanIntegrate() && integrated(task) == "" && !hasPR(task) && task.Acting == "" {
+		if p := task.Place(); att != protocol.Failed && p.Kind == "repo" && task.CanIntegrate() && integrated(task) == "" && !hasPR(task) && task.Acting == "" && stuckNow(task) == nil {
 			f.integrate, f.base = true, p.BaseBranch
 			if f.base == "" {
 				f.base = "main"

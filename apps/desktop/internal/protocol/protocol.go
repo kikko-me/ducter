@@ -5274,6 +5274,9 @@ type DiffStat struct {
 	Adds  int    `json:"adds"`
 	Dels  int    `json:"dels"`
 	At    string `json:"at"`
+	// Stuck (D1285): what keeps the branch from being merged as it stands,
+	// before anyone tried.
+	Stuck *Refusal `json:"stuck,omitempty"`
 }
 
 // PlaceChoice is one place the New task card offers. Kind "none" is

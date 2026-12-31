@@ -327,14 +327,16 @@ func (a *App) infoActs(c *ui.Context, task *store.Task, base string) {
 				c.OpenURL(firstNonEmpty(open.URL, prLink(open.PR)))
 			}
 		default:
-			if can && a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, t.ControlSM, t.Surface) {
+			if r := stuckNow(task); can && r != nil {
+				a.stuckButton(c, task, r, btnPrimary, t.ControlSM)
+			} else if can && a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, t.ControlSM, t.Surface) {
 				act("merge")
 			}
 			if pr != "" {
 				if a.button(c, a.L.T("info.pr.open"), btnSecondary, t.ControlSM, t.Surface) {
 					c.OpenURL(pr)
 				}
-			} else if can && !noRemote(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, t.ControlSM, t.Surface) {
+			} else if can && canDraft(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, t.ControlSM, t.Surface) {
 				act("open_pr")
 			}
 		}
