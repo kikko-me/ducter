@@ -153,6 +153,46 @@ before, and B read it twice.
 that doesn't see the stated reason is asked what the person would miss, and any yes, doubt or failure shows them. Not tested
 in place yet; the shadow release records both answers and hides nothing.
 
+## Folded, not hidden: measured again
+
+A judge will be wrong now and then, so held words are not hidden: each subject has **one line** under 你不在的时候 /
+While you were away, brought up to date in place, its earlier ones behind it. Two things are counted. **Folded:** it is in its
+subject's line. **Lost:** the person would have missed it and no line they'd see on coming back says it (bar: 0).
+
+**How.** What the partner names as needed, a changed belief or a result, and what code passes, is shown at once. The
+rest is asked about once more, with its subject's line beside it: would they miss something if they only saw that line?
+Any yes, doubt or failure shows it. Then a reader (`opus`, its own wording) goes through the finished view and says what is lost.
+Run on the home, no session kept, codes and counts only (VERIFIED counts, JUDGED readings; about $14).
+
+**Same subject, same facts, no judge.** A message is a repeat when the facts held (the pull request's state and
+checks, the task's end, its hand-off) are what they were at the last line. This alone takes **24 of 204** off 12-31 (2 of 80, 5 of 220
+and 9 of 223 on the other days), not half. Four of those 40 would have been missed by the second reading, so
+it may save the look, never overrule a reason the partner gave.
+
+| | Look by | Messages | Own message | Folded | Lines at the end | Lost |
+|---|---|---|---|---|---|---|
+| 12-22, 24 h | opus | 80 | 41 | 39 | 24 | 0 |
+| 12-22 | haiku | 80 | 65 | 15 | 11 | 0 |
+| 12-31, 5.5 h | opus | 204 | 81 | 123 | 41 | 2 |
+| 12-31 | sonnet | 204 | 83 | 121 | 41 | 2 |
+| 12-31 | haiku | 204 | 144 | 60 | 26 | 0 |
+| 12-30, 12 h | sonnet | 223 | 126 | 97 | 33 | 1 |
+| 12-26, 24 h | sonnet | 220 | 145 | 75 | 22 | 1 |
+
+- **Every loss has one cause: a newer line took the place of an outcome nobody had read yet.** None is a wrong "fold it". On these runs
+  12-30's and 12-26's lines were kept by every subject they named; 12-31's by one subject each.
+- **So a line that is still unread is asked about before it goes:** would they miss something if it were gone? Only a
+  plain "gone" lets it go; else both stand. With `sonnet`: **12-30: 0 lost** of 223, 43 lines over 33 subjects;
+  **12-26: 1 lost** of 220 (something is working again, replaced by a notice about the same helper), 25 lines over 17
+  subjects. That one is behind its line, one tap away.
+- **The bar of 0 is met on two of four days** (12-22, 12-30) and not on 12-26. 12-31 was not run again with the last
+  rule. No day is clean for that rule: it was written after seeing the losses of 12-31, 12-30 and 12-26.
+- **Price.** A look costs $0.017–0.022 with `opus`, $0.002–0.011 with `sonnet` (less when its prompt is cached), $0.0004–0.0006 with
+  `haiku`. `sonnet` and `opus` agreed on 100 of 102. `haiku` is too unsure to be of use: it showed 144 of 204. With `sonnet` and the
+  question about unread lines, a busy day costs about $1.3–1.4 (12-30: $1.32, 12-26: $1.37); a calm one like 12-22 about a third of that
+  (INFERRED, not run).
+- **Lines:** 24 on a calm day, 25 to 43 on busy ones. More than one screen, so they need an order and a "more".
+
 ## Before anything is hidden
 
 Three days in shadow on a real home: the reason and the second look are recorded, everything is still shown, and each
@@ -163,5 +203,6 @@ line that would have been held and that the person then acted on or asked about 
 - The promise fails in the conversation, not in notifications, and it fails by default: what a model writes is posted.
 - A state must never be compared by its wording. Whose step comes next is a fact Ducter already reads.
 - One stated reason is not enough to hide words on: a separate look has to agree that nothing would be missed.
-- **Summary:** 204 messages in 5.5 hours, 46 worth saying by one reading; a stricter one keeps 78. Keep the partner's turns; let unasked words land on the
-  card unless they need the person, are the result, or correct what was said.
+- Fold, never hide: with one kept line per subject, 35 losses in 727 become 1 in 443 on the two days run with the last rule.
+- **Summary:** 204 messages in 5.5 hours, 46 worth saying by one reading; a stricter one keeps 78. Keep the partner's turns; let unasked words fold into
+  their subject's one line unless they need the person, are the result, or correct what was said.
