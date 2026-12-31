@@ -48,7 +48,17 @@ export function LandSwitch({ words }: { words?: boolean }) {
   if (!A.landKnown() || narrowedTo() || K.open) return null;
   const on = landShown();
   const label = t(on ? "land.list" : "land.show");
-  const press = () => {
+  const [waits, setWaits] = useState(false);
+  const press = async () => {
+    // Until its shapes are here the list stays as it is, and the button says that the press was heard.
+    const first = () => softOf(currentMode() === "dark" ? "night" : "day");
+    if (!on && !(hasFile(first()) && packNow())) {
+      setWaits(true);
+      await Promise.race([getPack().then(() => getFile(first())), new Promise((r) => setTimeout(r, PATIENCE))]);
+      setWaits(false);
+      if (!hasFile(first()) || !packNow()) return void A.toast(t("land.lost"));
+      if (landShown() || !A.landKnown() || narrowedTo() || K.open || A.route.name !== "onhand") return;
+    }
     const again = lost;
     lost = false;
     stays.clear();
@@ -56,12 +66,12 @@ export function LandSwitch({ words }: { words?: boolean }) {
   };
   // Where the way to the map is offered, what it opens with is at hand before it is pressed: a small index and one small picture.
   useEffect(() => void soon(() => void Promise.all([getPack(), getFile(softOf(currentMode() === "dark" ? "night" : "day"))])), []);
-  if (words) return <Btn kind="text" size="sm" label={label} onClick={press} />;
+  if (words) return <Btn kind="text" size="sm" label={label} busy={waits} onClick={press} />;
   return (
-    <IconBtn cls="land-switch" label={label} onClick={press}>
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <IconBtn cls="land-switch" label={label} disabled={waits} onClick={press}>
+      {waits ? <span class="spin sm" aria-hidden="true" /> : <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         {on ? <path d="M3.5 5h13M3.5 10h13M3.5 15h8" /> : <path d="M2.8 5.4 7.5 3.2l5 2.2 4.7-2.2v11.4l-4.7 2.2-5-2.2-4.7 2.2zM7.5 3.2v11.4M12.5 5.4v11.4" />}
-      </svg>
+      </svg>}
     </IconBtn>
   );
 }

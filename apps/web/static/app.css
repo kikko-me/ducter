@@ -15113,12 +15113,22 @@ button.chip-file {
   animation: nav-in var(--t-push) var(--ease-push) both;
   --nav-in: calc(-1 * var(--nav-recede));
 }
-/* The list and the map are two faces of the same things: nobody goes anywhere, one comes up through the other. */
+/* The list and the map are two faces of the same things: nobody goes anywhere. The bar answers the press at once; what leaves is
+   gone first, then the other comes over the plain page: never two titles or two sets of names in one frame. */
 :root[data-nav="face"]::view-transition-group(*),
 :root[data-nav="face"]::view-transition-old(*),
 :root[data-nav="face"]::view-transition-new(*) {
-  animation-duration: var(--t-across);
-  animation-timing-function: var(--ease);
+  animation: none;
+}
+:root[data-nav="face"]::view-transition-old(root),
+:root[data-nav="face"]::view-transition-old(bar) {
+  display: none;
+}
+:root[data-nav="face"]::view-transition-old(face) {
+  animation: fade-out 80ms linear both;
+}
+:root[data-nav="face"]::view-transition-new(face) {
+  animation: fade-in calc(var(--t-across) - 80ms) var(--ease) 80ms both;
 }
 ::view-transition-group(bar) {
   animation-duration: var(--t-across);

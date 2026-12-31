@@ -95,7 +95,7 @@ Measured with sixty things at 1400 by 900, twice the pixels, drawn by the framew
 | The list again | | | 25 MB | none |
 
 - Nothing is drawn while nothing changes (30 s, no frame).
-- **The app brings the pictures** (`scripts/make-app.sh` copies `apps/web/static/land` into it, 14 MB; the repo keeps one copy). Only one it doesn't know by name and version is asked of the home. A build without them, Windows for now, fetches them once.
+- **The app brings the pictures** (`scripts/make-app.sh` copies `apps/web/static/land` into it: 14 MB, 11.5 MB more in the disk image; the repo keeps one copy). Only one it doesn't know by name and version is asked of the home. A build without them, Windows for now, fetches them once.
 - **Unpacked once, then only mapped.** A sheet is kept on disk as it lies in memory (`landpix.go`, beside this Mac's copies of the home's files), so it opens without unpacking and its memory is the system's to take back. At most 400 MB, the longest unused goes first; what another version was called goes when the set changes. A file is put in place whole and never written again, so the system may empty the folder while the map is shown.
 - **Left, it stays for fifteen minutes** as it was, so coming back is the next frame. After that the arrangement and its textures go; the files stay.
 - The pixels stay in reach while the page is open: a window gives its textures back after two still seconds, and unpacking them again stopped the page for 0.8 s.

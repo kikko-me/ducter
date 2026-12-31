@@ -106,7 +106,7 @@ func TestLandComesAtOnce(t *testing.T) {
 	if err := tt.Click(app.L.T("land.show")); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(33 * time.Millisecond)
+	tt.Advance(150 * time.Millisecond) // the list goes first
 	tt.Frame()
 	if app.land.paints == 0 || app.land.art.soft[0] == nil || len(app.land.art.pics) != 0 {
 		t.Fatalf("drawn %d times, %d pictures", app.land.paints, len(app.land.art.pics))
@@ -167,5 +167,46 @@ func TestLandWarmsBehind(t *testing.T) {
 	n := app.land.paints
 	if tt.Advance(33 * time.Millisecond); app.land.paints <= n {
 		t.Error("ready, and not drawn")
+	}
+}
+
+// A set the app doesn't bring: the press is heard, and the list stays whole until the map can stand.
+func TestLandWaitsWithTheList(t *testing.T) {
+	app, tt, _ := landApp(t, true, true)
+	seeded(t, "")
+	waits := []func(){}
+	app.laterBy = func(work, done func()) { waits = append(waits, func() { work(); done() }) }
+	app.land = landState{} // as the app starts
+	app.Now = tt.Now
+	tt.Frame()
+	if err := tt.Click(app.L.T("land.show")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(2 * time.Second)
+	if app.landShown() || app.land.paints != 0 || app.landList(tt.Now()) != 1 || !hasText(tt, app.L.T("land.show")) {
+		t.Fatal("the list went before the map was there")
+	}
+	for range 4 { // the index, then its small picture
+		l := waits
+		waits = nil
+		for _, f := range l {
+			f()
+		}
+		tt.Frame()
+	}
+	if !app.landShown() || app.land.awaits != (time.Time{}) {
+		t.Fatal("it came, and the list is still there")
+	}
+
+	// None to be had: the list, and a word why.
+	app, tt, _ = landApp(t, true, false)
+	app.Now = tt.Now
+	tt.Frame()
+	if err := tt.Click(app.L.T("land.show")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if app.landShown() || app.fileToast != app.L.T("land.lost") && !hasText(tt, app.L.T("land.lost")) {
+		t.Error("the map can't be had, and nothing says so")
 	}
 }

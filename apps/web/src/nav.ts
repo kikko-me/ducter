@@ -17,7 +17,7 @@ import type { Route } from "./app.ts";
 import { wideNow } from "./fold.ts";
 
 export type NavKind = "deeper" | "back" | "task";
-/** Beside those, "face": the same things shown another way (the list and the map), nobody goes anywhere: one fades into the other. */
+/** Beside those, "face": the same things shown another way (the list and the map), nobody goes anywhere: one goes, then the other comes. */
 type MoveKind = Exclude<NavKind, "task"> | "face";
 
 type VT = { finished: Promise<void>; skipTransition?: () => void };
@@ -104,6 +104,7 @@ export function navMove(kind: MoveKind, apply: () => void, hero?: string) {
   const tag = () => {
     if (hero) name(`[data-hero="${esc(hero)}"], [data-row="${esc(hero)}"] > .tmain`, "hero", tagged);
     name(".top", "bar", tagged);
+    if (kind === "face") name(".sb-board > main, .pane.side > main, #app > main", "face", tagged);
   };
   const untag = () => {
     for (const e of tagged) e.style.removeProperty("view-transition-name");

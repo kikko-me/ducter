@@ -66,6 +66,7 @@ type landState struct {
 
 	packed, packing bool // the home's index was asked for
 	packFail        time.Time
+	awaits          time.Time // Show the map was pressed and its shapes aren't here yet
 	turned          time.Time // when the list became the map, or the map the list
 	left            time.Time // when the page was left
 	warmed          time.Time
@@ -210,14 +211,70 @@ func (a *App) landSwitch(c *ui.Context) {
 	if on {
 		word = "land.list"
 	}
-	if a.button(c, a.L.T(word), btnText, a.T.ControlSM, a.T.Bg) {
-		a.Local.SetBoardLand(!on)
-		a.land.art.fail, a.land.packFail = time.Time{}, time.Time{}
-		if !c.Preferences().ReduceMotion {
-			a.land.turned = c.Now()
+	l, now := &a.land, c.Now()
+	if !l.awaits.IsZero() {
+		// The press was heard; until the map's shapes are here the list stays whole. The app brings them, so only a set it
+		// doesn't know, or a build without one, comes by here.
+		a.busyButton(c, a.L.T(word), "", a.T.ControlSM, a.T.Bg)
+		l.art.sky(a.landSky())
+		switch pack := a.landPack(); {
+		case on:
+			l.awaits = time.Time{}
+		case pack != nil && a.landSoft(&l.art):
+			a.landTurnTo(c, true)
+		case !l.packFail.IsZero() && pack == nil || !l.art.fail.IsZero() || now.Sub(l.awaits) > 8*time.Second:
+			l.awaits = time.Time{}
+			a.toast(a.L.T("land.lost"))
 			c.Invalidate()
+		default:
+			c.After(8*time.Second + time.Millisecond - now.Sub(l.awaits))
+		}
+		return
+	}
+	if !a.button(c, a.L.T(word), btnText, a.T.ControlSM, a.T.Bg) {
+		return
+	}
+	l.art.fail, l.packFail = time.Time{}, time.Time{}
+	if !on {
+		l.art.sky(a.landSky())
+		if a.landPack() == nil || !a.landSoft(&l.art) {
+			l.awaits = now
+			c.Invalidate()
+			return
 		}
 	}
+	a.landTurnTo(c, !on)
+}
+
+func (a *App) landTurnTo(c *ui.Context, on bool) {
+	a.land.awaits = time.Time{}
+	a.Local.SetBoardLand(on)
+	if !c.Preferences().ReduceMotion {
+		a.land.turned = c.Now()
+	}
+	c.Invalidate()
+}
+
+// landGone is how long what leaves takes: it is gone before the other comes, so two titles are never in one frame.
+const landGone = 80 * time.Millisecond
+
+// landFaces is how much of the one that leaves and the one that comes is seen.
+func (a *App) landFaces(now time.Time) (out, in float32) {
+	turning := a.landTurning(now)
+	if turning == 0 {
+		return 0, 1
+	}
+	at, gone := (1-turning)*float32(landTurn), float32(landGone)
+	return max(0, 1-at/gone), landEase(max(0, (at-gone)/(float32(landTurn)-gone)))
+}
+
+// landList is how much of the list is seen.
+func (a *App) landList(now time.Time) float32 {
+	out, in := a.landFaces(now)
+	if a.landTurning(now) > 0 && a.landShown() {
+		return out
+	}
+	return in
 }
 
 type landAsk struct {
@@ -557,14 +614,14 @@ func (a *App) landEsc() bool {
 
 // landPane is the map in All tasks' place; false: the list, until it is ready.
 func (a *App) landPane(c *ui.Context, w, h float32) bool {
-	// One comes up through the other: the list stays beneath until the map covers it, or until the map is gone.
+	// One goes, then the other comes: while they change both are on the page, never both to be seen.
 	turning := a.landTurning(c.Now())
 	if !a.landShown() && (turning == 0 || a.land.scene == nil || !a.landHere()) {
 		return false
 	}
-	in := landEase(1 - turning)
+	out, in := a.landFaces(c.Now())
 	if !a.landShown() {
-		in = 1 - in
+		in = out
 	}
 	root := ui.Box(c.Key("land")).Clip()
 	if turning > 0 {

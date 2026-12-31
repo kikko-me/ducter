@@ -103,11 +103,11 @@ func (a *App) onHand(c *ui.Context) {
 			paneW -= sideW
 		}
 		if turning := a.landTurning(c.Now()) > 0; turning {
-			defer a.landPane(c, paneW, a.winH-ChromeH) // D1294: one comes up through the other
+			defer a.landPane(c, paneW, a.winH-ChromeH) // D1294: one goes, then the other comes
 		} else if a.landPane(c, paneW, a.winH-ChromeH) {
 			return // D1288: the map
 		}
-		ui.Column(c.Key("board-pane")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+		ui.Column(c.Key("board-pane")).Grow(1).MinWidth(0).MinHeight(0).Opacity(a.landList(c.Now())).Children(func() {
 			a.toastsOver(ui.Scroll(c.Key("board")).Grow(1).MinWidth(0).MinHeight(0)).Children(func() {
 				ui.Column(c).Gap(t.S5).Padding(t.S5, t.S6, t.S6, t.S6).Children(func() {
 					if empty {
