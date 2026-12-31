@@ -52,7 +52,8 @@ import { answersInRow, askGo, defaultable, goOnAllDefaults } from "./ask-row.ts"
 import { linesOfPart } from "./asks.tsx";
 
 import { AwayX, FinishedActs, finishedMenu, runFinished, useSwipeAway, type Finished } from "./away.tsx";
-import { ensureSteps, failedReport, Outcome, PeekPicture, peekSaid, peekTask, saidOf, StuckActs, stuckClause, stuckOf, turnStart, useTick } from "./onhand-brief.tsx";
+import type { WaitCause } from "@ducter/protocol/src/truth.ts";
+import { ensureSteps, failedReport, Outcome, PeekPicture, peekSaid, peekTask, saidOf, stepsOf, StuckActs, stuckClause, stuckOf, turnStart, useTick } from "./onhand-brief.tsx";
 import { healthLine, reviewLine } from "./past.tsx";
 import { hasPR, PrLine, prFacts, prPhaseWords, prRowOf, prWords } from "./onhand-pr.tsx";
 import { prOf, prSaid } from "@ducter/protocol/src/pr-state.ts";
@@ -149,6 +150,8 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
     // D382: a question put off: when it asks again, and what.
     const later = A.S.pendingDecision(task.id);
     if (later?.later) return { words: t("later.row", soon(later.later), later.said || later.question) };
+    // D1277: what is left is theirs, though no question stands: the row says so, never only what else it waits for.
+    if (task.card?.truth?.wait?.yours) return { words: t("wait.yours", task.card.truth.wait.yours) };
     // D261: a wait always says what it waits for: its waiter, the state's reason, what the task
     // last reported, or that it stopped without saying (true, and worth a look).
     const w = A.S.waiterFor(task.id);
@@ -174,6 +177,10 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
     // the steps it took without words as one gist), never a bare command; a step that didn't work
     // keeps the quiet ink (it went on). Before this turn holds a step: the turn's start in words.
     const said = saidOf(task, turnStart(task)).at(-1);
+    if (said?.k === "voice") {
+      const silent = silentFor(task);
+      if (silent) return { words: silent };
+    }
     if (said) return { mark: said.bad ? "error" : said.k === "voice" ? "" : said.k, words: said.words };
     // No live step yet: the last report's gist is the person-language line (never a raw summary here).
     if (gist) return { words: gist };
@@ -195,6 +202,14 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
   // The report's own words are the task's, not the partner's: 它说 / It said, in the muted ink.
   if (first) return { words: t("onhand.said", first), tone: "said" };
   return { words: (ev && proofLabel(ev, A.readerLang(task))) || stateLabel(a), ...(failed ? { tone: "failed" as const } : {}) };
+}
+
+/** D1277: its last words are a bridge while they are fresh. With nothing after them for five minutes they no longer say
+ *  what it does now, so how long it has been quiet is said instead (research/350: none of seven such was right). */
+export const SILENT_MS = 5 * 60_000;
+function silentFor(task: Task, now = Date.now()): string {
+  const m = Math.floor((now - (stepsOf(task).at(-1)?.at ?? now)) / 60_000);
+  return m * 60_000 < SILENT_MS ? "" : m < 60 ? t("row.silent", m) : t("row.silent.h", Math.floor(m / 60));
 }
 
 /** How long it has been at it ("12 分钟"), or when it last changed ("3 分钟前"). */
@@ -770,6 +785,33 @@ function LimitGroup({ g, room }: { g: ReturnType<typeof groupLimits>[number]; ro
         <Ring frac={next.frac} />
         <span class="w">{words}</span>
         <span class="n">{t("limit.group.n", g.tasks.length)}</span>
+      </p>
+      <Rows tasks={g.tasks} room={room} />
+    </div>
+  );
+}
+
+/** D1277: a thing three or more of these tasks wait for by their own records, as the home found it, with only
+ *  the tasks that stand in this section. The limit has its own group, which knows when it ends. */
+export function groupCauses(tasks: Task[]): { cause: WaitCause; tasks: Task[] }[] {
+  return (A.S.onHand?.truth?.causes ?? [])
+    .filter((c) => c.kind !== "limit")
+    .map((cause) => ({ cause, tasks: tasks.filter((x) => cause.tasks.includes(x.id)) }))
+    .filter((g) => g.tasks.length >= 3);
+}
+
+export function causeWords(c: WaitCause): string {
+  if (c.kind === "pr") return ((n) => (c.what ? t("wait.cause.pr", n, c.what) : t("wait.cause.pr.bare", n)))(c.key.split("#").at(-1)!);
+  return c.kind === "device" ? t("wait.cause.device", computerName(c.what)) : t("wait.cause.check", waitLine(c.what));
+}
+
+function CauseGroup({ g, room }: { g: ReturnType<typeof groupCauses>[number]; room: Room }) {
+  const words = causeWords(g.cause);
+  return (
+    <div class="limit-group" role="group" aria-label={words}>
+      <p class="limit-head cause">
+        <span class="w">{words}</span>
+        <span class="n">{g.cause.mend ? t(`wait.cause.${g.cause.mend}`) : t("wait.cause.n", g.tasks.length)}</span>
       </p>
       <Rows tasks={g.tasks} room={room} />
     </div>
@@ -2107,7 +2149,9 @@ export function OnHandList({ room }: { room: Room }) {
   const endedCalls = calls.filter((c) => callEnded(c.state) && c.state !== "held");
   // D297: tasks waiting on one account's limit share one reset: drawn together under one line.
   const limitGroups = groupLimits(waiting.filter((x) => !quietWait(x)));
-  const grouped = new Set(limitGroups.flatMap((g) => g.tasks.map((x) => x.id)));
+  const causeGroups = groupCauses(waiting.filter((x) => !quietWait(x)));
+  const gathered = [...causeGroups, ...limitGroups].flatMap((g) => g.tasks);
+  const grouped = new Set(gathered.map((x) => x.id));
   const quiet = waiting.filter((x) => quietWait(x));
   // D1276: a failure stays in sight until this device opened it, though it finished before this device kept track.
   const fresh = (x: Task) => statusOf(x.id, attention(x), x.card?.updatedAt) === "new" || (attention(x) === "failed" && !looked(x));
@@ -2130,8 +2174,8 @@ export function OnHandList({ room }: { room: Room }) {
   const wayShown = L.wayOn ? wayRows : wayCut.rows;
   const wayBy = new Set(wayRows.map((r) => r.carrier));
   const wayHeads = [...wayBy].some(Boolean);
-  const wayRest = [...limitGroups.flatMap((g) => g.tasks), ...(quietFolds && quietOpen ? quiet : [])];
-  const wayN = q || filtered || f ? wayRows.length + (show(3) ? limitGroups.flatMap((g) => g.tasks).length + (quietFolds ? quiet.length : 0) : 0) : wayCount(lens);
+  const wayRest = [...gathered, ...(quietFolds && quietOpen ? quiet : [])];
+  const wayN = q || filtered || f ? wayRows.length + (show(3) ? gathered.length + (quietFolds ? quiet.length : 0) : 0) : wayCount(lens);
   const doneOpen = !seenFolds || doneOpenKept() || f === 4 || !!q;
   // The order the keys walk, as drawn.
   const gIds = (lane: number) => groupsIn(lane).flatMap((b) => b.rows.flatMap((r) => (r.kind === "task" && b.ids.has(r.taskId) ? [r.taskId] : [])));
@@ -2184,6 +2228,7 @@ export function OnHandList({ room }: { room: Room }) {
             </>
           )}
           {wayFolds && <FoldLine words={L.wayOn ? t("onhand.fold.close") : t("sidebar.way.more", wayCut.folded)} open={L.wayOn} onToggle={() => ((L.wayOn = !L.wayOn), A.changed())} />}
+          {show(3) && causeGroups.map((g) => <CauseGroup key={g.cause.key} g={g} room={room} />)}
           {show(3) && limitGroups.map((g) => <LimitGroup key={g.key} g={g} room={room} />)}
           {show(3) && !filtered && looseWs.map((w) => <LooseWait key={w.waiterId} w={w} />)}
           {show(3) && quietFolds && f !== 3 && !q && <FoldLine words={t("onhand.wait.quiet", quiet.length)} open={quietOpen} onToggle={() => ((L.quietOn = !L.quietOn), A.changed())} />}
