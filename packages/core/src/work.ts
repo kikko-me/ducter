@@ -15,6 +15,7 @@ import { isUnanswered, type LogStore, type Runner, type WorkerLink, type WorkerL
 import type { TurnCause } from "@ducter/protocol/src/turn-door.ts";
 import { CHECK_MAX_OUTPUT, describeCheck, describePredicate, validateCheck } from "@ducter/protocol/src/checks.ts";
 import { jsonArg, jsonText } from "@ducter/protocol/src/tool-schema.ts";
+import { createGitHubLooks, doneOnGitHub } from "./github-looks.ts";
 import { OUT_OF_TIME, runCheck, type CheckResult, type Exec } from "@ducter/protocol/src/checks-run.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { ConnectionsStore } from "./connections.ts";
@@ -366,16 +367,19 @@ export function createWork(o: WorkOptions): Work {
     return away ? { away } : {};
   };
 
-  const check = async (spec: CheckSpec, w: { taskId?: string }, outputMax?: number): Promise<CheckResult> => {
+  // D1270: every look at GitHub goes through one place, which shares answers and knows what the account has left.
+  const github = createGitHubLooks({ clock: o.clock ?? realClock });
+  /** `fresh`: a person asked to look now, or it is right before an act: never a kept answer, never a pause. */
+  const check = async (spec: CheckSpec, w: { taskId?: string; fresh?: boolean }, outputMax?: number): Promise<CheckResult> => {
     const where = placeOfCheck(w.taskId ? tasks.get(w.taskId)?.place : undefined);
-    const github = githubLookRepo(spec);
+    const repo = githubLookRepo(spec);
     // An explicit device is the caller's own choice; every other GitHub read is routed.
     let device = spec.device ?? where.device;
     let rerouted = false;
     let noReader = false;
     // A home with no other computer has nowhere else to read: no probe, exactly as before.
     const otherComputers = (o.workers?.()?.list() ?? []).some((x) => x.id && x.id !== "local");
-    if (github && !spec.device && (otherComputers || where.device !== "local")) {
+    if (repo && !spec.device && (otherComputers || where.device !== "local")) {
       const { device: reader, away } = await ghReader();
       if (!reader && away) return { ok: false, met: false, summary: `${away} can't be reached`, error: "offline", away: true };
       if (reader) {
@@ -391,9 +395,9 @@ export function createWork(o: WorkOptions): Work {
     // exists only on the task's computer (gh api and gh pr --repo need no cwd).
     const cwd = rerouted ? undefined : at.cwd;
     const specHere: CheckSpec = rerouted ? { ...spec, cwd: undefined } : spec;
-    let result: CheckResult;
-    if (device === "local") result = await runCheck({ ...specHere, ...(cwd ? { cwd } : {}) }, { exec: o.exec, ...(outputMax ? { outputMax } : {}) });
-    else {
+    const runThere = async (specHere: CheckSpec, outputMax?: number): Promise<CheckResult> => {
+      let result: CheckResult;
+      if (device === "local") return runCheck({ ...specHere, ...(cwd ? { cwd } : {}) }, { exec: o.exec, ...(outputMax ? { outputMax } : {}) });
       const links = o.workers?.();
       const link = links?.link(device);
       if (!links) result = { ok: false, met: false, summary: `${device} can't be reached yet`, error: "offline", away: true }; // Ducter just started
@@ -408,9 +412,12 @@ export function createWork(o: WorkOptions): Work {
           result = { ok: false, met: false, summary: (err as Error).message, error: (err as Error).message, ...(linkFailed(err) ? { away: true } : isUnanswered(err) ? { slow: true } : {}) };
         }
       }
-    }
+      return result;
+    };
+    const max = outputMax !== undefined ? { outputMax } : {};
+    let result = await github.look(device, specHere, runThere, { ...max, ...(w.fresh ? { fresh: true } : {}) });
     if (!result.ok && OUT_OF_TIME.test(result.error ?? "")) result = { ...result, slow: true }; // a worker from before D1268 doesn't say so
-    if (github && w.taskId) {
+    if (repo && w.taskId && !result.limited) {
       if (result.ok && !result.error) clearBlind(w.taskId);
       // None could read, or the one computer there could not: a signed-out or missing gh is the
       // same blindness for the card. A 404 or a red CI is a read that worked.
@@ -454,7 +461,7 @@ export function createWork(o: WorkOptions): Work {
     if (spec.argv || spec.url) {
       const argv = spec.argv ?? urlArgv(spec.url!);
       const r = await check({ argv, ...(spec.cwd ? { cwd: spec.cwd } : {}), ...(spec.device ? { device: spec.device } : {}), succeedWhen: { exitCode: 0 } }, w, CHECK_MAX_OUTPUT);
-      if (!r.ok) return { ok: false, error: r.error ?? r.summary };
+      if (!r.ok) return { ok: false, error: r.error ?? r.summary, ...(r.limited ? { limited: r.limited } : {}) };
       if (r.exitCode !== undefined && r.exitCode !== 0) return { ok: false, error: `${argv[0]} exited ${r.exitCode}: ${r.summary}` };
       return { ok: true, data: r.output ?? "" };
     }
@@ -471,7 +478,7 @@ export function createWork(o: WorkOptions): Work {
   // D1235: a card handing over the page holds a task's timer for as long as it is open; work in rounds
   // (an Auto) is only slowed as by any other card, so a card nobody saw never ends its rounds.
   const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.theirTurn ? { theirTurn: (id: string) => ((t) => t === "page" || (t === "card" && loops.get(id)?.state !== "on"))(o.theirTurn!(id)) } : {}), ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (w) => !goesOn(w) && !!o.stalls?.paused(w.taskId!), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
-  const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
+  const waiters = createWaiters({ log, clock: o.clock, clockSaid: (ms) => localTime(ms), check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   /**
    * D1225: what a task waits for that is real and hasn't answered: a look or an event it set, the checks on its
    * pull request, another task at work on that pull request or on what this one handed it. Facts, never its report.
@@ -626,6 +633,35 @@ export function createWork(o: WorkOptions): Work {
   }
 
   // A task's own wait: it rests on Waiting while armed, and carries on when the wait is over.
+  /** D1270: something was just done on GitHub from here: what was read before is forgotten, and those PRs are looked at again in a moment. */
+  const noteDone = (e: LogEvent) => {
+    let taskId: string | undefined;
+    let refs: string[] = [];
+    let repos: string[] = [];
+    if (e.kind === "pr_merge") {
+      const b = e.body as Bodies["pr_merge"];
+      if (b.state !== "merged") return;
+      refs = [b.pr];
+    } else if (e.kind === "commits_made") {
+      const b = e.body as Bodies["commits_made"];
+      if (!b.commits.length) return;
+      taskId = b.taskId;
+    } else if (e.kind === "task_event") {
+      const b = e.body as Bodies["task_event"];
+      if (b.role !== "tool" || !b.tool || b.tool.output === undefined) return;
+      const x = b.tool.input as { command?: unknown; cmd?: unknown } | undefined;
+      const cmd = [x?.command, x?.cmd].map((c) => (Array.isArray(c) ? c.join(" ") : c)).find((c): c is string => typeof c === "string");
+      const did = cmd && /\b(gh|git)\b/.test(cmd) ? doneOnGitHub(cmd, b.tool.output) : undefined;
+      if (!did) return;
+      taskId = b.taskId;
+      ({ refs, repos } = did);
+    } else return;
+    // Its own PRs: a push names none.
+    if (taskId) refs = [...refs, ...owned.of(taskId)];
+    for (const r of new Set([...repos, ...refs.map((x) => x.split("#")[0]!)])) github.changed(r);
+    owned.lookSoon(refs);
+  };
+  const unsubscribeDone = log.subscribe(noteDone);
   const unsubscribe = log.subscribe((e) => {
     if (e.kind !== "waiter") return;
     const w = e.body as Bodies["waiter"];
@@ -1216,6 +1252,7 @@ export function createWork(o: WorkOptions): Work {
     },
     stop() {
       unsubscribe();
+      unsubscribeDone();
       loops.stop();
       owned.stop();
       talk.stop();
