@@ -4,7 +4,7 @@
 
 <!-- whats-new
 zh: 事情大小都一样，说一句就开工；说在做，就是真在做
-en: Big or small, work starts from ordinary words, and "it's running" is said only when it is
+en: Big or small, just say it. "Running" now means it really is
 -->
 
 **Big or small, work starts from ordinary words**
