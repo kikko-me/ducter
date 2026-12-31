@@ -38,7 +38,7 @@ const KINDS = new Set<string>([
   "decision_back", "decision_later", "decision_resolved", "decision_seen", "finds", "folder_moved", "handoff", "handover",
   "import_removed", "import_run", "job_status", "keep", "keep_round", "living_msg", "mend", "next_step", "owned_news",
   "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
-  "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_state", "task_talk", "until",
+  "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_owner", "task_state", "task_talk", "until",
   "until_try", "user_msg", "waiter", "waiter_look",
 ]);
 
