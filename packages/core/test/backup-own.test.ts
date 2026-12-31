@@ -3,7 +3,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { bringBack, lookBack } from "../src/backup-back.ts";
@@ -16,7 +16,7 @@ import { arrive, settleMove } from "../src/move-state.ts";
 const DAY = 86_400_000;
 const T0 = Date.now() - 300 * DAY;
 let dir: string;
-beforeEach(() => ((dir = mkdtempSync(join(tmpdir(), "ducter-own-"))), void (process.env.DUCTER_SAVED_KEY = "file")));
+beforeEach(() => ((dir = realpathSync(mkdtempSync(join(tmpdir(), "ducter-own-")))), void (process.env.DUCTER_SAVED_KEY = "file")));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const opts = (o: EngineOpts = {}): EngineOpts => ({ share: 1, pieceBytes: 2000, places: { home: "/nonexistent", mounts: "", platform: "linux", env: {} }, ...o });
 const say = (d: string, text: string, n = 1) => {

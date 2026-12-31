@@ -2,7 +2,7 @@
 // key that was sent leaves the form.
 import { describe, expect, test } from "bun:test";
 import type { BackupPlace, BackupView, BackupWhy } from "@ducter/protocol/src/backup.ts";
-import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, emptyForm, fieldOf, flawsSaid, forgotSaid, formerKeep, formPick, hereSaid, lacksSaid, lostSaid, namesSaid, newAsk, passSaid, passWrong, rowFacts, rowValue, sent, wantsRegion, wholeInstead, whySaid } from "../src/backup-words.ts";
+import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, emptyForm, fieldOf, flawsSaid, forgotSaid, formerKeep, formPick, hereSaid, lacksSaid, lostSaid, namesSaid, newAsk, passSaid, passWrong, rowFacts, rowValue, sent, upSaid, wantsRegion, wholeInstead, whySaid } from "../src/backup-words.ts";
 import { backupWords } from "../src/i18n-backup.ts";
 import { strings } from "../src/i18n.ts";
 import { foundIn, screenOf } from "../src/move-screen.ts";
@@ -12,7 +12,7 @@ const drive: BackupPlace = { kind: "drive", app: "google_drive", name: "Google D
 const disk: BackupPlace = { kind: "disk", name: "Backup Disk", at: "/Volumes/Backup Disk/Ducter Backup" };
 const folder: BackupPlace = { kind: "folder", name: "Backups", at: "/Users/ada/Backups" };
 const bucket: BackupPlace = { kind: "bucket", name: "ducter-backup", at: "https://example.r2.cloudflarestorage.com" };
-const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "region", "no_space", "key_gone", "key_shut", "settings_shut", "failed"];
+const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"];
 const V = (backup: object, broke?: object) => ({ backup, ...(broke ? { broke } : {}) }) as BackupView;
 const now = Date.parse("2026-12-28T09:00:00");
 const last = { at: "2026-12-28T03:12:00", sent: 1 };
@@ -75,6 +75,22 @@ describe("D1212 words", () => {
               expect(s.title + s.how).not.toMatch(/bk\.|%s|undefined/);
               expect(why === "failed" || s.title !== strings(l).t("bk.why.failed")).toBe(true);
             }
+  });
+
+  test("D1256: a drive: up, still going up, nobody can see; and a day later what to do, by the drive's name", () => {
+    const [zh, en] = [strings("zh"), strings("en")];
+    const here = { at: "here", of: last.at, files: 14 } as const;
+    expect(driveSaid(zh, false, "Google Drive", "Ada", { at: "up" })).toBe("已经传到 Google Drive 了。");
+    expect(driveSaid(en, false, "Google Drive", "Ada", { at: "unseen" })).toBe("It's in the Google Drive folder on Ada. Whether it has gone up to Google Drive, I can't see from here.");
+    expect(driveSaid(zh, true, "Google Drive", "Ada", here)).toStartWith("已放进"); // it is there already
+    expect(upSaid(zh, here, "Google Drive", false, now)).toBe("昨晚 3:12 那份还在传，剩 14 个文件");
+    expect(upSaid(zh, { at: "here", of: last.at }, "Google Drive", false, now)).toBe("昨晚 3:12 那份还在传");
+    expect(upSaid(en, here, "Google Drive", true, now)).toBe("Files still to go up: 14");
+    for (const up of [undefined, { at: "up" }, { at: "unseen" }] as const) expect(upSaid(zh, up, "Google Drive", false, now)).toBe("");
+    expect(whySaid(zh, "not_up", drive, { computer: "Ada", mac: true })).toEqual({ title: "备份还没全传到 Google Drive", how: "打开 Google Drive，看看登录了没有，是不是暂停了或者满了。" });
+    expect(whySaid(en, "not_up", { ...drive, app: "icloud", name: "iCloud Drive" }, { computer: "Ada", mac: true }).how).toContain("System Settings");
+    // None has left: the row never says a time.
+    expect(rowFacts(zh, V({ at: "first", place: drive, up: here, trouble: { why: "not_up", since: last.at } }), now).facts).toEqual([zh.t("bk.first.wait"), "Google Drive"]);
   });
 
   test("a night that failed is quiet; seven days are not", () => {

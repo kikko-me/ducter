@@ -225,8 +225,13 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (r) return { at: "received", from: r.from.computer, asOf: r.at, entries: r.log?.events ?? 0, ...(r.release ? {} : { copy: true }), ...leftView(incomingOf(dataDir)) };
     if (moveStand(dataDir) !== "home" || sending(dataDir)) return undefined;
     const a = readArrived(dataDir);
-    if (a && !a.closed) return { at: "arrived", from: a.from.computer, entries: a.log?.events ?? 0, redo: a.redo ?? [], asOf: a.at, ...(a.id ? {} : { copy: true }), ...(a.aside ? { aside: a.aside } : {}), ...leftView(dataDir) };
+    if (a && !a.closed) return { at: "arrived", from: a.from.computer, entries: a.log?.events ?? 0, redo: a.redo ?? [], asOf: a.at, ...(a.id ? {} : { copy: true, ...((p) => (p ? { phone: p } : {}))(phoneAt()) }), ...(a.aside ? { aside: a.aside } : {}), ...leftView(dataDir) };
     return o.isNew() ? { at: "choose", ...(existsSync(join(dataDir, MOVE_FRESH)) ? { fresh: true } : {}), copies: copies().map(({ path: _, ...c }) => c), ...(places.known().length ? { places: places.known().map(offerOf) } : {}) } : undefined;
+  }
+  /** Where a phone gets here: the address pairing leads with, else another; only one that has answered as this Ducter, as a book from before may name a computer that is gone. */
+  function phoneAt(): string | undefined {
+    const ways = (o.core?.ways() ?? []).filter((w) => w.state === "up" && !isLoopback(w.url));
+    return (ways.find((w) => w.primary) ?? ways[0])?.url;
   }
   function leaving(): Leaving {
     const stand = moveStand(dataDir);

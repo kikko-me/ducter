@@ -295,7 +295,11 @@ func (a *App) backupWhy(why string, place *protocol.BackupPlace, picking bool) w
 		sys = "mac"
 	}
 	do := "bk.do." + why
-	for _, k := range []string{when, kind, sys} {
+	app := "-"
+	if place != nil && place.App != "" {
+		app = place.App
+	}
+	for _, k := range []string{app, when, kind, sys} {
 		if has(do + "." + k) {
 			do += "." + k
 			break
@@ -659,10 +663,16 @@ func (a *App) passSaid(b protocol.Backing, former []protocol.OldPlace) (title, l
 	return a.L.T("bk.pass"), a.L.T("bk.pass.how"), a.formerKeep(b.Place, former), nil
 }
 
-// driveSaid: a drive's folder is on that computer, and its own app sends it up from there.
-func (a *App) driveSaid(first bool, place string) string {
+// driveSaid: a drive's folder is on that computer, and its own app sends it up from there; whether it has, where that
+// can be seen (D1256).
+func (a *App) driveSaid(first bool, place string, up *protocol.BackupUp) string {
 	key := "bk.drive"
-	if first {
+	switch {
+	case up != nil && up.At == "up":
+		return a.bkT("bk.drive.up", place)
+	case up != nil && up.At == "unseen":
+		key = "bk.drive.unseen"
+	case first && up == nil:
 		key = "bk.drive.first"
 	}
 	home, _ := a.backupHome()
@@ -671,6 +681,24 @@ func (a *App) driveSaid(first bool, place string) string {
 	}
 	return a.bkT(key, place, home, place)
 }
+
+// upSaid is the one that is still here, under the last one that left (first: none has); "" when there is none.
+func (a *App) upSaid(up *protocol.BackupUp, place string, first bool) string {
+	switch {
+	case up == nil || up.At != "here":
+		return ""
+	case first && up.Files > 0:
+		return a.leftSaid(up.Files)
+	case first:
+		return a.bkT("bk.up.first", place)
+	case up.Files > 0:
+		return a.bkT("bk.up.here.left", a.backupWhenIn(up.Of), moveCount(int64(up.Files)))
+	}
+	return a.bkT("bk.up.here", a.backupWhenIn(up.Of))
+}
+
+// leftSaid is how much is still here, while something is in its way.
+func (a *App) leftSaid(files int) string { return a.bkT("bk.up.left", moveCount(int64(files))) }
 
 // placeField is which field of the form a reason is about; "" when it is about the place as a whole.
 func placeFieldOf(why, kind string) string {

@@ -37,7 +37,7 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
   const SIZE = Math.round(1.31 * GB);
   const off = (): BackupView => ({ backup: { at: "off", offers: offers(zh) } });
   const on = (place = drive, more: Partial<Extract<Backing, { at: "on" }>> = {}): BackupView => ({ backup: { at: "on", place, last, offers: offers(zh), ...more } });
-  const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "clock_here", "too_many_keys", "region", "no_space", "key_gone", "key_shut", "settings_shut", "failed"];
+  const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "clock_here", "too_many_keys", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"];
   const about = (w: BackupWhy) => (["unreachable", "key_refused", "no_bucket", "clock", "bad_place", "region"].includes(w) ? bucket : w === "not_there" || w === "another" ? disk : drive);
 
   const secret = zh ? "私人/体检报告.pdf" : "Private/check-up.pdf";
@@ -105,6 +105,13 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     first: () => ({ backup: { at: "first", place: drive, going: { done: Math.round(SIZE * 0.42), size: SIZE } } }),
     first_waiting: () => ({ backup: { at: "first", place: disk, trouble: { why: "not_there", since: hour(2, 0) } } }),
     on: () => on(),
+    on_up: () => on(drive, { up: { at: "up" } }),
+    on_unseen: () => on(drive, { up: { at: "unseen" } }),
+    on_going_up: () => on(drive, { last: { ...last, at: hour(3, 12, 1) }, up: { at: "here", of: hour(3, 12), files: 14 } }),
+    on_not_up: () => on(drive, { last: { ...last, at: hour(3, 12, 2) }, up: { at: "here", of: hour(3, 12), files: 214 }, trouble: { why: "not_up", since: hour(3, 12, 1) } }),
+    on_not_up_long: () => on(drive, { last: { ...last, at: hour(3, 12, 9) }, up: { at: "here", of: hour(3, 12), files: 1_406 }, trouble: { why: "not_up", since: hour(3, 12, 8), long: true } }),
+    first_here: () => ({ backup: { at: "first", place: drive, up: { at: "here", of: hour(3, 12), files: 81 } } }),
+    first_not_up: () => ({ backup: { at: "first", place: drive, up: { at: "here", of: hour(3, 12), files: 81 }, trouble: { why: "not_up", since: hour(3, 12, 1) } } }),
     on_bucket: () => on(bucket),
     on_here: () => on(folder),
     on_unsure: () => on({ kind: "folder", name: "backup", at: "/backup/Ducter Backup calm-otter-harbor", unsure: true }),

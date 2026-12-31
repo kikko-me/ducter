@@ -44,6 +44,8 @@ export type BackupWhy =
   | "settings_shut"
   /** This computer's own disk is full. Never the place's. */
   | "no_space"
+  /** A drive's folder has the backups, and a day later its app hasn't sent all of them up: signed out, paused, full, or gone. */
+  | "not_up"
   /** Something else, here or there: its words blame neither. */
   | "failed";
 
@@ -170,6 +172,14 @@ export interface Going {
   done: number;
   size: number;
 }
+/** A drive (D1256): what is in its folder is off this computer only once the drive's own app has sent it up. */
+export type Up =
+  /** The last one made is. */
+  | { at: "up" }
+  /** Nobody can see it here: it is in the folder, and that is all that is known. */
+  | { at: "unseen" }
+  /** The one made at `of` (ISO) is still here, all of it or `files` of them (absent: not counted yet, or the drive is gone). */
+  | { at: "here"; of: string; files?: number };
 export interface Trouble {
   why: BackupWhy;
   /** ISO: the first try that failed since the last backup. */
@@ -198,10 +208,10 @@ export type Backing =
    *  `fresh`: `place` is a new place with a key of its own, and nothing has changed yet: until `written`, backups go on to `was`
    *  (absent: they were off). What is there goes on opening with the passphrase it has. `cancel` leaves it at that. */
   | { at: "passphrase"; place: BackupPlace; passphrase?: string; anew?: boolean; fresh?: boolean; was?: BackupPlace }
-  /** No backup is there yet. `going` absent: about to start, or waiting for the next try (`trouble`). */
-  | { at: "first"; place: BackupPlace; going?: Going; trouble?: Trouble; /** As while off, for a change of place. */ offers?: PlaceOffer[] }
-  /** `trouble`: since the last one. `going`: one is being made now. */
-  | { at: "on"; place: BackupPlace; last: Backed; going?: Going; trouble?: Trouble; offers?: PlaceOffer[]; flaws?: Flaws };
+  /** No backup is there yet. `going` absent: about to start, or waiting for the next try (`trouble`). `up`: one is in the drive's folder and none has left this computer. */
+  | { at: "first"; place: BackupPlace; going?: Going; trouble?: Trouble; up?: Up; /** As while off, for a change of place. */ offers?: PlaceOffer[] }
+  /** `trouble`: since the last one. `going`: one is being made now. `up`: only of a drive; `last` is the last one that all went up, where that can be seen. */
+  | { at: "on"; place: BackupPlace; last: Backed; up?: Up; going?: Going; trouble?: Trouble; offers?: PlaceOffer[]; flaws?: Flaws };
 
 export interface BackupView {
   backup: Backing;

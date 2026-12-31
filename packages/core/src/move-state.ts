@@ -256,7 +256,7 @@ export const WORK: ReadonlySet<string> = new Set([FOLDER_NAME, "evidence", "medi
  * of them has). KEYS: opens something, or signs in to it. LISTS: Ducter's own.
  */
 const names = (s: string) => s.trim().split(/\s+/);
-export const KEYS: ReadonlySet<string> = new Set(names(`apns.json backup-status.json backup.json backup.key bridge-connection.json channel-binding.json channels.json
+export const KEYS: ReadonlySet<string> = new Set(names(`apns.json backup-status.json backup-up.json backup.json backup.key bridge-connection.json channel-binding.json channels.json
   connection-tokens.json connections.json env gh handovers harness home-key.pem keys.env left-out.json mcp-bridge mcp.secret oo-signed-out partner partner-drafts partners phone.json
   plugin-dev.key plugin-sources plugin-state plugins push-gate push.json reach.json skills-in stand-in task-sources.json worker-task.xml`));
 export const LISTS: ReadonlySet<string> = new Set(names(`.doctor-passed abilities.json agent-times.json agent-updates.json agents-latest.json ambient.json anywhere app-offers.json app-reads.json auto-checks auto-ready.json backup-said.json

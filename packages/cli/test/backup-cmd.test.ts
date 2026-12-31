@@ -33,7 +33,7 @@ afterEach(() => {
 /** A Mac with these drives. */
 const mac = (...folders: string[]) => {
   for (const f of folders) mkdirSync(join(dir, "person", "Library", "CloudStorage", f), { recursive: true });
-  return { home: join(dir, "person"), platform: "darwin" as const, env: {}, mounts: "" };
+  return { home: join(dir, "person"), platform: "darwin" as const, env: {}, mounts: "", domains: {}, providers: "     com.getdropbox.dropbox.fileprovider(1)\n     com.google.drivefs.fpext(1)\n" };
 };
 async function ducter(words: string[], o: { stdin?: string; to?: string; json?: boolean; at?: string; places?: ReturnType<typeof mac>; zh?: boolean; tty?: boolean; fresh?: boolean; discard?: boolean; engine?: EngineOpts } = {}) {
   const out: string[] = [];

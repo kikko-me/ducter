@@ -8,7 +8,7 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
 import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, PlaceTile, WhichOnes } from "./backup-places.tsx";
-import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
+import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, leftSaid, upSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
 import { BackRow, Btn, CodeToCopy, Fold, Notice, Toggle } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
 import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
@@ -424,10 +424,11 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
   const clock = bad?.why === "clock_here"; // nothing has a date from it, and only the person's own word helps
   const now = (kind: "secondary" | "text", key: string) => <Btn kind={kind} size="sm" label={t(key)} busy={busy("now") || !!client?.making} onClick={() => void say({ do: "now" })} />;
   const title = first ? t(why ? "bk.first.wait" : "bk.first.now") : t(going ? "bk.going.title" : "bk.last");
-  const line = first ? (why ? undefined : t("bk.first.soon")) : backupWhen(A.L, b.last.at);
+  const sent = why || going ? "" : upSaid(A.L, b.up, b.place.name, first);
+  const line = first ? (why || sent ? undefined : t("bk.first.soon")) : backupWhen(A.L, b.last.at);
   return (
     <>
-      <Lead s={t(first && !why ? "bk.first.how" : "bk.on.how")} />
+      <Lead s={t(first && !why && !b.up ? "bk.first.how" : "bk.on.how")} />
       <Group label={t("bk.row")} class="bkp-card">
         <Head place={b.place} />
         <div class={`chat-row one-line bkp-now${going ? " going" : ""}`} aria-busy={!!going}>
@@ -437,6 +438,11 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
               {!!going?.size && <small>{t("bk.going", tidySize(going.done), tidySize(going.size))}</small>}
             </b>
             {going ? <Bar {...going} /> : line && <small>{line}</small>}
+            {sent && (
+              <small>
+                <Kept s={sent} />
+              </small>
+            )}
           </span>
           {!going && !why && !first && now("secondary", "bk.do")}
         </div>
@@ -449,9 +455,14 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
               <small>
                 <Kept s={why.how} />
               </small>
+              {bad!.why === "not_up" && b.up?.at === "here" && !!b.up.files && (
+                <small>
+                  <Kept s={leftSaid(A.L, b.up.files)} />
+                </small>
+              )}
               {!clock && (
                 <small>
-                  <Kept s={t("bk.since", backupWhenIn(A.L, bad!.since))} />
+                  <Kept s={t(bad!.why === "not_up" ? "bk.since.not_up" : "bk.since", backupWhenIn(A.L, bad!.since))} />
                 </small>
               )}
             </span>
@@ -464,7 +475,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
       {b.place.kind === "drive" && !why && (
         <div class="bkp-what">
           <p>
-            <Kept s={driveSaid(A.L, first, b.place.name, f.computer)} />
+            <Kept s={driveSaid(A.L, first, b.place.name, f.computer, b.up)} />
           </p>
         </div>
       )}

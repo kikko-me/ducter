@@ -6,6 +6,7 @@ import { setPriority } from "node:os";
 import type { Again, PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, type BringInput, type Brought, daysHere, type FoundAt, lookBack, type Looked, openBackup, type Opened, sweepOpening, tryAgain } from "./backup-back.ts";
 import { type EngineOpts, newLock, runBackup, type RunResult, settlePlace, type SetUp, setUpBackup } from "./backup-home.ts";
+import { readUp } from "./backup-up.ts";
 
 export type Job =
   /** `sure`: the person asked for it now (runBackup). */
@@ -15,6 +16,8 @@ export type Job =
   | { do: "relock" }
   /** The key files as they have to be now that a new passphrase is written down. */
   | { do: "settle" }
+  /** Whether what is in a drive's folder has gone up. */
+  | { do: "up" }
   | { do: "days" }
   | { do: "open"; id: string; lang?: string; from?: { at: FoundAt; passphrase: string }; in?: string }
   | { do: "look"; pick: PlacePick; passphrase: string }
@@ -25,6 +28,7 @@ export interface JobEnd {
   use: SetUp;
   relock: Awaited<ReturnType<typeof newLock>>;
   settle: { ok: boolean };
+  up: { ok: boolean };
   days: Awaited<ReturnType<typeof daysHere>>;
   open: Opened;
   look: Looked;
@@ -56,6 +60,11 @@ export async function doJob<J extends Job>(dataDir: string, job: J, said: (s: St
         return settlePlace(dataDir, o).then(
           () => ({ ok: true }),
           () => ({ ok: false }), // the next night does it
+        );
+      case "up":
+        return readUp(dataDir, o).then(
+          () => ({ ok: true }),
+          () => ({ ok: false }), // the folder isn't there: the next backup says so
         );
       case "days":
         return daysHere(dataDir, o);

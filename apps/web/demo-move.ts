@@ -114,6 +114,7 @@ const SCENES: Record<string, () => MoveView> = {
   arrived: () => ({ arriving: { at: "arrived", from, entries: 48_213, asOf: days[0]!.at, redo, whole: true } }),
   arrived_less: () => ({ arriving: { at: "arrived", from, entries: 48_213, asOf: days[0]!.at, redo, ...LEFT } }),
   arrived_back: () => ({ arriving: { at: "arrived", from, entries: 48_213, asOf: days[0]!.at, redo, copy: true, whole: true } }),
+  arrived_back_phone: () => ({ arriving: { at: "arrived", from, entries: 48_213, asOf: days[0]!.at, redo, copy: true, whole: true, phone: "https://home.example.com" } }),
   arrived_back_less: () => ({ arriving: { at: "arrived", from, entries: 48_213, asOf: days[0]!.at, redo, copy: true, ...LEFT } }),
   arrived_back_gap: () => ({ arriving: { at: "arrived", from, entries: 48_213, asOf: days[0]!.at, redo: [], copy: true, missing: [oneDay] } }),
   idle: () => ({ leaving: { at: "idle" } }),

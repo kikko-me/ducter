@@ -425,7 +425,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 	first, going, bad := v.At == "first", v.Going, v.Trouble
 	failing := bad != nil && going == nil
 	how := "bk.on.how"
-	if first && !failing {
+	if first && !failing && v.Up == nil {
 		how = "bk.first.how"
 	}
 	now := func(label string, kind btnKind) {
@@ -447,6 +447,13 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 		case v.Last != nil:
 			line = a.backupWhen(v.Last.At)
 		}
+		sent := ""
+		if !failing && going == nil {
+			sent = a.upSaid(v.Up, place.Name, first)
+		}
+		if first && sent != "" {
+			line = ""
+		}
 		var control func()
 		if !first && going == nil && !failing {
 			control = func() { now(a.L.T("bk.do"), btnSecondary) }
@@ -456,6 +463,9 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 				uiText(c, title).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4))
 				if line != "" {
 					uiText(c, line).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+				}
+				if sent != "" {
+					uiText(c.Key("up"), keepClauses(sent)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 				}
 				return
 			}
@@ -470,7 +480,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 	})
 	if place.Kind == "drive" && !failing {
 		ui.Column(c.Key("bk-drive")).Padding(t.S1, t.S5).Children(func() {
-			uiText(c, keepClauses(a.driveSaid(first, place.Name))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+			uiText(c, keepClauses(a.driveSaid(first, place.Name, v.Up))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 		})
 	}
 	a.backupNotAnew(c, broke)
@@ -738,8 +748,15 @@ func (a *App) backupBad(c *ui.Context, st backup.State, bad *protocol.BackupTrou
 		a.wordsThenControl(c, func() {
 			uiText(c, keepClauses(why.title)).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4)).TextColor(ink)
 			said := []string{why.how}
+			if up := st.View.Backup.Up; bad.Why == "not_up" && up != nil && up.Files > 0 {
+				said = append(said, a.leftSaid(up.Files))
+			}
+			since := "bk.since"
+			if bad.Why == "not_up" {
+				since = "bk.since.not_up"
+			}
 			if !clock { // nothing has a date from it, and only the person's own word helps
-				said = append(said, a.bkT("bk.since", a.backupWhenIn(bad.Since)))
+				said = append(said, a.bkT(since, a.backupWhenIn(bad.Since)))
 			}
 			for i, s := range said {
 				uiText(c.Key(i), keepClauses(s)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)

@@ -43,6 +43,9 @@ type State struct {
 }
 
 func (s State) last() string {
+	if u := s.View.Backup.Up; u != nil && u.At == "here" {
+		return u.Of // made, and still on its way up
+	}
 	if l := s.View.Backup.Last; s.View.Backup.At == "on" && l != nil {
 		return l.At
 	}
@@ -132,7 +135,7 @@ func Every(st State, watch, none bool, tries int) time.Duration {
 	}
 	b := st.View.Backup
 	switch {
-	case !st.Known, st.Making, st.View.Again != nil && st.View.Again.At == "asking", b.At == "checking", b.At == "first" && b.Trouble == nil, b.Going != nil:
+	case !st.Known, st.Making, st.View.Again != nil && st.View.Again.At == "asking", b.At == "checking", b.At == "first" && b.Trouble == nil && b.Up == nil, b.Going != nil:
 		return everyGoing
 	}
 	return everyStill

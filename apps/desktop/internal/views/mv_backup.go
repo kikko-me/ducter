@@ -21,6 +21,8 @@ type fromState struct {
 	picked string // "folder", "bucket", or an offer's id
 	form   placeForm
 	pass   string
+	// looked: a try was made since the passphrase's field had the focus. One that was refused takes it, once.
+	looked bool
 	sent   bool // a look, or a bring, is on its way
 	seed   *protocol.BackupPlace
 	// what was found
@@ -100,9 +102,13 @@ func (a *App) fromElse() {
 	a.moveDo(move.Verb{Do: "choose"})
 }
 
-// fromTick takes what became of a look: heard, the passphrase and the secret leave their fields.
+// fromTick takes what became of a look: heard, the secret leaves its field. The passphrase stays as it was typed until it
+// opened something: one that was refused is put right in place.
 func (a *App) fromTick(st move.State) {
 	f := &a.mv.from
+	if r := st.View.Arriving; r != nil && r.At == "found" {
+		f.pass = ""
+	}
 	if !f.sent || st.Sending {
 		return
 	}
@@ -113,7 +119,7 @@ func (a *App) fromTick(st move.State) {
 	if f.want != "" {
 		f.tried, f.want = f.want, ""
 	} else {
-		f.pass = ""
+		f.looked = true
 		f.form.heard(st.View.Broke != nil && st.View.Broke.Why == "key_refused")
 	}
 }
@@ -263,7 +269,11 @@ func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 			if field == "pass" {
 				wrong = a.L.T("arr.from.passphrase")
 			}
-			a.moveFieldNote(c, "from-pass", a.L.T("bk.pass.label"), &f.pass, "ABCD-EFGH-JKMN-PQRS", wrong, a.L.T("arr.from.pass.how"), false, go_)
+			in := a.moveFieldNote(c, "from-pass", a.L.T("bk.pass.label"), &f.pass, "ABCD-EFGH-JKMN-PQRS", wrong, a.L.T("arr.from.pass.how"), false, go_)
+			if wrong != "" && f.looked {
+				f.looked = false
+				in.Focus()
+			}
 		})
 		a.moveUnsent(c, st)
 		a.moveActs(c, func() {

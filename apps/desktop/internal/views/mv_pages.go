@@ -194,11 +194,11 @@ func (a *App) moveField(c *ui.Context, key, label string, v *string, hint, wrong
 }
 
 // moveFieldNote is moveField with a line under it while nothing is wrong; secret, what is typed never shows.
-func (a *App) moveFieldNote(c *ui.Context, key, label string, v *string, hint, wrong, note string, secret bool, submit func()) {
+func (a *App) moveFieldNote(c *ui.Context, key, label string, v *string, hint, wrong, note string, secret bool, submit func()) (in ui.Element) {
 	t := a.T
 	ui.Column(c.Key("move-field:" + key)).Gap(t.S1).MinWidth(0).Children(func() {
 		uiText(c, label).FontSize(t.SM).FontWeight(700).TextColor(t.InkMuted).AccessHidden(true)
-		in := a.lineFieldW(c, "mv:"+key, label, v, hint, false, 0, submit).Font(t.Mono).Grow(0)
+		in = a.lineFieldW(c, "mv:"+key, label, v, hint, false, 0, submit).Font(t.Mono).Grow(0)
 		if wrong != "" && !in.Focused() {
 			in.Border(1.5, t.Failed.Dot)
 		}
@@ -210,6 +210,7 @@ func (a *App) moveFieldNote(c *ui.Context, key, label string, v *string, hint, w
 			uiText(c.Key("note"), keepClauses(autospace(note))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 		}
 	})
+	return in
 }
 
 func (a *App) moveWrong(c *ui.Context, text string) {

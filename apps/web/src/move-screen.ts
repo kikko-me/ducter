@@ -38,7 +38,7 @@ export type MoveScreen =
   | ({ id: "stuck"; wrong?: boolean } & Left)
   | ({ id: "sure"; from: string; asOf: string; copy: boolean } & Left)
   | { id: "runs"; from: string; copy: boolean }
-  | ({ id: "arrived"; from: string; entries: number; redo: MoveRedo[]; /** From a backup made then. */ copy?: string; /** What this computer had before. */ aside?: MoveAside } & Left)
+  | ({ id: "arrived"; from: string; entries: number; redo: MoveRedo[]; /** From a backup made then. */ copy?: string; /** Where a phone finds it, as it knows itself. */ phone?: string; /** What this computer had before. */ aside?: MoveAside } & Left)
   | { id: "leaving"; step: 1 | 2 | 3 | 4; running: string[]; sent?: number; size?: number; checking?: boolean; quiet?: boolean }
   | { id: "held"; why?: MoveBroke; need?: number; free?: number; address?: string }
   | { id: "untaken"; code: string }
@@ -52,6 +52,9 @@ const FILE: Partial<Record<MoveBroke, FileErr>> = { passphrase: "passphrase", da
 
 /** Only a place can be the reason: whatever is in Ducter's own folder has no key, no address and no lock on it. */
 const PLACE = new Set<MoveBroke>(["not_there", "key_refused", "no_bucket", "region", "full", "clock", "not_allowed", "newer", "nothing", "bad_place", "too_many_keys"]);
+
+/** The address to open on a phone: this page's own, unless only this computer can open that; then the one Ducter knows of, or none. */
+export const phoneAddress = (page: string, known?: string): string | undefined => (loopback(page) ? (known && !loopback(known) ? known : undefined) : page)?.replace(/\/$/, "");
 
 /** The place a try was about, as the person would choose it here. */
 export function pickedOf(p: BackupPlace | undefined, places: PlaceOffer[] = []): Picked | undefined {
@@ -93,7 +96,7 @@ export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, 
         if (b?.why === "wrong_code" || since >= HAND_MS) return { id: "stuck", ...(b?.why === "wrong_code" ? { wrong: true } : {}), ...leftIn(a) };
         return { id: "going", step: "received" };
       case "arrived":
-        return { id: "arrived", from: a.from, entries: a.entries, redo: a.redo, ...(a.copy ? { copy: a.asOf } : {}), ...(a.aside ? { aside: a.aside } : {}), ...leftIn(a) };
+        return { id: "arrived", from: a.from, entries: a.entries, redo: a.redo, ...(a.copy ? { copy: a.asOf } : {}), ...(a.phone ? { phone: a.phone } : {}), ...(a.aside ? { aside: a.aside } : {}), ...leftIn(a) };
       default:
         return { id: "going", step: a.at };
     }

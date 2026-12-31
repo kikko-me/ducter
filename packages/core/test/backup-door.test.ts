@@ -13,6 +13,7 @@ import { backupDue, createBackupDoor, placeWords, someWords, toldWords, troubleW
 import { dropNewLock, newLock, readConfig, readSaid, readStatus, writeConfig, writeSaid, writeStatus } from "../src/backup-home.ts";
 import { doJob, type Job, type StartJob, type Step } from "../src/backup-job.ts";
 import { FakeClock } from "../src/clock.ts";
+import { readUp } from "../src/backup-up.ts";
 import { startCore } from "../src/core.ts";
 
 const HOUR = 3_600_000;
@@ -636,4 +637,41 @@ test("what is here again and was forgotten once: said with its days, and one wor
   expect((await x.view({ do: "forget" })).backup).not.toHaveProperty("flaws.here");
   await x.view({ do: "forget" });
   expect(x.did.forgets).toEqual([forgets]);
+});
+
+test("a drive: looked at until all is up, soon at first and seldom later; a day after it is a warning, and after seven it is said once", async () => {
+  const dir = join(root, "drive");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "README.txt"), "x");
+  let up = false;
+  const place = { kind: "drive" as const, app: "google_drive" as const, name: "Google Drive", at: dir };
+  const x = alone((job) => (job.do === "up" ? readUp(x.dataDir, { now: () => x.clock.now(), cloud: () => ({ synced: true, up }) }).then(() => ({ ok: true })) : { ok: false, quiet: true }));
+  const c = readConfig(x.dataDir)!;
+  writeConfig(x.dataDir, { ...c, on: { ...c.on!, place, where: { root: dir } } });
+  const made = () => writeStatus(x.dataDir, { last: { at: new Date(x.clock.now()).toISOString(), sent: 5, name: "x" }, mark: c.on!.mark });
+  const looks = () => x.did.jobs.filter((j) => j.do === "up").length;
+  made();
+  await x.days(10 / 1440, 1);
+  await until(async () => (await x.view()).backup.at === "first" && ((await x.view()).backup as { up?: { files?: number } }).up?.files === 1);
+  expect(looks()).toBeGreaterThan(5);
+  expect((await x.view()).backup).toMatchObject({ at: "first", place, up: { at: "here", files: 1 } });
+  const soon = looks();
+  await x.days(0.5);
+  expect(looks() - soon).toBeLessThan(60); // every quarter of an hour
+  await x.days(0.6);
+  expect((await x.view()).backup).toMatchObject({ at: "first", trouble: { why: "not_up" } });
+  expect(x.lines).toEqual([]);
+  await x.days(6.5, 30);
+  expect((await x.view()).backup).toMatchObject({ trouble: { why: "not_up", long: true } });
+  expect(x.lines).toEqual(["I haven't managed a backup for 7 days: not all of it has gone up to Google Drive. See whether its app is still signed in."]);
+  up = true;
+  await x.days(0.1);
+  await until(async () => (await x.view()).backup.at === "on");
+  expect((await x.view()).backup).toMatchObject({ at: "on", up: { at: "up" } });
+  expect((await x.view()).backup).not.toHaveProperty("trouble");
+  await Bun.sleep(20);
+  const done = looks();
+  await x.days(1, 30);
+  expect(looks()).toBe(done); // nothing is on its way: nothing to look at
+  expect(x.lines).toHaveLength(1);
 });

@@ -1,7 +1,7 @@
 // D1212: how a backup stands, in words; pure, one place for the row, its page, Find a setting and the
 // arrival page. The door's reasons become a sentence and the one thing to do, never a code.
 import type { BackupDay, MoveAside } from "@ducter/protocol/src/arrive.ts";
-import type { Backing, BackupPlace, BackupView, BackupWhy, Flaws, Late, Left, Missing, PlacePick, Some } from "@ducter/protocol/src/backup.ts";
+import type { Backing, BackupPlace, BackupView, BackupWhy, Flaws, Late, Left, Missing, PlacePick, Some, Up } from "@ducter/protocol/src/backup.ts";
 import { clock, day, when } from "./format.ts";
 import type { Strings } from "./i18n.ts";
 import { backupWords } from "./i18n-backup.ts";
@@ -66,7 +66,7 @@ export function whySaid(L: Strings, why: BackupWhy, place: BackupPlace | undefin
   const name = place?.name ?? L.t("bk.there");
   const kind = place?.kind ?? "folder";
   const key = has(`bk.why.${why}`) ? why : "failed";
-  const how = [`bk.do.${key}.${picking ? "pick" : "night"}`, `bk.do.${key}.${kind}`, `bk.do.${key}.${f.mac ? "mac" : "other"}`, `bk.do.${key}`].find(has)!;
+  const how = [`bk.do.${key}.${place?.app}`, `bk.do.${key}.${picking ? "pick" : "night"}`, `bk.do.${key}.${kind}`, `bk.do.${key}.${f.mac ? "mac" : "other"}`, `bk.do.${key}`].find(has)!;
   return { title: L.t(`bk.why.${key}`, key === "no_space" || key === "clock_here" ? f.computer : name), how: L.t(how, key === "not_allowed" || key === "clock" ? f.computer : name) };
 }
 
@@ -180,8 +180,18 @@ export function flawsSaid(L: Strings, x: (Flaws & { left?: Left }) | undefined, 
   if (skipped) out.push({ id: "skipped", loud: false, title: count(L, "bk.flaw.skipped", skipped.n, skipped.n), how: count(L, "bk.flaw.skipped.how", skipped.n, f.computer), names: namesSaid(L, skipped) });
   return out;
 }
-/** A drive's folder is on that computer, and its own app sends it up from there. */
-export const driveSaid = (L: Strings, first: boolean, place: string, computer: string) => L.t(first ? "bk.drive.first" : "bk.drive", ...(L.style.spaced ? [place, computer] : [computer, place]), place);
+/** A drive's folder is on that computer, and its own app sends it up from there: whether it has, where that can be seen (D1256). */
+export const driveSaid = (L: Strings, first: boolean, place: string, computer: string, up?: Up) =>
+  up?.at === "up" ? L.t("bk.drive.up", place) : L.t(up?.at === "unseen" ? "bk.drive.unseen" : first && !up ? "bk.drive.first" : "bk.drive", ...(L.style.spaced ? [place, computer] : [computer, place]), place);
+/** The one that is still here, under the last one that left; `first`: none has. "" when there is none. */
+export function upSaid(L: Strings, up: Up | undefined, place: string, first: boolean, now = Date.now()): string {
+  if (up?.at !== "here") return "";
+  if (first) return up.files ? leftSaid(L, up.files) : L.t("bk.up.first", place);
+  const of = backupWhenIn(L, up.of, now);
+  return up.files ? L.t("bk.up.here.left", of, number(L, up.files)) : L.t("bk.up.here", of);
+}
+/** How much is still here, while something is in its way. */
+export const leftSaid = (L: Strings, files: number) => L.t("bk.up.left", number(L, files));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** What a computer had before a Ducter came to it: what of it there is, in one list. */

@@ -10,6 +10,7 @@
 //   backup-next.json    a new place with a key of its own (0600), until the person has written its passphrase down
 //   backup-status.json  the last one, and what is in the way since
 //   backup-said.json    what the partner has said of it, or has yet to. Moves along
+//   backup-up.json      a drive's only: whether the last one has left this computer (backup-up.ts)
 //   backup-work/        lists seen before, what was read back when, the small tables on their way: this computer's own,
 //                       and only shortcuts: it can go at any moment
 import { constants, Database } from "bun:sqlite";
@@ -25,6 +26,7 @@ import { BACKUP_KEY, type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, 
 import { type About, anotherAt, askAbsent, type Backup, BAD_DAYS, type Began, type BackupSource, check, clear, backAgain, clockOf, DamagedError, type Entry, forget, GoneError, isPast, lineOf, type ListCache, type Listed, type LogRow, lostFor, NewerError, newSeen, numberOf, type Own, ownOf, ours, type PieceStore, readBackup, type Seen, Shelf, type SourceFile, UnreadError, waited, type Work, writeBackup, writerOf } from "./backup-pieces.ts";
 import { anewWriter, newWriter } from "./backup-writer.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, heard, StoreError, sweepFolder } from "./backup-store.ts";
+import { type Cloud, readUp } from "./backup-up.ts";
 import { isClockRight, isDoubt } from "./backup-clock.ts";
 import { canForget, emptyDigests, type Forget, wordsIn } from "./forget.ts";
 import { holesIn, LEFT_OUT, leftView, type Now, readLeft } from "./left-out.ts";
@@ -38,6 +40,8 @@ export const BACKUP_FILE = "backup.json";
 export const BACKUP_NEXT = "backup-next.json";
 export const BACKUP_STATUS = "backup-status.json";
 export const BACKUP_SAID = "backup-said.json";
+/** A drive's: how much has gone up (backup-up.ts). */
+export const BACKUP_UP = "backup-up.json";
 export const BACKUP_WORK = "backup-work";
 export const BACKUP_LOCK = "backup.lock";
 /** In keys.env. `DUCTER_`: no agent is ever given one (child-env.ts). */
@@ -248,6 +252,8 @@ export interface EngineOpts {
   alive?: () => void;
   /** Whose half-written files these are: the night's that has the lock, so only it can say that one was left behind. */
   who?: string;
+  /** What the system says of a drive's files (a test's own). */
+  cloud?: Cloud;
   /** Test seams: before each thing asked of the place (not a list), and the place itself. */
   step?: (what: string) => Promise<void> | void;
   over?: (store: PieceStore, where: Where) => PieceStore;
@@ -556,7 +562,7 @@ const fileAt = (path: string, abs: string, work: string): SourceFile => {
 };
 
 /** A backup says nothing of itself: where it arrives, these are written anew (backup-back.ts). */
-export const OWN = new Set([BACKUP_NEXT, BACKUP_FILE, BACKUP_KEY, BACKUP_STATUS, BACKUP_SAID, LEFT_OUT]);
+export const OWN = new Set([BACKUP_NEXT, BACKUP_FILE, BACKUP_KEY, BACKUP_STATUS, BACKUP_SAID, BACKUP_UP, LEFT_OUT]);
 
 function lineAt(db: Database, seq: number): string | undefined {
   const r = db.query("SELECT ts, origin, kind FROM events WHERE seq = ?").get(seq) as { ts: string; origin: string; kind: string } | null;
@@ -839,6 +845,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     if (!Object.keys(flaws).length) delete is.flaws;
     if (!still()) throw new Stopped();
     writeStatus(dataDir, is);
+    if (slow(c)) await readUp(dataDir, o).catch((e: Error) => console.warn(`[backup] made, and nobody could see whether it goes up: ${e.message}`));
     return { ok: true, ...last };
   } catch (e) {
     if (e instanceof Stopped || !home()) return { ok: false, quiet: true };
@@ -1179,7 +1186,7 @@ export function stopBackups(dataDir: string): void {
   const { on, ...rest } = c;
   writeConfig(dataDir, { ...rest, left: { ...on, ...(last ? { last } : {}) } });
   writeBucketKey(dataDir, undefined);
-  rmSync(join(dataDir, BACKUP_STATUS), { force: true });
+  for (const f of [BACKUP_STATUS, BACKUP_UP]) rmSync(join(dataDir, f), { force: true });
 }
 
 /** What is here again and was forgotten once, on the person's word: `forget` is this home's own Log's (log.ts), and says it exactly as it was said then. */

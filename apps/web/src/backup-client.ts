@@ -20,7 +20,7 @@ export function pace(v: BackupView | undefined, tries = 0): number {
   if (tries) return Math.min(EVERY_STILL, 1000 * 2 ** (tries - 1));
   const b = v?.backup;
   if (!b) return EVERY_GOING;
-  if (v.again?.at === "asking" || b.at === "checking" || (b.at === "first" && !b.trouble) || ((b.at === "first" || b.at === "on") && b.going)) return EVERY_GOING;
+  if (v.again?.at === "asking" || b.at === "checking" || (b.at === "first" && !b.trouble && !b.up) || ((b.at === "first" || b.at === "on") && b.going)) return EVERY_GOING;
   return EVERY_STILL;
 }
 
@@ -32,7 +32,12 @@ export interface BackupIo {
   hidden(): boolean;
 }
 
-const lastOf = (v: BackupView | undefined) => (v?.backup.at === "on" ? v.backup.last.at : undefined);
+/** The last one made: a drive's may still be on its way up. */
+const lastOf = (v: BackupView | undefined) => {
+  const b = v?.backup;
+  if (b?.at !== "on" && b?.at !== "first") return undefined;
+  return b.up?.at === "here" ? b.up.of : b.at === "on" ? b.last.at : undefined;
+};
 const isView = (d: unknown): d is BackupView => !!d && typeof d === "object" && !!(d as BackupView).backup?.at;
 
 export class BackupClient {

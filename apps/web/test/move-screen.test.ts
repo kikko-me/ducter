@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MoveBroke, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { arriveWords } from "../src/i18n-arrive.ts";
-import { addressTyped, bodyOf, codeTyped, HAND_MS, loopback, screenOf } from "../src/move-screen.ts";
+import { addressTyped, bodyOf, codeTyped, HAND_MS, loopback, phoneAddress, screenOf } from "../src/move-screen.ts";
 
 const copies = [{ name: "a.ducter", bytes: 1, at: "2026-01-01T00:00:00Z" }];
 const NEW = (arriving: object, why?: MoveBroke) => ({ arriving, ...(why ? { broke: { why } } : {}) }) as MoveView;
@@ -96,6 +96,13 @@ describe("D1211 which screen a view is", () => {
   test("from connected to starting is one body, so nothing under the title comes in again", () => {
     const ids = [{ at: "connected" }, { at: "receiving", got: 0, size: 1 }, { at: "checking" }, got, { at: "starting" }].map((a) => bodyOf(screenOf(NEW(a))!));
     expect(new Set(ids).size).toBe(1);
+  });
+
+  test("D1256: a phone is told an address it can open, or none", () => {
+    expect(phoneAddress("http://127.0.0.1:4711", "https://home.example.com/")).toBe("https://home.example.com");
+    for (const here of ["http://127.0.0.1:4711", "http://localhost:4711/", "http://[::1]:4711"]) expect(phoneAddress(here)).toBeUndefined();
+    expect(phoneAddress("http://localhost:4711", "http://127.0.0.1:4711")).toBeUndefined();
+    expect(phoneAddress("http://192.168.1.20:4711/", "https://home.example.com")).toBe("http://192.168.1.20:4711");
   });
 
   test("a code and an address as people type them", () => {

@@ -17,8 +17,7 @@ first one takes a while, and what you do meanwhile is in the next one, though a 
 Open Settings › **Your devices** › **Backup** (in the Mac app, Settings › **Where it runs** › **Backup**) and choose where backups should go:
 
 - **A cloud drive whose app is on this computer**, by its name: iCloud Drive, Google Drive, Dropbox, OneDrive, Box, Nutstore
-  or Synology Drive. Press it, and that is all. "Last night" then means that the backup is in the drive's folder on this
-  computer. The drive's own app sends it up from there, so keep that app running and signed in.
+  or Synology Drive. Press it, and that is all. The drive's own app sends the backup up, so keep that app running and signed in. A drive whose app is gone isn't offered, even if its old folder is still there.
 - **A disk or a NAS** that is connected, by its name.
 - **Another folder.** One on this computer's own disk works too, but if you lose the computer you lose both. Ducter says so, and also when it can't tell which disk a folder is on.
 - **Your own cloud storage**: a bucket at Cloudflare R2, or another that works like S3. See [Your own bucket](#your-own-bucket).
@@ -32,6 +31,13 @@ computer. Without it nobody can open it, Ducter included. Then press **I've writ
 
 On a Mac, the system may ask whether Ducter may use that folder. The question is on the screen of the Mac that Ducter runs
 on, so answer it there.
+
+### Has it reached the drive?
+
+On a Mac, Ducter reads from the drive whether each file has gone up. **Last one** is then the last backup that is all in the cloud, and one that is still on its way stands beside it, with how many files are left.
+If a backup hasn't all gone up after a day, the Backup row and its page say so. Open the drive's app and see whether it is signed in, paused or full. After seven days your partner tells you too.
+
+Some drives don't say, and on Windows and Linux Ducter can't see it. The page then says only that the backup is in the drive's folder. Look in the drive's app now and then.
 
 ## What is in it
 

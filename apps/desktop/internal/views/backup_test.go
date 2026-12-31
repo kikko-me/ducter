@@ -77,7 +77,7 @@ func bkAt(now time.Time, h, m, days int) string {
 	return time.Date(now.Year(), now.Month(), now.Day()-days, h, m, 0, 0, time.Local).Format(time.RFC3339)
 }
 
-var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "clock_here", "too_many_keys", "region", "no_space", "key_gone", "key_shut", "settings_shut", "failed"}
+var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "clock_here", "too_many_keys", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"}
 
 func bkAbout(why string) *protocol.BackupPlace {
 	switch why {
@@ -311,6 +311,18 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 			d.st.View.Broke = &protocol.BackupBroke{Why: "key_refused", Place: bkPlace("bucket")}
 		},
 	}
+	for name, up := range map[string]protocol.BackupUp{"up": {At: "up"}, "unseen": {At: "unseen"}, "going_up": {At: "here", Files: 14}} {
+		m["on_"+name] = on(bkPlace("drive"), func(b *protocol.Backing, now time.Time) {
+			if up.At == "here" {
+				up.Of, b.Last.At = bkAt(now, 3, 12, 0), bkAt(now, 3, 12, 1)
+			}
+			b.Up = &up
+		})
+	}
+	m["on_not_up"] = on(bkPlace("drive"), func(b *protocol.Backing, now time.Time) {
+		b.Last.At, b.Up = bkAt(now, 3, 12, 2), &protocol.BackupUp{At: "here", Of: bkAt(now, 3, 12, 0), Files: 214}
+		b.Trouble = &protocol.BackupTrouble{Why: "not_up", Since: bkAt(now, 3, 12, 1)}
+	})
 	for _, w := range bkWhys {
 		for _, long := range []bool{false, true} {
 			name, days := "failing_"+w, 1
@@ -373,6 +385,10 @@ func TestBackupWords(t *testing.T) {
 	}{
 		{i18n.ZH, "on", []string{"备份", "昨晚 3:12", "现在备份", "已经在 Google Drive 的会留着。"}},
 		{i18n.EN, "on", []string{"Last night, 3:12", "Back up now", "What's in Google Drive stays there."}},
+		{i18n.ZH, "on_up", []string{"昨晚 3:12", "已经传到 Google Drive 了。"}},
+		{i18n.EN, "on_unseen", []string{"Whether it has gone up to Google Drive, I can't see from here."}},
+		{i18n.ZH, "on_going_up", []string{"昨天 3:12", "昨晚 3:12 那份还在传，剩 14 个文件"}},
+		{i18n.EN, "on_not_up", []string{"Not all of the backup has gone up to Google Drive", "Open Google Drive and see whether it's signed in, paused or full.", "Files still to go up: 214", "Try again"}},
 		{i18n.ZH, "broke_another", []string{"另一台电脑上的 Ducter 在接着做这里的备份", "那边最近一份是昨天 4:02 的。", "另外放一份"}},
 		{i18n.ZH, "checking_asks", []string{"去这台 Mac 上看一眼：它可能在问"}},
 		{i18n.ZH, "passphrase_here", []string{"别只留在这台 Mac 上。", "这个文件夹就在这台 Mac 上。", testPass}},
@@ -1209,15 +1225,19 @@ func TestBackFromABackup(t *testing.T) {
 	at := protocol.BackupPlace{Kind: "folder", Name: "Ducter Backup", At: "/Volumes/Backup/Ducter Backup grand-panda-ribbon"}
 	d.arrive(move.Arriving{At: "looking", Place: &at}, nil)
 	h.says("Looking for backups", "Looking in Ducter Backup, and trying the passphrase.", "This is usually quick.")
-	if a.mv.from.pass != "" {
-		t.Error("the passphrase stayed in its field")
-	}
 	d.arrive(move.Arriving{At: "choose", Places: bkOffers(a)}, &move.Broke{Why: "passphrase", Place: &at})
 	h.says("That passphrase doesn't open the backups there.", "Ducter Backup")
+	if a.mv.from.pass != " "+testPass { // D1256: put right in place, not typed again
+		t.Errorf("the refused passphrase is %q in its field", a.mv.from.pass)
+	}
 	a.mv.from.pass = testPass
 	h.tt.Frame()
 	h.click("Open the backup")
 	d.arrive(move.Arriving{At: "found", Place: &at, From: "Ada's MacBook Air", Backups: days(*now, 4)}, nil)
+	h.tt.Frame()
+	if a.mv.from.pass != "" {
+		t.Error("the passphrase stayed after it opened them")
+	}
 	h.says("Found your backups", "They're from Ada's MacBook Air", "The latest one", "Today 3:12")
 	h.click("Use this one")
 	if v := d.said[len(d.said)-1]; v.Do != "bring" || v.ID != "b0" {

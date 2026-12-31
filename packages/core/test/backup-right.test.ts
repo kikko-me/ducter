@@ -35,7 +35,7 @@ afterAll(() => {
   else process.env.DUCTER_SAVED_KEY = was;
   rmSync(dir, { recursive: true, force: true });
 });
-const fast: EngineOpts = { share: 1, pieceBytes: 2000, places: { home: join(dir, "person"), platform: "linux", env: {}, mounts: "" }, now: () => clock.now };
+const fast: EngineOpts = { share: 1, pieceBytes: 2000, places: { home: join(dir, "person"), platform: "linux", env: {}, mounts: "", running: ["dropbox"] }, now: () => clock.now };
 const drive = (): PlacePick => ({ folder: join(dir, "person", "Dropbox") });
 const disk = (n: string): PlacePick => (mkdirSync(join(dir, n), { recursive: true }), { folder: join(dir, n) });
 const root = (n: string) => ((d) => join(d, readdirSync(d).find((x) => x.startsWith("Ducter Backup"))!))(join(dir, n));

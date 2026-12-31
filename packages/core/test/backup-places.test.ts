@@ -10,7 +10,9 @@ let home: string;
 beforeEach(() => void (home = mkdtempSync(join(tmpdir(), "ducter-places-"))));
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 const make = (...paths: string[]) => paths.forEach((p) => mkdirSync(join(home, p), { recursive: true }));
-const find = (o: Partial<Parameters<typeof findPlaces>[0]> = {}) => findPlaces({ home, platform: "darwin", env: {}, dataDir: join(home, ".ducter"), mounts: "", ...o });
+/** Every drive's app is here and running. */
+const APPS = { providers: "     com.google.drivefs.fpext(116.0)\n     com.getdropbox.dropbox.fileprovider(1)\n     com.microsoft.OneDrive.FileProvider(1)\n", domains: {}, running: ["/Applications/Nutstore.app/Contents/MacOS/Nutstore", "onedrive", "dropbox", "OneDrive.exe", "Dropbox.exe"] };
+const find = (o: Partial<Parameters<typeof findPlaces>[0]> = {}) => findPlaces({ home, platform: "darwin", env: {}, dataDir: join(home, ".ducter"), mounts: "", ...APPS, ...o });
 const said = async (o?: Parameters<typeof find>[0]) => (await find(o)).map((p) => [p.kind, p.name, ...(p.account ? [p.account] : [])].join(" / "));
 
 test("a Mac's drives by their names, an account only where it tells two apart, each folder once", async () => {
@@ -22,6 +24,24 @@ test("a Mac's drives by their names, an account only where it tells two apart, e
   expect(new Set(all.map((p) => p.id)).size).toBe(all.length);
   expect((await find()).map((p) => p.id)).toEqual(all.map((p) => p.id)); // the same the next time it is asked
   for (const p of all) expect(JSON.stringify(offerOf(p))).not.toContain(home); // a path is nobody's to see
+});
+
+test("a folder whose app isn't here any more is no drive: not offered, and by hand it is a folder on this computer", async () => {
+  make("Library/Mobile Documents/com~apple~CloudDocs", "Library/CloudStorage/GoogleDrive-ada@example.com/My Drive", "Library/CloudStorage/GoogleDrive-ada@example.com (2023-3-20 17:23)", "Library/CloudStorage/Dropbox", "Nutstore Files", ".ducter");
+  symlinkSync(join(home, "Library/CloudStorage/Dropbox"), join(home, "Dropbox"));
+  const google = join(home, "Library/CloudStorage/GoogleDrive-ada@example.com");
+  const domains = { [google]: "com.google.drivefs.fpext/1234" };
+  const others = "     com.apple.CloudDocs.iCloudDriveFileProvider(1.0)\n     com.tencent.xinWeChat.WeChatFileProviderExtension(4.2.1)\n";
+  expect(await said({ providers: others, domains, running: ["Finder"] })).toEqual(["drive / iCloud Drive"]);
+  expect(describe(join(google, "My Drive"), join(home, ".ducter"), await find({ providers: others, domains, running: [] }))).toEqual({ kind: "folder", name: "My Drive", here: true });
+  // The app is back: its own folder is, and what it left behind years ago isn't.
+  expect(await said({ providers: `${others}     com.google.drivefs.fpext(116.0)\n`, domains, running: [] })).toEqual(["drive / iCloud Drive", "drive / Google Drive"]);
+  // Switched off in the system's settings.
+  expect(await said({ providers: "-    com.google.drivefs.fpext(116.0)\n", domains, running: [] })).toEqual(["drive / iCloud Drive"]);
+  // A folder in the home is its app's while that runs; a link to one the system keeps is as that one is.
+  expect(await said({ providers: others, domains, running: ["/Applications/Nutstore.app/Contents/MacOS/Nutstore", "/Applications/Dropbox.app/Contents/MacOS/Dropbox"] })).toEqual(["drive / iCloud Drive", "drive / Nutstore"]);
+  // Nobody could say: not offered.
+  expect(await said({ providers: "", domains: {}, running: [] })).toEqual(["drive / iCloud Drive"]);
 });
 
 test("disks and shares: not this one, not a read-only one, not Time Machine's", async () => {
@@ -68,7 +88,7 @@ test("in Google Drive our folder goes into the person's own drive, whatever its 
     // Google's own levels take no folder: the first that does is the person's.
     chmodSync(join(home, at, "Shared drives"), 0o500);
     chmodSync(join(home, at), 0o500);
-    const r = await setUpBackup(join(home, ".ducter"), { offer: g!.id }, { places: { home, platform: "darwin", env: {}, mounts: "" } });
+    const r = await setUpBackup(join(home, ".ducter"), { offer: g!.id }, { places: { home, platform: "darwin", env: {}, mounts: "", ...APPS } });
     chmodSync(join(home, at), 0o700);
     expect(r).toMatchObject({ ok: true, place: { kind: "drive", name: "Google Drive", app: "google_drive", at: expect.stringMatching(/A name nobody knew\/Ducter Backup [a-z]+-[a-z]+-[a-z]+$/) } });
   }

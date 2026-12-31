@@ -13,6 +13,7 @@ import type { Running, StartJob } from "./backup-job.ts";
 import { BUILT, isDoubt } from "./backup-clock.ts";
 import { tagOf } from "./backup-keys.ts";
 import { type Found, findPlaces, offerOf, type PlacesInput } from "./backup-places.ts";
+import { standing } from "./backup-up.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { Forget } from "./forget.ts";
 import { leftView } from "./left-out.ts";
@@ -27,6 +28,8 @@ const NIGHT = { start: "01:00", end: "06:00" };
 /** A job that says nothing for this long is stuck in a disk or a question nobody answers. Counted while this computer
  *  is awake; the slowest single request a night makes takes some 10 minutes, and says so before it begins. */
 const STUCK = { run: 20 * MIN, check: 3 * MIN };
+/** How soon a drive's folder is looked at again while something in it hasn't gone up: somebody looks at the page, just made, the first day, later. */
+const UP = { page: 20_000, soon: MIN, day: 15 * MIN, later: HOUR };
 /** Another process is at it (a terminal): no use in asking every minute. */
 const BUSY = 10 * MIN;
 
@@ -63,6 +66,7 @@ const WORDS = {
       key_gone: "这台电脑上，备份的钥匙不见了",
       key_shut: "这台电脑上备份的钥匙现在读不了",
       settings_shut: "这台电脑上备份的设置读不了",
+      not_up: "没全传到 {place} 上去，看看它的应用是不是还登录着",
       no_space: "这台电脑的硬盘满了",
       failed: "备份时出了错",
     },
@@ -102,6 +106,7 @@ const WORDS = {
       key_gone: "the backups' key is no longer on this computer",
       key_shut: "I can't read the backups' key on this computer",
       settings_shut: "I can't read the backups' settings on this computer",
+      not_up: "not all of it has gone up to {place}. See whether its app is still signed in",
       no_space: "this computer's disk is full",
       failed: "something went wrong while making it",
     },
@@ -311,11 +316,13 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     const place = c.on.place;
     const s = status();
     if (!c.written) return { backup: { at: "passphrase", place, ...words, ...((shown ? shown.anew : s.last) ? { anew: true } : {}) }, ...said };
-    const more = { ...(running ? { going: running.going ?? { done: 0, size: 0 } } : {}), ...(wrong ? { trouble: { why: "clock_here" as const, since: s.last?.at ?? new Date(BUILT).toISOString() } } : s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : {}) };
+    const stands = standing(dataDir, s, c, clock.now());
+    if (stands.up?.at === "here") lookUp(UP.page);
+    const more = { ...(stands.up ? { up: stands.up } : {}), ...(running ? { going: running.going ?? { done: 0, size: 0 } } : {}), ...(wrong ? { trouble: { why: "clock_here" as const, since: s.last?.at ?? new Date(BUILT).toISOString() } } : s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : stands.trouble ? { trouble: stands.trouble } : {}) };
     const offers = await places.offers();
     const flaws = flawsOf(s, clock.now());
     if (s.aside) Object.assign(said, { aside: s.aside });
-    return { backup: s.last ? { at: "on", place, last: { at: s.last.at, sent: s.last.sent }, ...more, offers, ...(flaws ? { flaws } : {}) } : { at: "first", place, ...more, offers }, ...said };
+    return { backup: stands.last ? { at: "on", place, last: stands.last, ...more, offers, ...(flaws ? { flaws } : {}) } : { at: "first", place, ...more, offers }, ...said };
   }
 
   function make(sure = false): void {
@@ -338,6 +345,20 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
       else if (!r.ok && "quiet" in r) holdOff(BUSY);
       else if (!r.ok && readStatus(dataDir).tried === before) failed(r.why);
     });
+  }
+  let upping: { job: Running<{ do: "up" }>; quiet: number } | undefined;
+  let looked = 0;
+  /** Looks at a drive's folder again, if the last look is `every` ago. */
+  function lookUp(every: number): void {
+    if (upping || running || asking || checking || !may() || (clock.now() >= looked && clock.now() - looked < every)) return;
+    looked = clock.now();
+    try {
+      const mine = { job: o.start(dataDir, { do: "up" }, () => void (mine.quiet = 0)), quiet: 0 };
+      upping = mine;
+      void mine.job.end.then(() => void (upping === mine && (upping = undefined)));
+    } catch (e) {
+      console.warn("[backup]", (e as Error).message); // the last look stands
+    }
   }
   function rest(): void {
     running?.job.kill();
@@ -513,6 +534,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     const next = readNext(dataDir);
     const c = readConfig(dataDir);
     // Counted from when it was first seen to wait; a clock that was ahead then begins again.
+    const up = standing(dataDir, s, c, clock.now());
     const id = next ? tagOf(next.lock) : c && !c.written ? tagOf(c.ways.fresh ?? c.ways.lock) : undefined;
     if (said.waits?.id !== id || (said.waits && Date.parse(said.waits.since) > clock.now())) return writeSaid(dataDir, { ...said, waits: id ? { id, since: new Date(clock.now()).toISOString() } : undefined });
     const w = said.waits;
@@ -526,6 +548,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         once("newer", f?.newer?.at, (lang) => newerWords(f!.newer!, place, o.zone(), lang)) ||
         // It doesn't pass, and only the person can begin again. Anything else never at the first failure: a disk in a drawer is life.
         once("trouble", t?.why === "key_gone" && t.since, (lang) => placeWords("keyGone", place, lang)) ||
+        once("trouble", !t && up.trouble?.long && up.trouble.since, (lang) => troubleWords("not_up", place, Math.max(TOO_LONG, Math.floor((clock.now() - Date.parse(up.last?.at ?? up.trouble!.since)) / (24 * HOUR))), lang)) ||
         once("trouble", t && t.days.length >= TOO_LONG && t.since, (lang) => troubleWords(t!.why, place, Math.max(TOO_LONG, Math.floor((clock.now() - Date.parse(s.last?.at ?? t!.since)) / (24 * HOUR))), lang)) ||
         once("away", f?.away?.at, (lang) => someWords("away", f!.away!, lang)) ||
         (w && !w.said && long(w.since) && { said: { ...said, waits: { ...w, said: true as const } }, text: (lang: LangTag) => waitsWords(next?.place, lang) }) ||
@@ -545,6 +568,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     if (checking) checking.quiet += awake;
     if (running) running.quiet += awake;
     if (asking) asking.quiet += awake;
+    if (upping && (upping.quiet += awake) > STUCK.check) upping.job.kill(), (upping = undefined);
     try {
       if (checking && checking.quiet > STUCK.check) {
         const { pick, place, job } = checking;
@@ -565,6 +589,9 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         }
         const s = status();
         if (!running && !checking && !asking && !held() && backupDue(s, clock.now(), o.quiet() ?? { ...NIGHT, tz: o.zone() })) make();
+        const up = standing(dataDir, s, c, clock.now());
+        const age = up.up?.at === "here" ? clock.now() - Date.parse(up.up.of) : undefined;
+        if (age !== undefined) lookUp(up.trouble ? UP.later : age < 10 * MIN ? UP.soon : UP.day);
         speak(s, c.on.place);
       } else if (isShut(dataDir)) {
         if (status().trouble?.why !== "settings_shut") failed("settings_shut");
@@ -595,6 +622,8 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
       endLook();
       asking?.job.kill();
       asking = undefined;
+      upping?.job.kill();
+      upping = undefined;
       rest();
     },
   };

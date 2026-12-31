@@ -5733,6 +5733,16 @@ type Backing struct {
 	Going   *BackupGoing   `json:"going,omitempty"`
 	Trouble *BackupTrouble `json:"trouble,omitempty"`
 	Flaws   *BackupFlaws   `json:"flaws,omitempty"`
+	// Up, a drive's only: whether the last one made has left that computer (D1256). Last is the last one that did.
+	Up *BackupUp `json:"up,omitempty"`
+}
+
+// BackupUp: At is up, unseen (nobody can see it from there) or here: the one made at Of hasn't all been sent up by the
+// drive's app, Files of it still to go (0: not known).
+type BackupUp struct {
+	At    string `json:"at"`
+	Of    string `json:"of,omitempty"`
+	Files int    `json:"files,omitempty"`
 }
 
 // BackupBroke is what ended the last thing asked for; Last, with another Ducter's, the newest there.

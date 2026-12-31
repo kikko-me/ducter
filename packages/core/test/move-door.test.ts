@@ -11,6 +11,7 @@ import { startCore } from "../src/core.ts";
 import { homeIdentity } from "../src/home-key.ts";
 import { openLog } from "../src/log.ts";
 import { writeBundle } from "../src/move-bundle.ts";
+import type { ReachWay } from "@ducter/protocol/src/reach.ts";
 import { createMoveDoor, type DoorInput, type MoveDoor } from "../src/move-door.ts";
 import { isPrivateIp, mayDial, maySend, normalizeBase } from "../src/move-net.ts";
 import { arrive, hold, incomingOf, incomingStand, isNewHome, moveStand, newRelease, readProgress, releaseHash, sayProgress, settleMove, takeRelease } from "../src/move-state.ts";
@@ -287,7 +288,8 @@ test("a copy: only one that is in the list, its passphrase guessed ten times at 
   writeFileSync(join(dir, "short.ducter"), whole.subarray(0, whole.length - 40));
   writeFileSync(join(dir, "notes.ducter"), "not one of ours");
   writeFileSync(join(root, "secret.ducter"), whole);
-  const d = open(dir);
+  const ways: ReachWay[] = [];
+  const d = open(dir, { core: { frozen: () => false, unfreeze: () => {}, fp: "f", ways: () => ways } });
   const a = d.door.view().arriving as { copies: { name: string }[] };
   expect(a.copies.map((c) => c.name).sort()).toEqual(["a.ducter", "short.ducter"]);
   expect((await d.say({ do: "copy", name: "secret.ducter", passphrase: PASS })).broke).toEqual({ why: "failed" });
@@ -300,6 +302,13 @@ test("a copy: only one that is in the list, its passphrase guessed ten times at 
   arrive(dir);
   settleMove(dir);
   expect(d.door.view().arriving).toMatchObject({ at: "arrived", copy: true, asOf: expect.any(String) });
+  // D1256: a phone's address only once one has answered as this Ducter, and never one that only this computer can open.
+  const phone = () => (d.door.view().arriving as { phone?: string }).phone;
+  expect(phone()).toBeUndefined();
+  ways.push({ kind: "lan", url: "http://127.0.0.1:4711", primary: true, state: "up" }, { kind: "domain", url: "https://old.example.com", state: "down" });
+  expect(phone()).toBeUndefined();
+  ways.push({ kind: "tailnet", url: "https://home.tail1234.ts.net", state: "up" });
+  expect(phone()).toBe("https://home.tail1234.ts.net");
   rmSync(dir, { recursive: true });
   home("new", "");
   writeFileSync(join(dir, "a.ducter"), whole);

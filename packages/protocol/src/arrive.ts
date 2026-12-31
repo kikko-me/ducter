@@ -72,7 +72,7 @@ export type Arriving =
   /** It starts as the moved Ducter: the port is quiet for a moment. */
   | { at: "starting" }
   /** The moved Ducter runs here. Until the person closes it. */
-  | ({ at: "arrived"; from: string; entries: number; /** The first is the agent the partner thinks with, when it is one of them. */ redo: MoveRedo[]; copy?: boolean; asOf: string; aside?: MoveAside } & Left);
+  | ({ at: "arrived"; from: string; entries: number; /** The first is the agent the partner thinks with, when it is one of them. */ redo: MoveRedo[]; copy?: boolean; /** From a backup: an address a phone can open, proven by this Ducter itself. Absent: it knows none. */ phone?: string; asOf: string; aside?: MoveAside } & Left);
 
 /** The old computer. */
 export type Leaving =

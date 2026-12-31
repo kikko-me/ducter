@@ -22,6 +22,10 @@ export interface PlacesInput {
   mounts?: string;
   letters?: string[];
   volumes?: string;
+  /** Test seams of what serves a drive's folder: the providers macOS has registered (`pluginkit`'s words), whose each folder is, and the programs that run. */
+  providers?: string;
+  domains?: Record<string, string>;
+  running?: string[];
 }
 
 const APP_NAMES: Record<DriveApp, string> = { google_drive: "Google Drive", dropbox: "Dropbox", onedrive: "OneDrive", icloud: "iCloud Drive", box: "Box", nutstore: "Nutstore", synology: "Synology Drive" };
@@ -42,6 +46,19 @@ const AT_HOME: [string, DriveApp][] = [
   ["Nutstore Files", "nutstore"],
   ["SynologyDrive", "synology"],
 ];
+
+/** The app of a drive, by the program that runs: a folder it left behind isn't one. */
+const RUNS: Record<DriveApp, RegExp> = {
+  google_drive: /google ?drive/i,
+  dropbox: /dropbox/i,
+  onedrive: /onedrive/i,
+  icloud: /./,
+  box: /(^|[/\\])box( sync|\.exe)?$/i,
+  nutstore: /nutstore|坚果云/i,
+  synology: /synology ?drive|cloud-drive-/i,
+};
+/** Its own part in macOS, by the maker's name in it. */
+const PROVIDERS: Partial<Record<DriveApp, RegExp>> = { google_drive: /\.google\./i, dropbox: /dropbox/i, onedrive: /onedrive/i, box: /\.box\./i, synology: /synology/i };
 
 const names = (dir: string): string[] => {
   try {
@@ -88,9 +105,12 @@ function drives(home: string, platform: string, env: Record<string, string | und
     } catch {}
   }
   for (const [n, app] of AT_HOME) if (lstatSync(join(home, n), { throwIfNoEntry: false }) && (isDir(join(home, n)) || linked(join(home, n)) !== join(home, n))) add(app, join(home, n));
-  // An account is only said when it tells two apart.
-  for (const d of out) if (out.filter((x) => x.app === d.app).length < 2) delete d.account;
   return out;
+}
+/** An account is only said when it tells two apart. */
+function apart(all: Found[]): Found[] {
+  for (const d of all) if (all.filter((x) => x.app === d.app).length < 2) delete d.account;
+  return all;
 }
 
 export interface Mount {
@@ -138,12 +158,53 @@ function disks(o: PlacesInput, platform: string): Found[] {
   return out;
 }
 
+/** A few words of a system program; "" when it doesn't answer. Never a wait for whoever is served meanwhile. */
+async function asked(cmd: string[]): Promise<string> {
+  try {
+    const p = Bun.spawn(cmd, { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 3000, windowsHide: true });
+    return await new Response(p.stdout).text();
+  } catch {
+    return "";
+  }
+}
+async function programs(platform: string): Promise<string[]> {
+  if (platform === "win32") return (await asked(["tasklist", "/fo", "csv", "/nh"])).split(/\r?\n/).map((l) => /^"([^"]+)"/.exec(l)?.[1] ?? "");
+  if (platform === "darwin") return (await asked(["/bin/ps", "-axo", "comm="])).split("\n");
+  return names("/proc").filter((n) => /^\d+$/.test(n)).map((n) => {
+    try {
+      return readFileSync(`/proc/${n}/comm`, "utf8").trim();
+    } catch {
+      return "";
+    }
+  });
+}
+/** D1256: a folder is a drive only while something serves it. A folder an app left behind years ago takes files as any other does, and nobody sends them. */
+async function served(all: Found[], platform: string, letters: string[], o: PlacesInput): Promise<Found[]> {
+  const kept = (d: Found) => platform === "darwin" && d.path.includes("/Library/CloudStorage/");
+  // iCloud Drive is the system's own, and Google's letter on Windows is there only while its app is.
+  const own = (d: Found) => d.app === "icloud" || (d.app === "google_drive" && letters.includes(d.path));
+  const system = all.filter(kept);
+  // "+" or nothing before it: in use. "-": switched off by the person.
+  const providers = system.length ? (o.providers ?? (await asked(["/usr/bin/pluginkit", "-m", "-p", "com.apple.fileprovider-nonui"]))).split("\n").flatMap((l) => /^\s*\+?\s*(\w[\w.-]*)\(/.exec(l)?.[1] ?? []) : [];
+  const domains = o.domains ?? Object.fromEntries(await Promise.all(system.map(async (d) => [d.path, (await asked(["/usr/bin/xattr", "-p", "com.apple.file-provider-domain-id", d.path])).trim()] as const)));
+  const by = (d: Found) => domains[d.path]?.split("/")[0];
+  const running = all.some((d) => !kept(d) && !own(d)) ? (o.running ?? (await programs(platform))) : [];
+  return all.filter((d) => {
+    if (own(d)) return true;
+    if (!kept(d)) return running.some((x) => RUNS[d.app!].test(x));
+    if (by(d)) return providers.includes(by(d)!);
+    // It says nothing of whose it is: only when none beside it does.
+    return !system.some((x) => x.app === d.app && by(x)) && providers.some((x) => PROVIDERS[d.app!]?.test(x));
+  });
+}
+
 /** What this computer has, drives first. Names only; a NAS that has gone quiet holds nothing up. */
 export async function findPlaces(o: PlacesInput): Promise<Found[]> {
   if (process.env.NODE_ENV === "test" && o.home === undefined) return []; // a test never sees this computer's own
   const platform = o.platform ?? process.platform;
   const letters = o.letters ?? (platform === "win32" ? "DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => `${l}:\\`).filter((d) => existsSync(d)) : []);
-  const all = [...drives(o.home ?? homedir(), platform, o.env ?? process.env, letters), ...disks(o, platform)];
+  const home = o.home ?? homedir();
+  const all = [...apart(await served(drives(home, platform, o.env ?? process.env, letters), platform, letters, o)), ...disks(o, platform)];
   await Promise.all(
     all.map(async (p) => {
       p.id = `${p.kind}-${Bun.hash(p.path).toString(36)}`;

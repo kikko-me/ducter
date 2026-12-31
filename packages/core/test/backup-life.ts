@@ -691,7 +691,7 @@ export class Life {
       }
     };
     const store = { fetch: answer, tries: 1, timeoutMs: 600_000 };
-    return { share: 1, pieceBytes: PIECE, places: { home: this.drive ? join(this.root, "person") : "/nonexistent", platform: "linux", env: {}, mounts: "" }, now: () => this.t, over, store };
+    return { share: 1, pieceBytes: PIECE, places: { home: this.drive ? join(this.root, "person") : "/nonexistent", platform: "linux", env: {}, mounts: "", running: ["dropbox"] }, now: () => this.t, over, store };
   }
   /** Runs one, or kills it: then it never comes back, and only its lock is gone, as with a dead process. */
   private async done<T>(dir: string, fault: Fault | undefined, f: (o: EngineOpts) => Promise<T>): Promise<T | "killed"> {

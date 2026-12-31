@@ -86,7 +86,11 @@ holds all of them, every reason included; `apps/desktop/internal/i18n/backup.go`
 | What a move couldn't bring | 有 {n} 个文件没能一起过来 · 还在原来的电脑上。其余的都过来了，也都核对过了。 | {n} files couldn't come along · Still on the old computer. Everything else is here, and checked. |
 | Still not here after coming back or moving: a quiet line on the Backup page until it is | 这里还少 {n} 个文件 · 恢复或者搬过来的时候没能带上。要是 {place} 里现在读得出来了，点「再试一次」就能带回来。 · **再试一次** Entries: 有 {n} 条对话和任务记录没能回来 | {n} files are still missing here · They couldn't be brought here. If {place} can give them by now, Try again brings them back. · **Try again** Entries: {n} entries of your conversation and tasks couldn't come back |
 | A newer backup turned up only after coming back | 出现了一份更新的备份 · {place} 里有一份 {time} 的，我恢复时用的是 {of} 那份。这里要是少了什么，可以把那份打开成文件夹看看。它会一直留着，我不清理。 | A newer backup has turned up · In {place} there's one from {time}. I came back from the one of {of}. If something is missing here, open that one as a folder and look. It stays there: I won't clear it. |
-| Under a drive's card | 已放进 {computer} 上的 {place} 文件夹，由 {place} 自己传上去。（第一份还没好时：会放进…） | It's in the {place} folder on {computer}. {place}'s own app sends it up from there. (Before the first one is made: It goes into…) |
+| Under a drive's card, while its app sends it, or before anybody looked | 已放进 {computer} 上的 {place} 文件夹，由 {place} 自己传上去。（第一份还没好时：会放进…） | It's in the {place} folder on {computer}. {place}'s own app sends it up from there. (Before the first one is made: It goes into…) |
+| Under a drive's card, once all of it left | 已经传到 {place} 了。 | It has all gone up to {place}. |
+| Under a drive's card, where nobody can see it | 已放进 {computer} 上的 {place} 文件夹。有没有传到 {place}，我在这里看不到。 | It's in the {place} folder on {computer}. Whether it has gone up to {place}, I can't see from here. |
+| Under **上一次 / Last one**, which is the last that all left, when a newer one is still here | {time} 那份还在传，剩 {n} 个文件 | The one from {time} is still going up, files left: {n} |
+| A day later, in the card, as a night that failed is said | 备份还没全传到 {place} · 打开 {place}，看看登录了没有，是不是暂停了或者满了。 · 还剩 {n} 个文件没传上去 · 从{time}起没有全传上去过。 | Not all of the backup has gone up to {place} · Open {place} and see whether it's signed in, paused or full. · Files still to go up: {n} · Not all of it has been up there since {time}. |
 | A region, asked only when the store wants one and doesn't say which | **区域** · 存储桶 {bucket} 在另一个区域。它没说是哪一个。在它那边的页面上能看到，填在这里。 | **Region** · The bucket {bucket} is in another region. It doesn't say which. Your provider's page shows it: enter it here. |
 | A file here it can't read: a quiet line, never a failure | 有 {n} 样没能备份 · 我在 {computer} 上读不了，备份里没有，或者还是以前的样子。能读了，下一份就有。 | {n} things couldn't be backed up · I can't read them on {computer}, so the backup has them as they were before, or not at all. Once I can, the next one has them. |
 | Files lost for good: said like a loss | 旧的备份里少了 {n} 个文件 · 它们在 {place} 里坏了，读不出来了。其余的都好。再有坏的，就换个地方放。 | Older backups are missing {n} files · They went bad in {place} and can't be read there any more. Everything else is fine. If more goes bad, choose another place. |
@@ -316,6 +320,14 @@ With backups on, the place that offers forgetting says that it leaves the backup
 on Windows what OneDrive and Dropbox say themselves, and Google Drive's letter; on Linux Dropbox's own file. Then disks and NAS that are mounted now. In a container,
 whatever was mounted beside `/data`. Two accounts of one drive show whose they are.
 
+**A folder is not a drive.** A trial on a real Mac put 81 files into a Google Drive folder whose app had long been removed, and Ducter said the backup was in Google Drive. So (`backup-up.ts`):
+
+- **A drive is offered only while its app is there and serves that folder.** On a Mac, a folder in `CloudStorage` names the provider that made it (an attribute), and that provider has to be registered (`pluginkit`, 10 ms); a drive with a folder of its own in the home needs its app's process. An old folder isn't offered at all; chosen by its path it is a folder on this computer, and called that.
+- **Off this computer is what the drive says of each file.** After each backup the upload state of what is there is read from the files' own attributes: no app is opened and no content fetched. It is looked at again while some are left: every 20 s with the page open, after a minute for ten minutes, then every quarter of an hour, and hourly once late.
+- **"Last one" is the last backup that all left.** One still here is said beside it, with how many files are left. If not all has left a day after the first that didn't, that is said as a night that failed is (`not_up`), with what to do; after seven days the partner says it once.
+- **A drive that was seen to send and no longer says anything** (signed out, removed, paused) counts as still here, so the same warning comes.
+- **Where nobody can see it** (Linux, Windows, a drive that doesn't say), only what is known is said: it is in the folder, and whether it went up can't be seen from here. A disk, a NAS and a bucket keep their own words.
+
 - **The app may take the content out of this computer** ("optimise storage"). A night needs names, the lists kept here, and the few pieces it reads back: about a 25th of the whole, which the drive then
   fetches. Restoring needs all of the content; the store asks the drive for a stand-in's (`.icloud`) and waits two minutes for each.
 - **The Mac asks its own question** before a program may use those folders, disks and NAS (INFERRED for the exact cases). It is asked only when the person has pressed the place, by Ducter's own
@@ -394,6 +406,7 @@ work with it and not with ours.
 | Whether this computer's clock can be right | `backup-clock.ts`; the build's date from `packages/cli/build.sh` |
 | Folder and bucket | `backup-store.ts` |
 | Places by name | `backup-places.ts` |
+| Whether a drive's app has sent it up | `backup-up.ts` (`backup-up.json`, which moves along) |
 | A night, setting up, the passphrase | `backup-home.ts`; files `backup.json`, `backup.key`, `backup-status.json` (they move along), `backup-next.json` and `backup-work/` (they don't) |
 | Whole made-up lives at random | `packages/core/test/backup-life.ts`, `scripts/backup-lives.sh` |
 | Bringing back, and opening one into a folder | `backup-back.ts`, ending as a bundle does (`finishReceived`, `move-bundle.ts`) |

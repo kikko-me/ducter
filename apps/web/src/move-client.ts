@@ -21,7 +21,7 @@ export function movePage(v: MoveView | undefined): "arrive" | "leave" | undefine
   return v?.leaving && v.leaving.at !== "idle" ? "leave" : undefined;
 }
 
-const MOVING = new Set<MoveStage>(["new:connected", "new:receiving", "new:checking", "new:starting", "old:finishing", "old:packing", "old:sending", "old:checking"]);
+const MOVING = new Set<MoveStage>(["new:looking", "new:connected", "new:receiving", "new:checking", "new:starting", "old:finishing", "old:packing", "old:sending", "old:checking"]);
 /** Something is on its way by itself. */
 export const moving = (v: MoveView | undefined) => MOVING.has(stageOf(v) as MoveStage);
 

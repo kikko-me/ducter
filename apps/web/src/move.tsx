@@ -19,7 +19,7 @@ import { GhSignIn } from "./gh-signin.tsx";
 import { ClayCard, CopyLine } from "./lend.tsx";
 import { memSetupNow } from "./mem-setup.tsx";
 import { MoveClient, movePage, stageOf } from "./move-client.ts";
-import { addressTyped, bodyOf, codeTyped, foundIn, HAND_MS, loopback, screenOf, type GoingStep, type MoveAsk, type MoveScreen, type Picked } from "./move-screen.ts";
+import { addressTyped, bodyOf, codeTyped, foundIn, HAND_MS, loopback, phoneAddress, screenOf, type GoingStep, type MoveAsk, type MoveScreen, type Picked } from "./move-screen.ts";
 import { GField, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
 import { keepClauses, shownDeviceName, spoken } from "./format.ts";
 import { Avatar, type Face } from "./views.tsx";
@@ -62,6 +62,8 @@ export const MV = {
   /** From a backup (D1212): the place chosen, what is typed for it, and the backup tried last. In this page's memory only. */
   picked: undefined as Picked | undefined,
   form: emptyForm(),
+  /** The passphrase as it was typed: it stays through a try, so one that was refused can be put right. Gone once it opened something, or with the place. */
+  pass: "",
   tried: "",
   /** The backups this page tried and found damaged; gone when another place is looked in. */
   damaged: new Set<string>(),
@@ -423,9 +425,19 @@ function Runs({ s }: { s: Extract<MoveScreen, { id: "runs" }> }) {
   );
 }
 
+const typePass = (v: string) => ((MV.pass = v), A.changed());
+/** One that was refused is there as it was typed, selected: put right in place, or typed over. */
+function useRefused(id: string, refused: boolean) {
+  useEffect(() => {
+    const x = refused && (document.getElementById(id) as HTMLInputElement | null);
+    if (x) x.focus(), x.select();
+  }, [refused]);
+}
+
 function FileBody({ s }: { s: Extract<MoveScreen, { id: "file" }> }) {
   const [name, setName] = useState(s.copies[0]?.name ?? "");
-  const [v, set] = useState("");
+  const [v, set] = [MV.pass, typePass];
+  useRefused("mv-pass", s.err === "passphrase");
   const on = s.copies.find((c) => c.name === name) ?? s.copies[0]!;
   const facts = (c: (typeof s.copies)[number]) => (
     <span class="mv-facts">
@@ -476,9 +488,9 @@ function FileBody({ s }: { s: Extract<MoveScreen, { id: "file" }> }) {
 
 /** From a backup: first where it is, then the passphrase (and what a folder or a bucket needs). */
 function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
-  const [pass, setPass] = useState("");
+  const pass = MV.pass;
   const p = s.picked;
-  const pick = (x: Picked | undefined) => ((MV.picked = x), s.err ? (ask({ from: true }), say({ do: "choose" })) : ask({ from: true }));
+  const pick = (x: Picked | undefined) => ((MV.picked = x), (MV.pass = ""), s.err ? (ask({ from: true }), say({ do: "choose" })) : ask({ from: true }));
   // Opened by a try that ended before this page did: what was typed is on the door, but for the key.
   const was = client?.view?.broke?.place;
   useState(() => {
@@ -489,6 +501,7 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
   const why = s.err && fromWhy(s.err, place?.name ? place : undefined);
   // Opened again after a try: with no place picked there is no field to say it at, so it is said over the places.
   const field = !p ? undefined : s.err === "passphrase" ? "pass" : place && s.err && isBackupWhy(s.err) ? fieldOf(s.err, place.kind) : undefined;
+  useRefused("mv-from-pass", field === "pass");
   const said = why && !field && <Notice tone="alert" title={why.title && keepClauses(why.title)} body={keepClauses(why.how)} sub={t("arr.from.safe")} />;
   if (!p)
     return (
@@ -508,7 +521,6 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
     MV.damaged.clear();
     MV.tried = "";
     if (!(await client?.do({ do: "look", place: at, passphrase: pass.trim() }))) return;
-    setPass("");
     sent(MV.form);
     if (client?.view?.broke?.why === "key_refused") MV.form.held = undefined;
   };
@@ -528,7 +540,7 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
             <GRow cls="one-line" tile={<PlaceTile kind={p.kind} app={p.app} />} title={p.name} line={p.account ?? t(`bk.kind.${p.kind}`)} />
           </Group>
         )}
-        <GField id="mv-from-pass" label={t("bk.pass.label")} secret={false} code value={pass} placeholder="ABCD-EFGH-JKMN-PQRS" wrong={field === "pass"} err={field === "pass" ? t("arr.from.passphrase") : undefined} note={t("arr.from.pass.how")} onInput={setPass} />
+        <GField id="mv-from-pass" label={t("bk.pass.label")} secret={false} code value={pass} placeholder="ABCD-EFGH-JKMN-PQRS" wrong={field === "pass"} err={field === "pass" ? t("arr.from.passphrase") : undefined} note={t("arr.from.pass.how")} onInput={typePass} />
         <Btn kind="primary" size="lg" two label={t("arr.file.open")} disabled={!at || !pass.trim()} busy={busy("look")} onClick={() => void go()} />
       </form>
       <Acts>
@@ -558,6 +570,7 @@ const allBad = (s: Extract<MoveScreen, { id: "found" }>) => foundIn(s).every((f)
 
 /** The latest one, by its time; the others behind one tap. Several folders the passphrase opens: whose, first. */
 function FoundBody({ s: f }: { s: Extract<MoveScreen, { id: "found" }> }) {
+  useEffect(() => void (MV.pass = ""), []); // it opened them
   const bad = badHere(f);
   const all = foundIn(f);
   const triedIn = Math.max(0, all.findIndex((x) => x.backups.some((b) => b.id === MV.tried)));
@@ -731,6 +744,7 @@ function RedoGitHub({ ready }: { ready: boolean }) {
 }
 
 function Arrived({ s }: { s: Extract<MoveScreen, { id: "arrived" }> }) {
+  const phone = phoneAddress(here(), s.phone);
   const n = count(s.entries);
   // Moved back, this computer's sign-ins are still here: settled at the first look, so signing in moves no line.
   const home = A.devices?.find((d) => d.home);
@@ -754,7 +768,7 @@ function Arrived({ s }: { s: Extract<MoveScreen, { id: "arrived" }> }) {
       ))}
       {s.aside && <Notice class="mv-less" title={keepClauses(t("arr.aside"))} body={keepClauses(t("arr.aside.how", asideSaid(A.L, s.aside.what)))} sub={s.aside.at} />}
       {redo && <Redo redo={s.redo} />}
-      <Small s={s.copy ? t("arr.back.apps", here()) : t("arr.arrived.apps")} />
+      {(!s.copy || phone) && <Small s={s.copy ? t("arr.back.apps", phone!) : t("arr.arrived.apps")} />}
       <Acts>
         <Btn kind={can ? "primary" : "text"} size={can ? "lg" : undefined} label={t(can ? "arr.talk" : "arr.later")} busy={busy("close")} onClick={() => say({ do: "close" })} />
       </Acts>
