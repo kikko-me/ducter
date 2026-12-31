@@ -3,7 +3,7 @@
 // texts, zipped. On the home only, for its owner's eyes (0600), until the task is closed or left alone for a month.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { WbAnswer, WbChange, WbLook } from "@ducter/protocol/src/workbench.ts";
+import { cleanRel, type WbAnswer, type WbChange, type WbLook } from "@ducter/protocol/src/workbench.ts";
 import { realClock, type Clock } from "./clock.ts";
 
 export const SEEN_DIR = "seen";
@@ -64,7 +64,7 @@ export function createSeen(o: { dataDir: string; clock?: Pick<Clock, "now">; /**
   const textFile = (dir: string, version: string) => join(dir, `${version}.gz`);
   const safe = (version: unknown): version is string => typeof version === "string" && /^[\w-]{1,40}$/.test(version);
 
-  /** Once a day: the looks at closed tasks, and those left alone for a month. */
+  /** Once a day: the looks at tasks closed since yesterday (one may be given more to do), and those left alone for a month. */
   const sweep = () => {
     const now = clock.now();
     if (now - swept < DAY) return;
@@ -77,7 +77,7 @@ export function createSeen(o: { dataDir: string; clock?: Pick<Clock, "now">; /**
     }
     for (const id of ids)
       try {
-        if (o.closed(id) || now - statSync(join(root, id, "look.json")).mtimeMs > MONTH) rmSync(join(root, id), { recursive: true, force: true });
+        if (now - statSync(join(root, id, "look.json")).mtimeMs > (o.closed(id) ? DAY : MONTH)) rmSync(join(root, id), { recursive: true, force: true });
       } catch {
         rmSync(join(root, id), { recursive: true, force: true });
       }
@@ -119,13 +119,19 @@ export function createSeen(o: { dataDir: string; clock?: Pick<Clock, "now">; /**
       const run = async () => {
         const got: { path: string; version: string; text?: string }[] = [];
         for (const f of files.slice(0, 100)) {
-          if (typeof f?.path !== "string" || !safe(f.version)) continue;
-          const r = await read(f.path).catch(() => undefined);
+          if (cleanRel(f?.path) !== f?.path || !safe(f.version)) continue;
           // It moved on while they read: what they saw isn't there to keep, and they haven't seen what is.
-          if (r?.text !== undefined && r.version !== f.version) continue;
-          got.push({ path: f.path, version: f.version, ...(r?.text !== undefined ? { text: r.text } : {}) });
+          try {
+            const r = await read(f.path);
+            if (!r.tooBig && r.version !== f.version) continue;
+            got.push({ path: f.path, version: f.version, ...(r.text !== undefined ? { text: r.text } : {}) });
+          } catch (e) {
+            const code = (e as { code?: string }).code;
+            // Deleted, or a link out of the working copy: known by its version. Anything else, its computer away: not kept.
+            if (code === "missing" ? f.version === "gone" : code === "outside") got.push({ path: f.path, version: f.version });
+          }
         }
-        if (!got.length || o.closed(id)) return [];
+        if (!got.length) return [];
         const old = load(id), at = new Date(clock.now()).toISOString();
         const k: Kept = !old
           ? { visit, now: { at, files: obj(undefined), listed: obj(undefined) } }

@@ -7,6 +7,7 @@ import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { portsSaid, simsSaid, type WbAnswer, type WbError, type WbRequest } from "@ducter/protocol/src/workbench.ts";
 import type { Refusal } from "@ducter/protocol/src/refusals.ts";
 import type { Previews } from "./preview.ts";
+import type { Seen } from "./seen.ts";
 
 export interface WbFrames {
   handle(taskId: string, req: WbRequest): Promise<{ ok: true; answer: WbAnswer } | { ok: false; error: WbError; message?: string; refusal?: Refusal }>;
@@ -35,7 +36,7 @@ export function saidSims(events: LogEvent[]): boolean {
   return false;
 }
 
-export function createWbFrames(o: { log: LogStore; /** D1285: its changes were asked for: what kept it from merging may be settled by now. */ looked?: (taskId: string) => void; runner: () => Runner | undefined; previews?: Previews; exclude: () => number[]; /** D1159: the worker a task works on. */ device?: (taskId: string) => { id: string; name: string } | undefined }): WbFrames {
+export function createWbFrames(o: { log: LogStore; /** D1285: its changes were asked for: what kept it from merging may be settled by now. */ looked?: (taskId: string) => void; runner: () => Runner | undefined; /** What they saw of a task's change (seen.ts). */ seen?: Seen; previews?: Previews; exclude: () => number[]; /** D1159: the worker a task works on. */ device?: (taskId: string) => { id: string; name: string } | undefined }): WbFrames {
   const said = (taskId: string) => saidPorts(o.log.read({ stream: `task:${taskId}`, limit: 600 }));
   const fail = (e: unknown) => {
     const code = (e as { code?: unknown })?.code;
@@ -74,6 +75,20 @@ export function createWbFrames(o: { log: LogStore; /** D1285: its changes were a
           return { ok: true, answer: { op: "point", port, on } };
         }
         if (req?.op === "changes") o.looked?.(taskId);
+        if (req?.op === "changes" && o.seen && typeof req.visit === "string") {
+          const a = (await r.workbench(taskId, { op: "changes" }, {})) as Extract<WbAnswer, { op: "changes" }>;
+          const look = o.seen.listed(taskId, req.visit, a.files);
+          return { ok: true, answer: look ? { ...a, look } : a };
+        }
+        if (req?.op === "diff") {
+          const was = typeof req.since === "string" ? o.seen?.was(taskId, req.since, req.path) : undefined;
+          return { ok: true, answer: await r.workbench(taskId, { op: "diff", path: req.path, ...(was !== undefined ? { was } : {}) }, {}) };
+        }
+        if (req?.op === "seen") {
+          if (!o.seen) return { ok: false, error: "unsupported" };
+          const kept = await o.seen.saw(taskId, req.visit, Array.isArray(req.files) ? req.files : [], async (path) => (await r.workbench!(taskId, { op: "read", path }, {})) as Extract<WbAnswer, { op: "read" }>);
+          return { ok: true, answer: { op: "seen", kept } };
+        }
         const extra = req?.op === "ports" ? { said: said(taskId), exclude: o.exclude() } : req?.op === "sims" ? { simSaid: saidSims(o.log.read({ stream: `task:${taskId}`, limit: 600 })) } : {};
         return { ok: true, answer: await r.workbench(taskId, req, extra) };
       } catch (e) {
