@@ -4,14 +4,15 @@
 // D1211 (design/box.md): what arrives is checked beside this folder, in `<folder>.incoming`, and let in by one
 // rename there; whoever starts next puts it in this one's place (settleMove).
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync, type Stats } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, type Stats } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { constants, Database } from "bun:sqlite";
 import { FOLDER_NAME } from "@ducter/protocol/src/ducter-folder.ts";
-import type { MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
+import type { MoveAside, MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { kindOfUrl, normalizeBase, type ReachWay } from "@ducter/protocol/src/reach.ts";
 import { addDevice, carryDevice, forgetDevices, newPlace, openDeviceAuth } from "./auth.ts";
 import { readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
+import { anewWriter } from "./backup-writer.ts";
 import { addWay, readWays, removeWay } from "./reach-book.ts";
 
 /** home: may run. held: stopped, being sent. gone: let go. */
@@ -71,6 +72,8 @@ export interface MoveReceived {
   asked?: { device: string; fp: string };
   /** Where the old one reached this one while it waited, when that isn't the home's own port (move-door.ts). */
   listen?: { host: string; port: number };
+  /** What this computer had before, kept beside. */
+  aside?: MoveAside;
   /** The person has seen that it arrived. */
   closed?: string;
 }
@@ -84,6 +87,15 @@ const read = <T>(dataDir: string, name: string): T | undefined => {
 };
 export const readOut = (dataDir: string) => read<MoveOut>(dataDir, MOVE_OUT);
 
+/** What is in it is on the disk, also after a power cut. */
+export function syncFile(path: string): void {
+  const fd = openSync(path, "r+");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
 /** The folder's own entries on disk (not every system can; the rename still stands). */
 export function syncDir(dir: string): void {
   try {
@@ -95,18 +107,21 @@ export function syncDir(dir: string): void {
     }
   } catch {}
 }
-export function writeDurable(path: string, body: unknown): void {
+/** Under its name only once all of it is on the disk and reads back as it is: a full disk can take a part and say nothing. */
+export function putDurable(path: string, bytes: Uint8Array): void {
   const tmp = `${path}.${process.pid}.tmp`;
-  const fd = openSync(tmp, "w", 0o600);
   try {
-    writeSync(fd, `${JSON.stringify(body, null, 2)}\n`);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+    writeFileSync(tmp, bytes, { mode: 0o600 });
+    syncFile(tmp);
+    if (!readFileSync(tmp).equals(bytes)) throw Object.assign(new Error("the disk didn't keep what was written"), { code: "EIO" });
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
   }
-  renameSync(tmp, path);
   syncDir(dirname(path));
 }
+export const writeDurable = (path: string, body: unknown): void => putDurable(path, Buffer.from(`${JSON.stringify(body, null, 2)}\n`));
 /** One file to another name, or gone (no `to`): false when somebody else was first. */
 function turn(dataDir: string, from: string, to?: string): boolean {
   try {
@@ -143,6 +158,13 @@ export const outgoingOf = (dataDir: string) => `${real(dataDir)}.outgoing`;
 const beforeOf = (dataDir: string) => `${real(dataDir)}.before`;
 /** What a stopped or killed one left. */
 export const sweepComing = (dataDir: string) => rmSync(comingOf(dataDir), { recursive: true, force: true });
+/** One at a time comes in beside a folder, whoever brings it: this Ducter, another process, the command line. It can be busy for long without a word (search is made at once), so only a dead process or a day lets it go. */
+export const comingLock = (dataDir: string): (() => void) | undefined => ((dir) => sendLock(dirname(dir), `${basename(dir)}.coming.lock`, 86_400_000))(real(dataDir));
+/** The same at a start, when nobody can be at it but a process of its own. */
+export function sweepLeftComing(dataDir: string): void {
+  const unlock = existsSync(comingOf(dataDir)) ? comingLock(dataDir) : undefined;
+  if (unlock) sweepComing(dataDir), unlock();
+}
 
 /** The folder can be put aside and replaced: asked before anything is sent, never found out after the old one let go. */
 export function canSwap(dataDir: string): boolean {
@@ -193,6 +215,8 @@ export const NOT_CARRIED = new Set([
   "agents-seen.json",
   "agents-answered.json",
   "alive.json",
+  "backup-next.json", // a new place nobody has said yes to (backup-home.ts): the one there is goes on
+  "backup-work", // what a backup keeps on this computer for itself (backup-home.ts)
   "bin",
   "browser",
   CONTAINER_YES,
@@ -201,6 +225,7 @@ export const NOT_CARRIED = new Set([
   FOLDER_NAME, // the Ducter folder (projects, working copies) when it is in here: code stays where it is
   ...["ducter.db", "devices.db"].flatMap((db) => [db, `${db}-journal`, `${db}-shm`, `${db}-wal`]), // by their own way (move-bundle.ts)
   "handsets.json",
+  "tasks-opened.jsonl", // when Tasks was opened: it stays on the computer it is about, as people were told (tasks-opened.ts)
   "holders",
   "holders-home",
   "home.json",
@@ -214,6 +239,7 @@ export const NOT_CARRIED = new Set([
   "own-phone.json",
   "phone",
   "scratch",
+  "seen", // what they saw of each change (seen.ts), with its text: it never leaves the computer it was kept on, as they are told
   "saved", // by its own way
   "shadow.db", // what the check on big work would have done here, written by versions before D1249: notes beside this home, never part of it
   "task-keys",
@@ -224,12 +250,54 @@ export const NOT_CARRIED = new Set([
   "worktrees",
 ]);
 /** Of those, what was only this folder's life as a home or a worker, or travelled by its own way. */
-const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json"].includes(n);
+const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json", "backup-next.json", "backup-work"].includes(n);
 /** This computer's own, whoever runs on it. */
 const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db" && n !== "shadow.db");
 /** Folders of people's work: what tasks made or were given. A computer that does tasks fills them after the move too. */
 export const WORK: ReadonlySet<string> = new Set([FOLDER_NAME, "evidence", "media", "media-in", "saved-work", "scratch", "snapshots", "worktrees"]);
-export const isTransient = (n: string) => n === ".DS_Store" || isCopy(n) || /\.(log|tmp|lock|pid|sock|db-journal|db-wal|db-shm)$/.test(n);
+/**
+ * With NOT_CARRIED and WORK, the one place that says what everything in the folder is (home-files.test.ts fails for a name none
+ * of them has). KEYS: opens something, or signs in to it. LISTS: Ducter's own.
+ */
+const names = (s: string) => s.trim().split(/\s+/);
+export const KEYS: ReadonlySet<string> = new Set(names(`apns.json backup-status.json backup-up.json backup.json backup.key bridge-connection.json channel-binding.json channels.json
+  connection-tokens.json connections.json env gh handovers harness home-key.pem keys.env left-out.json mcp-bridge mcp.secret oo-signed-out partner partner-drafts partners phone.json
+  plugin-dev.key plugin-sources plugin-state plugins push-gate push.json reach.json skills-in stand-in task-sources.json worker-task.xml`));
+export const LISTS: ReadonlySet<string> = new Set(names(`.doctor-passed abilities.json agent-times.json agent-updates.json agents-latest.json ambient.json anywhere app-offers.json app-reads.json auto-checks auto-ready.json backup-said.json
+  bridge-said bridge-space-pick.json browser-exit.json browser-profiles calendars.json calls.db catalogs.json close-loop-repaired.json contacts-mac.json contacts.json device-name disk-told.json doorbells.json ducter.service figures
+  findings.json firstrun.json folder.json folders.json free-budget.json github-blind.json goal-trial going.json hand-rules.json helpers.json import-plugins.json import-repositories.json imports.json land.json marks.json mem-files.json
+  mem-plugins.json memory-watch.json no-home no-outside notes-mac.json notes-watch.json notes.json official-index.json onhand-away.json outside.json partners.json paused.json persona.json pins.json placement-mem.json plugin-clone- plugin-clone-agent plugin-peek- plugin-tmp- plugin-update- plugins.json proactive.json
+  proactive.lease profiles projects.json public-url records.json redo.json repo-install- rules.json run said-memory.json settings.json sidebar.json skill-autos.json standing.json task-groups.json task-sources-handover.json task-sources-pile.json theme-clone- theme-state.json
+  unit-refreshed.json update-all.json updater.json views.json watch.json wm-section.json
+  acted acted-facts ask-read auto-wakes branch-name cross done-left drafts fresh-look front goal-go judge keep-brief keep-end keep-examples keep-moving keep-over keep-ready keep-round keep-rules keep-words next-step phone-loan pieces pile pr-finish ready-go said-read spot stand-in-score task-gist task-names
+  triage work-read`));
+/** What a Ducter nobody has used yet writes by itself. Everything else in the folder is somebody's, a name nobody has heard of too. */
+const BY_ITSELF: ReadonlySet<string> = new Set(names(".doctor-passed agents-latest.json calls.db close-loop-repaired.json devices.db going.json home-key.pem land.json left-out.json link.db mcp.secret official-index.json plugin-dev.key proactive.json proactive.lease updater.json watch.json"));
+/** And with these only what opening its page once leaves there: the page's language, the key a notice is signed with. */
+const LOOKED_AT: Record<string, (x: Record<string, any>) => boolean> = {
+  "settings.json": (x) => Object.keys(x).every((k) => k === "uiLocales"),
+  "push.json": (x) => !x.subs?.length && !x.settings?.quiet && !x.settings?.done && Object.keys(x.settings ?? {}).every((k) => k === "quiet" || k === "done"),
+};
+/** In its partner's folder too. Anything more there is somebody's. */
+const PARTNER_BORN = names("state.json .claude/settings.local.json");
+/** What a program leaves while it runs. */
+const RUNS = names("app.log desktop.log ducter.log worker.log worker.pid backup.lock backup-key.lock move-send.lock");
+const known = (n: string) => [NOT_CARRIED, WORK, KEYS, LISTS].some((x) => x.has(n));
+/** Made anew by whoever runs next: its logs, and what stands beside a file of ours while that is written. Anything else of such a name is somebody's. */
+export const isTransient = (n: string) =>
+  n === ".DS_Store" || isCopy(n) || RUNS.includes(n.replace(/\.\d+$/, "")) || /\.(sock|db-(journal|wal|shm))$/.test(n) || (n.endsWith(".tmp") && [/\.tmp$/, /\.[\w-]+\.tmp$/].some((x) => known(n.replace(x, ""))));
+/** In the home: what came when its place was taken (left-out.ts). */
+export const FROM = "From the backup";
+/** Whose a file of the home is. "content": the person's own, what they said, gave or had made. Undefined: nobody has said; whoever hands files on treats it as a key. */
+export function whatIs(path: string): "content" | "keys" | "saved" | "list" | undefined {
+  const [top, in_, ...rest] = (path.startsWith(`${FROM}/`) ? path.slice(FROM.length + 1) : path).split("/") as [string, ...string[]];
+  const n = top.replace(/ \([^()]*\)(?=\.\w+$|$)/, ""); // a second one of a name has its day in it
+  if (n === "saved") return "saved";
+  // Ducter's own marks among them, the keys of links to them too, begin with a dot, and so does what programs keep keys in.
+  const dot = [in_, ...rest].some((x) => x?.startsWith("."));
+  if (in_ && !dot && (WORK.has(n) || n === "autos" || (n === "apps" && rest.length))) return "content";
+  return KEYS.has(n) || dot ? "keys" : LISTS.has(n) || NOT_CARRIED.has(n) ? "list" : undefined;
+}
 export const isCopy = (name: string) => /^[^/\\]{1,200}\.ducter$/.test(name) && !name.startsWith(".");
 
 /**
@@ -253,6 +321,21 @@ export function settleMove(dataDir: string): void {
   if (existsSync(join(dir, MOVE_AFTER)) && moveStand(dir) === "home" && !sending(dir)) dropAfter(dir);
 }
 const has = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+const filesIn = (path: string): string[] => (has(path)!.isDirectory() ? readdirSync(path, { recursive: true, withFileTypes: true }).filter((x) => !x.isDirectory() && x.name !== ".DS_Store").map((x) => relative(path, join(x.parentPath, x.name)).split(sep).join("/")) : [""]);
+const anyIn = (path: string): boolean => (has(path)!.isDirectory() ? readdirSync(path).some((n) => n !== ".DS_Store" && anyIn(join(path, n))) : true);
+/** What in a folder nobody has said anything to is somebody's all the same: a sign-in or a card saved there, a setting, a project. `to`: the home that comes there; a key it has too is no reason. */
+export function theirsIn(dir: string, to?: string): string[] {
+  return readdirSync(dir).filter((n) => {
+    if (n !== "saved" && (BY_ITSELF.has(n) || TOOLS(n) || isTransient(n) || OVER(n))) return false;
+    const x = LOOKED_AT[n] && read<Record<string, any>>(dir, n);
+    if (x && LOOKED_AT[n]!(x)) return false;
+    if (n === "keys.env" && to) return ((is) => Object.entries(readKeys(dir)).some(([k, v]) => is[k] !== v))(readKeys(to));
+    if (n === "partner") return filesIn(join(dir, n)).some((f) => !PARTNER_BORN.includes(f));
+    return n === "saved" ? readdirSync(join(dir, n)).some((x) => x !== "key" && anyIn(join(dir, n, x))) : anyIn(join(dir, n));
+  });
+}
+/** That in the few words a screen has for it. */
+const kindsOf = (theirs: string[]): MoveAside["what"] => [...new Set(theirs.map((n) => (n === "saved" ? "saved" : WORK.has(n) || whatIs(`${n}/x/x`) === "content" ? "files" : "settings") as MoveAside["what"][number]))];
 
 /**
  * What `from` has and `to` hasn't goes there; what both have is `to`'s. Returned: what differs, still in `from`.
@@ -278,7 +361,22 @@ const writtenSince = (dir: string, since: number): boolean =>
     const x = has(join(dir, n))!;
     return x.isDirectory() ? writtenSince(join(dir, n), since) : x.mtimeMs > since;
   });
-const sameFile = (a: string, b: string, x: Stats, y: Stats) => (x.isSymbolicLink() && y.isSymbolicLink() ? readlinkSync(a) === readlinkSync(b) : x.isFile() && y.isFile() && x.size === y.size && readFileSync(a).equals(readFileSync(b)));
+export const sameFile = (a: string, b: string, x: Stats, y: Stats) => (x.isSymbolicLink() && y.isSymbolicLink() ? readlinkSync(a) === readlinkSync(b) : x.isFile() && y.isFile() && x.size === y.size && sameBytes(a, b));
+/** Some at a time: a film may be larger than what this computer can hold. */
+function sameBytes(a: string, b: string): boolean {
+  const [x, y] = [openSync(a, "r"), openSync(b, "r")];
+  try {
+    const [p, q] = [Buffer.allocUnsafe(1 << 20), Buffer.allocUnsafe(1 << 20)];
+    for (let at = 0; ; ) {
+      const n = readSync(x, p, 0, p.length, at);
+      if (readSync(y, q, 0, q.length, at) !== n || p.compare(q, 0, n, 0, n)) return false;
+      if (!n) return true;
+      at += n;
+    }
+  } finally {
+    closeSync(x), closeSync(y);
+  }
+}
 
 /**
  * The folder that was here goes, but nothing in it that is only here: what no move carries, whatever its name,
@@ -287,8 +385,10 @@ const sameFile = (a: string, b: string, x: Stats, y: Stats) => (x.isSymbolicLink
 function tidyBefore(dir: string, before: string): void {
   const gone = existsSync(join(before, MOVE_GONE));
   const out = read<MoveOut>(before, MOVE_OUT);
-  // Something was said to the one that ran here after all: it is kept, whole, but for this computer's own tools.
-  const kept = !gone && !isNewHome(before);
+  // Something of somebody's is in it, or something was said to the one that ran here after all: it is kept, whole, but for this computer's own tools.
+  const theirs = gone ? [] : theirsIn(before, dir);
+  const talked = !gone && !isNewHome(before);
+  const kept = talked || theirs.length > 0;
   const since = out ? Date.parse(out.at) : 0;
   const left: string[] = [];
   for (const n of readdirSync(before)) {
@@ -309,7 +409,12 @@ function tidyBefore(dir: string, before: string): void {
   }
   syncDir(dir);
   const aside = `${before}-${Date.now()}`;
-  if (kept) renameSync(before, aside);
+  if (kept) {
+    // Said before it is so: after a kill in between the next start says it again, with the name it has then.
+    const arrived = read<MoveReceived>(dir, MOVE_ARRIVED);
+    if (arrived) writeDurable(join(dir, MOVE_ARRIVED), { ...arrived, aside: { at: aside, what: [...(talked ? ["talk" as const] : []), ...kindsOf(theirs)] } });
+    renameSync(before, aside);
+  }
   else {
     // Only what differs is kept beside: the rest of a folder that had let go is all in the one that came back.
     if (gone)
@@ -378,7 +483,7 @@ export function takeOver(dataDir: string): boolean {
   return true;
 }
 /** received → arrived: from here on that folder is the home. Everything before the rename may be done twice. */
-export function arrive(dataDir: string): boolean {
+export function arrive(dataDir: string, now = Date.now()): boolean {
   const r = readReceived(dataDir);
   if (!r) return false;
   settleMove(dataDir); // one 0.1.324 left in place
@@ -391,6 +496,9 @@ export function arrive(dataDir: string): boolean {
   if (r.asked && existsSync(join(dataDir, "devices.db"))) carryDevice(dataDir, dir, r.asked.device);
   const after = readAfter(dataDir);
   if (after) forgetDevices(dir, [after.worker.id, ...(after.app ? [after.app.id] : [])]);
+  // It writes its backups under a name of its own from here on (backup-writer.ts).
+  const backups = read<Parameters<typeof anewWriter>[0]>(dir, "backup.json");
+  if (backups) writeDurable(join(dir, "backup.json"), anewWriter(backups, now));
   // A key typed here to sign an agent in meanwhile.
   if (moveStand(dataDir) === "home") {
     const has = readKeys(dir);
@@ -414,7 +522,8 @@ interface LetterMark {
   over?: string;
 }
 /** The same mark beside the folder: a whole folder copied back over itself brings its own mark along. */
-const lettersBeside = (dataDir: string) => `${real(dataDir)}.letters.json`;
+export const besideOf = (dataDir: string, what: "letters" | "backups") => `${real(dataDir)}.${what}.json`;
+const lettersBeside = (dataDir: string) => besideOf(dataDir, "letters");
 /** D1265: written before each letter goes, outside the Log: a Log that doesn't know this letter is an older one. */
 export function markLetter(dataDir: string, last: { opId: string; seq: number }): void {
   const was = read<LetterMark>(dataDir, MOVE_LETTERS);
@@ -537,16 +646,16 @@ export function pidAlive(pid: number | undefined): boolean {
 const mine = new Set<string>();
 /** A send touches its lock every few seconds: a number alone can be another program's after a restart. */
 const LOCK_STALE_MS = 3 * 60_000;
-const lockHeld = (file: string, pid: number) => {
+const lockHeld = (file: string, pid: number, stale = LOCK_STALE_MS) => {
   try {
-    return pidAlive(pid) && Date.now() - statSync(file).mtimeMs < LOCK_STALE_MS;
+    return pidAlive(pid) && Date.now() - statSync(file).mtimeMs < stale;
   } catch {
     return false;
   }
 };
 /** One `ducter move --to` at a time in a folder. Undefined: another one runs. */
-export function sendLock(dataDir: string): (() => void) | undefined {
-  const file = join(dataDir, MOVE_LOCK);
+export function sendLock(dataDir: string, name = MOVE_LOCK, stale = LOCK_STALE_MS): (() => void) | undefined {
+  const file = join(dataDir, name);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 }); // a new computer's isn't there yet
   for (let i = 0; i < 2; i++) {
     try {
@@ -566,7 +675,7 @@ export function sendLock(dataDir: string): (() => void) | undefined {
       if ((e as { code?: string }).code !== "EEXIST") throw e;
       const pid = Number(readFileSync(file, "utf8"));
       // In a container the next process often has the killed one's number.
-      if ((pid !== process.pid || mine.has(file)) && lockHeld(file, pid)) return undefined;
+      if ((pid !== process.pid || mine.has(file)) && lockHeld(file, pid, stale)) return undefined;
       rmSync(file, { force: true });
     }
   }
@@ -597,10 +706,10 @@ export function sayProgress(dataDir: string, p: MoveProgress | undefined): void 
 }
 
 /** A `ducter move --to` is under way in this folder. */
-export function sending(dataDir: string): number | undefined {
+export function sending(dataDir: string, name = MOVE_LOCK): number | undefined {
   try {
-    const pid = Number(readFileSync(join(dataDir, MOVE_LOCK), "utf8"));
-    return pid && lockHeld(join(dataDir, MOVE_LOCK), pid) ? pid : undefined;
+    const pid = Number(readFileSync(join(dataDir, name), "utf8"));
+    return pid && lockHeld(join(dataDir, name), pid) ? pid : undefined;
   } catch {
     return undefined;
   }

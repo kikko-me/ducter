@@ -295,18 +295,23 @@ function firstWordsIn(i: FirstWordsInput): FirstWordsOut {
   return { text: parts.join(t.join), first: { starts, ...(looked.length ? { looked, ...(i.computer ? { computer: i.computer } : {}) } : {}), ...(i.noBrain ? { blindLine: t.noBrain } : {}) } };
 }
 
+/** `folder`: that one, or whether a path is in the one that is meant. */
+interface Forgetting {
+  folder?: string | ((path: string) => boolean);
+  home?: string;
+}
 /**
  * D327: the first words with what came from the records forgotten: every start read from them (or,
  * with `folder`, only those for that folder and the folders inside it) goes, and when none is left
  * the sentence that said where they were read gives way to the everyday line. The greeting and the
  * everyday examples stay. Undefined when nothing changes.
  */
-export function forgetFirstWords(body: { text: string; first?: FirstWords }, o: { folder?: string; home?: string } = {}): { text: string; first: FirstWords } | undefined {
+export function forgetFirstWords(body: { text: string; first?: FirstWords }, o: Forgetting = {}): { text: string; first: FirstWords } | undefined {
   const fw = body.first;
   if (!fw) return undefined;
   const home = o.home ?? homedir();
   const abs = (p: string) => resolve(p === "~" ? home : p.startsWith("~/") ? home + p.slice(1) : p);
-  const goes = (s: FirstStart) => s.from !== "everyday" && (!o.folder || (s.path !== undefined && under(abs(s.path), abs(o.folder))));
+  const goes = (s: FirstStart) => s.from !== "everyday" && (!o.folder || (s.path !== undefined && (typeof o.folder === "string" ? under(abs(s.path), abs(o.folder)) : o.folder(abs(s.path)))));
   const starts = fw.starts.filter((s) => !goes(s));
   if (starts.length === fw.starts.length && (o.folder || fw.forgot)) return undefined;
   let text = body.text;
@@ -324,6 +329,8 @@ export function forgetFirstWords(body: { text: string; first?: FirstWords }, o: 
           if (text.includes(said)) text = fw.look ? space(fill(t.forgotten, { who })) : text.replace(said, t.plain);
         }
     }
+    // An answer in words that no table has (any more): nobody can tell what they say, so none of them stays.
+    if (fw.look && text === body.text) text = space(fill(T.en.forgotten, { who: namesOf(T.en, fw.looked.map((a) => AGENT[a])) }));
   }
   return { text, first: { ...fw, starts, ...(o.folder ? {} : { forgot: true as const }) } };
 }
@@ -332,7 +339,7 @@ export function forgetFirstWords(body: { text: string; first?: FirstWords }, o: 
  * D327 with D825: forgetFirstWords on a whole message, its rendering in each language included,
  * so no language keeps what the person asked to forget.
  */
-export function forgetFirstWordsIn(body: { text: string; first?: FirstWords; inLang?: Record<LangTag, SaidIn> }, o: { folder?: string; home?: string } = {}): { text: string; first: FirstWords; inLang?: Record<LangTag, SaidIn> } | undefined {
+export function forgetFirstWordsIn(body: { text: string; first?: FirstWords; inLang?: Record<LangTag, SaidIn> }, o: Forgetting = {}): { text: string; first: FirstWords; inLang?: Record<LangTag, SaidIn> } | undefined {
   const next = forgetFirstWords(body, o);
   if (!next || !body.inLang || !body.first) return next;
   const fw = body.first;

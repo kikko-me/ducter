@@ -125,6 +125,14 @@ describe("zh lines break between words (D827)", () => {
     expect(bad).toEqual([]);
   });
 
+  test("a long name's own run opens between words, and a sentence never ends on a short name alone", () => {
+    const says = (s: string) => keepClauses(s).replaceAll(WJ, "").replaceAll(ZWSP, "|").replaceAll(String.fromCharCode(0xa0), "~");
+    expect(says("Ada's MacBook Air 上的任何一个。")).toBe("Ada's~MacBook~Air~上的|任何一个。");
+    expect(says("这台 Mac 上的任何一个。")).toBe("这台~Mac~上的任何一个。");
+    expect(says("Cloudflare R2，或别的兼容 S3 的。")).toBe("Cloudflare~R2，或别的兼容~S3~的。");
+    expect(says("If both are lost, nobody can open it, me included.")).toBe("If both are lost, nobody can open~it, me~included.");
+  });
+
   test("copying gives the words as written", () => {
     for (const l of LINES) {
       expect(unbreak(phraseBreaks(l.text))).toBe(l.text);

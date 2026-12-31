@@ -84,6 +84,7 @@ Design notes:
 - `phone-use.md`: 用手机 / Use a phone, Ducter's own Android phone on a Mac (D217; a worker Mac's, D234).
 - `use-this-phone.md`: 用这台手机 / Use this phone, a task borrows the person's own Android phone (D238).
 - `computer-use.md`: 用电脑 / Use the computer, tasks in the person's Mac apps (D235).
+- `land.md`: the land, Tasks as a place where each thing has a spot of its own: who stands where, kept on the home; the morning, the pictures, the frame (D1288; the home's side built).
 - `on-hand.md`: 任务 / Tasks, the conductor surface: projects as a lens, the strip, the folds (D261).
 - `past.md`: 做过的事 / Past tasks and 一直在跑的 / Ongoing: finding, marking, continuing, pausing (D285).
 - `remarks.md`: 引用 / Quote, several parts of the conversation with a note each in one message: the pill on a selection, Point's chips in the composer, `send.quotes` checked against each message, one fence for the partner, never an answer (D737, phase 1 built on the web and phone; phase 1b built on the Mac).
@@ -107,6 +108,7 @@ Design notes:
 - `standing-work.md`: 看守中 / Looking after, one object for work Ducter keeps on: helpers, routines, loops and babysits as a Keep with wakes, a judged goal, held items, rounds, asks, rules; its sheet on On hand and its own page (D511, built: phases 1–3).
 - `move.md`: moving Ducter to another computer with nothing lost: what goes, what is redone and why, what follows the new address, work under way, the Mem/Bridge handover, cut-over and the way back; `ducter move --plan` first (D504).
 - `box.md`: Ducter in a container (a NAS, a server), one arrival page with two choices, start fresh or bring my Ducter here, the move finished and a backup that restores (draft, #959).
+- `backup.md`: 备份 / Backup, every night what is new in locked pieces to a drive's own folder, a disk, a NAS or the person's own bucket (R2, S3), back through the same arrival page (D1212, built).
 - `tidy.md`: 整理工作副本 / tidying the working copies Ducter made: the keep-rules, the windows (finished 3 days, dropped 7) from hel's Log, `git worktree remove` only, the quiet line, `ducter worktrees` (D514).
 - `self-repair.md`: what fails (task starts, mid-run, finish, the partner, state), the ladder Ducter climbs by itself within budgets, the partner as the judgment rung, the person once; `ducter repairs` (D473).
 - `goal-go.md`: 在你交代的事里直接做 / Goes ahead inside what you handed over, the one read before a question reaches the person: covered steps, what they answered already, choices of method; what still asks; the kept permission to finish their reviewed pull requests (D1135, D1222).

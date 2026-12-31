@@ -61,6 +61,7 @@ describe("D1211 /move, the page's side", () => {
     expect(pace(V.receiving, false)).toBe(EVERY_MOVING);
     expect(pace(V.waiting, false)).toBe(EVERY_WAITING);
     expect(pace(V.arrived, false)).toBe(EVERY_STILL);
+    expect(pace({ arriving: { at: "looking", place: { kind: "drive", name: "Dropbox", at: "/d" } } }, false)).toBe(EVERY_MOVING); // a wrong passphrase is said at once
     expect(pace(V.idle, false)).toBeUndefined();
     expect(pace(V.fresh, false)).toBeUndefined();
     expect(pace(V.idle, true)).toBe(EVERY_STILL);

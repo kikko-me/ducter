@@ -1210,6 +1210,14 @@ export function renderAside(events: LogEvent[], at: (seq: number) => LogEvent | 
   return `${back.length ? `${back.join("\n")}\n\n` : ""}[said straight to a task] While you weren't asked, the user spoke with the task that does the work and it answered them here, on their screen. For you to know: don't answer these, pass them on or say them again.\n${lines.join("\n")}`;
 }
 
+/** D1212: a line without what the person can still have forgotten (core's forget.ts): what was read of their agents' records. */
+export function lasting(e: LogEvent): LogEvent {
+  const b = e.body as Bodies["ai_msg"];
+  if (e.kind !== "ai_msg" || !b.first) return e;
+  const { looked, look } = b.first;
+  return { ...e, body: { ...b, text: looked || look ? "" : b.text, first: { starts: [], ...(look ? { look } : {}) } } } as LogEvent;
+}
+
 /**
  * D1236: under the person's words in a turn that is there to answer a question their task can't get
  * to. What the task knows and Ducter doesn't is said as that, never guessed.

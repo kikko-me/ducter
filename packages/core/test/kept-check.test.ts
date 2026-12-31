@@ -110,7 +110,9 @@ test("F: a real home: the zone, a routine renamed and paused, an Auto's inbox, w
   const rs = c.routines?.views() ?? [];
   expect(rs.length).toBeGreaterThan(0);
   for (const r of rs) c.routines.pause(r.routineId, "user"), see(), c.routines.resume(r.routineId), see();
-  for (const e of core.log.read({ kinds: ["report"], limit: 30 })) core.log.forgetIn!(e.seq, { ...(e.body as object), summary: "" } as never), see();
+  for (const n of ["alpha", "beta"]) core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "Hi", first: { starts: [{ id: n, from: "claude-code", words: n, draft: n, path: `/h/${n}` }], looked: ["claude-code"], look: true } } } as never), see();
+  core.log.forget!({ home: "/h", folder: "/h/alpha" }), see();
+  core.log.forget!({}), see();
   for (let i = 0; i < 12; i++) clock.advance(20 * 3_600_000), see();
   await core.stop();
 }, 120_000);

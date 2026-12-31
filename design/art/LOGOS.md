@@ -80,6 +80,8 @@ dark, as the owners' own light and dark marks (GitHub, OOMOL, Tuwa's t, Cursor, 
 | WeChat | Simple Icons | WeChat green `#07C160` |
 | Gmail | Google's 2020 Gmail icon (five paths) | its five colours |
 | Google Calendar | Simple Icons, on a white page | Google blue `#4285F4` |
+| Google Drive (D1212, backup places) | Google's 2020 Drive icon (six paths, Wikimedia Commons) | its six colours |
+| Dropbox, iCloud, Box (D1212, backup places) | Simple Icons 13.21.0 (CC0) | Dropbox blue `#0061FF`, iCloud blue `#3693F3`, Box blue `#0061D5` |
 | GitHub | Simple Icons | ink |
 | Obsidian (D341, To-do sources) | Simple Icons 13.21.0 (CC0) | Obsidian purple `#7C3AED` (obsidian.md) |
 | Jira (D341, coming soon on To-do sources) | Simple Icons 13.21.0 (CC0) | Atlassian blue `#0052CC` (atlassian.design/foundations/logos) |

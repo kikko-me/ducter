@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -423,6 +424,7 @@ func (a *App) settingsRail(c *ui.Context, shown string) {
 		// D851: in a short window the tabs ran cut under the version with no edge; they
 		// fade where more of them is out of view, top or bottom, as a wide table's sides do.
 		railFade(sc, &a.railScroll)
+		a.railShow(c, sc.Bounds().H, tabs, shown)
 		sc.Children(func() {
 			ui.Column(c.Key("rail-tabs")).Padding(0, t.S4, t.S2, t.S5).Gap(t.S2).Children(func() {
 				// D296: the chosen tab's knob is its own piece under the tabs, so it
@@ -448,13 +450,56 @@ func (a *App) settingsRail(c *ui.Context, shown string) {
 	})
 }
 
+// railFadeH is how much of a rail this tall its fades take, at each end.
+func railFadeH(h float32) float32 { return min(h/4, 36) }
+
+// railTo is where a rail this tall scrolls so the tab at y is seen whole, clear of the fades: no further than that,
+// and not at all when it already is.
+func railTo(top, box, y float32) float32 {
+	f := railFadeH(box)
+	if y-f < top {
+		return max(0, y-f)
+	}
+	return max(top, min(y+railTabH+f-box, y-f))
+}
+
+// railShow brings the shown tab into the rail's view when it is another one (Find, a link, the partner), when it
+// stands elsewhere in the list, and when the window got another height. Between those the rail stays where the
+// person scrolled it.
+func (a *App) railShow(c *ui.Context, box float32, tabs []string, shown string) {
+	a.railBox = box
+	at := slices.Index(tabs, shown)
+	if at < 0 {
+		return
+	}
+	if box <= 0 { // not laid out yet
+		c.After(time.Millisecond)
+		return
+	}
+	seen := a.railSeen
+	a.railSeen.tab, a.railSeen.at, a.railSeen.box = shown, at, box
+	if a.railSeen == seen {
+		return
+	}
+	y := a.railScroll.Y
+	to := railTo(y, box, float32(at)*(railTabH+a.T.S2))
+	if to == y {
+		return
+	}
+	if seen.tab == "" || seen.tab == shown || c.Preferences().ReduceMotion {
+		a.railScroll.Y = to // the rail opens there, or keeps it as the window moves
+		return
+	}
+	a.railScroll.ScrollTo(0, to, ui.Smooth)
+}
+
 // railFade fades the rail's tabs at the top or bottom where more of them is scrolled out of view.
 func railFade(e ui.Element, st *ui.ScrollState) {
 	h := e.Bounds().H
 	if h <= 0 {
 		return
 	}
-	f := min(0.25, 36/h)
+	f := railFadeH(h) / h
 	black := ui.RGB(0, 0, 0)
 	top := st.Y > 1
 	bottom := st.MaxY > 1 && st.Y < st.MaxY-1
@@ -515,16 +560,6 @@ func (a *App) railTab(c *ui.Context, tab string, on bool) {
 			uiText(c, badge).FontSize(t.XS).FontWeight(700).TextColor(t.HighlightInk).SingleLine()
 		})
 	})
-	// A tab chosen from elsewhere (Find, a link, the partner) is brought into the rail's view once.
-	if on && a.railSeen != tab {
-		a.railSeen = tab
-		an := ui.Smooth
-		opts := ui.ScrollIntoViewOptions{Block: ui.ScrollNearest, Animation: &an}
-		if c.Preferences().ReduceMotion {
-			opts.Animation = nil
-		}
-		b.ScrollIntoView(opts)
-	}
 	if b.Clicked() && (!on || a.sf.showing) {
 		a.sf.showing = false // D663: a tab chosen puts the found rows away (the words stay)
 		a.openTab(tab)
