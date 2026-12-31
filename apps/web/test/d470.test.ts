@@ -197,7 +197,7 @@ describe("round 2: one delivered reply is one line, the sender by its name", () 
     }
   });
   test("the partner logs a sent op once, and names a known sender by its name", () => {
-    expect(read("../../packages/partner/src/partner.ts")).toContain('foldOut(loggedBridge()).get(base.opId)?.state === "sent"');
+    expect(read("../../packages/partner/src/partner.ts")).toContain('outOps().get(base.opId)?.state === "sent"');
     expect(read("../../packages/partner/src/bridge.ts")).toContain('const from = said0 === "another agent" ? (agent ?? self?.agent ?? said0) : said0;');
   });
   test("the person's own agent asking only for status, in their own place, gets its answer without a card", () => {

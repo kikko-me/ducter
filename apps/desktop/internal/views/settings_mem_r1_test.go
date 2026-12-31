@@ -36,6 +36,10 @@ func TestMemR1QuestionStates(t *testing.T) {
 	if gone != app.L.T("peers.ex.asked.notsent") {
 		t.Errorf("failed send reads %q", gone)
 	}
+	open, _ := app.exLine(exItem{Way: "asked", Outcome: exOutcome{Kind: "notsent", State: "unconfirmed"}})
+	if open != app.L.T("peers.out.unconfirmed") { // D1265: never "didn't go"
+		t.Errorf("unconfirmed send reads %q", open)
+	}
 }
 
 // settings-mem-r1: the memory switch keeps its name when off.

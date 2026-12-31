@@ -99,6 +99,27 @@ if (stage === "exchanges") {
   log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m-in-5", ...cc, ...at(5 * HOUR), text: zh ? "CI 红了，是不是 main 上谁动了 runner？" : "CI is red; did someone touch the runner on main?", linked: true } });
   log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "是昨晚的 runner 改动，我开了任务去看。" : "It's last night's runner change; I've opened a task.", inReplyTo: "m-in-5", opId: "c5", state: "failed" } as never });
   await tick();
+  // D1265: written while Nowledge Mem couldn't take it: an answer, and a question of the person's.
+  if (process.env.DEMO_KEPT) {
+    // No partner runs here: 撤回 / Take back does to the Log what the partner's would.
+    core.setLetters?.({ takeBack: (opId) => {
+      const was = log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 500 }).map((e) => e.body as never as { opId?: string; state?: string }).filter((b) => b.opId === opId).at(-1);
+      if (was?.state !== "waiting") return false;
+      log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...was, state: "failed", dropped: "back" } as never });
+      return true;
+    } });
+    log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m-in-k", ...cc, ...at(3 * HOUR), text: zh ? "导出那块的测试我能删掉两条重复的吗？" : "May I drop two duplicate export tests?", linked: true } });
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "可以，留下覆盖空文件的那条。" : "Yes; keep the one that covers an empty file.", inReplyTo: "m-in-k", opId: "k1", state: "waiting" } as never });
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "今晚能把导出的 PR 提上来吗？" : "Can the export PR go up tonight?", decisionId: "d-k2", opId: "k2", state: "waiting" } as never });
+    // One nobody can confirm, one taken back, and a card that has stood for two days.
+    const k3 = { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "基准那组数字帮我再跑一遍，明早要用。" : "Please run the benchmark set once more; it's for tomorrow morning.", decisionId: "d-k3", opId: "k3" };
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...k3, state: "unconfirmed" } as never });
+    const k4 = { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "发布说明先别动，我来写。" : "Leave the release notes; I'll write them.", decisionId: "d-k4", opId: "k4" };
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...k4, state: "waiting" } as never });
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...k4, state: "failed", dropped: "back" } as never });
+    log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d-k5", question: zh ? "发给你终端里的 Claude Code？\n「导出的 PR 今晚合得进去吗？」" : 'Send this to your Claude Code (terminal)?\n"Can the export PR be merged tonight?"', goLabel: zh ? "发送" : "Send", defaultOption: "hold", reversible: false, wrote: new Date(Date.now() - 48 * HOUR).toISOString() } });
+    await tick();
+  }
   // 6. Today: Codex sent the HawDB 0.9 checklist; the partner says it in its own words and asks.
   const ask = zh ? "0.9 的发布清单放在「HawDB 0.9 发布清单」了，打 tag 前帮我过一遍，重点看基准。" : "The 0.9 release checklist is in \"HawDB 0.9 release checklist\"; go through it before the tag, mainly the benchmarks.";
   log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m-in-6", ...codex, ...at(40 * 60_000), text: ask, linked: true } });

@@ -163,7 +163,7 @@ describe("D400: the identity inbox (nmem 0.10.121)", () => {
   test("Local recovery metadata: a committed request id is sent, an active one is unknown, never a replay", async () => {
     expect(opOf({ backend: "local", operation: "req-1", message: "m-1", state: "committed", replayed: false })).toEqual({ operation: "req-1", state: "sent", messageId: "m-1" });
     expect(opOf({ backend: "local", request_id: "req-2", state: "active", context_revision: "r1", replay_until: 9 })).toEqual({ operation: "req-2", state: "unknown", bare: true });
-    expect(opOf({ backend: "local", request_id: "req-3", state: "retired", replay_until: 1 })).toEqual({ operation: "req-3", state: "failed", bare: true });
+    expect(opOf({ backend: "local", request_id: "req-3", state: "retired", replay_until: 1 })).toEqual({ operation: "req-3", state: "unknown", bare: true });
   });
   // D730 (#284, nmem 0.10.126): an uncertain Local send is repeated exactly — the same request id,
   // verb, target, body and Context — and only while Mem says `retryable`. It goes out once.

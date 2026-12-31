@@ -2,7 +2,7 @@
 // that answers on the port of a folder that may not run. The whole of it between real processes, killed at
 // every step: packages/cli/test/move-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { openDeviceAuth } from "../src/auth.ts";
@@ -10,7 +10,7 @@ import { openLog } from "../src/log.ts";
 import { startCore } from "../src/core.ts";
 import { homeIdentity } from "../src/home-key.ts";
 import { standAway } from "../src/move-away.ts";
-import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, mintAfter, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
+import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, lettersBefore, markLetter, mintAfter, MOVE_LETTERS, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
 import { addWay, readWays } from "../src/reach-book.ts";
 
 let root: string;
@@ -318,4 +318,57 @@ test("one that 0.1.324 let go, without a list of what went: every folder only he
   settleMove(dir);
   expect(all(dir)).toMatchObject({ "scratch/t/x": "0", "surprise/f": "1", "persona.json": "new" });
   expect(here()).toEqual(["home"]);
+});
+
+test("letters on their way when it moved, was taken back over, or was put back from a copy may have gone (D1265)", () => {
+  const log = (d: string) => writeFileSync(join(d, "ducter.db"), "x");
+  log(dir);
+  expect(lettersBefore(dir, 10, () => true)).toBe(0); // an ordinary home, then its restarts
+  expect(lettersBefore(dir, 20, () => true)).toBe(0);
+  hold(dir, 1);
+  takeBack(dir);
+  expect(lettersBefore(dir, 30, () => true)).toBe(0); // it never let go
+  hold(dir, 1);
+  letGo(dir);
+  takeOver(dir);
+  expect(lettersBefore(dir, 40, () => true)).toBe(40);
+  expect(lettersBefore(dir, 50, () => true)).toBe(40);
+  const copy = join(root, "copy");
+  cpSync(dir, copy, { recursive: true });
+  rmSync(dir, { recursive: true });
+  cpSync(copy, dir, { recursive: true });
+  expect(lettersBefore(dir, 60, () => true)).toBe(60);
+  received();
+  log(incomingOf(dir));
+  arrive(dir);
+  settleMove(dir);
+  expect(lettersBefore(dir, 70, () => true)).toBe(70);
+  expect(lettersBefore(dir, 80, () => true)).toBe(70);
+});
+
+test("a backup put back is known by the last letter that went, whichever way it was copied (D1265)", () => {
+  const db = join(dir, "ducter.db");
+  const known = new Set<string>();
+  const knows = (l: { opId: string }) => known.has(l.opId);
+  const at = (head: number) => lettersBefore(dir, head, knows);
+  writeFileSync(db, "the Log");
+  expect(at(10)).toBe(0);
+  known.add("bo_1"), markLetter(dir, { opId: "bo_1", seq: 11 });
+  expect(at(20)).toBe(0); // its own restart
+  const backup = join(root, "backup");
+  cpSync(dir, backup, { recursive: true });
+  markLetter(dir, { opId: "bo_2", seq: 21 }); // it went after the backup was made
+  const file = statSync(db).ino;
+  writeFileSync(db, readFileSync(join(backup, "ducter.db"))); // over the file, in place
+  expect(statSync(db).ino).toBe(file);
+  expect(at(20)).toBe(20);
+  expect(at(30)).toBe(20); // said once; what is written after it is this home's own
+  markLetter(dir, { opId: "bo_3", seq: 31 });
+  for (const f of ["ducter.db", MOVE_LETTERS]) writeFileSync(join(dir, f), readFileSync(join(backup, f))); // the whole folder over itself, its own mark with it
+  expect(at(20)).toBe(20);
+  expect(at(25)).toBe(20); // its restart
+  for (const f of ["ducter.db", MOVE_LETTERS]) writeFileSync(join(dir, f), readFileSync(join(backup, f))); // the same old copy once more
+  expect(at(22)).toBe(22);
+  known.add("bo_4"), markLetter(dir, { opId: "bo_4", seq: 31 }); // a new letter of this home's: nothing old about it
+  expect(at(40)).toBe(22);
 });

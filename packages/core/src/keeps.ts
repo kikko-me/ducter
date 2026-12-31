@@ -47,7 +47,7 @@ import type { Loops } from "./loops.ts";
 import { sayOngoing, type Ongoing } from "./ongoing.ts";
 import type { CoreRegistry } from "./registry.ts";
 import type { Routines } from "./routines.ts";
-import { createRoundIndex } from "./round-index.ts";
+import { createRoundIndex, roundMarks } from "./round-index.ts";
 import { roundNow } from "./round-now.ts";
 import { kindOf } from "./waiters.ts";
 
@@ -1799,21 +1799,12 @@ export function createKeeps(o: {
     const own = log.read({ stream: `task:${taskId}`, kinds: ["waiter", "report", "decision"], limit: READ_MAX });
     // D550: the task's review_reports (a review loop's; others have none). One that marked a PR
     // changed makes its round changed; the newest in a round is its review standing (D650 B10).
-    // D1058: only the steps whose body names review_report (or, below, settled) are read and parsed
-    // (hel: a task's thousands of steps, every one parsed per round read, 12% of its start).
-    const reviews = log.read({ stream: `task:${taskId}`, kinds: ["task_event"], limit: READ_MAX, text: "review_report" }).filter((e) => {
-      const tool = (e.body as Bodies["task_event"]).tool;
-      return !!tool && /(^|__)review_report$/.test(tool.name);
-    });
+    // D633: an outside thing that ended is the round's own line ("#11389 已合并，这件结束").
+    const { reviews, settled } = roundMarks(log, taskId, READ_MAX);
     const marksChange = (e: LogEvent) => {
       const prs = ((e.body as Bodies["task_event"]).tool?.input as { prs?: { changed?: unknown }[] } | undefined)?.prs;
       return Array.isArray(prs) && prs.some((x) => x?.changed === true);
     };
-    // D633: an outside thing that ended is the round's own line ("#11389 已合并，这件结束").
-    const settled = log.read({ stream: `task:${taskId}`, kinds: ["task_event"], limit: READ_MAX, has: ["settled"] }).filter((e) => {
-      const raw = (e.body as Bodies["task_event"]).raw as { settled?: { text?: string } } | undefined;
-      return !!raw?.settled?.text;
-    });
     const seen = new Set<number>();
     const silent = () => {
       if (!wake) return;
@@ -3475,8 +3466,17 @@ export function createKeeps(o: {
     replaySpec,
     setRoundAsk(a) {
       roundAsk = a;
-      // The newest round of each Keep on, so On hand's line is said, not the report.
-      for (const k of byId.values()) if (k.life === "on" || k.life === "paused") askRounds(k, roundsRaw(k), 1);
+      // The newest round of each Keep on, so On hand's line is said, not the report. D1273: once Ducter answers, one
+      // Keep at a time: this is only for the model's line. Whoever shows or decides on a round reads it itself, then.
+      const ids = [...byId.keys()];
+      const next = () => {
+        if (stopped || roundAsk !== a) return;
+        let k: KeepBody | undefined;
+        while (ids.length && !(k && (k.life === "on" || k.life === "paused"))) k = byId.get(ids.shift()!);
+        if (k && (k.life === "on" || k.life === "paused")) askRounds(k, roundsRaw(k), 1);
+        if (ids.length) setTimeout(next, 0);
+      };
+      if (a) setTimeout(next, 0);
     },
     setEndLook(a) {
       endLookQuery = a;

@@ -176,7 +176,7 @@ describe("D249: reaching the agent that wrote, over the released shapes", () => 
     await t.partner.idle();
     t.tap(t.card().decisionId);
     await t.partner.idle();
-    for (let i = 0; i < 100 && t.outs().at(-1)?.state === "sending"; i++) await Bun.sleep(30);
+    for (let i = 0; i < 100 && t.outs().at(-1)?.state !== "unknown"; i++) await Bun.sleep(30);
     expect(t.outs().map((b) => b.state)).toEqual(["pending", "sending", "unknown"]);
     expect(t.outs().at(-1)!.operation).toMatch(/^op-x/);
     t.user("没送到就再发一次");
