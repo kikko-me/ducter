@@ -32,6 +32,14 @@ describe("status", () => {
     expect(openDecisions(events).map((d) => d.decisionId)).toEqual(["d2"]);
   });
 
+  test("D1292: one put off, set aside with its task, or closed at the home is not asked here", () => {
+    const d = (id: string) => ({ decisionId: id, taskId: id, question: `${id}?`, goLabel: "Go", defaultOption: "hold", reversible: false });
+    const events = [ev(1, "decision", d("asks")), ev(2, "decision", d("later")), ev(3, "decision", d("aside")), ev(4, "decision", d("gone")), ev(5, "decision_later", { decisionId: "later", until: "2026-11-10T01:00:00.000Z" })];
+    const openAsks = { ids: ["asks", "later", "aside"], asOf: 5, aside: ["aside"] };
+    expect(openDecisions(events, { openAsks }).map((x) => x.decisionId)).toEqual(["asks"]);
+    expect(openDecisions([...events, ev(6, "decision_back", { decisionId: "later", by: "time" })], { openAsks }).map((x) => x.decisionId)).toEqual(["asks", "later"]);
+  });
+
   test("lanes, decisions, and counts", () => {
     const onHand: OnHand = {
       tasks: [

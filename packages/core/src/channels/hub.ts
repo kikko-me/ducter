@@ -1037,10 +1037,12 @@ export function createChannels(deps: ChannelDeps): Channels {
     releaseTimer = undefined;
     const q = deps.quiet();
     if (inQuiet(clock.now(), q)) return void (releaseTimer = clock.setTimeout(release, quietEndsAt(clock.now(), q) - clock.now() + 1000));
-    for (const h of held.splice(0)) if (!h.decisionId || decisions.isPending(h.decisionId)) h.run();
+    for (const h of held.splice(0)) if (!h.decisionId || askable(h.decisionId)) h.run();
   };
 
   // ---------- decisions ----------
+  /** D1292: no answer yet, and neither put off nor set aside with its task: only then is it sent, or answered by a typed word. */
+  const askable = (id: string) => decisions.isPending(id) && !["later", "aside", "over"].includes(decisions.stands?.(id) ?? "");
 
   const tapData = (option: "go" | "hold" | "always", id: string) => `${option === "go" ? "g" : option === "always" ? "a" : "h"}:${id}`;
   const openButton = (decisionId?: string): OutButton[] => {
@@ -1146,7 +1148,7 @@ export function createChannels(deps: ChannelDeps): Channels {
     const go = (said: string) => {
       const w = words.get(d.decisionId);
       if (w) clock.clearTimeout(w.timer), words.delete(d.decisionId);
-      if (!decisions.isPending(d.decisionId)) return;
+      if (!askable(d.decisionId)) return;
       const run = () => sendCard(r.kind, d, said, e.seq, r, whoseOf(e.stream));
       if (r.mode === "own") own(run, d.decisionId);
       else run();
@@ -1436,7 +1438,7 @@ export function createChannels(deps: ChannelDeps): Channels {
     if (!m.forwarded && !m.files?.length && !m.externalQuote && (!m.replyTo || [...cards.values()].some(inThread))) {
       const goWord = GO_WORDS.test(text) ? "go" : HOLD_WORDS.test(text) ? "hold" : undefined;
       if (goWord) {
-        const open = [...cards].filter(([id, c]) => c.kind === kind && inThread(c) && c.policy === "buttons" && clock.now() - c.at < GO_WORD_MS && decisions.isPending(id));
+        const open = [...cards].filter(([id, c]) => c.kind === kind && inThread(c) && c.policy === "buttons" && clock.now() - c.at < GO_WORD_MS && askable(id));
         if (open.length === 1) return decideFromChat(kind, open[0]![0], goWord);
       }
     }

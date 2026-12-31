@@ -16,6 +16,8 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 export interface ReplyDecisions {
   get(decisionId: string): Bodies["decision"] | undefined;
   isPending(decisionId: string): boolean;
+  /** D1292: where it stands for the person (decisions.ts); absent in older stubs. */
+  stands?(decisionId: string): string;
   /** D443: a task's open questions (decisions.ts); absent in older stubs. */
   pendingOf?(taskId: string): string[];
   decide(decisionId: string, option: "go" | "hold" | "reply", text?: string, extra?: { msgSeq?: number }): unknown;

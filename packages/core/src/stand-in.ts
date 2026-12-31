@@ -619,7 +619,7 @@ export function createStandIn(d: StandInDeps): StandIn {
       return;
     }
     // Still open, still on, still not narrowed: the person may have answered while it thought.
-    if (stopped || !d.decisions.isPending(q.decisionId) || !standInActs(d.settings()).length || narrowed() || d.asksFirst?.(q.taskId)) return;
+    if (stopped || d.decisions.stands(q.decisionId) !== "asks" || !standInActs(d.settings()).length || narrowed() || d.asksFirst?.(q.taskId)) return;
     // D967 phase 2: an undoable default waits first (while the person is there, it doesn't count down).
     // D1007: the partner's own question is answered only from what they already said, never by a default.
     if (own && held.undo !== undefined) return;
@@ -708,6 +708,7 @@ export function createStandIn(d: StandInDeps): StandIn {
     if (!e || !d.decisions.isPending(id)) return;
     const b = e.body as Bodies["standin_default"];
     const again = () => waiting.set(id, d.clock.setTimeout(() => look(id), CHECK_MS));
+    if (d.decisions.stands(id) !== "asks") return again(); // D1292: put off, or put down with its task: nothing is answered for them meanwhile
     // Off, or stopped by the guard: it waits for the person, as any question does.
     if (!standInActs(d.settings()).length || narrowed() || d.asksFirst?.(d.decisions.get(id)?.taskId)) return;
     if (!d.decisions.silenceMay(id, b.answer)) return; // D1254: one waiting since before this rule too

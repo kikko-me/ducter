@@ -335,6 +335,7 @@ interface State {
   month: string;
   waiterId?: string;
   baseline?: WatchBaseline; // D245: what a change watch saw last, for its next arming
+  leftUnsure?: string; // D1292: what they were asked about and answered Not now
   asking?: string; // D245: an open "saw something unusual; run it anyway?" card
   dryRun?: RoutineView["dryRun"];
   /** A run is being opened (its task not yet started): a firing meanwhile is a said skip, never a second run. */
@@ -1058,7 +1059,7 @@ export function createRoutines(opts: {
       reason: t.condition,
       routineId: r.routineId,
       everyMs: t.everyMs,
-      ...(t.watch ? { watch: t.watch, ...(s.baseline ? { baseline: s.baseline } : {}) } : {}),
+      ...(t.watch ? { watch: t.watch, ...(s.baseline ? { baseline: s.baseline } : {}), ...(s.leftUnsure ? { leftUnsure: s.leftUnsure } : {}) } : {}),
       ...(t.check ? { check: t.check } : {}),
       ...(t.event ? { event: t.event } : {}),
       ...(t.judge ? { judge: t.judge } : {}),
@@ -1255,6 +1256,7 @@ export function createRoutines(opts: {
         if (!s) return;
         s.asking = undefined;
         // Hold: it watches on from what it saw before the odd look.
+        if (b.option === "hold" && b.by === "user") s.leftUnsure = ask.observed || undefined;
         if (b.option !== "go" && s.r.state === "active") return arm(s);
         if (b.option === "go" && s.r.state === "active") {
           // Run it on what it saw, and let the watch learn what is there now.

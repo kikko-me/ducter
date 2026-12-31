@@ -504,6 +504,16 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 			return
 		}
 	}
+	// D1292: its task was put down: the question stays readable, asks nothing, and says how both come back.
+	if openAsk(d) && task != nil && task.Attention() == protocol.Dropped {
+		ui.Column(c.Key("ask:" + d.DecisionID)).Gap(t.S2).Children(func() {
+			a.partnerAskWords(c, d.DecisionID, words, askKind(d))
+			if !inTask {
+				a.underBubble(c, func() { a.putDownAsk(c, task) })
+			}
+		})
+		return
+	}
 	// D385: plan first's card stands on its own (its question is its title).
 	if d.Src != nil && d.Src.Kind == "plan" {
 		a.handPlanCard(c, d, false)

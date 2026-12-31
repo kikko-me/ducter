@@ -754,7 +754,9 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 	if a.held != nil && a.held.taskID == task.ID {
 		a.aboveComposerAt(c, readMeasure, func() { a.heldLine(c) })
 	}
-	if d := a.S.PendingDecision(task.ID); d != nil && d.Resolved == nil && d.Pending == "" {
+	if task.Attention() == protocol.Dropped {
+		// D1292: put down, it asks nothing here either; the bar below says so, with the way back.
+	} else if d := a.S.PendingDecision(task.ID); d != nil && d.Resolved == nil && d.Pending == "" {
 		var extra float32
 		if task.Card != nil && task.Card.Background != nil && len(task.Card.Background.Jobs) > 0 {
 			extra = 120

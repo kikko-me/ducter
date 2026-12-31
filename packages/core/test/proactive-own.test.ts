@@ -127,6 +127,19 @@ test("the morning's line: a reminder it set for today, and decisions waiting ove
   expect(wed.body.quiet).toBe(true);
 });
 
+test("D1292: the morning's line counts neither a question put down with its task nor one put off to a time", async () => {
+  const r = make({ mode: "three", fx: quietDay(), start: Date.parse("2026-11-16T20:00:00+08:00") });
+  const q = (id: string, taskId?: string) => r.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: id, ...(taskId ? { taskId } : {}), question: `${id}？`, goLabel: "好", defaultOption: "hold", reversible: false } as Bodies["decision"] });
+  r.log.append({ stream: "task:t_put", origin: "partner", kind: "task_open", body: { taskId: "t_put", title: "x", project: "", place: { kind: "none" }, harness: "codex", brief: "x" } } as never);
+  q("d_put", "t_put");
+  q("d_later");
+  q("d_old");
+  r.tasks.setState("t_put", "dropped", "parked");
+  r.decisions.later("d_later", r.clock.now() + 20 * HOUR);
+  await r.advance(12 * HOUR + 10 * MIN, 10 * MIN);
+  expect(r.notes().filter((e) => e.body.rung === "morning")[0]!.body.opening).toContain("还有 1 个待你处理");
+});
+
 test("a line the partner says on its own (a reminder firing, a heads-up) promises nothing", async () => {
   const r = make({ mode: "three", fx: quietDay(), start: MON10 });
   partner(r, "提醒你：明天下午 3 点和 Leo 开会。");

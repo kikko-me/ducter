@@ -28,6 +28,7 @@ type openAskFixtureState struct {
 	Resolved bool   `json:"resolved"`
 	Pending  string `json:"pending"`
 	Later    string `json:"later"`
+	Aside    bool   `json:"aside"`
 }
 
 func TestOpenAskSharedFixture(t *testing.T) {
@@ -45,7 +46,7 @@ func TestOpenAskSharedFixture(t *testing.T) {
 	}
 	for _, c := range f.Cases {
 		d := &DecisionState{Decision: c.Decision, Pending: c.State.Pending}
-		d.Later = c.State.Later
+		d.Later, d.Aside = c.State.Later, c.State.Aside
 		if c.State.Resolved {
 			d.Resolved = &protocol.DecisionResolved{DecisionID: c.Decision.DecisionID, Option: "hold", By: "user"}
 		}

@@ -2059,6 +2059,9 @@ type PRChecksSaid struct {
 type OpenAsks struct {
 	IDs  []string `json:"ids"`
 	AsOf int64    `json:"asOf"`
+	// Aside (D1292) are those set aside with their task (put down, or off
+	// Tasks): held here, counted and shown nowhere until that is back.
+	Aside []string `json:"aside,omitempty"`
 }
 
 // AsksGet (D481) asks the home for the events of questions this window

@@ -8,9 +8,11 @@ import { inQuiet, type Quiet } from "./push.ts";
 /** How recently the person wrote for their subject to count as live. */
 export const SUBJECT_LIVE_MS = 3 * 60_000;
 
-/** One card is open (not an offer: an offer never needs them). */
-export function cardOpen(open: { openIds(): string[]; get?(id: string): { offer?: boolean } | undefined }): boolean {
-  return open.openIds().some((id) => !open.get?.(id)?.offer);
+type Decisions = { openIds(): string[]; get?(id: string): { offer?: boolean } | undefined; stands?(id: string): string };
+
+/** One card is open: it asks them now. Not an offer (it never needs them), nor one put off or set aside (D1292). */
+export function cardOpen(open: Decisions): boolean {
+  return open.openIds().some((id) => (open.stands ? open.stands(id) === "asks" : !open.get?.(id)?.offer));
 }
 
 /** The person wrote in the last few minutes. */
@@ -22,12 +24,12 @@ export function wroteJustNow(log: LogStore, now: number): boolean {
 }
 
 /** A subject is live: the person is here and something is in front of them. */
-export function subjectLive(o: { log: LogStore; decisions: { openIds(): string[]; get?(id: string): { offer?: boolean } | undefined }; now: number }): boolean {
+export function subjectLive(o: { log: LogStore; decisions: Decisions; now: number }): boolean {
   return cardOpen(o.decisions) || wroteJustNow(o.log, o.now);
 }
 
 /** Quiet: nothing live and not quiet hours. The moment an offer may be said. */
-export function quietGap(o: { log: LogStore; decisions: { openIds(): string[]; get?(id: string): { offer?: boolean } | undefined }; now: number; quiet: Quiet | null }): boolean {
+export function quietGap(o: { log: LogStore; decisions: Decisions; now: number; quiet: Quiet | null }): boolean {
   return !subjectLive(o) && !inQuiet(o.now, o.quiet);
 }
 
@@ -44,8 +46,6 @@ export function quietGap(o: { log: LogStore; decisions: { openIds(): string[]; g
 export const OFFER_SPACING_MS = 3 * 3_600_000;
 export const OFFER_DAILY = 3;
 const DAY_MS = 24 * 3_600_000;
-
-type Decisions = { openIds(): string[]; get?(id: string): { offer?: boolean } | undefined };
 
 /** A to-do offer card (a source's new to-dos), as logged; a time-sensitive one is outside the count. */
 export function isTodoOffer(b: unknown): boolean {

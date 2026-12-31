@@ -41,6 +41,8 @@ export interface OpenAskState {
   pending?: string;
   /** Put off until this time (晚点再问我), while it is away. */
   later?: string;
+  /** D1292: set aside with its task (put down, or taken off Tasks), as the home says: back when that is. */
+  aside?: boolean;
   /** The time to judge its default by; now when absent. */
   now?: number;
 }
@@ -63,7 +65,7 @@ export function settlesByDefault(d: OpenAskDecision): boolean {
 
 /** The one predicate behind the count and every list (see the file header). */
 export function askOpen(d: OpenAskDecision, state: OpenAskState = {}): boolean {
-  if (state.resolved || state.pending || state.later) return false;
+  if (state.resolved || state.pending || state.later || state.aside) return false;
   if (d.offer || d.src?.kind === "picks") return false;
   if (!d.question?.trim()) return false;
   if (settlesByDefault(d) && Date.parse(d.defaultAt!) <= (state.now ?? Date.now())) return false;
