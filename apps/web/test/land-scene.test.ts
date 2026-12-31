@@ -164,6 +164,12 @@ test("the pin is for what has no name of its own; the land ends soon after its l
   expect([tall.card.pinned, at(1400, 900, few, { asks, cardH: 210 }).card.pinned]).toEqual([true, undefined]);
 });
 
+test("the Mac's own land is checked against what this one answers now", () => {
+  const run = Bun.spawnSync([process.execPath, `${import.meta.dir}/../../../scripts/land-scenes.ts`, "--check"], { stderr: "pipe" });
+  expect(run.stderr.toString()).toBe("");
+  expect(run.exitCode).toBe(0);
+});
+
 test("a finished thing is carried to the garden along the lanes, and never over the river", () => {
   for (const [w, h, places] of [[1400, 900, 3], [1000, 760, 3], [390, 844, 3], [1400, 900, 9]] as const) {
     const s = at(w, h, board(places, 2)), garden = s.spots.find((x) => x.done)!, to: [number, number] = [garden.mid, garden.foot];

@@ -114,3 +114,17 @@ func decodeViews(data []byte, f ServerFrame) (ServerFrame, error) {
 	}
 	return f, nil
 }
+
+// LandShow (D1288): from now on this window shows the map, or no longer does.
+type LandShow struct {
+	T  string `json:"t"` // land_show
+	On bool   `json:"on"`
+}
+
+// ThingsLook: the page of things is in front of the person, or no longer.
+type ThingsLook struct {
+	T  string `json:"t"` // things_look
+	On bool   `json:"on"`
+	// Again: the link came back under a page they never left.
+	Again bool `json:"again,omitempty"`
+}

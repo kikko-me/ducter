@@ -79,8 +79,10 @@ type state struct {
 	// BoardMode is "list" where All tasks shows one line a task (D662, D1154); a "focus" from before
 	// D1154 is read once. BoardBy is "project" where it stands by project. FocusLast and FocusRecent
 	// are what was open last, and the tabs in front (D1092).
-	BoardBy     string   `json:"boardBy,omitempty"`
-	BoardMode   string   `json:"boardMode,omitempty"`
+	BoardBy   string `json:"boardBy,omitempty"`
+	BoardMode string `json:"boardMode,omitempty"`
+	// BoardLand: All tasks shows the map (D1288).
+	BoardLand   bool     `json:"boardLand,omitempty"`
 	FocusLast   string   `json:"focusLast,omitempty"`
 	FocusRecent []string `json:"focusRecent,omitempty"`
 	// BgTray is "shut" when the opened task's background tray is folded on

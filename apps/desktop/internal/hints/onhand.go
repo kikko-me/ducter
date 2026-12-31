@@ -253,3 +253,15 @@ func (l *Local) SetListShut(task string, on bool) {
 	}
 	l.save()
 }
+
+// BoardLand says whether All tasks shows the map on this Mac (D1288): off until the person turns it on.
+func (l *Local) BoardLand() bool { return l != nil && l.st.BoardLand }
+
+// SetBoardLand keeps it.
+func (l *Local) SetBoardLand(on bool) {
+	if l == nil || l.st.BoardLand == on {
+		return
+	}
+	l.st.BoardLand = on
+	l.save()
+}

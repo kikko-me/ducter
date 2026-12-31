@@ -1,6 +1,6 @@
 # The land: the same things, each in a spot of its own (D1288)
 
-**Status:** the home's side and the web's (phone and wide) are built, behind today's Tasks: off until a person presses 看地图 / Show the map on that device. The Mac comes next. No one's default changes until the author has used it on their own work.
+**Status:** the home's side, the web's (phone and wide) and the Mac's are built, behind today's Tasks: a preview, off until a person presses 看地图 / Show the map on that device. The Mac's was never seen in a running app (On the Mac, below). No one's default changes until the author has used it on their own work.
 
 **Who and what for.** Somebody with twenty things open who looks at Tasks and doesn't know what is going on. A list makes them read; a place they know makes them look: that lantern has stood there since Monday, and it is lit. That only works if nothing wanders, so the whole of this note is about staying put.
 
@@ -66,13 +66,25 @@ They are data. `bun scripts/land-pack.ts <folder>` takes a new set in: the pictu
   - *The list beside it.* Cards and things come in one frame from the home, so the sidebar and the land change together.
   - *Dusk and dawn:* only when the theme turns. The light goes, the pictures change at its deepest, and the windows come on one after another. *Near:* the light leans in, and who is at work there gives one small hop.
   - Reduced motion: none of it moves; the line is still said.
-- **Not in the first version:** a new thing fades in where it belongs, though the line names it (its walk from the partner is drawn and follows); a question answered has no moment of its own (the card goes and the thing goes on where it stands); no bridge over the river; the Mac has no land yet.
+- **Not in the first version:** a new thing fades in where it belongs, though the line names it (its walk from the partner is drawn and follows); a question answered has no moment of its own (the card goes and the thing goes on where it stands); no bridge over the river.
 
 ## On the Mac
 
 The app draws it itself: one element, a few sheets of pictures, one transform for going near. Checked in a proof on a made-up board, headless, beside the web's shots.
 
-- Nothing is drawn while nothing changes (60 s, no frame).
-- Building a frame while going near takes about 0.05 ms and encoding it 0.5 ms. The graphics time was 3.2 ms (95% under 7.1) in the quiet moments of a busy computer. **60 frames a second in a real window is not checked yet.**
-- Unpacking one sky took 0.9 s, so it happens in the background with the list shown until it is ready. One sky is in memory at a time.
-- The goal: under 150 MB of graphics memory while the page is open (the proof took 165 MB), and nothing once it closes. The way there: the whole land is drawn from one small sheet per sky (34 to 39 MB by the design's count, not measured in the app), and full-size pictures are loaded only for the place that is open.
+Measured with sixty things at 1400 by 900, twice the pixels, drawn by the framework's own Metal renderer into a texture with no window, on a busy computer (2027-01-01):
+
+| | Page | Graphics card, per frame | Graphics memory (the list alone: 25 MB) | Pixels in the app's memory |
+|---|---|---|---|---|
+| At rest | no frame | none | 119 MB, 24 MB after two still seconds | 94 MB |
+| Going near and back | under 4 ms | 3 ms, at most 13 | 131 MB | up to 134 MB |
+| The night coming in | under 4 ms | 1 to 5 ms, at most 7 | 235 MB at its end, then as at rest | 102 MB |
+| The list again | | | 25 MB | none |
+
+- Nothing is drawn while nothing changes (30 s, no frame).
+- **The pixels stay while the page is open.** A window gives its textures back after two still seconds. Without the pixels, the next frame, for a pointer that moved, unpacked all sixty pictures again and stopped the page for 0.8 s; with them it takes 14 ms. They all go when the page closes.
+- Unpacking one sky takes 0.9 s, so it happens in the background, with the list shown until it is ready.
+- The moments are the web's, played by the frame clock and checked against the web's own ways to the garden (`scripts/land-scenes.ts`). A press or a scroll ends one. The line is also announced to VoiceOver.
+- **Dusk is the Mac's own.** It can hold two skies for a moment, so the light never goes out: the next sky's pictures are unpacked behind the one that is shown, then the night comes in over the day, house on house, for a second and a half, and then the lamps come on one by one. No colour is laid over it: a warm tint took a quarter of the houses below 70% of their contrast. Without it their median stays at 90% or more, and about one spot in fifteen, where the shadows change sides, dips just under 70%.
+- `TestLandWeighs` counts the pictures and times a page of sixty on every run.
+- **Never seen in a running app:** the graphics memory and the frames a second of a real window (the numbers above are the renderer's, without a window, a display or the system's own compositing), and VoiceOver by ear (tests read what each house is called and what is announced).
