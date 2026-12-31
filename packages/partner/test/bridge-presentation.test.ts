@@ -123,17 +123,17 @@ describe("D294: Mem can't take it right now", () => {
     expect(r).toMatchObject({ ok: true, messages: [{ messageId: "msg-001" }] });
   }, 20_000);
 
-  test("a send Mem did not admit is tried again, and goes out exactly once", async () => {
+  test("a send Mem says it did not admit is not tried again here: one said so was delivered (D1265)", async () => {
     const w = world();
     const r = await w.bridge({ NMEM_FAKE_BUSY: "send:1" }).send!("ct-coord", "CI 那个红是 flaky 吗？");
-    expect(r).toMatchObject({ ok: true, messageId: "msg-011" });
-    expect(w.mailbox().filter((m) => m.from === "ducter")).toHaveLength(1);
+    expect(r).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(JSON.parse(readFileSync(w.state, "utf8")).busy).toEqual({ send: 1 }); // one call
   }, 20_000);
 
-  test("still busy after the retries: busy, nothing went out", async () => {
+  test("busy however often: one call, and unknown (D1265)", async () => {
     const w = world();
     const r = await w.bridge({ NMEM_FAKE_BUSY: "send:9" }).send!("ct-coord", "hi");
-    expect(r).toMatchObject({ ok: false, reason: "busy" });
+    expect(r).toMatchObject({ ok: false, reason: "unavailable" });
     expect(w.mailbox()).toHaveLength(0);
   }, 20_000);
 
@@ -144,14 +144,14 @@ describe("D294: Mem can't take it right now", () => {
     expect(JSON.parse(readFileSync(w.state, "utf8")).busy).toEqual({ reply: 1 }); // one call, no retry
   }, 20_000);
 
-  test("the user hears it in the partner's words: nothing went out, not their fault, ask again", () => {
+  test("the user hears it in the partner's words: written, not delivered yet, and it goes by itself (D1265)", () => {
     const op = { last: { direction: "out", messageId: "", text: "x", agent: "Claude Code", mine: true, to: "Claude Code" } } as unknown as OutOp;
-    expect(lostLine(op, "zh", "busy", "message")).toBe("你让我发的消息没发给 Claude Code：Nowledge Mem 那边这会儿收不了，不是你这边的问题。这次什么都没发出去，过一会儿再跟我说一声，我重新发。");
-    expect(lostLine(op, "en", "busy", "message")).toContain("Nothing went out");
-    expect(lostLine(op, "en", "busy", "message")).not.toMatch(/Bridge|mailbox|503/);
+    expect(lostLine(op, "zh", "waiting", "message")).toBe("你让我发的消息写好了，还没送出去：在等 Nowledge Mem 那边恢复。一恢复我就发给 Claude Code。");
+    expect(lostLine(op, "en", "waiting", "message")).toBe("The message you asked me to send to Claude Code is written, not delivered yet: it's waiting for Nowledge Mem to recover. I'll send it as soon as it does.");
+    expect(lostLine(op, "en", "delivered", "message")).toBe("The message you asked me to send to Claude Code has gone out now.");
   });
 
-  test("a tapped send that Mem can't take: failed once, said once, and the user may simply ask again", async () => {
+  test("a tapped send that Mem says it didn't admit: unknown, tried once, and nothing is claimed (D1265)", async () => {
     const w = world();
     const got: any[] = [];
     const clock = new FakeClock();
@@ -171,11 +171,11 @@ describe("D294: Mem can't take it right now", () => {
     const card = [...fc.events].reverse().find((e) => e.kind === "decision")!.body as Bodies["decision"];
     partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: card.decisionId, option: "go", by: "user" } }));
     const outs = () => fc.events.filter((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "out").map((e) => (e.body as Bodies["bridge_msg"]).state);
-    for (let i = 0; i < 200 && outs().at(-1) === "sending"; i++) await Bun.sleep(30);
+    for (let i = 0; i < 200 && outs().at(-1) !== "unknown"; i++) await Bun.sleep(30);
     await partner.idle();
-    expect(outs()).toEqual(["pending", "sending", "failed"]);
+    expect(outs()).toEqual(["pending", "sending", "unknown"]);
     const said = fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as Bodies["ai_msg"]).text);
-    expect(said.filter((t) => t.includes("Nowledge Mem 那边这会儿收不了"))).toHaveLength(1);
+    expect(said.filter((t) => t.includes("写好了，还没送出去"))).toHaveLength(0);
     expect(w.mailbox()).toHaveLength(0);
     await partner.close();
   }, 30_000);

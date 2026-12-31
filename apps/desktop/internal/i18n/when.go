@@ -82,6 +82,14 @@ func Day(l Lang, at, now time.Time) string {
 	case k > 1 && k < 7:
 		return w.weekday[at.Weekday()]
 	}
+	return DateOf(l, at, now)
+}
+
+// DateOf is a moment's day always as a date, never "yesterday", for the
+// middle of a sentence.
+func DateOf(l Lang, at, now time.Time) string {
+	at, now = at.Local(), now.Local()
+	w := lang.Words(dayTables, string(l))
 	if at.Year() != now.Year() {
 		return fmt.Sprintf(w.dateYear, w.month[at.Month()-1], at.Day(), at.Year())
 	}

@@ -27,19 +27,19 @@ const TEAMMATE: BridgeMessage = { messageId: "bm-t", from: "reviewer (Alex)", ag
 const CODEX: BridgeContact = { contact: "ct-codex", label: "codex-mem (Weyl)", agent: "codex-mem", mine: true, description: "Weyl's Codex in ~/dev/nowledge-mem" };
 const ALEX: BridgeContact = { contact: "ct-alex", label: "reviewer (Alex)", agent: "reviewer", description: "Alex's reviewer" };
 
-/** An in-process Bridge with an outbox: `ctl.lose` makes the next send/reply's answer go missing. */
+/** An in-process Bridge that knows a letter by its operation, or the request id it went with (D1265): `ctl.lose` makes the next send/reply's answer go missing. */
 function world(inbox: BridgeMessage[] = [REQUEST]) {
   const replies: { messageId: string; text: string }[] = [];
   const sends: { contact: string; text: string }[] = [];
-  const ops: (BridgeOp & { kind: "send" | "reply" })[] = [];
+  const ops: (BridgeOp & { kind: "send" | "reply"; request?: string })[] = [];
   const box = [...inbox];
   const ctl = { lose: undefined as undefined | "delivered" | "pending" | "nowhere", refuse: false, reads: {} as Record<string, boolean>, resumes: 0 };
-  const op = (kind: "send" | "reply", body: string, inReplyTo?: string) => {
+  const op = (kind: "send" | "reply", body: string, inReplyTo?: string, request?: string) => {
     const n = ops.length + 1;
     const lost = ctl.lose;
     ctl.lose = undefined;
     if (lost === "nowhere") return { lost };
-    const o = { kind, operation: `op-${n}`, state: lost === "pending" ? ("pending" as const) : ("sent" as const), messageId: `bm-o${n}`, body, ...(inReplyTo ? { inReplyTo } : {}) };
+    const o = { kind, operation: `op-${n}`, state: lost === "pending" ? ("pending" as const) : ("sent" as const), messageId: `bm-o${n}`, body, ...(request ? { request } : {}), ...(inReplyTo ? { inReplyTo } : {}) };
     ops.push(o);
     return { lost, o };
   };
@@ -47,9 +47,9 @@ function world(inbox: BridgeMessage[] = [REQUEST]) {
     async check(known) {
       return { ok: true, messages: box.filter((m) => !known.has(m.messageId)), reads: ctl.reads };
     },
-    async reply(messageId, text) {
+    async reply(messageId, text, _s, _r, request) {
       if (ctl.refuse) return { ok: false, reason: "refused", message: "no" };
-      const { lost, o } = op("reply", text, messageId);
+      const { lost, o } = op("reply", text, messageId, request);
       if (lost !== "pending" && lost !== "nowhere") replies.push({ messageId, text });
       if (lost) return { ok: false, reason: "unavailable", message: "connection reset" };
       return { ok: true, messageId: o!.messageId, operation: o!.operation };
@@ -57,8 +57,8 @@ function world(inbox: BridgeMessage[] = [REQUEST]) {
     async contacts(query) {
       return { ok: true, contacts: /codex/i.test(query) ? [CODEX] : /alex/i.test(query) ? [ALEX] : [], more: false };
     },
-    async send(contact, text) {
-      const { lost, o } = op("send", text);
+    async send(contact, text, _s, request) {
+      const { lost, o } = op("send", text, undefined, request);
       if (lost !== "pending" && lost !== "nowhere") sends.push({ contact, text });
       if (lost) return { ok: false, reason: "unavailable", message: "connection reset" };
       return { ok: true, messageId: o!.messageId, operation: o!.operation };
@@ -67,11 +67,11 @@ function world(inbox: BridgeMessage[] = [REQUEST]) {
       return { ok: true, ops: ops.map(({ kind: _k, body: _b, ...rest }) => rest) }; // no bodies: inspect has them
     },
     async inspect(operation) {
-      const o = ops.find((x) => x.operation === operation);
-      return o ? { ok: true, op: o } : { ok: false, reason: "unavailable", message: "not found" };
+      const o = ops.find((x) => x.operation === operation || x.request === operation);
+      return o ? { ok: true, op: { ...o, operation } } : { ok: false, reason: "unavailable", message: "not found" };
     },
     async resume(operation) {
-      const o = ops.find((x) => x.operation === operation);
+      const o = ops.find((x) => x.operation === operation || x.request === operation);
       if (!o) return { ok: false, reason: "unavailable", message: "not found" };
       ctl.resumes++;
       if (o.state === "pending") {
@@ -246,7 +246,7 @@ describe("S1: the result goes back to the agent that asked (J-Q7, D107)", () => 
     await partner.checkBridge();
     await partner.idle();
     expect(w.replies.length).toBe(1);
-    expect(r[1].note).toContain("Already sent");
+    expect(r[1].note).toContain("not sent again");
   });
 
   test("forMessage must name a message that is in the Log", async () => {
@@ -438,7 +438,7 @@ describe("J-Q6 / D106: an outgoing message is never lost or sent twice", () => {
     await p2.close();
   });
 
-  test("a lost answer that was delivered: outbox → inspect finds it; marked sent, never resent", async () => {
+  test("a lost answer that was delivered: its own id finds it; marked sent, never resent", async () => {
     const w = world([]);
     const a = await cardUp(w);
     w.ctl.lose = "delivered";
@@ -449,7 +449,7 @@ describe("J-Q6 / D106: an outgoing message is never lost or sent twice", () => {
     expect(a.said()).toEqual([]); // nothing to say yet
     await a.partner.checkBridge();
     expect(a.outs().map((b) => b.state)).toEqual(["pending", "sending", "unknown", "sent"]);
-    expect(a.sent()[0]).toMatchObject({ messageId: "bm-o1", operation: "op-1" });
+    expect(a.sent()[0]).toMatchObject({ messageId: "bm-o1" });
     expect(w.sends.length).toBe(1);
     expect(w.ctl.resumes).toBe(0);
     expect(a.partner.stats.bridgeRecovered).toBe(1);
@@ -471,7 +471,7 @@ describe("J-Q6 / D106: an outgoing message is never lost or sent twice", () => {
     expect(w.ctl.resumes).toBe(1);
   });
 
-  test("not in the outbox after three checks: unconfirmed, told once, never resent", async () => {
+  test("unknown to Mem after three looks: unconfirmed, the partner told once, never resent", async () => {
     const w = world([]);
     const a = await cardUp(w);
     w.ctl.lose = "nowhere";
@@ -480,7 +480,9 @@ describe("J-Q6 / D106: an outgoing message is never lost or sent twice", () => {
     await Bun.sleep(5);
     for (let i = 0; i < 4; i++) await a.partner.checkBridge();
     expect(a.outs().map((b) => b.state)).toEqual(["pending", "sending", "unknown", "unconfirmed"]);
-    expect(a.said()).toEqual(["没能确认你让我发的消息是否到了 codex-mem 那里。我没有重发；需要的话再跟我说一次。"]);
+    await a.partner.idle();
+    expect(a.said()).toEqual([]);
+    expect(a.turns.filter((x) => x.includes("may or may not have arrived"))).toHaveLength(1);
     expect(w.sends.length).toBe(0);
   });
 
@@ -496,7 +498,7 @@ describe("J-Q6 / D106: an outgoing message is never lost or sent twice", () => {
     w.ctl.refuse = true;
     tap((fc.events.find((e) => e.kind === "decision")!.body as Bodies["decision"]).decisionId);
     await partner.idle();
-    expect(outs().map((b) => b.state)).toEqual(["sending", "failed"]);
+    expect(outs().map((b) => b.state)).toEqual(["waiting", "sending", "failed"]);
     expect(said()).toEqual(["「接了」的回复没能发给 terminal-claude：被拒绝了。"]);
   });
 
@@ -506,8 +508,8 @@ describe("J-Q6 / D106: an outgoing message is never lost or sent twice", () => {
     // What a crash leaves: the CLI ran (the op exists, delivered), but only "sending" is logged.
     const pending = a.outs()[0]!;
     await a.partner.close();
-    a.fc.core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...pending, state: "sending" } });
-    w.ops.push({ kind: "send", operation: "op-9", state: "sent", messageId: "bm-o9", body: pending.text });
+    a.fc.core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...pending, request: "rq-9", state: "sending" } });
+    w.ops.push({ kind: "send", operation: "op-9", state: "sent", messageId: "bm-o9", request: "rq-9", body: pending.text });
     const p2 = restart(a, w);
     await p2.checkBridge();
     expect(foldOut(a.fc.events).get(pending.opId!)!.state).toBe("sent");
@@ -515,7 +517,7 @@ describe("J-Q6 / D106: an outgoing message is never lost or sent twice", () => {
     await p2.close();
   });
 
-  test("the fake nmem CLI end to end: a lost send is resumed, never sent twice", async () => {
+  test("the fake nmem CLI end to end, on Cloud: a lost send whose operation Mem never gave is unknown, and never sent twice (D1265)", async () => {
     const dir = tmp();
     const bin = join(dir, "nmem");
     writeFileSync(bin, `#!/bin/sh\nexec bun ${resolve(import.meta.dir, "../eval/fake-bridge-nmem.ts")} "$@"\n`);
@@ -535,15 +537,12 @@ describe("J-Q6 / D106: an outgoing message is never lost or sent twice", () => {
     // The member came from passive setup: the card says 你的.
     expect(card().question.split("\n")[0]).toBe("发给 codex-mem？");
     partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: card().decisionId, option: "go", by: "user" } }));
-    for (let i = 0; i < 100 && outs().length < 3; i++) await Bun.sleep(50);
+    for (let i = 0; i < 100 && outs().at(-1)?.state !== "unknown"; i++) await Bun.sleep(50);
     expect(outs().map((b) => b.state)).toEqual(["pending", "sending", "unknown"]);
-    // One check at a time: a check that began while the send was still in flight is joined, and it
-    // had nothing to recover yet (a loaded CI box hits this). The next one recovers it.
-    for (let i = 0; i < 10 && outs().at(-1)?.state !== "sent"; i++) await partner.checkBridge();
+    for (let i = 0; i < 10 && outs().at(-1)?.state !== "unconfirmed"; i++) await partner.checkBridge();
     const s = JSON.parse(readFileSync(state, "utf8"));
     expect(s.messages.length).toBe(1);
-    expect(s.messages[0].pending).toBe(false);
-    expect(outs().at(-1)).toMatchObject({ state: "sent", messageId: "msg-001", operation: "op-1" });
+    expect(outs().map((b) => b.state)).toEqual(["pending", "sending", "unknown", "unconfirmed"]);
   }, 20_000);
 });
 
@@ -688,7 +687,7 @@ describe("nmem client: contacts, send, recovery (stub binary)", () => {
     const body = join(dir, "body.txt");
     writeFileSync(
       bin,
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> ${log}\ncase "$*" in\n  *" bridge setup"*) echo '{"state":"ready","member":{"id":"m-weyl","display_name":"Weyl"}}' ;;\n  *" bridge contacts"*) echo '{"contacts":[{"contact":"ct-1","agent":{"display_name":"codex-mem","description":"Codex in mem"},"member":{"id":"m-weyl","display_name":"Weyl"}},{"contact":"ct-2","agent":{"display_name":"reviewer"},"member":{"id":"m-alex","display_name":"Alex"}}],"next_args":[]}' ;;\n  *" bridge send"*) cat > ${body}; echo '{"message":"bm-s9","operation":"op-9"}' ;;\nesac\n`,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> ${log}\ncase "$*" in\n  *" bridge setup"*) echo '{"state":"ready","member":{"id":"m-weyl","display_name":"Weyl"}}' ;;\n  *" bridge contacts"*) echo '{"contacts":[{"contact":"ct-1","agent":{"display_name":"codex-mem","description":"Codex in mem"},"member":{"id":"m-weyl","display_name":"Weyl"}},{"contact":"ct-2","agent":{"display_name":"reviewer"},"member":{"id":"m-alex","display_name":"Alex"}}],"next_args":[]}' ;;\n  *" bridge send"*) cat > ${body}; echo '{"message":"bm-s9","status":"delivered","operation":"op-9"}' ;;\nesac\n`,
     );
     chmodSync(bin, 0o755);
     const c = createNmemBridge({ context: "ducter-main", bin, env: {} });
@@ -717,14 +716,14 @@ describe("nmem client: contacts, send, recovery (stub binary)", () => {
     const bin = join(dir, "nmem");
     writeFileSync(
       bin,
-      `#!/bin/sh\ncase "$*" in\n  *" bridge send"*) cat >/dev/null; echo '{"state":"unknown","operation":"op-3"}'; exit 75 ;;\n  *" bridge outbox"*) echo '{"operations":[{"operation":"op-3","status":"Pending","in_reply_to":"bm-1"}]}' ;;\n  *" bridge inspect op-3"*) echo '{"state":"pending","body":"hi"}' ;;\n  *" bridge resume op-3"*) echo '{"state":"sent","message":"bm-3"}' ;;\nesac\n`,
+      `#!/bin/sh\ncase "$*" in\n  *" bridge send"*) cat >/dev/null; echo '{"state":"unknown","operation":"op-3"}'; exit 75 ;;\n  *" bridge outbox"*) echo '{"operations":[{"operation":"op-3","status":"Pending","in_reply_to":"bm-1"}]}' ;;\n  *" bridge inspect op-3"*) echo '{"operation":"op-3","state":"pending","body":"hi"}' ;;\n  *" bridge resume op-3"*) echo '{"operation":"op-3","state":"sent","message":"bm-3"}' ;;\nesac\n`,
     );
     chmodSync(bin, 0o755);
     const c = createNmemBridge({ context: "ducter-main", bin, me: "m-weyl" });
     expect(await c.send!("ct-1", "hi")).toMatchObject({ ok: false, reason: "unavailable", operation: "op-3" });
     expect(await c.outbox!()).toEqual({ ok: true, ops: [{ operation: "op-3", state: "pending", inReplyTo: "bm-1" }], complete: false });
     expect(await c.inspect!("op-3")).toEqual({ ok: true, op: { operation: "op-3", state: "pending", body: "hi" } });
-    expect(await c.resume!("op-3")).toEqual({ ok: true, messageId: "bm-3" });
+    expect(await c.resume!("op-3")).toEqual({ ok: true, messageId: "bm-3", operation: "op-3" });
     expect(opOf({ id: "x", state: "Delivered", message_id: "m" })).toEqual({ operation: "x", state: "sent", messageId: "m" });
     expect(opOf({ operation: "y", state: "Refused" })!.state).toBe("failed");
   });

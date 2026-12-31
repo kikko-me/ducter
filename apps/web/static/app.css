@@ -15203,6 +15203,7 @@ button.chip-file {
 .chat-row > :last-child:is(.btn.text, .danger-text),
 .chat-row > .g-acts > :last-child:is(.btn.text, .danger-text),
 .chat-head > :last-child:is(.btn.text, .danger-text),
+.ex-kept > :last-child:is(.btn.text),
 .chat-foot > .g-acts > .ask-in-place:last-child > :last-child:is(.btn.text, .danger-text) {
   margin-right: calc(-1 * var(--end-pad));
 }
@@ -22528,6 +22529,16 @@ html[data-text-size="large"] .brand-mark > svg {
   font-weight: 500;
   color: var(--ink-muted);
   white-space: nowrap;
+}
+/* D1265: a letter that waits: its row, and 撤回 / Take back at the edge where the time stands. */
+.ex-kept {
+  display: flex;
+  align-items: center;
+  padding-right: var(--set-in, var(--s4));
+}
+.ex-kept > .ex-item {
+  flex: 1;
+  min-width: 0;
 }
 .ex-item small.tone-needs {
   color: var(--needs-ink);

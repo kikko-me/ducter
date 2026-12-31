@@ -3650,6 +3650,13 @@ export function createWsHandler(deps: WsDeps) {
         }
         return;
       }
+      case "letter_take_back": {
+        const id = String(f.id ?? "").slice(0, 64);
+        // Refused: it isn't waiting any more, and its row says what became of it.
+        const ok = !!deps.core.letters?.takeBack(id);
+        send(ws, { t: "action_result", taskId: id, action: "take_back", ok, ...(f.clientId ? { clientId: f.clientId } : {}) });
+        return;
+      }
       case "handoff_withdraw": {
         // D616: 不用跟了 / Stop following: the record is withdrawn and the sender hears it once.
         const h = deps.core.handoffs?.get(String(f.id ?? "").slice(0, 64));

@@ -343,6 +343,7 @@ export type PastClientFrame =
   // D616: 手上的事's two actions on a hand-off nobody took: ask the helper to take it now (a fresh
   // arrival wakes its round), or stop following it (the record is withdrawn and the sender hears once).
   | { t: "handoff_take"; id: string; /** D715 (tapnow): the tap's own id, echoed in action_result. */ clientId?: string }
+  | { t: "letter_take_back"; /** D1265: the opId of a letter to another agent that waits (never handed over). */ id: string; clientId?: string }
   | { t: "handoff_withdraw"; id: string; /** D715 (tapnow): the tap's own id, echoed in action_result. */ clientId?: string }
   // Answered with action_result (taskId: the id, action: the action's name), then ongoing_result.
   | ({ t: "ongoing_action"; kind: "routine" | "task"; id: string; /** D715 (tapnow): the tap's own id, echoed in action_result. */ clientId?: string } & OngoingAction);

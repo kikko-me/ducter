@@ -231,9 +231,10 @@ describe("bridge_reply", () => {
     expect(r[0].ok).toBe(false);
     expect(r[1].ok).toBe(true);
     expect(fb.replies).toEqual([{ messageId: "bm-1", text: "收到。我先问一下 Weyl，他同意就开任务，结果回你。" }]);
-    // One operation, logged before the call ("sending") and with its outcome ("sent"), D106.
+    // One operation: written down (D1265), logged before the call ("sending") and with its outcome ("sent"), D106.
     const out = channel().filter((e) => e.kind === "bridge_msg" && e.origin === "partner");
-    expect(out.map((e) => (e.body as Bodies["bridge_msg"]).state)).toEqual(["sending", "sent"]);
+    expect(out.map((e) => (e.body as Bodies["bridge_msg"]).state)).toEqual(["waiting", "sending", "sent"]);
+    out.shift();
     expect((out[0]!.body as Bodies["bridge_msg"]).opId).toBe((out[1]!.body as Bodies["bridge_msg"]).opId);
     out.shift();
     expect(out[0]!.body as Bodies["bridge_msg"]).toMatchObject({ direction: "out", inReplyTo: "bm-1", to: "terminal-claude (Weyl)", messageId: "bm-r1" });
@@ -286,9 +287,9 @@ esac`);
   test("reply sends the body on stdin and never names a recipient", async () => {
     const dir = tmp();
     const body = join(dir, "body.txt");
-    const s = stub(`cat > ${body}; echo '{"message":"bm-9"}'`);
+    const s = stub(`cat > ${body}; echo '{"message":"bm-9","status":"delivered","operation":"bo1:9"}'`);
     const r = await createNmemBridge({ context: "ducter-main", bin: s.bin }).reply("bm-2", "-- looks good");
-    expect(r).toEqual({ ok: true, messageId: "bm-9" });
+    expect(r).toEqual({ ok: true, messageId: "bm-9", operation: "bo1:9" });
     // #284: the read-only probes (version, status, help) come first; the reply is the one write.
     expect(s.argv().filter((l: string) => !/ (--version|status|--help)$/.test(l))).toEqual(["--json --agent-context ducter-main bridge reply --body-file - bm-2"]);
     expect(readFileSync(body, "utf8")).toBe("-- looks good");
