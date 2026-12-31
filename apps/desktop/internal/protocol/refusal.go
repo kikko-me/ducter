@@ -21,6 +21,8 @@ type RefusalWay struct {
 	Base   string `json:"base,omitempty"`
 	Device string `json:"device,omitempty"`
 	URL    string `json:"url,omitempty"`
+	// Task is who an ask is said to, when that isn't the task it stands on.
+	Task string `json:"task,omitempty"`
 }
 
 // PRMerge (D1159) is a merge the person asked for: waiting until the PR can,

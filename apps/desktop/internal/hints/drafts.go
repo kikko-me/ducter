@@ -77,12 +77,25 @@ type KeptLines struct {
 	At     string               `json:"at,omitempty"`
 }
 
+// KeptEdit is a line of a task's change typed in and not saved (D1285): the
+// words and the lines they are for, never the file.
+type KeptEdit struct {
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	From   int    `json:"from"`
+	To     int    `json:"to"`
+	Before string `json:"before"`
+	Text   string `json:"text"`
+}
+
 // Drafts is the file.
 type Drafts struct {
 	Partners map[string]KeptCompose `json:"partners,omitempty"`
 	Tasks    map[string]KeptText    `json:"tasks,omitempty"`
 	// Lines are the lines of code quoted into each task's composer, with their notes (D1285).
 	Lines map[string]KeptLines `json:"lines,omitempty"`
+	// Edits are what was typed in place of a task's lines and not saved (D1285).
+	Edits map[string][]KeptEdit `json:"edits,omitempty"`
 }
 
 // Empty reports whether there is nothing to keep.
@@ -193,6 +206,20 @@ func (d Drafts) Clean() Drafts {
 			delete(out.Lines, id)
 		}
 	}
+	for id, es := range d.Edits {
+		var ok []KeptEdit
+		for _, e := range es {
+			if e.ID != "" && e.Path != "" && e.From >= 1 && e.To >= e.From && len(e.Text)+len(e.Before) <= 64*1024 && len(ok) < 10 {
+				ok = append(ok, e)
+			}
+		}
+		if id != "" && len(ok) > 0 && len(out.Edits) < draftTasksMax {
+			if out.Edits == nil {
+				out.Edits = map[string][]KeptEdit{}
+			}
+			out.Edits[id] = ok
+		}
+	}
 	return out
 }
 
@@ -221,7 +248,7 @@ func WriteDrafts(dir string, d Drafts) error {
 	}
 	d = d.Clean()
 	path := filepath.Join(dir, DraftsFile)
-	if len(d.Partners) == 0 && len(d.Tasks) == 0 && len(d.Lines) == 0 {
+	if len(d.Partners) == 0 && len(d.Tasks) == 0 && len(d.Lines) == 0 && len(d.Edits) == 0 {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}

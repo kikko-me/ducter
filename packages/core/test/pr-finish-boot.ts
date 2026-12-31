@@ -25,7 +25,7 @@ export const writer = (say: Say, n = 41) => (open(say, "t1", "Fix the export and
 export const reviewer = (say: Say, words = `Reviewed ${PR} at ${S}: passes, nothing left.`, id = "rev") => (open(say, id, `Review ${PR} independently. Change nothing in it.`), cmd(say, id, "gh pr diff 41 -R acme/board"), rep(say, id, words));
 export const plain = (say: Say) => (writer(say), reviewer(say));
 
-export interface Opts { world?: World; worlds?: Map<number, World>; setup?: (say: Say) => void; /** Who made which commits; else t1 made each head. */ made?: Record<string, string[]>; /** What the person answered about its repository; else that nothing is deployed. */ deploys?: "yes" | "no"; own?: (...x: Parameters<PrFinishDeps["own"]>) => Awaited<ReturnType<PrFinishDeps["own"]>>; from?: string[]; keep?: boolean; judge?: "fails" | Partial<Record<keyof FinishRead, unknown>> | ((p: string) => J | Promise<J>); handoffs?: J[]; deps?: Partial<PrFinishDeps>; wrap?: (r: GhRun) => GhRun; dir?: ReturnType<typeof tempDir>; clock?: FakeClock; branchOf?: (id: string) => string | undefined }
+export interface Opts { world?: World; worlds?: Map<number, World>; setup?: (say: Say) => void; /** Who made which commits; else t1 made each head. */ made?: Record<string, string[]>; /** What the person answered about its repository; else that nothing is deployed. */ deploys?: "yes" | "no"; edited?: PrFinishDeps["edited"]; own?: (...x: Parameters<PrFinishDeps["own"]>) => Awaited<ReturnType<PrFinishDeps["own"]>>; from?: string[]; keep?: boolean; judge?: "fails" | Partial<Record<keyof FinishRead, unknown>> | ((p: string) => J | Promise<J>); handoffs?: J[]; deps?: Partial<PrFinishDeps>; wrap?: (r: GhRun) => GhRun; dir?: ReturnType<typeof tempDir>; clock?: FakeClock; branchOf?: (id: string) => string | undefined }
 export function boot(o0: Opts = {}) {
   const o = { deploys: "no" as const, ...o0 };
   const t = o.dir ?? tempDir();
@@ -61,7 +61,7 @@ export function boot(o0: Opts = {}) {
     deploys: () => o.deploys, onStanding: (fn) => standing.onChange(fn),
     // The runner looks at the copies of these now: nothing new was made in them.
     prove: async (ids) => ids.forEach(note),
-    from: () => o.from ?? [], own: async (...x) => (o.own ?? (() => ({ lines: "", held: false })))(...x),
+    from: () => o.from ?? [], edited: o.edited, own: async (...x) => (o.own ?? (() => ({ lines: "", held: false })))(...x),
     judge: () => finishJudge(async (p) => {
       prompts.push(p);
       if (o.judge === "fails") throw new Error("no answer");

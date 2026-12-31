@@ -62,7 +62,7 @@ func (a *App) taskFooter(c *ui.Context, task *store.Task, detail string) {
 		a.sentLine(c, task)
 		a.lookLine(c, "footer:"+task.ID, reportLookLeft(task)) // D437
 		a.docLine(c, "footer:"+task.ID, reportDocLeft(task))   // D439
-		a.resultActions(c, task, false)
+		a.inPlace("card", func() { a.resultActions(c, task, false) })
 	})
 }
 
@@ -305,7 +305,7 @@ func (a *App) resultActions(c *ui.Context, task *store.Task, held bool) {
 	if hasPR(task) { // D508: a PR holds the branch; D1159: its merge is here
 		if openPR(task) != nil {
 			a.prActions(c, task, held)
-		} else if mergedElsewhere(task) != nil {
+		} else if mergedSays(task) != nil {
 			a.mergeLines(c, "result:"+task.ID, task)
 		}
 		return
@@ -488,6 +488,9 @@ func (a *App) drainActionResults(c *ui.Context) {
 	}
 	a.lo.toasts = nil
 	clear(a.says) // noted again as this frame is drawn
+	if a.why.turn() {
+		c.Invalidate()
+	}
 }
 
 func short(ref string) string {

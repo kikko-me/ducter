@@ -5,7 +5,7 @@
 // the version it was opened at and is refused when the file changed since (the agent wrote it).
 import { closeSync, lstatSync, mkdtempSync, openSync, readlinkSync, rmSync, readdirSync, readSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync, chmodSync, existsSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import type { Place } from "@ducter/protocol";
 import { isDucterData } from "@ducter/protocol/src/ducter-folder.ts";
 import {
@@ -28,6 +28,7 @@ import { rank } from "@ducter/protocol/src/mentions.ts";
 import { patchesOf, readOrder, type WbAlike } from "@ducter/protocol/src/read-order.ts";
 import { forkPoint } from "./fork-point.ts";
 import { git } from "./places.ts";
+import { edit, editLook, editsIn, headAt } from "./edit-in-place.ts";
 import { createSims, holdsApp, type Sims } from "./sim.ts";
 import { killTree } from "@ducter/protocol/src/which.ts";
 import { agentRoots, readAgent, type AgentRoots, type AgentSession } from "./subagent.ts";
@@ -40,6 +41,8 @@ export class WbFail extends Error {
   constructor(readonly code: WbError, message?: string) {
     super(message ?? code);
   }
+  /** Known not to have reached the computer it was for. */
+  sent?: false;
 }
 
 export interface WbCtx {
@@ -58,7 +61,7 @@ export interface WbCtx {
   simSaid?: boolean;
 }
 
-const real = (p: string) => {
+export const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -67,7 +70,7 @@ const real = (p: string) => {
 };
 
 /** The working copy itself, resolved; refused when it is Ducter's data folder (its own scratch folder aside). */
-function rootOf(ctx: WbCtx): string {
+export function rootOf(ctx: WbCtx): string {
   const r = real(ctx.cwd);
   if (!r) throw new WbFail("missing", "The task's working copy isn't on this computer any more.");
   const scratch = real(join(ctx.dataDir, "scratch", ctx.taskId));
@@ -75,7 +78,7 @@ function rootOf(ctx: WbCtx): string {
   return r;
 }
 
-const within = (root: string, p: string) => p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
+export const within = (root: string, p: string) => p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
 
 /** A path in the working copy, resolved with its links; refused outside it or in Ducter's data. */
 export function confine(ctx: WbCtx, rel: unknown, o: { mayBeMissing?: boolean } = {}): { root: string; abs: string; rel: string } {
@@ -96,6 +99,11 @@ export function confine(ctx: WbCtx, rel: unknown, o: { mayBeMissing?: boolean } 
   const scratch = real(join(ctx.dataDir, "scratch", ctx.taskId));
   if (!(scratch && within(scratch, r)) && isDucterData(r, ctx.dataDir)) throw new WbFail("outside");
   return { root, abs: r, rel: clean };
+}
+
+/** Never written in: what git keeps for itself, whatever name leads there. */
+export function notGits(root: string, abs: string): void {
+  if (relative(root, abs).split(sep).some((n) => n.toLowerCase() === ".git")) throw new WbFail("outside");
 }
 
 export const versionOf = (bytes: Uint8Array) => Bun.hash(bytes).toString(36);
@@ -221,11 +229,12 @@ function read(ctx: WbCtx, path: string): WbAnswer {
 }
 
 /** Writes the file the user edited, if it is still the version they opened. Atomic; mode kept. */
-function write(ctx: WbCtx, path: string, text: unknown, base: unknown): WbAnswer {
+async function write(ctx: WbCtx, path: string, text: unknown, base: unknown): Promise<WbAnswer> {
   if (typeof text !== "string" || typeof base !== "string") throw new WbFail("failed");
   const bytes = new TextEncoder().encode(text);
   if (bytes.length > WB_WRITE_CAP) throw new WbFail("too_big");
-  const { abs, rel } = confine(ctx, path);
+  const { abs, rel, root } = confine(ctx, path);
+  notGits(root, abs);
   const st = statSync(abs);
   if (!st.isFile()) throw new WbFail("missing");
   const now = readFileSync(abs);
@@ -242,7 +251,7 @@ function write(ctx: WbCtx, path: string, text: unknown, base: unknown): WbAnswer
     } catch {}
     throw e;
   }
-  return { op: "write", path: rel, version: versionOf(bytes) };
+  return { op: "write", path: rel, version: versionOf(bytes), ...(await headAt(abs)) };
 }
 
 // ---------- changes ----------
@@ -349,7 +358,7 @@ export async function repoChanges(root: string, base: string): Promise<{ files: 
 }
 
 /** git diff between two paths outside any repo (a folder against its copy); "" when git can't. */
-async function noIndex(a: string, b: string, args: string[] = []): Promise<string> {
+export async function noIndex(a: string, b: string, args: string[] = []): Promise<string> {
   const r = await git(process.cwd(), ["diff", "--no-index", "--no-color", ...args, "--", a, b]);
   return r.out; // exit 1 means "they differ"
 }
@@ -436,12 +445,12 @@ async function revertRepo(ctx: WbCtx, path: string): Promise<WbAnswer> {
   if (there.ok) {
     const r = await git(root, ["restore", `--source=${mb}`, "--worktree", "--", rel]);
     if (!r.ok) throw new WbFail("failed", r.err.split("\n")[0]);
-    return { op: "revert", path: rel, message: "restored" };
+    return { op: "revert", path: rel, message: "restored", version: versionOf(readFileSync(join(root, rel))), ...(await headAt(join(root, rel))) };
   }
   const abs = join(root, rel);
   if (existsSync(abs)) unlinkSync(abs);
   // Committed on the branch: it stays in the index until the agent commits again; say it as removed.
-  return { op: "revert", path: rel, message: "removed" };
+  return { op: "revert", path: rel, message: "removed", version: "", ...(await headAt(join(root, "x"))) };
 }
 
 // ---------- pages the task serves ----------
@@ -615,8 +624,16 @@ export async function wbOp(
       return read(ctx, req.path);
     case "write":
       return write(ctx, req.path, req.text, req.base);
-    case "changes":
-      return changesOf(ctx, o.folder);
+    case "edit":
+      return edit(ctx, req);
+    case "edit_look":
+      return editLook(ctx, req);
+    case "edits_in":
+      return editsIn(ctx, req);
+    case "changes": {
+      const a = await changesOf(ctx, o.folder);
+      return a.op === "changes" ? { ...a, editable: true } : a;
+    }
     case "diff":
       return fileDiff(ctx, req.path, typeof req.was === "string" ? req.was : undefined);
     case "revert": {

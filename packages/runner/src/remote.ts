@@ -376,7 +376,10 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
   /** The workbench's no comes back as a value, so its code survives the way (wbErrorOf there). */
   const wb = async <T>(op: string, args: object, ms: number): Promise<T> => {
     const r = await guard(link.call<{ ok: true; answer: T } | { ok: false; error: WbError; message?: string }>(op, args, ms)).catch((err) => {
-      throw isOffline(err) ? new WbFail("offline") : new WbFail("unsupported", (err as Error).message);
+      const f = isOffline(err) ? new WbFail("offline") : new WbFail("unsupported", (err as Error).message);
+      // An older one refuses what it doesn't know; one that was away was never asked.
+      if (isOldOp(err as Error) || (isOffline(err) && !(err as { interrupted?: boolean }).interrupted)) f.sent = false;
+      throw f;
     });
     if (!r?.ok) throw new WbFail(r?.error ?? "failed", r?.message);
     return r.answer;

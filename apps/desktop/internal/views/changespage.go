@@ -58,6 +58,8 @@ type filePicture struct {
 
 type changesPage struct {
 	scroll ui.ScrollState
+	said   bool // the end says why a merge didn't go
+	toEnd  int  // frames left to follow the end as those words come under its buttons
 	view   ui.Rect
 	seq    int // how many times the changes were read
 	files  map[string]*fileDiff
@@ -138,8 +140,20 @@ func guessTall(f protocol.WbChange) float32 {
 	return (n*1.3 + 8) * 20
 }
 
-// readChange asks for a file's change.
+// readChange asks for a file's change; one being typed in stands still.
 func (a *App) readChange(id, file string) {
+	if !a.edits.openIn(id, file) {
+		a.readChangeThen(id, file, nil)
+	}
+}
+
+// readChangeThen is readChange; then is told once its lines are here.
+func (a *App) readChangeThen(id, file string, then func()) {
+	done := func() {
+		if then != nil {
+			then()
+		}
+	}
 	b := a.benchOf(id)
 	req := protocol.WbRequest{Op: "diff", Path: file}
 	if b.page.seen.since && b.changes.Look != nil && slices.Contains(b.changes.Look.Changed, file) {
@@ -151,12 +165,14 @@ func (a *App) readChange(id, file string) {
 		f = &fileDiff{more: map[int]int{}, upto: longStart, seq: -1}
 		p.files[file] = f
 	}
-	if f.asking || f.seq == p.seq {
+	if f.asking || f.seq == p.seq && then == nil {
+		done()
 		return
 	}
 	f.asking = true
 	seq := p.seq
 	a.wbAsk(id, req, func(ans *protocol.WbAnswer, _, refusal string) {
+		defer done()
 		f.asking, f.seq = false, seq
 		if ans == nil {
 			f.err = refusal
@@ -169,6 +185,7 @@ func (a *App) readChange(id, file string) {
 		if same {
 			return // what is written or picked in it stays
 		}
+		defer p.keys.stay(file, f, p.keys.at(file, f))
 		f.rows, f.pieces, f.tail, f.rest = nil, nil, nil, 0
 		if ans.Binary || ans.Patch == "" {
 			return
@@ -373,6 +390,7 @@ func (a *App) benchChanges(c *ui.Context, task *store.Task, b *benchTask) {
 	if ch.More > 0 {
 		a.benchNote(c, a.L.T("wb.changes.more", ch.More))
 	}
+	a.looseEdits(c, task, ch)
 	a.changesEnd(c, task)
 	a.changesKeys(c, task, p)
 	a.changesSaw(c, task, b)
@@ -406,6 +424,9 @@ func (a *App) changesBar(c *ui.Context, task *store.Task, b *benchTask) {
 			return
 		}
 		label := a.L.T("wb.changes.files", n)
+		if n == 1 {
+			label = a.L.T("wb.changes.files.one")
+		}
 		all := a.listOpener(c, "all", label, p.list)
 		if all.Clicked() {
 			p.list = !p.list
@@ -691,6 +712,7 @@ func (a *App) changeBody(c *ui.Context, task *store.Task, p *changesPage, f prot
 		say(d.err)
 		return
 	case len(d.rows) == 0:
+		a.editsAway(c, task, f.Path, nil)
 		key := "wb.diff.same"
 		switch {
 		case d.since:
@@ -721,6 +743,9 @@ func (a *App) changeBody(c *ui.Context, task *store.Task, p *changesPage, f prot
 	for _, q := range a.lines.by[task.ID] {
 		whole = whole || !q.gone && left(q.Lines)
 	}
+	whole = whole || slices.ContainsFunc(a.editsIn(task, f.Path), func(x editPlace) bool {
+		return left(protocol.QuoteLines{Path: f.Path, Side: "new", From: x.from, To: max(x.to, x.from)})
+	})
 	if whole {
 		d.upto = len(d.rows)
 		for _, cut := range longRuns(d.rows, nil) {
@@ -729,6 +754,7 @@ func (a *App) changeBody(c *ui.Context, task *store.Task, p *changesPage, f prot
 		d.lay()
 	}
 	a.lineNotesAway(c, task, f.Path, d.rows, d.since)
+	a.editsAway(c, task, f.Path, d.rows)
 	for i, x := range d.pieces {
 		box := ui.Box(c.Key(i)).MinWidth(0)
 		if i == 0 {

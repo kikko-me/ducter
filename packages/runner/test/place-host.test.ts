@@ -18,7 +18,7 @@ import { moveDucterFolder } from "@ducter/protocol/src/folder-move.ts";
 import { writeGatePin } from "@ducter/protocol/src/gate-pin.ts";
 import { createGitLogin } from "@ducter/protocol/src/git-login.ts";
 import { newProjectFolder } from "@ducter/protocol/src/new-folder.ts";
-import { dequeuePr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
+import { dequeuePr, mergedPr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { ducterRepos, listFolders } from "@ducter/protocol/src/repos.ts";
 import { bringOps } from "../src/bring-files.ts";
 import { createFolderStore } from "../src/folder.ts";
@@ -170,6 +170,7 @@ function side(on: (typeof SIDES)[number], over: { harness?: Partial<HarnessPort>
       files_pack: (a) => bringOps.files_pack(a),
       skills_put: (a) => ({ paths: unpackSkills(data, a.items) }),
       prMerge: (a) => mergePr(a, { run: ghRun }),
+      prMerged: async (a) => (await mergedPr(a.pr, { run: ghRun })) ?? null,
       prMergeStop: async (a) => (await dequeuePr(a.pr, { run: ghRun })) ?? null,
     };
     const folders = createFolderStore({ root: join(data, "snapshots") });
@@ -791,6 +792,16 @@ const OWN: Record<string, Case> = {
       all.push(r, [...s.prAsked]);
     }
     return [no, all];
+  },
+  async prMerged(s) {
+    const no = await s.own("prMerged", { pr: "me/repo#7" });
+    expect(no).toMatchObject({ ok: false });
+    s.pr = {};
+    const open = await s.own("prMerged", { pr: "me/repo#7" });
+    s.pr = { state: "MERGED", mergeCommit: { oid: "c1" } };
+    const done = await s.own("prMerged", { pr: "me/repo#7" });
+    expect([open, done, s.prAsked]).toMatchObject([null, { ok: true, ref: "c1" }, []]); // only read
+    return [no, open, done];
   },
   async prMergeStop(s) {
     const no = await s.own("prMergeStop", { pr: "me/repo#7", queued: true });

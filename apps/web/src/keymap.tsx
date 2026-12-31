@@ -51,6 +51,7 @@ export const KEYMAP: [string, [string, string][]][] = [
       ["keys.ch.line", "up down"],
       ["keys.ch.file", "n p"],
       ["keys.ch.note", "enter"],
+      ["keys.ch.edit", "e"],
       ["keys.ch.send", "⌘enter"],
     ],
   ],

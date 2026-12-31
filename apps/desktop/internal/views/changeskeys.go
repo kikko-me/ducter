@@ -127,6 +127,48 @@ func (a *App) changesName(c *ui.Context, p *changesPage, s changesStop, fold ui.
 	}
 }
 
+// at is the line of a file the keyboard is on, nil when it isn't on one.
+func (k *changesKeyboard) at(file string, f *fileDiff) *protocol.PatchLine {
+	h := k.here
+	if h.id != file || h.row < 0 || h.piece >= len(f.pieces) || h.row >= len(f.pieces[h.piece].rows) {
+		return nil
+	}
+	return &f.pieces[h.piece].rows[h.row]
+}
+
+// stay keeps the keyboard on its line when the file was read again and lines
+// came or went over it: the same words nearest to where it was, else its number.
+func (k *changesKeyboard) stay(file string, f *fileDiff, was *protocol.PatchLine) {
+	if was == nil {
+		return
+	}
+	num := func(r protocol.PatchLine) int {
+		if r.B > 0 {
+			return r.B
+		}
+		return r.A
+	}
+	best, far := changesHere{id: file, row: -1}, 1<<30
+	for i, x := range f.pieces {
+		for j, r := range x.rows {
+			if r.K == "hunk" {
+				continue
+			}
+			d := num(r) - num(*was)
+			if d < 0 {
+				d = -d
+			}
+			if r.Text != was.Text || (r.K == "del") != (was.K == "del") {
+				d += 1 << 20
+			}
+			if d < far {
+				best, far = changesHere{file, i, j, j}, d
+			}
+		}
+	}
+	k.here = best
+}
+
 // linesHere is the keyboard on the lines of one stretch of a file.
 func (a *App) linesHere(c *ui.Context, p *changesPage, path string, piece int, x *diffPiece, box ui.Element) {
 	k, rows := &p.keys, x.rows
@@ -316,11 +358,24 @@ func (a *App) changesEnd(c *ui.Context, task *store.Task) {
 			need = min(need, v-2*t.S5)
 		}
 	}
+	// Pressed here, what it says comes into view with its ways on.
+	p := &b.page
+	if said := acts && stopped(task) != nil && a.why.tells(task.ID, "end"); said != p.said {
+		if p.said = said; said && p.scroll.Y >= p.scroll.MaxY-t.S6 {
+			p.toEnd = 3
+		}
+	}
+	if p.toEnd > 0 {
+		p.toEnd--
+		p.scroll.Y = p.scroll.MaxY
+		c.Invalidate()
+	}
+	a.editedSince(c, task, b.changes)
 	ui.Row(c.Key("changes-end")).Wrap().Gap(t.S3).Padding(t.S2, 0, t.S3, t.S1).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		a.changesReached(c, b)
-		ui.Column(c.Key("next")).Grow(1).Shrink(1).MinWidth(need).AlignItems(ui.End).Children(func() {
+		ui.Column(c.Key("next")).Grow(1).Shrink(1).MinWidth(need).Gap(t.S3).AlignItems(ui.End).Children(func() {
 			if acts {
-				a.resultActions(c, task, false)
+				a.inPlace("end", func() { a.resultActions(c, task, false) })
 				return
 			}
 			key := "lines.send.n"

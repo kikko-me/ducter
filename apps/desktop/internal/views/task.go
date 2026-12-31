@@ -656,7 +656,7 @@ func (a *App) nextActs(c *ui.Context, task *store.Task) {
 		return
 	}
 	if task.Attention() != protocol.Failed {
-		if offersResult(task) || mergedElsewhere(task) != nil {
+		if offersResult(task) || mergedSays(task) != nil {
 			ui.Column(c.Key("next-acts")).Gap(t.S3).MinWidth(0).Padding(t.S2, 0, 0, 0).Children(func() { a.resultActions(c, task, a.heldBeside(task)) })
 		}
 		return

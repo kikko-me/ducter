@@ -398,6 +398,16 @@ the code and your notes. If it has changed those lines since, the chip says **ch
 told what you saw. What you wrote stays until you send it, also after you quit or open another task. At the end
 of the page, **Send 1 note** sends it; on a phone, press **Send** at the bottom. In a browser you can quote lines of a file you open in **Files** the same way.
 
+**Fix a line yourself.** On a computer, move to a line of a change and press **E**, or press **Edit** beside
+its note. Type, then **Save** (**⌘Enter**), or **Esc** to close; what you typed waits as **Not saved**. Your edit
+goes into the task's own working copy and stays with its work. The task isn't interrupted; it hears about
+your edit on its next turn and keeps it. If it changed other lines of the file meanwhile, both are kept. If it
+changed the same line, you see both and choose **Use its** or **Use mine**. **Undo** stays under the line until you
+leave the page. After an edit, the end of the page says when the task hasn't checked it yet, with
+**Have it run the tests**; if a pull request is already open, **Add to the PR** puts your edit there too. A merge
+takes your saved edit along. Where it can't, because it isn't in the open pull request or isn't saved, Ducter
+says so first and you choose.
+
 **Continue in your terminal.** For a task done by Claude Code or Codex, choose **Continue in your
 terminal** in its **⋯** menu, then **Hand it to me**. Ducter closes its side first, usually within
 seconds; if the task still has something running in the background, that ends first, and the task says so.
@@ -426,7 +436,7 @@ closed it, or that computer can't be reached any more, press **It's closed** and
 - **⌘O** opens any task by a few words of its title. If nothing matches, Enter starts a new task
   with those words.
 - In **Changes**, the **up and down arrows** go line by line and from file to file, **n** and **p** go to the next or
-  previous file, **Enter** writes a note on the line, and **⌘Enter** sends your notes.
+  previous file, **Enter** writes a note on the line, **E** edits it, and **⌘Enter** sends your notes.
 - A finished task with a branch and no pull request has **Merge into main** and **Open draft PR**
   in its **⋯**. **Pause** shows when you hover over a task at work; for one that waits, open it, and Pause is
   by the message box. What shows on hover never

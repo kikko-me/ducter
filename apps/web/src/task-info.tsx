@@ -6,6 +6,7 @@
 // Wide, a popover under the button; on a phone, a sheet. Only for a task with a working copy.
 import { isLent, type Bodies } from "@ducter/protocol";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { pressedIn, useWhyPlace } from "./why-place.ts";
 import { A, effortWord } from "./app.ts";
 import { Coin } from "./coin.tsx";
 import { Btn, Chev, Facts } from "./controls.tsx";
@@ -123,6 +124,7 @@ const lastPart = (s: string) => s.replace(/\/+$/, "").split("/").at(-1) ?? "";
  *  body on a wide screen, part of the phone's 这个任务 sheet (D484). */
 export function InfoContent({ task, onClose }: { task: Task; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  useWhyPlace(task.id, "info", true, () => A.changed());
   useEffect(() => void A.history(task.id), [task.id]);
   const p = placeOf(task) as { kind: string; device?: string; repoPath?: string; worktree?: string; branch?: string; baseBranch?: string; path?: string };
   const base = p.baseBranch || "main";
@@ -224,7 +226,7 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
         )}
       </dl>
       {p.kind === "repo" && (canAct || task.acting || prLink || merged) && (
-        <div class="info-acts">
+        <div class="info-acts" {...pressedIn("info")}>
           {task.acting ? (
             <span class="small">{t(`result.acting.${task.acting}`, base)}</span>
           ) : prMerged ? (
@@ -242,8 +244,8 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
         </div>
       )}
       {p.kind === "repo" && (
-        <div data-says={task.id}>
-          <MergeLines task={task} />
+        <div data-says={task.id} data-place="info" {...pressedIn("info")}>
+          <MergeLines task={task} at="info" />
         </div>
       )}
       {who.length > 1 && (

@@ -125,6 +125,14 @@ func changesReply(ch protocol.WbAnswer, patch map[string]string, asked map[strin
 
 func changesBench(t *testing.T, lang i18n.Lang, dark bool, ch protocol.WbAnswer, patch map[string]string) (*App, *ui.Tester, func(), map[string]int) {
 	t.Helper()
+	asked := map[string]int{}
+	app, tt, step := changesBenchBy(t, lang, dark, changesReply(ch, patch, asked), new(bool))
+	return app, tt, step, asked
+}
+
+// changesBenchBy is the page over a home that answers by reply; mute, it says nothing.
+func changesBenchBy(t *testing.T, lang i18n.Lang, dark bool, reply func(protocol.WbRequest) (protocol.WbAnswer, string), mute *bool) (*App, *ui.Tester, func()) {
+	t.Helper()
 	app, _, sent := benchFixture(t, lang)
 	f := &ascFixture{app: app, n: 100}
 	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{
@@ -136,19 +144,19 @@ func changesBench(t *testing.T, lang i18n.Lang, dark bool, ch protocol.WbAnswer,
 	tt := ui.NewTesterWith(app.View, 1400, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})
 	tt.SetDark(dark)
-	asked := map[string]int{}
-	reply := changesReply(ch, patch, asked)
 	step := func() {
 		for range 6 {
 			tt.Frame()
-			answerBench(app, sent, reply)
+			if !*mute {
+				answerBench(app, sent, reply)
+			}
 		}
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 	}
 	app.benchShow(app.S.Task("t_tea"), "changes")
 	step()
-	return app, tt, step, asked
+	return app, tt, step
 }
 
 // D1285: one scroll, in the home's order, what says nothing new closed and

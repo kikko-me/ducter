@@ -182,6 +182,9 @@ func (a *App) changesTurn(c *ui.Context) {
 	}
 	if a.changesWas != "" && a.changesWas != now {
 		a.benchOf(a.changesWas).page.seen.left = a.Now()
+		if !c.WindowHidden() {
+			delete(a.edits.saved, a.changesWas) // left the page: what was saved is simply in the file
+		}
 	}
 	a.changesWas, a.changesNow = now, ""
 }

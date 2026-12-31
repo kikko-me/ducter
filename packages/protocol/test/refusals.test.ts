@@ -18,6 +18,8 @@ const cases: { _: string; refusal: Refusal }[] = [
   { _: "a way this side doesn't know, an unsafe link and an ask without words are left out", refusal: { code: "github_unreachable", ways: [{ do: "teleport" as never }, { do: "open", url: "javascript:alert(1)" }, { do: "ask" }, { do: "act", action: "open_pr" }] } },
   { _: "a code this side doesn't know has no words, and its ways still show", refusal: { code: "later_one", ways: [{ do: "update", device: "w1" }] } },
   { _: "a tap that covers the commit the sentence names", refusal: { code: "pr_moved", facts: { pr: "me/repo#7", head: "abc1234", base: "main" }, ways: [{ do: "act", action: "merge_pr", head: "abc1234def", base: "main" }, { do: "act", action: "merge_pr", how: "when_ready", head: "abc1234def", base: "main" }] } },
+  { _: "their own edit isn't in the PR: its ask has a name of its own", refusal: { code: "edit_out", facts: { pr: "me/repo#7", files: ["b.txt"] }, ways: [{ do: "ask" }, { do: "act", action: "merge_pr", how: "as_is", head: "h1", base: "main" }] } },
+  { _: "typed and not saved", refusal: { code: "edit_unsaved", facts: { files: ["b.txt"] }, ways: [{ do: "changes" }, { do: "act", action: "merge", how: "as_is" }] } },
   { _: "put down", refusal: { code: "task_dropped", ways: [{ do: "act", action: "undrop" }] } },
   { _: "a move whose words the client has already", refusal: moveRefusal({ why: "diverged", to: "vps-2", from: "hel" }, "w1", "ducter/fix") },
 ];

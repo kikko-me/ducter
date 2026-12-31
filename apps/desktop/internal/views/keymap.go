@@ -29,7 +29,7 @@ var keymap = []struct {
 	}},
 	{"keys.g.task", []keymapRow{{"keys.walk", "⌘⇧[ ⌘⇧]"}, {"keys.cols", "⌃Tab"}, {"keys.beside", "⌘\\"}, {"keys.bench", "⌥⌘B"}, {"keys.pause", "⌘."}}},
 	// D1285: the changes page.
-	{"keys.g.changes", []keymapRow{{"keys.ch.line", "\x1e \x1f"}, {"keys.ch.file", "n p"}, {"keys.ch.note", "\r"}, {"keys.ch.send", "⌘\r"}}},
+	{"keys.g.changes", []keymapRow{{"keys.ch.line", "\x1e \x1f"}, {"keys.ch.file", "n p"}, {"keys.ch.note", "\r"}, {"keys.ch.edit", "e"}, {"keys.ch.send", "⌘\r"}}},
 	{"keys.g.list", []keymapRow{
 		{"keys.list.walk", "j k \x1e \x1f"}, {"keys.list.open", "\r"}, {"keys.list.pick", "x"}, {"keys.list.extend", "⇧\x1e ⇧\x1f"}, {"keys.list.all", "⌘A"},
 		{"keys.list.find", "/"}, {"keys.list.project", "g p"}, {"keys.list.state", "g s"}, {"keys.list.end", "e"}, {"keys.list.pause", "p"},
