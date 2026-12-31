@@ -191,6 +191,8 @@ export interface SettingsStore extends SettingsApi {
   setGlance(fn: () => MemView["glance"], ops?: GlanceOps): void;
   /** D375: Mem's own health on the home (memory on and Mem connected), cached by its reader. */
   setHealth(fn: () => MemView["health"], searched?: (ok: boolean) => void): void;
+  /** D1264: Mem answers and is in trouble itself, as last seen. */
+  memTrouble?(): boolean;
   /** D465: what Nowledge Mem would like settled, and the rules on (mem-check.ts), read on each view. */
   setCheck(fn: () => MemView["check"], answer: (id: string, answer: MemCheckAnswer) => Promise<boolean>, undo?: (seq: number) => Promise<boolean>): void;
   /** D961: Undo on two memories the partner settled (the mem_settled event's seq); true when Mem took it. */
@@ -516,6 +518,7 @@ export function openSettings(opts: {
       changed();
       return true;
     },
+    memTrouble: () => health?.()?.issue === "trouble",
     setHealth(fn, sawSearch) {
       health = fn;
       searched = sawSearch;

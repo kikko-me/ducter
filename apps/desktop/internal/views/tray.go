@@ -185,6 +185,9 @@ func (a *App) TrayDecisions(max int) []TrayDecision {
 		if d.Untrusted != nil { // D780: why it asks, in the same line's place
 			td.Look = oneLine(a.untrustedLine(d.Untrusted.From), 90)
 		}
+		if s := a.wroteLine(d.Wrote, a.Now()); s != "" { // D1265
+			td.Look = oneLine(s, 90)
+		}
 		out = append(out, td)
 	}
 	return out

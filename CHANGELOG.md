@@ -12,6 +12,21 @@ en: Restarting shouldn't get slower the longer you use Ducter
 - If you had used Ducter for weeks and kept Autos on, every update made you wait while it went through all the work those Autos had ever done, and nothing answered meanwhile. It now answers first and catches up on them after.
 - The first start after this update gains only part of this. Ducter then notes a few things down in the background, and the next start is quicker again.
 
+## 0.1.369 - 2026-12-31
+
+<!-- whats-new
+zh: Nowledge Mem 出问题时，给别的 agent 的消息先留着，好了自动送
+en: Messages to your other agents wait out Nowledge Mem's trouble, then go
+-->
+
+**A message to another agent is no longer lost when Nowledge Mem has trouble**
+
+- It is kept, and goes by itself once Nowledge Mem is back. You don't have to say it again, and what a task owes the agent that asked for it is kept the same way.
+- Until then it says **Written, not delivered yet**, in Agent messaging and in Done for you. **Take back** stops it, or tell your partner.
+- It says it was sent only when Nowledge Mem confirms it. When nobody can tell, it says **Not confirmed**, isn't counted as sent, and is never sent a second time by itself.
+- A card asking to send words more than a day old says when they were written.
+- Done for you names your agents the way Agent messaging does: "your Claude Code (terminal)", no longer "another agent".
+
 ## 0.1.368 - 2026-12-31
 
 <!-- whats-new

@@ -35,8 +35,10 @@ export const MOVE_FRESH = "move-fresh";
 export const MOVE_AFTER = "move-after.json";
 /** Its app's own, in the shape the app keeps it (remote.go), until the app has read it. */
 export const MOVE_APP = "move-app.json";
+/** D1265: which Log file runs here, and up to where its letters may have gone from another copy of it. */
+export const MOVE_LETTERS = "letters-before.json";
 /** None of them ever travels. */
-export const MOVE_FILES = [MOVE_FROZEN, MOVE_HELD, MOVE_GONE, MOVE_RECEIVED, MOVE_ARRIVED, MOVE_OUT, MOVE_PROGRESS, MOVE_NOW, MOVE_FRESH, MOVE_AFTER, MOVE_APP];
+export const MOVE_FILES = [MOVE_FROZEN, MOVE_HELD, MOVE_GONE, MOVE_RECEIVED, MOVE_ARRIVED, MOVE_OUT, MOVE_PROGRESS, MOVE_NOW, MOVE_FRESH, MOVE_AFTER, MOVE_APP, MOVE_LETTERS];
 
 export interface MoveOut {
   v: 1;
@@ -370,6 +372,7 @@ export function takeBack(dataDir: string): boolean {
 export function takeOver(dataDir: string): boolean {
   if (!existsSync(join(dataDir, MOVE_GONE))) return false;
   rmSync(join(dataDir, MOVE_FROZEN), { force: true });
+  otherRan(dataDir);
   if (!turn(dataDir, MOVE_GONE)) return false;
   rmSync(join(dataDir, MOVE_OUT), { force: true });
   return true;
@@ -393,7 +396,51 @@ export function arrive(dataDir: string): boolean {
     const has = readKeys(dir);
     for (const [k, v] of Object.entries(readKeys(dataDir))) if (!(k in has)) writeKey(dir, k, v);
   }
+  otherRan(dir);
   return turn(dir, MOVE_RECEIVED, MOVE_ARRIVED);
+}
+/** Another copy of this Log ran, or may have: the next start here counts none of its letters as unsent. */
+const otherRan = (dataDir: string) => writeDurable(join(dataDir, MOVE_LETTERS), { v: 1 });
+interface LetterMark {
+  file?: string;
+  upTo?: number;
+  /** The last letter handed to Mem, and the Log's event that says so. */
+  last?: { opId: string; seq: number };
+  /** The letter this Log was found not to know: said once. An old folder copied back again doesn't carry it. */
+  over?: string;
+}
+/** The same mark beside the folder: a whole folder copied back over itself brings its own mark along. */
+const lettersBeside = (dataDir: string) => `${real(dataDir)}.letters.json`;
+/** D1265: written before each letter goes, outside the Log: a Log that doesn't know this letter is an older one. */
+export function markLetter(dataDir: string, last: { opId: string; seq: number }): void {
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, ...read<LetterMark>(dataDir, MOVE_LETTERS), last });
+  try {
+    writeDurable(lettersBeside(dataDir), { v: 1, last });
+  } catch {} // a folder whose parent can't be written (a container's volume): the one inside stands alone
+}
+/**
+ * D1265: the last event at which this folder may be a copy of one that ran on: what was on its way to another
+ * agent then may have gone. After a move; when the Log doesn't know the last letter that went (a backup put
+ * back, whichever way it was copied); and when it is another file than the one that ran here. A whole computer
+ * put back from a snapshot brings the marks back too: nothing here can tell.
+ */
+export function lettersBefore(dataDir: string, head: number, knows: (last: { opId: string; seq: number }) => boolean): number {
+  const was = read<LetterMark>(dataDir, MOVE_LETTERS);
+  let beside: LetterMark | undefined;
+  try {
+    beside = JSON.parse(readFileSync(lettersBeside(dataDir), "utf8")) as LetterMark;
+  } catch {}
+  let file = "";
+  try {
+    file = String(statSync(join(dataDir, "ducter.db"), { bigint: true }).ino);
+  } catch {}
+  const lost = [beside?.last, was?.last].find((l) => !!l && !knows(l));
+  const older = !!lost && lost.opId !== was?.over;
+  if (was && was.file === file && !older) return was.upTo ?? 0;
+  const upTo = was || older ? head : 0; // none: the first start that writes it down
+  // The mark beside the folder stays: it names what this computer sent last, whatever is copied back into the folder.
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, file, upTo, ...(lost ? { over: lost.opId } : {}) });
+  return upTo;
 }
 /** The release for a received folder: the right one lets it in. */
 export function takeRelease(dataDir: string, code: string, id?: string): "ok" | "wrong" | "none" {

@@ -722,6 +722,8 @@ export interface Bodies {
     // D448: a task's message to another agent (who: as the person reads it). Go sends it; Ducter
     // tells the task what came of it, so nothing of the card is forwarded to the task.
     relay?: { who: string };
+    /** D1265: a card that sends a letter to another agent: when its words were written. A day on, the card says so before the tap. */
+    wrote?: string;
     trust?: { agent: string }; // D170 (X2): 以后你的 <agent> 发来的活，直接接？ Go keeps the rule
     // D379: who does which work, said by the person and never saved; it just decided a task. Go
     // (记成规则 / Keep as a rule) saves their words as a rule; Hold (只这次 / Just this once, the
@@ -1266,6 +1268,8 @@ export interface Bodies {
   // instruction; the partner judges whether it is a hand-off ask, and the guard (the keep_change
   // hand door with `from`) asks the person unless a rule already takes it. Nothing is said back to
   // the teammate here (the taken line goes to `thread` once the Auto's task claims the record).
+  /** D1265: a letter that waited over a day for Nowledge Mem: the partner looks at it again before it goes. */
+  letter_old: { opId: string; to: string; since: string; text: string; /** A reply: the message it answers. */ inReplyTo?: string; /** A message the person said Go to, or a task's: who it goes to. */ contact?: string; taskId?: string; /** Not old: it may or may not have arrived, and never goes again by itself. */ unknown?: true };
   chat_other: { kind: ChannelKind; chat: string; thread?: string; who: string; whoId?: string; text: string; messageId: string };
   // Outgoing operations (D106): every "out" carries `opId`, and one op is logged once per `state`
   // it passes through: "pending" (a send card is up; `contact` is the handle), "held" (the user
@@ -1307,7 +1311,24 @@ export interface Bodies {
     // task (the binding is the owner's go); "not_work" = a post there the reader found asks the Auto
     // for nothing (thanks, chit-chat): no item. Neither wakes the partner. D1252: "auto" is also
     // the person's own work, or one of their tasks', that an Auto of theirs takes by itself.
-    state?: "pending" | "held" | "sending" | "sent" | "failed" | "unknown" | "unconfirmed" | "followed" | "early" | "set_aside" | "muted" | "ping" | "task" | "bound" | "auto" | "not_work";
+    state?: "pending" | "held" | "waiting" | "sending" | "sent" | "failed" | "unknown" | "unconfirmed" | "followed" | "early" | "set_aside" | "muted" | "ping" | "task" | "bound" | "auto" | "not_work";
+    // D1265, out: "waiting" = written, not delivered yet, and never handed to Nowledge Mem: it is down, an earlier
+    // letter in the thread hasn't settled, or it is over a day old and looked at first. Ducter sends it itself.
+    // "unknown" = handed over with no clear answer: looked up by its own operation. "unconfirmed" = nobody can tell.
+    /** D1265, out: its own request id, minted before the first try, the same for every try of this letter. */
+    request?: string;
+    /** D1265, out, waiting: the person was told it isn't delivered yet, so they hear when it is. */
+    waitTold?: true;
+    /** D1265, out, waiting: tried again and still waiting (one line of it is enough). */
+    still?: true;
+    /** D1265, out, waiting: when the partner was asked to look at it again (it waited over a day). */
+    look?: string;
+    /** D1265, out: when the partner last said it still holds. */
+    holds?: string;
+    /** D1265, out, failed: never sent: the partner found it out of date, wrote another in its place, or it was taken back. */
+    dropped?: "old" | "replaced" | "back";
+    /** D1265, out: the hand-off whose end this letter says (D609): the record knows whether it arrived. */
+    handoff?: string;
     // D448, out: the task `taskId` wrote it (agent_message: a task on an agent with no Bridge of its
     // own) and Ducter carried it, under the partner's identity with the task named. Never a claim or
     // a result: never owed, never followed through with the person.

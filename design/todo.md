@@ -19,7 +19,9 @@ line.
 
 ## While Nowledge Mem is in trouble, after D1264
 
-- [ ] **Mail to other agents isn't kept and sent later.** Mem busy (429, 503): marked not sent, the person asks again; a plain 500: looked up three times in about twelve minutes, then "couldn't confirm". A task's outcome owed to another agent is lost the same way. It needs Mem's own request key, so a second try can't arrive twice. Trigger: next; it happened in a real outage of most of a day.
+- [ ] **Kept mail (D1265) hasn't met a real outage.** Read hel's Log after the next one: each letter that waited, when it went, that none arrived twice, and how many ended as unknown against `bridge.md`'s table. Trigger: Mem's next hours in trouble.
+- [ ] **On Cloud a letter whose answer is lost stays unknown (D1265).** Mem's Cloud mailbox can prepare an original with an idempotency key and resume it; the nmem CLI the home uses can't. Trigger: the CLI takes a request id on Cloud, or offers prepare.
+- [ ] **A stale letter's card shows its line in Ducter only (D1265):** Telegram, Slack and WeChat windows don't say when the words were written. Trigger: a day-old card answered from a chat app.
 - [ ] **The first try of a fact carries no id of its own,** so one Mem took while answering 500 could be saved twice. Trigger: the first double seen.
 
 ## Background jobs that show life, after D1253

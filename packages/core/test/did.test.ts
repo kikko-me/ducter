@@ -140,6 +140,23 @@ test("a Bridge send whose answer never came is listed, not confirmed", () => {
   expect(it).toMatchObject({ kind: "sent", sub: "agent", to: "Alex", unsure: "unconfirmed" });
 });
 
+test("D1265: a letter kept for later says it isn't delivered yet, then stands as sent; one that never went isn't there", () => {
+  const t = tempDir();
+  const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5 });
+  stops.push(t.cleanup, () => core.stop());
+  const say = (state: string, opId: string) => core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", text: "the numbers", state, opId, to: "Alex", agent: "Codex", mine: true, selfNamed: true, role: "review" } as never });
+  const items = () => createDid({ log: core.log, tasks: core.tasks }).query({}).items;
+  const counts = () => createDid({ log: core.log, tasks: core.tasks }).query({}).counts;
+  for (const s of ["sending", "waiting"]) say(s, "o1");
+  expect(items()).toMatchObject([{ kind: "sent", to: "Alex", peer: { agent: "Codex", mine: true, selfNamed: true, role: "review" }, waiting: true, unsure: "unconfirmed" }]);
+  expect(counts()).toEqual({});
+  for (const s of ["sending", "sent"]) say(s, "o1");
+  expect(items()).toHaveLength(1);
+  expect(items()[0]!.waiting ?? items()[0]!.unsure).toBeUndefined();
+  for (const s of ["sending", "waiting", "failed"]) say(s, "o2");
+  expect(items()).toHaveLength(1);
+});
+
 test("writes are named by their action, never their content", () => {
   expect(writeKind("gmail.send_message", "Gmail")).toEqual({ kind: "sent", sub: "mail" });
   expect(writeKind("slack.chat_post_message", "Slack")).toEqual({ kind: "sent", sub: "message" });
