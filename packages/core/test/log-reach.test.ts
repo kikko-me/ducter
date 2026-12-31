@@ -65,3 +65,16 @@ test("a browser task reads only its own stream (D62)", async () => {
 test("the partner still searches the whole Log", async () => {
   expect(texts(await mcp.call({ role: "partner" }, "log_search", { query: "zebra" }))).toHaveLength(6);
 });
+
+test("D1262: a question found says how it was answered, for the partner and a task; an open one says nothing", async () => {
+  const ask = (decisionId: string, question: string) => log.append({ persona: "ann", stream: "channel", origin: "partner", kind: "decision", body: { decisionId, taskId: "sib", question, goLabel: "Switch", defaultOption: "hold" } } as never);
+  ask("q1", "Switch the walrus build to zstd?");
+  ask("q2", "Rename the walrus build?");
+  const a = log.append({ persona: "ann", stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "q1", option: "go", by: "user" } } as never) as { seq: number };
+  for (const ctx of [{ role: "partner" as const }, { role: "task" as const, taskId: "mine" }]) {
+    const hits = (await mcp.call(ctx, "log_search", { query: "walrus build" })) as { kind: string; body: { decisionId: string; answered?: { option: string; seq: number } } }[];
+    const of = (id: string) => hits.find((h) => h.kind === "decision" && h.body.decisionId === id)!.body;
+    expect(of("q1").answered).toMatchObject({ option: "go", by: "user", seq: a.seq });
+    expect(of("q2").answered).toBeUndefined();
+  }
+});

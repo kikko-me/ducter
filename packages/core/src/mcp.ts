@@ -174,6 +174,8 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     const p = taskPersona(ctx.taskId);
     return p ? { ...ctx, persona: p } : ctx;
   };
+  const describe = (ctx: Ctx) =>
+    [...toolsFor(ctx)].filter(([, t]) => !t.visible || t.visible(ctx as OpenCtx)).map(([name, t]) => `${name} ${t.description} ${JSON.stringify(schemaOf(t, ctx))}`).join("\n");
   const mac = (payload: string) => createHmac("sha256", opts.secret).update(payload).digest("base64url");
   const tokenFor = (payload: string) => `dtk.${b64(payload)}.${mac(payload)}`;
 
@@ -285,6 +287,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     registerWhen(role, name, description, inputSchema, handler, visible) {
       registry[role].set(name, { description, inputSchema, handler, visible });
     },
+    described: () => describe({ role: "partner" }),
     configFor(role) {
       const payload = role === "partner" ? "partner" : taskPayload(role);
       return {
@@ -330,6 +333,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         // D1217: what a turn says of itself holds for every partner (these were the default partner's only, so
         // a second one's teammate turns weren't held to D846, nor its person's own words known as theirs).
         ...{ setTurnPersonSaid, setTurnOutside, setTurnHands, setTurnTeammate },
+        described: () => describe({ role: "partner", persona }),
         configFor(role) {
           const payload = role === "partner" ? `partner:${persona}` : taskPayload(role);
           return { name: "ducter", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${tokenFor(payload)}` } };

@@ -31,7 +31,12 @@ frozen digests stay as they are, and those messages are still in the Log for rec
 4. **User anchors**: short verbatim quotes of the user's own binding words. Search
    paraphrases and misses these: verbatim-quote accuracy was S4 0.38 and S5 0.25 vs 0.88–0.94
    with anchors.
-5. **Obligations opened / closed**: these are the inputs to the ledger.
+5. **Obligations opened / closed**: these are the inputs to the ledger. The ledger is read against
+   the Log and the tasks as they are now (D1262, `spine/standing.ts`): an item ends when its task's
+   result was given or the task was put down, its wait came true or was called off, its question was
+   answered, also when that was never said in the conversation. One with no id is never called over by code:
+   the end of the task that said it is no evidence. No decision is called over either, only replaced by a
+   later one; a bare tap on a finished task's question is the first to give way when room is short. The digest's writer gets this true list.
 6. **Window snapshot at close**: which Focus Windows were opened or closed, with outcomes.
    Live state stays in L4.
 7. **Narrative**: one short paragraph. It turned 0.93 into 0.98 in [15].
@@ -121,17 +126,29 @@ is written again.
   `user_msg` before the window, copied exactly, oldest first, each with its `#seq`; forwarded
   thread text, media-only messages and Bridge messages are not the person's own words; secrets
   are redacted. A line over 800 characters keeps its first 600 and last 200, with a
-  `log_read #seq` pointer at the cut (D762, D768). It is capped at about 16K tokens, half
-  the seed's window budget (`Settings.windows.partner.yourWords`). Past the cap, lines longer
-  than 200 characters yield first, oldest first, then the short ones (D768), in
-  quarter-cap steps, so between steps the block only grows at its end;
-  anchors (every anchor in the frozen digests, epochs included), the person's pinned items and
-  lines Ducter kept a rule from (`said.keptFrom`) never yield. Nothing in it is model-written,
-  and it changes only at a cut. `packages/partner/src/your-words.ts` builds it for the partner
+  `log_read #seq` pointer at the cut (D762, D768). What they typed on a card counts too, with
+  its question. **None of it gives way for room** (D1262). While it fits 16K tokens
+  (`Settings.windows.partner.yourWords`) it is exact. Past that the model that writes the digests makes the
+  oldest long lines shorter, once, behind the turn, until the exact ones are half (`held-words.ts`). **It
+  only shortens.** It never says what kind of line one is, whether it holds or was done: a small model called
+  "merge it" a rule. So every line stays, in one list by day, newest last, under one sentence: a rule stands
+  until newer words of theirs change it; an order was for then, so look at the state of its work first and never
+  act on an old one by itself. A line of 40 tokens or less is never touched. One that deletes, sends, pays,
+  merges or publishes is never given to the model: code keeps its two ends and, word for word, each sentence
+  that may carry a rule or an order. Where the shorter text lost a limit of theirs ("until", "only", "这次"),
+  their own words stand. While shortening is owed (it may fail) the oldest long lines are cut the same way by code.
+  Pins and lines Ducter kept a rule from (`said.keptFrom`) are always exact. It changes only at a cut. `packages/partner/src/your-words.ts` builds it for the partner
   and for both evals. Measured (D762, D768): the rules eval (`eval/rules-recut`, a week,
   three rules said once, two re-cuts; with the stand-in writer and the real one, on Claude Code
   and Codex; plus a rule at the end of a long message and a week past the cap) and the memory
   eval's `words` and `trim` conditions.
+- **No key in what lives on** (D1262, `partner/src/kept.ts`, `protocol/src/looks-secret.ts`). A fresh
+  start and the digests carry the person's words for weeks. There, a bare word or number typed on a
+  card stands as "typed on the card, not repeated here", whatever the card asked, and so does a piece like a code in a
+  longer typed answer or a form's field; a tap has no words. Every other word is read for keys: the listed formats, how random one is for its length, a word for a key or an Authorization header beside it. Ids,
+  hashes, addresses, versions and build stamps stay (`looks-secret-d1262.test.ts` holds both lists). What was
+  stored earlier is cleaned as it is read. **A key given for a job still reaches it:** briefs, sends, colleagues
+  and Mem check the listed formats only. What the check misses is in `todo.md`.
 - **Search** (`log_search`): a second FTS5 index over CJK bigrams and words (`unicode61` over
   text tokenized in code: Chinese runs become overlapping bigrams), BM25-ranked, fused by
   reciprocal rank with the exact-substring list and recency, the user's own words boosted

@@ -6,7 +6,7 @@ import type { LogEvent } from "../../../protocol/src/index.ts";
 import { renderHistoryLine, renderProjection, type RenderCtx } from "../../src/render.ts";
 import { estTokens } from "../../src/spine/digest.ts";
 import { createSpine } from "../../src/spine/spine.ts";
-import { earlierUserWords, fillTrimmed, renderYourWords, YOUR_WORDS_CAP } from "../../src/your-words.ts";
+import { earlierUserWords, fillTrimmed, renderYourWords } from "../../src/your-words.ts";
 import type { SpineView } from "../../src/spine/spine.ts";
 import type { LogStore } from "../../../protocol/src/internal.ts";
 import { ruleSaid, weeks, type WeekId, type WeekLine } from "./corpus.ts";
@@ -40,13 +40,12 @@ export interface RuleAt {
  * The seeds a fresh session gets from a spine's view of the week, per arm, and where each rule is
  * in them. Shared by seedsFor (the stand-in writer, no model) and the eval (run.ts, any writer).
  */
-export function seedFacts(log: Pick<LogStore, "read" | "head">, v: SpineView, anchors: ReadonlySet<number>, week: WeekLine[], o: { cap?: number } = {}): Omit<Seeds, "digests"> {
+export function seedFacts(log: Pick<LogStore, "read" | "head">, v: SpineView, anchors: ReadonlySet<number>, week: WeekLine[]): Omit<Seeds, "digests"> {
   const ctx: RenderCtx = { taskTitle: () => undefined, decision: () => undefined };
   const line = (e: LogEvent) => renderHistoryLine(e, ctx);
-  const cap = o.cap ?? YOUR_WORDS_CAP;
   const words = (before: number) => {
     const got = earlierUserWords(log, before, { redact: (t) => t });
-    return renderYourWords(got.lines, new Set([...got.protect, ...anchors]), cap);
+    return renderYourWords(got.lines, got.protect);
   };
   const head = log.head() + 1;
   const today = renderProjection(v.window, [], ctx, { earlier: v.earlier, ledger: v.ledger, ...(v.gap ? { gap: v.gap } : {}) });

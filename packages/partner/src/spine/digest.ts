@@ -6,6 +6,8 @@
 // stable across the whole spine, so a later digest can supersede a decision or close an obligation
 // without touching the frozen one that opened it.
 
+import type { Stood, StoodLedger } from "./standing.ts";
+
 export interface TocRow {
   from: number;
   to: number;
@@ -118,7 +120,7 @@ function decisionLine(d: Decision): string {
 }
 
 /** One digest as text, in the fixed order. Empty sections say "(none)" (the digest is explicit). */
-export function renderDigest(d: AnyDigest): string {
+export function renderDigest(d: AnyDigest, open?: ReadonlySet<string>): string {
   const out: string[] = [];
   const head = d.kind === "epoch" ? `${d.id}: ${d.segments.length} earlier parts` : d.id;
   out.push(`## ${day(d.t0)} → ${day(d.t1)} · ${range(d.from, d.to)} · ${head}${d.kind === "segment" && d.degraded ? " · index only: search the Log for details" : ""}`);
@@ -128,7 +130,8 @@ export function renderDigest(d: AnyDigest): string {
   section("Decisions", d.decisions.map(decisionLine));
   section("Changed (old → new)", d.superseded.map((c) => `- ${c.old} → ${c.new} #${c.at}`));
   section("The user's own words", d.anchors.map((a) => `- #${a.at} 「${a.quote}」`));
-  const opened = d.opened.map((o) => `- + ${o.id} ${o.who === "me" ? "you owe" : "waiting on the user"}: ${o.text} #${o.at}`);
+  // D1262: once a part is history, what it opened is said only while it stands.
+  const opened = d.opened.filter((o) => !open || open.has(o.id)).map((o) => `- + ${o.id} ${o.who === "me" ? "you owe" : "waiting on the user"}: ${o.text} #${o.at}`);
   const closed = d.closed.map((c) => `- − ${c.id} settled #${c.at}`);
   section("Obligations", [...opened, ...closed]);
   section("Tasks at the end of this part", (d.windows ?? []).map((w) => `- ${w.taskId} "${w.title}" ${w.state} #${w.at}`));
@@ -159,16 +162,37 @@ export function computeLedger(digests: AnyDigest[]): Ledger {
   return { open: [...open.values()], inForce: [...decisions.values()] };
 }
 
-export function renderLedger(l: Ledger, when: (seq: number) => string | undefined): string {
-  const out: string[] = ["Still open as of the newest digest (the lines after it may have settled some):"];
-  if (!l.open.length) out.push("- (none)");
-  for (const o of l.open) {
+/**
+ * D1262: what still stands, within `cap` tokens. What holds now and the person's rules are always
+ * shown, whatever they take; then the newest of the rest, taps on a finished task's questions last. What is left out is said, with its count and
+ * how to find it.
+ */
+export function renderLedger(l: StoodLedger, when: (seq: number) => string | undefined, cap = Infinity): string {
+  const openLine = ({ item: o }: Stood<Obligation>) => {
     const t = when(o.at);
-    out.push(`- ${o.id} ${o.who === "me" ? "you owe" : "waiting on the user"}: ${o.text} #${o.at}${t ? ` (${t.slice(0, 10)})` : ""}`);
+    return `- ${o.id} ${o.who === "me" ? "you owe" : "waiting on the user"}: ${o.text} #${o.at}${t ? ` (${t.slice(0, 10)})` : ""}`;
+  };
+  const madeLine = ({ item: d }: Stood<Decision>) => `- ${d.id} ${clip(d.text, 200)} #${d.at}`;
+  const lines = [...l.open.map((x) => ({ x, open: true, at: x.item.at, text: openLine(x) })), ...l.inForce.map((x) => ({ x, open: false, at: x.item.at, text: madeLine(x) }))];
+  const isFirst = (x: Stood<unknown>) => !!x.first; // the first to give way, so the last to be taken in
+  let used = 0;
+  const shown = new Set(lines.filter((n) => n.x.keep));
+  for (const n of shown) used += estTokens(n.text) + 1;
+  for (const n of lines.filter((n) => !n.x.keep).sort((a, b) => Number(isFirst(a.x)) - Number(isFirst(b.x)) || b.at - a.at)) {
+    const size = estTokens(n.text) + 1;
+    if (used + size > cap) break; // the newest go first: no older one takes the place of one that didn't fit
+    used += size;
+    shown.add(n);
   }
-  out.push("Decisions in force:");
-  if (!l.inForce.length) out.push("- (none)");
-  for (const d of l.inForce) out.push(`- ${d.id} ${clip(d.text, 200)} #${d.at}`);
+  const of = (open: boolean) => lines.filter((n) => n.open === open && shown.has(n)).map((n) => n.text);
+  const left = (open: boolean) => lines.filter((n) => n.open === open && !shown.has(n)).length;
+  const out: string[] = ["Still open as of the newest digest (the lines after it may have settled some):", ...(of(true).length ? of(true) : ["- (none)"])];
+  if (left(true)) out.push(`- (${left(true)} older ones are not listed: nothing shows whether they are still open)`);
+  out.push("Decisions in force:", ...(of(false).length ? of(false) : ["- (none)"]));
+  const more = left(false);
+  const taps = lines.filter((n) => !n.open && !shown.has(n) && isFirst(n.x)).length;
+  if (more) out.push(`- (${more} more are not listed${taps ? `, ${taps} of them a tap on a question from a task now done` : ""}; any of them may still hold)`);
+  if (left(true) || more) out.push("Asked about something that isn't here, look before you answer: log_search with its name finds what was said and decided.");
   return out.join("\n");
 }
 

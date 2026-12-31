@@ -148,7 +148,7 @@ export const CONDITIONS: Condition[] = ["full", "window", "spine", "words", "tri
 export function yourWordsFor(w: World, spine: Spine, beforeSeq: number): string {
   const got = earlierUserWords(w.log, beforeSeq, { redact: (t) => t });
   const anchors = new Set(spine.digests().flatMap((d) => d.anchors.map((a) => a.at)));
-  return renderYourWords(got.lines, new Set([...got.protect, ...anchors]));
+  return renderYourWords(got.lines, got.protect);
 }
 
 /** What the model has in front of it under each condition (the search tool comes on top). */

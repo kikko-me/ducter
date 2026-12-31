@@ -645,8 +645,16 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   const latestOf = (taskId: string): LogEvent<"task_event"> | undefined => {
     if (!lookedUp.has(taskId)) {
       lookedUp.add(taskId);
-      const ev = log.read({ stream: taskStream(taskId), kinds: ["task_event"], limit: 12 }).findLast((e) => isStepEvent(e.body as Bodies["task_event"]));
-      if (ev && !latest.has(taskId)) latest.set(taskId, slimStep(ev));
+      // The newest first and only as far as it takes (D1261): a dozen for each open task was most of the first screen's wait on a slow disk.
+      let ev: LogEvent | undefined;
+      let before = Number.MAX_SAFE_INTEGER;
+      for (const limit of [1, 3, 8]) {
+        const page = log.read({ stream: taskStream(taskId), kinds: ["task_event"], beforeSeq: before, limit });
+        ev = page.findLast((e) => isStepEvent(e.body as Bodies["task_event"]));
+        if (ev || page.length < limit) break;
+        before = page[0]!.seq;
+      }
+      if (ev && !latest.has(taskId)) latest.set(taskId, slimStep(ev as LogEvent<"task_event">));
     }
     return latest.get(taskId);
   };

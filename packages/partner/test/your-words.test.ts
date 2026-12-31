@@ -9,7 +9,7 @@ import { openLog } from "../../core/src/log.ts";
 import { createPartner, redactSecrets } from "../src/partner.ts";
 import { renderHistoryLine, renderProjection, renderYourWords, YOUR_WORDS_CAP } from "../src/render.ts";
 import { estTokens } from "../src/spine/digest.ts";
-import { earlierUserWords, fillTrimmed, keptWords, trimLine, wordLine, YOUR_WORDS_LINE_CHARS, YOUR_WORDS_SHORT_CHARS, YOUR_WORDS_TAIL_CHARS } from "../src/your-words.ts";
+import { earlierUserWords, fillTrimmed, trimLine, wordLine, YOUR_WORDS_LINE_CHARS, YOUR_WORDS_TAIL_CHARS } from "../src/your-words.ts";
 import { FakeClock, fakeCore, fakeRunner } from "./fakes.ts";
 import { memorySpineStore } from "../src/spine/spine.ts";
 
@@ -182,54 +182,25 @@ test("DUCTER_YOUR_WORDS=off turns it off too (the eval's toggle)", async () => {
   }
 });
 
-test("past the cap the oldest other lines yield first; an anchor and a kept rule never yield", () => {
-  const big = "长".repeat(400);
-  const lines = [
-    { seq: 1, text: `最早的一句 ${big}` },
-    { seq: 2, text: "你定的规则：这类不用它" },
-    { seq: 3, text: `很旧的一句 ${big}` },
-    { seq: 4, text: `较新的一句 ${big}` },
-    { seq: 5, text: `最新的一句 ${big}` },
-  ];
-  const out = renderYourWords(lines, new Set([1, 2]), 1000);
-  expect(out).toContain("#1 最早的一句"); // an anchor never yields
-  expect(out).toContain("#2 你定的规则"); // a kept rule never yields
-  expect(out).toContain("#5 最新的一句");
-  expect(out).not.toContain("#3 很旧的一句");
-  expect(out).not.toContain("#4 较新的一句");
+test("no line of theirs goes for room, however many and however old (D1262)", () => {
+  const lines = Array.from({ length: 400 }, (_, i) => ({ seq: i + 1, text: `第 ${i + 1} 句 ${"词".repeat(90)}` }));
+  const out = renderYourWords(lines, new Set());
+  for (const l of lines) expect(out).toContain(`#${l.seq} 第 ${l.seq} 句`);
   expect(YOUR_WORDS_CAP).toBe(16_000);
 });
 
-test("when a newer line alone is over the cap, the older lines yield first and it stays", () => {
-  const out = renderYourWords(
-    [
-      { seq: 1, text: "旧".repeat(400) },
-      { seq: 2, text: "中".repeat(400) },
-      { seq: 3, text: "新".repeat(900) },
-    ],
-    new Set(),
-    1000,
-  );
-  expect(out).toContain("#3 新");
-  expect(out).not.toContain("#1 旧");
-  expect(out).not.toContain("#2 中");
+test("the older lines shorter where there is a shorter text, the newer exact; a pinned one exact wherever it is (D1262)", () => {
+  const lines = [{ seq: 1, text: "钉住的原话" }, { seq: 2, text: "嗯，表格就算了吧，以后都别用。" }, { seq: 3, text: "看下这个" }, { seq: 9, text: "新的一句" }];
+  const out = renderYourWords(lines, new Set([1]), { held: [{ at: 1, text: "钉" }, { at: 2, text: "回复里不用表格" }, { at: 7, text: "它的原话已经不在了" }], to: 3 });
+  expect(out).toContain("#2 回复里不用表格");
+  expect(out).toContain("#1 钉住的原话");
+  expect(out).not.toContain("#1 钉\n");
+  expect(out).toContain("#9 新的一句");
+  expect(out).toContain("#3 看下这个");
+  expect(out).not.toContain("已经不在了");
 });
 
-test("a huge block keeps every protected line even past the cap", () => {
-  const big = "字".repeat(500);
-  const lines = Array.from({ length: 12 }, (_, i) => ({ seq: i + 1, text: `${i + 1} ${big}` }));
-  const out = renderYourWords(lines, new Set([1, 2, 3, 4, 5, 6]), 5000);
-  for (const s of [1, 2, 3, 4, 5, 6]) expect(out).toContain(`#${s} `); // protected: they stay, the oldest of all
-  for (const s of [10, 11, 12]) expect(out).toContain(`#${s} `); // the newest lines are the last to yield
-  for (const s of [7, 8, 9]) expect(out).not.toContain(`#${s} `); // the older unprotected lines went first
-  // When the protected lines alone pass the cap, every other line yields and they all stay.
-  const over = renderYourWords(lines, new Set([1, 2, 3, 4, 5, 6]), 1000);
-  for (const s of [1, 2, 3, 4, 5, 6]) expect(over).toContain(`#${s} `);
-  expect(over).not.toContain("#12 ");
-  expect(out.length).toBeGreaterThan(3000);
-});
-
-// ---------- D762: one line cut at 600 characters; yielding in steps; the module the eval shares ----------
+// ---------- D762: one line cut at 600 characters; the module the eval shares ----------
 
 test("one long line keeps its first 600 and last 200 characters, with a pointer to the cut middle", () => {
   const long = "a".repeat(450) + "，以后 PR 别直接合，先问我。" + "b".repeat(2000) + "另外，回复我别用加粗。";
@@ -245,53 +216,6 @@ test("one long line keeps its first 600 and last 200 characters, with a pointer 
   expect(out).toContain("#9 短的一句"); // a short line is whole
   expect(wordLine({ seq: 3, text: "x".repeat(800) })).toBe(`#3 ${"x".repeat(800)}`); // up to 600 + 200: whole
   expect(wordLine({ seq: 3, text: "x".repeat(801) })).toContain("…[1 characters cut here: log_read #3]…");
-});
-
-test("past the cap, long lines (pastes, drafts) yield before short ones, however old the short ones are", () => {
-  const paste = (i: number) => `CI 又挂了，日志：\n${`--- FAIL: TestWALReplay${i} (3.42s)\n`.repeat(12)}`;
-  const lines = [
-    { seq: 1, text: "以后回复我的时候不要用表格。" }, // the oldest line, short: a rule
-    ...Array.from({ length: 12 }, (_, i) => ({ seq: i + 2, text: paste(i) })),
-    { seq: 20, text: "以后 PR 别直接合，先问我。" },
-  ];
-  expect([...lines[1]!.text].length).toBeGreaterThan(YOUR_WORDS_SHORT_CHARS);
-  const kept = keptWords(lines, new Set(), 800).map((l) => l.seq);
-  expect(kept).toContain(1); // the oldest short line outlasts the pastes
-  expect(kept).toContain(20);
-  expect(kept).not.toContain(2); // the oldest paste went first
-  expect(kept).toEqual([...kept].sort((x, y) => x - y)); // still shown oldest first
-  // Once every long line has yielded, the short ones yield oldest first.
-  const tight = keptWords([...lines.slice(0, 1), ...Array.from({ length: 30 }, (_, i) => ({ seq: 30 + i, text: `第 ${i} 句短话，说了一件小事。` })), ...lines.slice(1)], new Set(), 300).map((l) => l.seq);
-  expect(tight).not.toContain(1);
-  expect(tight).not.toContain(2);
-  expect(tight).toContain(59);
-});
-
-test("between cuts the block only grows at its end: it yields in quarter-cap steps from the first line", () => {
-  const line = (seq: number) => ({ seq, text: `第 ${seq} 句 ${"词".repeat(90)}` }); // ≈100 tokens each
-  const cap = 2_000;
-  const at = (n: number) => renderYourWords(Array.from({ length: n }, (_, i) => line(i + 1)), new Set(), cap);
-  const body = (s: string) => s.slice(s.indexOf("\n\n") + 2, s.lastIndexOf("\n</your_words>"));
-  // Past the cap: a cut at 22 lines and the next at 23 share their head byte for byte.
-  const a = body(at(22));
-  const b = body(at(23));
-  expect(b.startsWith(a)).toBe(true);
-  expect(a).not.toContain("#1 第 1 句"); // something did yield
-  // Within one step every later cut is the earlier one plus lines at the end.
-  const c = body(at(24));
-  expect(c.startsWith(b)).toBe(true);
-  // And the block never passes the cap by more than what the protected lines need.
-  expect(estTokens(at(24))).toBeLessThanOrEqual(cap + 120);
-});
-
-test("the oldest yield first; anchors and pins never yield (the module's own order)", () => {
-  const lines = Array.from({ length: 10 }, (_, i) => ({ seq: i + 1, text: `line ${i + 1} ${"x".repeat(1600)}` }));
-  const kept = keptWords(lines, new Set([1, 3]), 1_000).map((l) => l.seq);
-  expect(kept).toContain(1);
-  expect(kept).toContain(3);
-  expect(kept).toContain(10);
-  expect(kept).not.toContain(2);
-  expect(kept).toEqual([...kept].sort((x, y) => x - y)); // oldest first, always
 });
 
 test("earlierUserWords: only the person's own words, redacted, before the window; pins and kept rules protected", () => {
@@ -338,7 +262,7 @@ test("a pinned line never yields in a real seed (D381 pins)", async () => {
   await w.say("在吗");
   const seed = w.fr.sessions[0]!.inputs[0]!;
   expect(seed).toContain(`#${pinSeq} 钉住：回复我不要用表格`);
-  expect(seed).not.toContain("#2 后来 0"); // the oldest other line yielded
+  expect(seed).toContain("#2 后来 0"); // and no other line goes either (D1262)
   await w.partner.close();
 });
 
@@ -389,4 +313,50 @@ test("trimReplies on: the seed's window shows long replies cut, the person's own
   expect(seed).not.toContain("细节".repeat(200));
   expect(seed).toContain("问题 0");
   await w.partner.close();
+});
+
+test("while condensing is owed the oldest long lines keep less of themselves; none goes, and short ones stay whole (D1262)", () => {
+  const long = (i: number) => `第 ${i} 句的开头 ${"长".repeat(900)} 第 ${i} 句的结尾`;
+  const lines = Array.from({ length: 60 }, (_, i) => ({ seq: i + 1, text: i % 2 ? `第 ${i} 条短话，一字不少` : long(i) }));
+  const out = renderYourWords(lines, new Set([3]), undefined, 16_000);
+  for (const l of lines) expect(out).toContain(`\n#${l.seq} 第 ${l.seq - 1} `);
+  for (const l of lines.filter((_, i) => i % 2)) expect(out).toContain(l.text);
+  const of = (seq: number) => out.split("\n").find((x) => x.startsWith(`#${seq} `))!.length;
+  expect(of(1)).toBeLessThan(260);
+  expect(of(3)).toBeGreaterThan(800); // a pinned one is exact
+  expect(of(59)).toBeGreaterThan(800); // the newest are the last to be shortened
+  expect(out).toContain("第 0 句的结尾");
+  expect(estTokens(out)).toBeLessThan(16_500);
+});
+
+// D1262, the second check: a key of no known format reached a fresh start, and was kept in the condensed words.
+test("a key of no known format is in no part of a fresh start: their words, a card's answer, what was stored before", async () => {
+  const hex = "0123456789abcdef";
+  const key = `${Array.from({ length: 32 }, (_, i) => hex[(i * 7 + 3) % 16]).join("")}.${["Qz7", "mK2", "vX9", "tR4", "bL"].join("")}`;
+  const dir = tmp();
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  mkdirSync(join(dir, "partner"), { recursive: true });
+  writeFileSync(join(dir, "partner", "state.json"), JSON.stringify({ lastingWords: [{ from: 1, to: 1, held: [{ at: 1, text: `用这个 ${key} 连` }] }] }));
+  const clock = new FakeClock();
+  const fc = fakeCore(clock, dir);
+  const user = (text: string) => fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
+  user(`用这个 ${key} 连`);
+  fc.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", question: "把新账号的密码填在这里", goLabel: "好", holdLabel: "先不", defaultOption: "hold", reversible: true } as never });
+  fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "reply", by: "user", text: "blue-otter-9" } as never });
+  fc.core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: `好，用 ${key}` } });
+  for (let i = 0; i < 6; i++) user(`闲聊 ${i}`), fc.core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "嗯" } });
+  const fr = fakeRunner((_i, s) => (s.say("好。"), s.end()));
+  for (const historyLimit of [4, 40]) {
+    const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, spine: false, persistState: true, historyLimit, freshPerTurn: true } as never);
+    clock.advance(60_000);
+    partner.onTrigger(user("在吗"));
+    await partner.idle();
+    await partner.close();
+  }
+  const seeds = fr.sessions.map((s) => s.inputs[0]!);
+  expect(seeds.join("")).toContain("[secret removed");
+  for (const s of seeds) {
+    expect(s).not.toContain(key.slice(0, 32));
+    expect(s).not.toContain("blue-otter-9");
+  }
 });
