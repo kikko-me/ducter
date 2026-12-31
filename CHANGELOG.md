@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.367 - 2026-12-31
+
+<!-- whats-new
+zh: 回复慢在哪儿，一眼就能看清；硬盘慢的机器也快了
+en: See where a slow reply's time went, and wait less on a slow hard disk
+-->
+
+**Replies on a slow hard disk**
+
+- On a computer with a slow or busy hard disk, a NAS for one, each reply now reads the disk about nine times less: 349 reads instead of 3,136, counted on a disk we slowed down on purpose, with nothing of the conversation in memory. A computer with little memory gives up less of it for this.
+- Opening Ducter there is quicker too: the first screen came in 0.3 seconds instead of 3 on that same disk. Starting Ducter itself takes as long as before.
+
+**See whose time it was**
+
+- `ducter usage` now says how long replies took, how much of it was the AI and how much was Ducter, and what Ducter spent it on. The log has the same, one line a reply, with no words of yours in it.
+- New in the docs: what to do when [replies are slow](https://ducter.ai/docs/troubleshooting#replies-are-slow), and how your devices at home can [skip the tunnel](https://ducter.ai/docs/install#in-the-same-network-go-direct).
+
 ## 0.1.366 - 2026-12-31
 
 <!-- whats-new
