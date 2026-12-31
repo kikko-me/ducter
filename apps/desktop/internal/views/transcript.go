@@ -270,6 +270,8 @@ var tolds = []struct {
 
 var (
 	standInTold = regexp.MustCompile(`^Ducter answered this for the user from what they already said \("((?s:.*?))"\): ([^\n]+)`)
+	// D1254: a default nobody answered (protocol by-default.ts).
+	defaultTold = regexp.MustCompile(`^No answer came from the user in time, so Ducter took [^:\n]+: ([^\n]+)`)
 	standInBack = regexp.MustCompile(`^The user took back the answer Ducter gave for them on your question \("([^\n]*?)"\)`)
 )
 
@@ -279,6 +281,9 @@ var (
 func toldOf(text, from string) (say, name string, ok bool) {
 	text = strings.TrimSpace(text)
 	// D967: the stand-in's answer as the task heard it, and its take-back (protocol transcript.ts).
+	if m := defaultTold.FindStringSubmatch(text); m != nil {
+		return "standin_default", strings.TrimSpace(m[1]), true
+	}
 	if m := standInTold.FindStringSubmatch(text); m != nil {
 		if m[1] == "" {
 			return "standin_default", strings.TrimSpace(m[2]), true

@@ -28,7 +28,7 @@ func plainAsk(d *store.DecisionState) bool {
 
 // answersInRow: the ask's recommended choice is the row's own button. It goes by the card's fields
 // alone: the home recommends Go (DefaultOption) only where that Go deletes nothing and reaches nobody
-// (core's goMayApplyItself, the partner's ask), so no words are read here.
+// (core's silent-go.ts), so no words are read here.
 func (a *App) answersInRow(d *store.DecisionState) bool {
 	return store.OpenAsk(d, time.Now()) && d.DefaultOption == "go" && d.Reversible && plainAsk(d) &&
 		a.askGo(d) != "" && a.standInReady(d.DecisionID) == nil

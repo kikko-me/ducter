@@ -759,7 +759,8 @@ notifications off it shows where the question waits instead.
   quiet hours end, you hear about everything that came up during them.
 - **If you don't answer** sets how long a decision waits before your partner goes with its
   suggested default: 10 minutes, 30 minutes, 1 hour or 2 hours. This applies only to things
-  that can be undone. Anything that can't be undone always waits for you.
+  that can be undone and stay on your side. Anything that can't be undone, or that sends, publishes or
+  deploys something, always waits for you.
 - When you change quiet hours or how long it waits, your partner answers in one short line under
   it (like *Got it: if you don't answer, I'll go with the default after 1 hour.*), which goes away
   by itself.

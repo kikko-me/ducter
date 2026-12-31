@@ -15,6 +15,7 @@
 // The pause is its card: open, it stands. Leave it stopped keeps it without the card, until the
 // person's next word, their tap (Run now, Resume, another agent), or a report. Whatever ends it is one
 // `stalls: 0` line on the task, which is also where the next count starts.
+import { isAnswer } from "./said-so-far.ts";
 import { fill, harnessName, words, type Attention, type Bodies, type LangTag, type LogEvent, type Residency } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { computeBackstory } from "./backstory.ts";
@@ -116,7 +117,7 @@ export function createStalls(o: {
   };
   const personal = (e: LogEvent) => {
     const b = e.body as TaskEvent;
-    return b.role === "user" && ((b.from ?? "user") === "user" || rawOf(e).answer === true);
+    return b.role === "user" && ((b.from ?? "user") === "user" || isAnswer(rawOf(e)));
   };
   const stopsOf = (taskId: string, after: number) => log.read({ stream: taskStream(taskId), kinds: ["task_event"], has: ["stall"], fromSeq: after + 1, limit: Number.MAX_SAFE_INTEGER }).filter((e) => rawOf(e).stall === true);
 

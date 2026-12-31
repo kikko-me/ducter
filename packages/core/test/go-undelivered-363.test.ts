@@ -11,7 +11,8 @@ import { blocksOf } from "@ducter/protocol/src/transcript.ts";
 import { createRunner } from "../../runner/src/index.ts";
 import { startCore } from "../src/core.ts";
 import { undelivered } from "../src/decisions.ts";
-import { tempDir } from "./helpers.ts";
+import { defaultText } from "@ducter/protocol/src/by-default.ts";
+import { quietRead, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -91,7 +92,7 @@ const until = async (fn: () => unknown, label: string, ms = 10_000) => {
 };
 
 const steps = (core: ReturnType<typeof startCore>, taskId: string) => core.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], limit: 10_000 }) as LogEvent<"task_event">[];
-const GO = "User says Go: Save the notes to NOTES.md.";
+const GO = defaultText("Save the notes to NOTES.md");
 
 /** The reporter's moment: a task that ran, asked a reversible question with Go as its default, and parked.
  *  D984: a Go that would reach other people has no default any more ("Publish the release notes?" now waits
@@ -104,7 +105,7 @@ async function parkedWithAsk(core: ReturnType<typeof startCore>, runner: ReturnT
     stream: `task:${card.taskId}`,
     origin: "task",
     kind: "report",
-    body: { taskId: card.taskId, state: "needs_input", summary: "The notes are drafted. Save them to NOTES.md?", questions: [{ id: "q", text: "Save the notes to NOTES.md?", blocking: true, default: "Save the notes to NOTES.md", reversible: true }], evidence: [] },
+    body: { taskId: card.taskId, state: "needs_input", summary: "The notes are drafted. Save them to NOTES.md?", questions: [{ id: "q", text: "Save the notes to NOTES.md?", blocking: true, default: "Save the notes to NOTES.md", reversible: true, askRead: quietRead(core.log, "Save the notes to NOTES.md?") }], evidence: [] },
   });
   core.tasks.setState(card.taskId, "needs_you", "warm");
   // Its process goes away (a restart, the idle park): parked, with its session id to resume.
