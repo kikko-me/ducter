@@ -2983,7 +2983,8 @@ textarea,
 }
 /* A pending ask over the task's composer (D152). */
 .ask-dock {
-  padding: 8px 16px 0;
+  padding: 8px 16px 4px; /* 4: the card's ledge, which the scroller would cut flat */
+  margin-bottom: -4px;
   max-height: 55vh;
   overflow-y: auto;
 }
