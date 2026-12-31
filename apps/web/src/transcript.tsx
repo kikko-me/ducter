@@ -28,6 +28,7 @@ import { chipText, fileKind, fileName, itemsOf, saidOut, toolAct, workOf, type I
 import { openFileLink } from "./fileview.tsx";
 import { SourceChip } from "./todos.tsx";
 import { A, effortWord } from "./app.ts";
+import { benchTalk } from "./bench-talk.ts";
 import { handoffTaskWords } from "./handoff.ts";
 import { duration, harnessName, modelName } from "./format.ts";
 import { markdown } from "./markdown.ts";
@@ -205,6 +206,7 @@ const memo = (task: Task): Memo => {
   return m;
 };
 export const taskBlocks = (task: Task): Block[] => memo(task).blocks;
+benchTalk.blocks = taskBlocks;
 /** The task's turns built from what is held (D271, D320). */
 export const taskTurns = (task: Task): Turn[] => memo(task).turns;
 /** How many of the task's turns are built and kept (tests: a page builds only what it draws). */

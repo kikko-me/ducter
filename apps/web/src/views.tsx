@@ -90,7 +90,7 @@ import { AddFolderSheet } from "./addfolder.tsx";
 import { MemoryPage, Notebook, PeersPage, peersPageShown } from "./memory.tsx";
 import { homeThinks, memLasting, PaneSays, SetBrief, SetFoot, speakerThinks } from "./settings-home.tsx";
 import { memBadge, memUpdate, peerCalled, peerInConversation } from "./mem-view.ts";
-import { benchable, benchShown, openBenchAt, syncPreviewPoint } from "./workbench.tsx";
+import { benchable, benchShown, dataOf, openBenchAt, syncPreviewPoint } from "./workbench.tsx";
 import { PointChips } from "./point-chips.tsx";
 import { PhoneMore, ShareButton, taskPr } from "./task-sheet.tsx";
 import { isGoing } from "./going.tsx";
@@ -1257,6 +1257,14 @@ const heldActs = (task: Task): HeldActs => (go, rest) =>
     <ResultActions task={task} go={go} rest={rest} />
   );
 
+/** D1285: the way into what it changed, beside the result; gone while the changes are open. */
+function SeeChanges({ task }: { task: Task }) {
+  const live = dataOf(task.id).changes;
+  const n = live ? live.files.length + live.more : (task.card?.changes?.files ?? 0);
+  if (!n || !benchable(task) || benchShown.taskId === task.id) return null;
+  return <Btn kind="secondary" label={t("changes.see")} about={title(task)} onClick={() => openBenchAt(task, "changes")} />;
+}
+
 /** go and rest: the person's Stop stands on it, so its Continue is first in this row and the quiet rest last (HeldCard). */
 export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?: boolean; go?: preact.ComponentChildren; rest?: preact.ComponentChildren }) {
   const p = placeOf(task);
@@ -1285,8 +1293,10 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
         </span>
       ) : (
         <>
+          {inTask && <SeeChanges task={task} />}
           {offer.pr && !(h && mergedElsewhere(h.pr)) && <Btn kind="secondary" {...size} label={t(h && prSaid(h.pr).draft ? "info.pr.draft" : "info.pr.open")} about={title(task)} onClick={() => window.open(offer.pr, "_blank", "noopener")} />}
-          {offer.draft && <Btn kind="secondary" {...size} label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
+          {/* D1285: on a phone the row is one line: the draft PR is under the bar's ⋯, where the copy is. */}
+          {offer.draft && <Btn kind="secondary" {...size} class={inTask ? "off-phone" : undefined} label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
           {h ? <MergePrBtn task={task} {...size} /> : offer.merge && <Btn kind="primary" {...size} label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
         </>
       )}

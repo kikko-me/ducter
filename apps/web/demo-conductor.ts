@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Bodies, Place, Runner, WbRequest } from "@ducter/protocol";
 import { createSilentGo } from "../../packages/core/src/silent-go.ts";
-import { trash, zoned } from "./demo-changes.ts";
-import { wbOp } from "../../packages/runner/src/workbench.ts";
+import { odd, trash, zoned } from "./demo-changes.ts";
+import { repoChanges, wbOp } from "../../packages/runner/src/workbench.ts";
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
 
@@ -47,7 +47,7 @@ put("src/sms.ts", `export const sms = {\n  async send(phone: string, code: strin
 put("src/ui/SignIn.tsx", `export function SignIn() {\n  return (\n    <form>\n      <label>Phone</label>\n      <input type="tel" name="phone" autocomplete="tel" />\n      <button>Send code</button>\n      <a href="#email">Use my email instead</a>\n    </form>\n  );\n}\n`);
 put("test/signin.test.ts", `import { start } from "../src/auth/signin";\n\ntest("sends a code to a phone", async () => {\n  await start({ phone: "+15550100" });\n});\n\ntest("an old account still signs in by mail", async () => {\n  await start({ email: "a@example.invalid" });\n});\n`);
 // DEMO_CHANGES=1: two finished tasks to read through, of 3 files and of 60 (demo-changes.ts).
-const big: Record<string, { dir: string; branch: string }> = process.env.DEMO_CHANGES ? { trash: { dir: trash(), branch: "ducter/trash" }, zoned: { dir: zoned(), branch: "ducter/zoned-times" } } : {};
+const big: Record<string, { dir: string; branch: string }> = process.env.DEMO_CHANGES ? { trash: { dir: trash(), branch: "ducter/trash" }, zoned: { dir: zoned(), branch: "ducter/zoned-times" }, odd: { dir: odd(), branch: "ducter/cities" } } : {};
 
 const seed = startCore({ dataDir, port: 0, push: false, persona, ooSource: noOo, clock, work: work as never, hostname: "127.0.0.1" });
 seed.setRunner(stubRunner(seed));
@@ -214,6 +214,12 @@ if (process.env.DEMO_CHANGES) {
   await at(40 * MIN);
   report("zoned", "done", w("时间都带时区存了，旧数据有迁移。提醒按设定时的时区算下一次。60 个文件，测试都过了。", "Every time is stored with its zone, with a migration for old data. Reminders come next in the zone they were set in. 60 files; tests pass."));
   seed.tasks.setState("zoned", "done", "parked");
+  await open("odd", w("地图按城市画", "Draw the map by city"), "app", 5 * HOUR);
+  said("odd", w("地图上的地名换成城市名，图块重画。", "Name the places on the map by city, and draw the tiles again."));
+  said("odd", w("顺手把最低收费提到 1 块。", "And raise the smallest charge to 1 dollar while you are there."));
+  await at(30 * MIN);
+  report("odd", "done", w("地名都换成城市了，图块重画过。和主干有一处冲突还没解决。", "Places are named by city and the tiles are redrawn. One conflict with main is still open."));
+  seed.tasks.setState("odd", "done", "parked");
 }
 
 // ---- waiting for others ----
@@ -305,6 +311,11 @@ runner.send = async (id, text, _mode, _from, clientId) => {
   core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "user", from: "user", text, ...(clientId ? { clientId } : {}), raw: { delivered: "turn" } } } as never);
   core.tasks.setState(id, "working", "hot");
   return { delivered: "prompted" as const };
+};
+runner.branchChanges = async (id: string) => {
+  if (!big[id]) return undefined;
+  const { files } = await repoChanges(big[id].dir, "main");
+  return { commits: 1, uncommitted: true, files: files.length, adds: files.reduce((n, f) => n + (f.adds ?? 0), 0), dels: files.reduce((n, f) => n + (f.dels ?? 0), 0) };
 };
 core.setRunner(runner);
 core.setPartner({ onTrigger() {} });

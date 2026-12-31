@@ -21,6 +21,8 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 const WORDS: ChipWords = { list: "quote.chips", remove: "quote.remove", clear: "quote.clear", clearAbout: "quote.clear.about" };
 const touch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
 const PAGE = 600;
+/** D1285: among other files a very long one shows its start, and the rest when asked for. */
+const START = 120, LONG = 300;
 
 /** Its number in the composer: after the pins, in the order quoted. */
 const numberOf = (taskId: string, q: LineDraft) => (A.previewPoints.get(taskId)?.length ?? 0) + (A.lineQuotes.get(taskId) ?? []).indexOf(q) + 1;
@@ -95,10 +97,10 @@ function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines a
 }
 
 /** Code as rows whose lines can be quoted: a change's (both numbers) or a file's (its own). */
-export function CodeRows({ task, path, rows, html, file }: { task: Task; path: string; rows: PatchLine[]; html: string[]; file?: boolean }) {
+export function CodeRows({ task, path, rows, html, file, among }: { task: Task; path: string; rows: PatchLine[]; html: string[]; file?: boolean; among?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
-  const [shown, setShown] = useState(PAGE);
+  const [shown, setShown] = useState(among && rows.length > LONG ? START : PAGE);
   // The lines being picked: where it began and where it is now (a drag's, the keyboard's).
   const [pick, setPick] = useState<[number, number] | undefined>();
   const dragging = useRef<[number, number] | undefined>();
@@ -201,7 +203,7 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
         aria-multiselectable="true"
         aria-label={t("lines.grid", path.split("/").pop())}
         tabIndex={0}
-        aria-activedescendant={pick ? `ln-${task.id}-${pick[1]}` : undefined}
+        aria-activedescendant={pick ? `ln-${task.id}-${path}-${pick[1]}` : undefined}
         onKeyDown={keys}
         onFocus={(e) => {
           if (e.target !== e.currentTarget) return;
@@ -232,10 +234,9 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
           const on = picked && i >= picked[0] && i <= picked[1];
           return (
             <Fragment key={i}>
-              <div id={`ln-${task.id}-${i}`} data-i={i} role="row" aria-selected={!!on || undefined} class={`${file ? "cl" : `wl ${l.k}`}${l.k === "hunk" && !l.text ? " bare" : ""}${on ? " picked" : quotedRow(i) ? " quoted" : ""}${on && keyed.current && i === pick![1] ? " here" : ""}`}>
-                {!file && <span class="ln" aria-hidden="true">{l.a ?? ""}</span>}
-                <span class="ln" aria-hidden="true">{l.b ?? ""}</span>
-                {!file && <span class="sg" aria-hidden="true">{l.k === "add" ? "+" : l.k === "del" ? "-" : ""}</span>}
+              <div id={`ln-${task.id}-${path}-${i}`} data-i={i} role="row" aria-selected={!!on || undefined} class={`${file ? "cl" : `wl ${l.k}`}${l.k === "hunk" && !l.text ? " bare" : ""}${on ? " picked" : quotedRow(i) ? " quoted" : ""}${on && keyed.current && i === pick![1] ? " here" : ""}`}>
+                <span class="ln" aria-hidden="true">{l.b ?? l.a ?? ""}</span>
+                {!file && <span class="sg" aria-hidden="true">{l.k === "add" ? "+" : l.k === "del" ? "−" : ""}</span>}
                 <span class="tx" role="gridcell" dangerouslySetInnerHTML={{ __html: html[i] || " " }} />
               </div>
               {at.filter((x) => x.rows?.[1] === i).map((x) => <LineNote key={x.q.id} task={task} q={x.q} />)}
@@ -261,7 +262,7 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
         </button>
         {rows.length > end && (
           <button class="qlink wb-more" onClick={() => setShown(shown + PAGE)}>
-            {t("wb.files.more", rows.length - end)}
+            {t("lines.rest", rows.length - end)}
           </button>
         )}
       </div>

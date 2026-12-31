@@ -15,6 +15,7 @@ export const quoteWords: { zh: Record<string, string>; en: Record<string, string
     "lines.changed.mark": "已变",
     "lines.away": "%s 不在下面的内容里，原来是：",
     "lines.count": "引用了 %d 处代码",
+    "lines.rest": "接着看，还有 %d 行",
     "lines.back": "回去写",
   },
   en: {
@@ -31,6 +32,7 @@ export const quoteWords: { zh: Record<string, string>; en: Record<string, string
     "lines.changed.mark": "changed",
     "lines.away": "%s isn't in what's below. It was:",
     "lines.count": "Code quoted: %d",
+    "lines.rest": "Keep reading, %d more lines",
     "lines.back": "Back to your message",
   },
 };

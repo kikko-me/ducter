@@ -1,6 +1,6 @@
 // Two finished changes of a real size, each with one mistake in it, in git repositories of their own: 3 files and 60.
 // Used by demo-conductor.ts with DEMO_CHANGES=1; what a person must find is said beside each.
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -76,4 +76,43 @@ export function zoned() {
   const n = Object.keys(after).length;
   if (n !== 60) throw new Error(`zoned: ${n} files, not 60`);
   return repo("zoned", "ducter/zoned-times", before, after);
+}
+
+/** What isn't a plain rewrite: 5,000 lines, a picture, a binary, a renamed file with and without a change, a deleted
+ *  one, an empty one, a long line, and a conflict nobody has settled. */
+export function odd() {
+  const words = (n: number, from: number, k: string) => Array.from({ length: n }, (_, i) => `  { id: ${from + i}, name: "${k} ${from + i}", at: ${1700000000 + i * 37} },`).join("\n");
+  const list = (a: string) => `export const cities = [\n${a}\n];\n`;
+  const pay = (min: string) => `import { db } from "../db";\n\nexport const MIN = ${min};\n\nexport async function charge(id: string, cents: number) {\n  if (cents < MIN) throw new Error("too small");\n  return db.charges.add({ id, cents });\n}\n`;
+  const dir = repo(
+    "odd",
+    "ducter/cities",
+    {
+      "src/data/cities.ts": list(words(2500, 0, "Town")),
+      "src/pay/charge.ts": pay("50"),
+      "src/map/draw.ts": "export function draw(ctx: CanvasRenderingContext2D) {\n  ctx.fillStyle = \"#ff8a3d\";\n  ctx.fillRect(0, 0, 10, 10);\n}\n",
+      "src/map/old-tiles.ts": Array.from({ length: 40 }, (_, i) => `export const tile${i} = "/tiles/${i}.png";`).join("\n") + "\n",
+      "src/util/names.ts": "export const short = (s: string) => s.slice(0, 12);\nexport const long = (s: string) => s;\nexport const both = (s: string) => [short(s), long(s)];\n",
+    },
+    {
+      "src/data/cities.ts": list(words(2500, 0, "City")),
+      "src/map/tiles.ts": "export function draw(ctx: CanvasRenderingContext2D) {\n  ctx.fillStyle = \"#ff8a3d\";\n  ctx.fillRect(0, 0, 12, 12);\n}\n",
+      "src/map/old-tiles.ts": null,
+      "src/pay/.keep": "",
+      "docs/map.md": `The map is drawn in tiles. ${"Each one is asked for as it comes into sight and let go once it is far, so a long scroll costs what a short one does. ".repeat(5)}\n`,
+    },
+    [["src/map/draw.ts", "src/map/tiles.ts"], ["src/util/names.ts", "src/text/names.ts"]],
+  );
+  const run = (...a: string[]) => Bun.spawnSync(["git", "-c", "user.name=demo", "-c", "user.email=demo@example.invalid", ...a], { cwd: dir });
+  copyFileSync(join(import.meta.dir, "static/icon-192.png"), join(dir, "src/map/pin.png"));
+  writeFileSync(join(dir, "src/map/world.bin"), Buffer.from(Array.from({ length: 4000 }, (_, i) => (i * 31) % 256)));
+  writeFileSync(join(dir, "src/pay/charge.ts"), pay("100"));
+  run("add", ".");
+  run("commit", "-qm", "cities");
+  run("checkout", "-q", "main");
+  writeFileSync(join(dir, "src/pay/charge.ts"), pay("30"));
+  run("commit", "-qam", "smaller charges");
+  run("checkout", "-q", "ducter/cities");
+  run("merge", "-q", "main");
+  return dir;
 }

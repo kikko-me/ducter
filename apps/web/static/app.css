@@ -9762,6 +9762,8 @@ dl.call-summary dd { margin: 0; }
   --code-bg: var(--surface);
   --code-ln: var(--faint);
   --code-add: #e3f6e6;
+  --code-add-word: #b9e6c1;
+  --code-del-word: #f3bccb;
   --code-add-ink: #1f5e2f;
   --code-del: #fbe3e9;
   --code-del-ink: #8a1f3b;
@@ -9777,6 +9779,8 @@ dl.call-summary dd { margin: 0; }
   :root:not([data-theme="light"]) {
     --code-bg: #1d1712;
     --code-add: #1b3322;
+    --code-add-word: #2f5b3c;
+    --code-del-word: #6a2f40;
     --code-add-ink: #9fe3b1;
     --code-del: #3a1c24;
     --code-del-ink: #ffb3c4;
@@ -9792,6 +9796,8 @@ dl.call-summary dd { margin: 0; }
 :root[data-theme="dark"] {
   --code-bg: #1d1712;
   --code-add: #1b3322;
+  --code-add-word: #2f5b3c;
+  --code-del-word: #6a2f40;
   --code-add-ink: #9fe3b1;
   --code-del: #3a1c24;
   --code-del-ink: #ffb3c4;
@@ -10346,7 +10352,57 @@ dl.call-summary dd { margin: 0; }
 .code .cl, .code .wl { align-items: baseline; }
 .code .ln { font-variant-numeric: tabular-nums; }
 .as-sheet .wb-bar .seg { display: none; }
-.as-sheet .code .wl .ln:first-child { display: none; }
+/* D1285: on a phone a result's buttons are one line; what isn't in it is under the bar's ⋯. */
+@media (max-width: 699px) { .btn.off-phone { display: none; } }
+/* D1285: every change in one scroll. The bar and the name of the file under the eye stay at the top. */
+.wb-changes.scroll-all { display: flex; flex-direction: column; gap: 14px; padding-bottom: 28px; }
+.wb-changes .sec-head { margin: 4px 4px -4px; padding: 0; min-height: 0; }
+.wb-asked { display: grid; gap: 2px; padding: 0 4px; text-align: start; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-soft); }
+.wb-asked > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.wb-asked.open > span { -webkit-line-clamp: none; }
+.wb-asked b { font-weight: 600; color: var(--ink-muted); }
+/* Stuck at the page's edge, past its 16 of padding. */
+.scroll-all .wb-sum { position: sticky; top: -16px; z-index: 4; min-height: 44px; margin: 0 -16px; padding: 0 20px; background: var(--bg-deep); }
+.wb-all { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font: inherit; font-size: var(--sm); font-weight: 700; color: var(--ink); }
+.wb-jump { position: absolute; z-index: 5; top: 100%; left: 16px; right: 16px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--floating), 0 0 0 1px var(--line-soft); }
+.fc { position: relative; background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 2px 0 var(--line); }
+.fc > .fh { position: sticky; top: 28px; z-index: 3; display: flex; align-items: center; min-height: 44px; padding-right: 8px; background: var(--surface); border-radius: var(--r-lg); }
+.fc:not(.shut) > .fh, .fc.whole:has(.fc-once) > .fh { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.fc.whole > .fh { padding-right: 14px; }
+.fh-fold { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 12px; text-align: start; border-radius: var(--r-lg); }
+.fh .more-btn { min-width: 32px; min-height: 32px; }
+.fh .wb-path .nm { font-weight: 700; flex: 0 1 auto; max-width: 100%; }
+.fh .wb-path .dir { flex: 1 2 0; }
+.fc.st-deleted .nm { text-decoration: line-through; text-decoration-color: var(--ink-muted); }
+.fc.clash .wb-st { color: var(--failed-ink); font-weight: 700; }
+.fh-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.fh .st-t { font-size: var(--sm); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.fh .st-w { font-size: var(--xs); line-height: 1.4; color: var(--ink-muted); }
+.fc-in { display: flex; flex-direction: column; gap: 10px; padding-left: 14px; }
+.fc-say { padding: 4px 16px 14px; }
+.fc .wb-confirm { margin: 0 12px 12px; }
+.fc-pic { margin: 0 12px 12px; }
+.fc .code { border-radius: 0 0 var(--r-lg) var(--r-lg); background: var(--surface); box-shadow: inset 0 1px 0 var(--line-soft); padding: 6px 0 10px; overflow: visible; }
+.fc .code .wl { min-width: 0; align-items: baseline; }
+.fc .code .wl .ln { width: 3.4em; padding-right: 8px; font-size: 0.86em; }
+.fc .code .wl .tx { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 14px 0 2ch; text-indent: -2ch; }
+.fc .code .wl.hunk { height: auto; min-height: 10px; margin: 4px 0; background: var(--surface-sunken); }
+.fc .code .wl.hunk .ln { min-height: 0; }
+.fc .code .wl.hunk .tx { font-size: 0.86em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 0; text-indent: 0; }
+.fc .code .wl.hunk:first-child { display: none; }
+.fc.st-added .code .wl.add:not(.quoted, .picked) { background: none; }
+.fc.st-added .code .sg { width: 0.6em; visibility: hidden; }
+.fc-once .wl .sg { width: 3em; }
+.wl mark.wd { background: var(--code-add-word); color: inherit; border-radius: 3px; }
+.wl.del mark.wd { background: var(--code-del-word); }
+.fc .line-note { margin-left: 3.4em; width: auto; max-width: calc(100% - 3.4em - 14px); }
+/* On a phone the lines take the whole width: no numbers. */
+.as-sheet .fc .code .wl .ln { display: none; }
+.as-sheet .fc .code { font-size: 0.875rem; line-height: 1.3125rem; }
+.as-sheet .fc .code .wl .sg { width: 1.6em; }
+.as-sheet .fc.st-added .code .sg { width: 0.8em; }
+.as-sheet .fc .line-note { margin-left: 12px; max-width: calc(100% - 26px); }
+.as-sheet .fh .wb-path .dir { display: none; }
 .as-sheet .bench-tab { padding: 0 12px; }
 /* D217 · Ducter's phone. The live view is D190's (.live) with the screen shown as a phone's: its
    own rounded glass on the sunken page, the Android keys under it in the user's turn. */
