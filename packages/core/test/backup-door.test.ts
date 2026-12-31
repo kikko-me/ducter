@@ -596,6 +596,31 @@ test("a clock that can't be right: tried each hour, said once and not at the fir
   expect("trouble" in (await x.view()).backup).toBe(false);
 });
 
+test("Back up now while the last one, made already, is still read back: one more is made after it; pressed while it is being made: that one is it", async () => {
+  const ends: Array<(r: unknown) => void> = [];
+  const x = alone(() => new Promise((r) => ends.push(r)));
+  const made = (n: number) => writeStatus(x.dataDir, { last: { name: `b${n}`, at: new Date(x.clock.now()).toISOString(), whole: 1, sent: 1, files: 1 } as never });
+  await x.view({ do: "now" });
+  await x.view({ do: "now" });
+  expect(x.at).toHaveLength(1);
+  made(1);
+  ends[0]!({ ok: true });
+  await x.days(0.01);
+  expect(x.at).toHaveLength(1);
+  await x.view({ do: "now" });
+  made(2);
+  await x.view({ do: "now" });
+  await x.view({ do: "now" });
+  expect(x.at).toHaveLength(2);
+  ends[1]!({ ok: true });
+  await x.days(0.01);
+  expect(x.at).toHaveLength(3);
+  made(3);
+  ends[2]!({ ok: true });
+  await x.days(0.01);
+  expect(x.at).toHaveLength(3);
+});
+
 test("Try again: asked once at a time, Ducter starts over for what came at once or when the person says so, and nothing found is said", async () => {
   let end: unknown = { ok: true, files: 2, entries: 0 };
   const x = alone((job) => (job.do === "again" ? end : { ok: true }));

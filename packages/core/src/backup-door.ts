@@ -243,6 +243,10 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     going?: Going;
     /** For how long it has said nothing, while this computer was awake. */
     quiet: number;
+    /** The last one made when it began. */
+    before?: string;
+    /** Asked for one more while this one, made already, was still being read back: what changed since isn't in it. */
+    more?: boolean;
   }
   let running: Making | undefined;
   let shown: { passphrase: string; who: string; anew: boolean } | undefined;
@@ -334,7 +338,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   function make(sure = false): void {
     if (running || asking || !may() || !readConfig(dataDir)?.on) return;
     const before = readStatus(dataDir).tried;
-    const mine = { quiet: 0 } as Making;
+    const mine = { quiet: 0, before: readStatus(dataDir).last?.name } as Making;
     try {
       mine.job = o.start(dataDir, { do: "run", ...(sure ? { sure } : {}) }, (s) => ((mine.quiet = 0), s.alive || (mine.going = { done: s.done, size: s.size })));
     } catch (e) {
@@ -350,6 +354,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
       if (!r) failed("failed");
       else if (!r.ok && "quiet" in r) holdOff(BUSY);
       else if (!r.ok && readStatus(dataDir).tried === before) failed(r.why);
+      else if (r.ok && mine.more) make(true);
     });
   }
   let upping: { job: Running<{ do: "up" }>; quiet: number } | undefined;
@@ -477,7 +482,8 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         break;
       }
       case "now":
-        if (!checking) make(true);
+        if (running) running.more ||= readStatus(dataDir).last?.name !== running.before;
+        else if (!checking) make(true);
         break;
       case "again":
         await askAgain();
