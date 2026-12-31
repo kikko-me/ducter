@@ -8590,6 +8590,21 @@ before D1214) and stay flagged by their own words until they are.
 |---|---|---|
 | D1292 | **One place in the home says whether a question asks the person now (`decisions.stands`): it asks, is an offer, is put off, is aside with its task, or is over.** *Who:* the author, who put a task down and was told the next morning that one thing was waiting: that very one. *Before:* a put-down task's question stays open in the Log on purpose (its way back needs it), and each reader worked out for itself what that meant: the morning note, the count of open questions, a client that didn't hold the task, a typed 好 in a chat app. *After:* they read the one answer, and nothing they set aside speaks to them until it is back. **1. Put down, or taken off Tasks:** its question is aside: on no count, note or notice, no countdown runs, no typed word answers it. In the conversation it stays readable with **撤销取消 / Undo cancel** in place of its answers. On hand names these ids (`openAsks.aside`), so a client keeps them and never says "answered". **2. The way back** brings the same question back once, with its countdown whole; the task is not started, it waits for the answer as before (it used to be told to go on). **3. 晚点再问我 / Ask me later:** one whose first default time passed while it was away was missing from the open list from then on, so no client showed it when it came back, and a default could then run on a question nobody had seen. It is on the list now. Of those an older home lost, the ones back within two days ask again; older ones stay quiet and nothing of theirs runs. **4. 先不用 / Not now, and nothing new since:** a late round, a watch unsure of the same thing it saw, and a task's card repeated word for word are not put before them again. Any new word in the question, a round that ran, something else seen, or a word of theirs to the task, and it asks. **5. Kept as it was:** Pause rests a task's countdown and Ducter's own work, while its open question stays theirs; stopping an Auto closes the Auto's own questions, and its task is put down (1) or finished. No Go is given anywhere by this: a question not answered stays not answered. Table: `packages/core/test/put-down-d1292.test.ts`. | Built. Checked on fakes and a real core with a client's socket; not on a real home |
 
+## D1295: The land under a finger: one picture that a hand moves (2027-01-01)
+
+**Asked:** the author used the map on their phone (0.1.388): the ends when pulled, the words and the movement beside each other, all of it "still a little like a makeshift game screen, not elegant enough". Filmed under real touches, the reasons were few and the same ones everywhere: the page's edge showed through the land, words and pictures moved by two clocks, near was another drawing cut in over the first, and what asks was said up to four times.
+
+**Decided** (`design/land.md`, Under a finger, Timing, Names):
+
+1. **The land has made ends.** Tasks' bar lies in its sky on a phone; pulled past an end, further hills or more meadow stand there. The pull itself is the system's.
+2. **Near and back are one camera**, for the ground, the houses and the names. It can be held anywhere and turned round. A name is never there twice: the far one is gone before the near one comes.
+3. **Two fingers and two taps go near and back**, since that is what a hand tries on a map. No free zoom: the pictures are drawn for two distances, and a third would show nothing more.
+4. **The question is a tray** that follows the finger, up or down to its first line. A question that comes while the page is being moved stays down, on a land that had none too.
+5. **Names are written on the ground, in light, not on plates.** Plates are for places, what asks, and what is pointed at. On a phone a place doesn't count what stands on it, and no pin hangs over a helper that already holds up its sign. Things that no place holds have two lines there too.
+6. **One set of lengths and curves** for all of it, the same for the Mac.
+
+**Left out:** free zoom; a bounce of our own (it would fight the system's); parallax while scrolling (the hills would slide under houses that stand on them).
+
 ## Superseded
 - **D210's Esc on a task at work (the first asks, the second pauses).** Superseded by D1276 (2): Esc goes back, ⌘. pauses.
 
