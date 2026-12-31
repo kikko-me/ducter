@@ -26,6 +26,8 @@ export interface Asks {
   straight(msgSeq: number, line: { taskId: string; title: string; phase: NonNullable<AskLine["straight"]>; helps?: boolean } | undefined): void;
   /** D360: a member held in a group's line opened as this task. */
   heldOpened(key: string, taskId: string): void;
+  /** D1250: the person dropped it before it began: its lines go with it. */
+  heldDropped(key: string): void;
   /** The lines under a message. */
   of(msgSeq: number): AskLine[] | undefined;
   /** The message a task's newest lines are under, and its lines (all of them, any task). */
@@ -205,6 +207,15 @@ export function createAsks(d: AsksDeps): Asks {
         if (!ls.length) continue;
         for (const l of ls) (l.taskId = taskId), delete l.held;
         log(seq);
+      }
+    },
+    heldDropped(key) {
+      for (const [seq, m] of [...byMsg]) {
+        if (!m.lines.some((l) => l.held === key)) continue;
+        m.lines = m.lines.filter((l) => l.held !== key);
+        log(seq);
+        if (settled(seq)) releaseHeld(seq);
+        if (!m.lines.length) byMsg.delete(seq);
       }
     },
     of: (msgSeq) => byMsg.get(msgSeq)?.lines.map((l) => ({ ...l })),

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.362 - 2026-12-31
+
+<!-- whats-new
+zh: 事情大小都一样，说一句就开工；说在做，就是真在做
+en: Big or small, just say it. "Running" now means it really is
+-->
+
+**Big or small, work starts from ordinary words**
+
+- Say what you want the way you'd tell a person. One goal is one task, however large, and nothing has to be switched on or set up first.
+- When one thing has to wait for another, say so: the later one is lined up, and starts by itself when the first is done. You can add to it, start it early or drop it while it waits.
+
+**"It's running" is said only when it is**
+
+- Work that waits its turn is said to be lined up, not started.
+- When you ask for work and a question in one message, the answer to the question reaches you beside the work. Lines like "I'll tell you when it's done" no longer follow it.
+
+**A message of yours always gets something back**
+
+- If your partner wrote words that didn't come through, you now see them as written. If it wrote none, Ducter says so, and you can ask again.
+
 ## 0.1.361 - 2026-12-31
 
 <!-- whats-new
