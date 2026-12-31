@@ -98,8 +98,8 @@ const model = async (prompt: string) => {
 };
 const reads = createSilentGo({ log, ask: () => (process.env.DEMO_READ ? model : undefined), waitMs: 90_000 });
 async function ask(id: string, summary: string, question: string, go: string, reversible: boolean) {
-  const askRead = process.env.DEMO_READ && reversible ? await reads.begin({ taskId: id, question, does: go, report: summary })(undefined) : undefined;
-  report(id, "needs_input", summary, summary, { questions: [{ id: "q1", text: question, blocking: true, default: go, reversible, ...(askRead ? { askRead } : {}) }] });
+  const read = process.env.DEMO_READ && reversible ? await reads.begin({ taskId: id, question, does: go, report: summary }).card(undefined) : {};
+  report(id, "needs_input", summary, summary, { questions: [{ id: "q1", text: question, blocking: true, default: go, reversible, ...read }] });
   seed.tasks.setState(id, "needs_you", "hot");
 }
 const REVIEW = (of: string, n: string): Partial<Bodies["task_open"]> => ({ harness: "codex", model: "gpt-6-luna", checks: { task: of, as: n } } as never);

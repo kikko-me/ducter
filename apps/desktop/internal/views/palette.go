@@ -750,7 +750,7 @@ func (a *App) keycap(c *ui.Context, key, keys string) {
 	if ret && !keycaps.Apple { // a PC's key says its name
 		mods, ret = mods+"Enter", false
 	}
-	ui.Row(c.Key("kc:"+key)).Gap(1).Padding(1, t.S1+2).Radius(5).AlignItems(ui.Center).
+	ui.Row(c.Key("kc:"+key)).Gap(1).Padding(1, t.S1+2).MinHeight(18).Radius(5).AlignItems(ui.Center).
 		Background(t.SurfaceSunken).InsetShadow(0, -1, 0, 0, t.Line).Shrink(0).AccessHidden(true).Children(func() {
 		if opt {
 			a.glyph(c.Key("o"), 12, drawOption(t.InkMuted))
@@ -768,7 +768,7 @@ func (a *App) keycap(c *ui.Context, key, keys string) {
 			a.glyph(c.Key("d"), 10, drawCaret(t.InkMuted))
 		}
 		if right {
-			a.glyph(c.Key("rt"), 10, drawCaretRight(t.InkMuted))
+			a.glyph(c.Key("rt"), 12, drawKeyRight(t.InkMuted))
 		}
 	})
 }
@@ -799,16 +799,17 @@ func drawOption(col ui.Color) func(p *ui.Painter, r ui.Rect) {
 	}
 }
 
-// drawCaretRight is the right arrow key's caret.
-func drawCaretRight(col ui.Color) func(p *ui.Painter, r ui.Rect) {
+// drawKeyRight is the right arrow key's arrow, with its shaft: a bare caret reads as "opens more".
+func drawKeyRight(col ui.Color) func(p *ui.Painter, r ui.Rect) {
 	return func(p *ui.Painter, r ui.Rect) {
-		w := r.W
-		cx, cy := r.X+w/2, r.Y+r.H/2
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		var m ui.Path
-		m.MoveTo(cx-w*0.16, cy-w*0.38)
-		m.LineTo(cx+w*0.22, cy)
-		m.LineTo(cx-w*0.16, cy+w*0.38)
-		p.StrokePath(&m, 1.6, col)
+		m.MoveTo(cx-4, cy)
+		m.LineTo(cx+4, cy)
+		m.MoveTo(cx+1, cy-3)
+		m.LineTo(cx+4, cy)
+		m.LineTo(cx+1, cy+3)
+		p.StrokePath(&m, 1.5, col)
 	}
 }
 
