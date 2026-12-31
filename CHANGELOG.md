@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.379 - 2026-12-31
+
+<!-- whats-new
+zh: 一次说几件事，每件各归各的任务，不再混在一起
+en: Say several things at once and each goes to its own task
+-->
+
+**Each thing in its own place**
+
+- When you say several things at once, each gets its own task, holding only your words about it, and its own reply. When you correct yourself, the change goes to the work it is about.
+- A new task no longer takes its folder, its subject or where it came from out of whatever you used last. Ducter goes by what you said and what it recorded; when it doesn't know, it leaves it empty.
+- If something you said got no answer, your partner looks once more before it finishes. If you write again first, your new words go ahead of that.
+- With several questions open, a bare "yes" that could mean more than one is asked back in one short line.
+
+**The conversation keeps still**
+
+- When your words go to a task already under way, that task's card moves under them, so it is never there twice. From the older message, the menu still opens the task.
+- If you have scrolled up, what you are reading stays where it is when something above it changes.
+- A card says the same as Tasks: one that stopped to wait says Waiting or Stopped, not Needs you.
+
 ## 0.1.377 - 2026-12-31
 
 <!-- whats-new

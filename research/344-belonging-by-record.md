@@ -142,18 +142,19 @@ words) and by the message each line stands under, and is held to that check's ni
 
 | | Haiku, 10 each | Opus, 3 each |
 |---|---|---|
-| A task holding the other thing's words | 0 of 50 | OPUS_MIX |
-| Work begun without the correction | 0 of 50 | OPUS_WITHOUT |
-| A line with the old value, or the same thing told twice | 3 of 50 | OPUS_LINES |
-| "I'm on it" and nothing started | 2 of 50 | OPUS_NOTHING |
+| A task holding the other thing's words | 0 of 50 | 0 of 15 |
+| Work begun without the correction | 0 of 50 | 0 of 15 |
+| A line with the old value, or the same thing told twice | 3 of 50 | 0 of 15 |
+| "I'm on it" and nothing started | 2 of 50 | 0 of 15 |
 
 41 passed as first graded. All nine others were read by hand: four were the grader's or the judge's miss ("the budget is 500 now" right
-under their correction had counted as nothing said of it, now fixed and tested). In the last row Haiku made no call at all.
+under their correction had counted as nothing said of it, now fixed and tested). In the last row Haiku made no call at all. Two of
+Opus's 15 were marked for a promise and are none: "Friday morning then. Which salon?", asked before anything can begin.
 
 **"Nothing needs you" with an offer open.** `offers-let-be-en` passed 1 of 5 on the branch and 2 of 5 on main. The partner's input was the
 same on both, character for character: the window starts at the person's first message, so an offer made before it was only a line
 "not shown". One line now says it stands. After: en 5 of 5, zh 5 of 5 (main: en 2 of 5, zh 4 of 5).
-SLACK_LINE
+
 
 
 ## The whole partner eval on the final commit
