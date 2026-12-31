@@ -107,12 +107,15 @@ var (
 	maybeVerb  = regexp.MustCompile(`[^s'’]s$|^(?:and|or)$`)
 	plainWord  = regexp.MustCompile(`^[a-z]+$`)
 	article    = regexp.MustCompile(`(?i)^(?:an?|the|your|their|its|our|my|his|her|another)$`)
+	ownerWord  = regexp.MustCompile(`(?i)^(?:their|its|our|my|your|his|her)$|['’]s$`)
+	shortIs    = regexp.MustCompile(`['’]s$`)
+	stateWord  = regexp.MustCompile(`(?:ed|done|ready|green|live|open|up|out|in)$`)
 	prWord     = regexp.MustCompile(`#\d+$`)
 )
 
 // waitForm is how an English line names what is awaited, by its form alone: a thing ("Waiting for a new commit"), a
 // clause or a time (line: "Waiting until CI is green"), or, when the form doesn't show which, a name that reads right
-// for both (named: "Waiting: the bank's statements"). The web's waitForm, over the same cases.
+// for both (named: "Waiting: legal review"). The web's waitForm, over the same cases.
 func waitForm(reason string) string {
 	r := strings.TrimSpace(reason)
 	if strings.HasSuffix(r, ".") || strings.HasSuffix(r, "!") {
@@ -129,7 +132,9 @@ func waitForm(reason string) string {
 		}
 	}
 	for i, w := range head {
-		if i > 0 && maybeVerb.MatchString(w) {
+		// Whose it is, then its last word: a thing ("their answers"). "The PR's merged" is a clause in short.
+		owned := i > 0 && i == len(head)-1 && ownerWord.MatchString(head[i-1]) && w != "and" && w != "or"
+		if i > 0 && ((maybeVerb.MatchString(w) && !owned) || (shortIs.MatchString(head[i-1]) && stateWord.MatchString(w))) {
 			return "named"
 		}
 	}

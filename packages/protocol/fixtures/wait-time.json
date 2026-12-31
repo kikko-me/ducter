@@ -131,7 +131,12 @@
    "the shop's refund",
    "an answer",
    "their answer",
-   "its review"
+   "its review",
+   "the bank's statements",
+   "the week's numbers",
+   "their answers",
+   "my reply",
+   "your go-ahead"
   ],
   "line": [
    "PR #1592 passes",
@@ -147,15 +152,16 @@
    "their answer arrives"
   ],
   "named": [
-   "the bank's statements",
-   "the week's numbers",
    "the tests pass",
    "the build and deploy finish",
    "two inns to answer",
    "legal review",
    "CI",
    "新的提交",
-   ""
+   "",
+   "the PR's merged",
+   "their tests pass",
+   "the bank's offer expires"
   ]
  }
 }
