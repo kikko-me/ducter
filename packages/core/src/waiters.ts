@@ -680,13 +680,13 @@ export function createWaiters(opts: WaiterDeps): Waiters {
         const v = validateWatch(input.watch);
         if (!v.ok) return { met: false, summary: v.error };
         if (!opts.fetchWatch) return { met: false, summary: "watches can't run here" };
-        const r = await opts.fetchWatch(input.watch, { taskId: input.taskId });
+        const r = await opts.fetchWatch(input.watch, { taskId: input.taskId, fresh: true });
         if (!r.ok) return { met: false, summary: clip(r.error) };
         const seen = snapshot(r.data, input.watch);
         const n = seen.baseline.items ? Object.keys(seen.baseline.items).length : undefined;
         return { met: false, summary: n !== undefined ? `sees ${n} now` : clip(`sees: ${(seen.text ?? "").split("\n")[0] ?? ""}`) };
       }
-      const got = await fetchOnce({ check: input.check, event: input.event, taskId: input.taskId }, null);
+      const got = await fetchOnce({ check: input.check, event: input.event, taskId: input.taskId }, null, true); // asked now (D1270): on no kept answer
       if (!got.ok || !got.met || !input.judge || !judge) return { met: got.ok && got.met && !input.judge, summary: got.summary };
       try {
         const v = await judge({ condition: input.reason, question: input.judge, data: got.data.slice(0, JUDGE_DATA_MAX) });

@@ -150,6 +150,13 @@ test("the limit is reached in the middle: nothing is taken for an answer, nobody
   await h.pass(6 * MIN);
   h.sent.length = 0;
   const b = h.g.spent.get("lin")!;
+  // Setting a wait looks at once, on no kept answer and also near the end.
+  b.n = 4700;
+  await h.pass(2 * MIN);
+  h.g.pulls.get("lin/shop#8")!.merged = true;
+  const look = { argv: ["gh", "api", "repos/lin/shop/pulls/8", "--jq", "{state, merged}"], succeedWhen: { path: "merged", equals: true } };
+  expect((await h.work.waiters.dryRun({ reason: "#8 merges", check: look, taskId: "t8" })).met).toBe(true);
+  h.g.pulls.get("lin/shop#8")!.merged = false;
   b.n = 5000; // the tasks' own gh used the rest
   h.g.pulls.get("lin/shop#9")!.merged = true;
   h.g.pulls.get("lin/shop#4")!.comments.push({ id: 11, by: "mei", at: new Date(h.clock.now()).toISOString(), text: "see the tax" });
