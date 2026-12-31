@@ -4,7 +4,7 @@
 
 <!-- whats-new
 zh: 按 ⌘J 到下一个问题，回车就答；Esc 只会返回，不再让任务停下
-en: ⌘J takes you to the next question and Enter answers it; Esc only goes back and never pauses a task
+en: ⌘J goes to the next question, Enter answers it; Esc only goes back
 -->
 
 **Answer without the mouse**
