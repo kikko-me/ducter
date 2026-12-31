@@ -271,7 +271,7 @@ export interface BridgeClient {
    * Reply to a received message; the CLI derives the recipient from that original.
    * A failure with reason "unavailable" means the outcome is UNKNOWN (D106): recover it, never resend.
    */
-  reply(messageId: string, text: string, space?: string, route?: string[]): Promise<BridgeResult<{ messageId?: string; operation?: string }>>;
+  reply(messageId: string, text: string, space?: string, route?: string[], request?: string): Promise<BridgeResult<{ messageId?: string; operation?: string }>>;
   /**
    * D560: which of the person's own AI tools Mem says can receive now: an active connection Mem labels
    * with that tool (`bridge connections list`, `client_label`: what a native session's prepare makes),
@@ -294,7 +294,7 @@ export interface BridgeClient {
   /** Read-only recipient discovery in every Space the home reads (D334; one bounded page each). */
   contacts?(query: string): Promise<BridgeResult<{ contacts: BridgeContact[]; more: boolean }>>;
   /** A new message to a contact handle the user confirmed on a card, sent in the card's Space. Failures as for `reply`. */
-  send?(contact: string, text: string, space?: string): Promise<BridgeResult<{ messageId?: string; operation?: string }>>;
+  send?(contact: string, text: string, space?: string, request?: string): Promise<BridgeResult<{ messageId?: string; operation?: string }>>;
   /** Recovery after an unknown outcome (D106): recent outgoing operations, then the one original. */
   outbox?(spaces?: string[]): Promise<BridgeResult<{ ops: BridgeOp[]; complete?: boolean }>>;
   inspect?(operation: string, space?: string): Promise<BridgeResult<{ op: BridgeOp }>>;
@@ -1936,11 +1936,11 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
         ended,
       };
     },
-    async reply(messageId, text, space, route) {
+    async reply(messageId, text, space, route, request) {
       await inboxShape();
       if (localNow && space && !places.some((place) => place.spaceId === space)) return { ok: false, reason: "unavailable", message: "No Local Agent Context is selected for that Space." };
       if (localNow && (await takesRequestId())) {
-        const requestId = randomUUID();
+        const requestId = request ?? randomUUID(); // D1265: the letter's own, kept in the Log
         const ctx = ctxFor(space);
         return localWrite(requestId, { args: ["reply", "--request-id", requestId, "--body-file", "-", messageId], text, ctx, revision: await revisionOf(ctx) });
       }
@@ -2023,11 +2023,11 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
       if ("missing" in r || r.code !== 0) return undefined;
       return planViewOf(r.out);
     },
-    async send(contact, text, space) {
+    async send(contact, text, space, request) {
       await inboxShape();
       if (localNow && space && !places.some((place) => place.spaceId === space)) return { ok: false, reason: "unavailable", message: "No Local Agent Context is selected for that Space." };
       if (localNow && (await takesRequestId())) {
-        const requestId = randomUUID();
+        const requestId = request ?? randomUUID(); // D1265: the letter's own, kept in the Log
         const ctx = ctxFor(space);
         return localWrite(requestId, { args: ["send", "--to", contact, "--request-id", requestId, "--body-file", "-"], text, ctx, revision: await revisionOf(ctx) });
       }

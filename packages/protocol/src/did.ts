@@ -115,6 +115,8 @@ export interface DidItem {
   files?: { added: number; changed: number; removed: number };
   /** It went out but the far side's answer is unknown (a call no one answered, a send not confirmed). */
   unsure?: "no_answer" | "unconfirmed" | "uncertain";
+  /** D1265: written, not delivered yet: it goes when Nowledge Mem answers again (`unsure` too, for older clients). */
+  waiting?: true;
   who: DidWho;
   go?: DidGo;
   where?: DidWhere;

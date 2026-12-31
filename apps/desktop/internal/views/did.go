@@ -405,7 +405,7 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 			letGo = letGo || it.LetGo
 		}
 		// D832 (research/271 §4.1): a send in their words taken back in its window never went.
-		if it.Decided || it.Undone && it.Text != "" {
+		if it.Decided || it.Waiting || it.Undone && it.Text != "" {
 			continue
 		}
 		counts[it.Kind]++
@@ -504,6 +504,8 @@ func (a *App) didLine(it *protocol.DidItem) string {
 		return l.T("did.never.message", it.To)
 	}
 	switch {
+	case it.Waiting: // D1265: written, not "sent" yet
+		return l.T("did.l.kept", firstNonEmpty(it.To, it.Via))
 	case it.Finish != nil: // D1227: a pull request Ducter finished
 		return l.T("did.l.finish."+it.Finish.State, it.To)
 	case k == "changed" && s == "calendar":
@@ -704,7 +706,11 @@ func (a *App) didCard(c *ui.Context, it *protocol.DidItem) {
 					title.SingleLine()
 				}
 				if it.Unsure != "" {
-					uiText(c.Key("unsure"), a.L.T("did.unsure."+it.Unsure)).FontSize(t.XS).FontWeight(700).TextColor(t.NeedsYou.Ink).
+					word := "did.unsure." + it.Unsure
+					if it.Waiting {
+						word = "did.waiting"
+					}
+					uiText(c.Key("unsure"), a.L.T(word)).FontSize(t.XS).FontWeight(700).TextColor(t.NeedsYou.Ink).
 						Padding(1, t.S2).Radius(t.RadiusXS).Background(t.NeedsYou.Surface).SingleLine().Shrink(0)
 				}
 				ui.Spacer(c)

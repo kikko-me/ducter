@@ -100,6 +100,7 @@ export function lineOf(it: DidItem): string {
   const app = it.via || t("did.app");
   // D832 (research/271 §4.1): a send in their words taken back in its window: it never went.
   if (it.undone && it.text !== undefined) return t(it.sub === "mail" ? "did.never.mail" : "did.never.message", it.to ?? "");
+  if (it.waiting) return t("did.l.kept", it.to ?? it.via ?? ""); // D1265: written, not "sent" yet
   if (it.finish) return t(`did.l.finish.${it.finish.state}`, it.to ?? ""); // D1227
   switch (`${it.kind}.${it.sub}`) {
     case "sent.answer":
@@ -229,7 +230,7 @@ function Card({ it }: { it: DidItem }) {
           <Facts
             class="did-facts"
             items={[
-              it.unsure && <b class="unsure">{t(`did.unsure.${it.unsure}`)}</b>,
+              it.unsure && <b class="unsure">{t(it.waiting ? "did.waiting" : `did.unsure.${it.unsure}`)}</b>,
               it.kind === "read" && it.count ? t("did.times", it.count) : null,
               it.files && it.files.added > 0 && t("did.files", it.files.added),
               it.files && it.files.changed > 0 && t("did.files.changed", it.files.changed),

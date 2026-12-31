@@ -51,7 +51,10 @@ const W = {
     what: { message: "你让我发的消息", claim: "「接了」的回复", result: "任务的结果", reply: "回复", task: "任务要发的消息" },
     failed: "{what}没能发给{who}：被拒绝了。",
     unconfirmed: "没能确认{what}是否到了{who}那里。我没有重发；需要的话再跟我说一次。",
-    busy: "{what}没发给{who}：Nowledge Mem 那边这会儿收不了，不是你这边的问题。这次什么都没发出去，过一会儿再跟我说一声，我重新发。",
+    // D1265: kept and sent by itself, then said; never "tell me again".
+    waiting: "{what}写好了，还没送出去：在等 Nowledge Mem 那边恢复。一恢复我就发给{who}。",
+    delivered: "{what}刚刚发给{who}了。",
+    old: "{what}没有发给{who}：放了一天多，我又看了一遍，已经过时了。",
   },
   en: {
     unnamed: "an unnamed agent",
@@ -91,7 +94,9 @@ const W = {
     what: { message: "the message you asked me to send", claim: "the reply saying I took it", result: "the task's result", reply: "the reply", task: "the task's message" },
     failed: "I couldn't send {what} to {who}: it was refused.",
     unconfirmed: "I couldn't confirm {what} reached {who}. I didn't resend it; ask me again if you need it.",
-    busy: "I couldn't send {what} to {who}: Nowledge Mem can't take messages right now, nothing wrong on your side. Nothing went out; tell me again in a little while and I'll send it.",
+    waiting: "{What} to {who} is written, not delivered yet: it's waiting for Nowledge Mem to recover. I'll send it as soon as it does.",
+    delivered: "{What} to {who} has gone out now.",
+    old: "{What} to {who} didn't go: it waited more than a day, and when I looked again it was out of date.",
   },
 };
 type Words = typeof W.en;
@@ -244,10 +249,18 @@ export interface OutOp {
   ts: string; // the latest event's time
   sentTs?: string; // when it became "sent"
   first: number; // seq of the first event
+  queued?: number; // D1265: seq of the first event past its card: when it was to go, so its place in line
+  queuedTs?: string;
+  waited?: true; // it was "waiting" before, and shown so
 }
 
-const LIVE: OutState[] = ["sending", "sent", "unknown", "unconfirmed"];
-/** States in which the message may have reached the other side (so it is never sent again). */
+/** D1265: a call cut off on the way may still land this long after; only later does "not in Mem's outbox" mean it never arrived. */
+export const LANDS_WITHIN_MS = 2 * 60_000;
+/** D1265: a look the partner was asked for and never came to is asked for again after this. */
+export const LOOK_AGAIN_MS = 6 * 60 * 60_000;
+
+const LIVE: OutState[] = ["waiting", "sending", "sent", "unknown", "unconfirmed"];
+/** States in which the message reached the other side, may have, or will by itself (D1265: "waiting"), so nothing writes it again. */
 export const mayHaveGone = (s: OutState) => LIVE.includes(s);
 
 /** Outgoing operations folded from the Log, by opId. Events from before D106 are each one "sent" op. */
@@ -267,6 +280,8 @@ export function foldOut(events: LogEvent[]): Map<string, OutOp> {
       seq: e.seq,
       ts: e.ts,
       first: prev?.first ?? e.seq,
+      ...(prev?.queued !== undefined ? { queued: prev.queued, queuedTs: prev.queuedTs! } : state !== "pending" && state !== "held" ? { queued: e.seq, queuedTs: e.ts } : {}),
+      ...(prev?.waited || (state === "waiting" && !b.still) ? { waited: true as const } : {}),
       ...(state === "sent" ? { sentTs: e.ts } : prev?.sentTs ? { sentTs: prev.sentTs } : {}),
     });
   }
@@ -275,7 +290,7 @@ export function foldOut(events: LogEvent[]): Map<string, OutOp> {
 
 /** Out events the partner should read as messages (the final state of each op). */
 export function shownOut(b: Msg): boolean {
-  return b.direction === "out" && (b.state === undefined || b.state === "sent" || b.state === "unknown" || b.state === "unconfirmed" || b.state === "failed");
+  return b.direction === "out" && (b.state === undefined || b.state === "sent" || b.state === "unknown" || b.state === "unconfirmed" || b.state === "failed" || (b.state === "waiting" && !b.still));
 }
 
 // ---------- follow-through on silence (D110) ----------
@@ -498,8 +513,9 @@ export function pingLine(p: { who: Msg; n: number; earliest?: number; now: numbe
 // ---------- what the user is told when an outgoing message can't be confirmed (D106) ----------
 
 export type OutKind = "message" | "claim" | "result" | "reply" | "task"; // D448: task, a message a task asked to send
-// D294: "busy" is Mem's side saying it couldn't take it right now; nothing went out, so asking again is safe.
-export function lostLine(op: OutOp, lang: LangTag, state: "failed" | "busy" | "unconfirmed", kind: OutKind): string {
+// D1265: "waiting" is kept and sent by itself; "delivered" is said only to someone who heard it waited.
+export function lostLine(op: OutOp, lang: LangTag, state: "failed" | "waiting" | "delivered" | "old" | "unconfirmed", kind: OutKind): string {
   const who = whoForUser({ ...op.last, label: op.last.to }, lang);
-  return say(lang, state, { what: words(W, lang).what[kind], who });
+  const what = words(W, lang).what[kind];
+  return say(lang, state, { what, What: what[0]!.toUpperCase() + what.slice(1), who });
 }

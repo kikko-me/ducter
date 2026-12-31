@@ -860,6 +860,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   // D1182: an Auto whose rounds stay at one place: the partner looks into it before the person hears anything.
   if (e.kind === "keep_stuck") return true;
   if (e.kind === "keep_words_failed") return true; // D1221
+  if (e.kind === "letter_old") return true; // D1265
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
   if (e.kind === "task_talk") return !!(e.body as Bodies["task_talk"]).stuck; // D1225

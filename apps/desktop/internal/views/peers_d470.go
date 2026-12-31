@@ -116,7 +116,7 @@ func flat(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func outState(s string) string {
 	switch s {
-	case "sending", "unknown", "unconfirmed", "failed":
+	case "waiting", "sending", "unknown", "unconfirmed", "failed":
 		return s
 	}
 	return ""
@@ -634,6 +634,9 @@ func (a *App) exLine(x exItem) (string, ui.Color) {
 	case "answered":
 		return a.L.T(head+"answered", append(args, oneLine(o.Words, 60))...), t.InkMuted
 	case "notsent":
+		if o.State == "waiting" { // D1265
+			return a.L.T("peers.ex.kept"), t.InkMuted
+		}
 		// settings-mem-r1: a send Mem hasn't confirmed yet is a wait, never "didn't go" (as the web).
 		if o.State != "unknown" {
 			return a.L.T(head+"notsent", args...), t.Failed.Ink

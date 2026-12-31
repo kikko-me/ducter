@@ -338,13 +338,15 @@ describe("D418: a reply stuck at unknown is settled", () => {
       L.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...base, state: "sending" } });
       L.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...base, state: "unknown" } });
     }
+    t.clock.t += 3 * 60_000; // D1265: past the time a cut-off call could still land
     await t.partner.checkBridge();
     await t.partner.idle();
     expect(inspected).toEqual(["bo1:old1"]); // looked at once for both
     expect(resent).toEqual([{ id: "64cfcf0d", text: "Ducter 已收到 3590a347df。我正在运行。" }, { id: "64cfcf0d-b", text: "Ducter 已收到 a1a25536" }]);
     const outs = t.bm().filter((b) => b.direction === "out");
-    expect(outs.filter((b) => b.state === "failed").map((b) => b.opId)).toEqual(["bo_1", "bo_2"]);
-    expect(outs.filter((b) => b.state === "sent").map((b) => [b.retryOf, b.messageId])).toEqual([["bo_1", "m-1"], ["bo_2", "m-2"]]);
+    // D1265: the same letter goes, never a second one in its name.
+    expect(outs.filter((b) => b.state === "failed")).toHaveLength(0);
+    expect(outs.filter((b) => b.state === "sent").map((b) => [b.opId, b.messageId])).toEqual([["bo_1", "m-1"], ["bo_2", "m-2"]]);
     expect(t.of("ai_msg")).toHaveLength(0); // it went: nothing to say
   });
 

@@ -107,6 +107,9 @@ export interface HandoffBody {
   why?: string;
   /** What came of it when it was done. */
   outcome?: string;
+  /** D1265: its end was said back in a letter that hasn't arrived: written and not delivered yet, nobody can
+   *  tell, or it didn't go. Absent once delivered, or when nothing went by letter. */
+  answer?: HandoffAnswer;
   /** When the person was told it was unclaimed (once). */
   unclaimedAt?: string;
   /** When the person last asked the helper to take it now. */
@@ -214,6 +217,8 @@ export interface HandoffsApi {
  * sender and the receiver's name are already the words a view shows, so both clients read the
  * same facts and never re-derive them from ids.
  */
+export type HandoffAnswer = "waiting" | "unconfirmed" | "failed";
+
 export interface HandoffLine {
   id: string;
   state: HandoffState;
@@ -226,6 +231,8 @@ export interface HandoffLine {
   why?: string;
   outcome?: string;
   settledBy?: HandoffSettle;
+  /** D1265: its end hasn't reached the one that gave it. */
+  answer?: HandoffAnswer;
   /** D1252: it waits for room under the Auto's cap, this number a day. */
   overCap?: number;
 }
@@ -243,6 +250,7 @@ export function handoffLine(h: HandoffBody): HandoffLine {
     ...(h.why ? { why: h.why } : {}),
     ...(h.outcome ? { outcome: h.outcome } : {}),
     ...(h.settledBy && h.settledBy !== "covered" ? { settledBy: h.settledBy } : {}),
+    ...(h.answer ? { answer: h.answer } : {}),
   };
 }
 

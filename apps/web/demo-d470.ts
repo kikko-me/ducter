@@ -99,6 +99,13 @@ if (stage === "exchanges") {
   log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m-in-5", ...cc, ...at(5 * HOUR), text: zh ? "CI 红了，是不是 main 上谁动了 runner？" : "CI is red; did someone touch the runner on main?", linked: true } });
   log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "是昨晚的 runner 改动，我开了任务去看。" : "It's last night's runner change; I've opened a task.", inReplyTo: "m-in-5", opId: "c5", state: "failed" } as never });
   await tick();
+  // D1265: written while Nowledge Mem couldn't take it: an answer, and a question of the person's.
+  if (process.env.DEMO_KEPT) {
+    log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m-in-k", ...cc, ...at(3 * HOUR), text: zh ? "导出那块的测试我能删掉两条重复的吗？" : "May I drop two duplicate export tests?", linked: true } });
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "可以，留下覆盖空文件的那条。" : "Yes; keep the one that covers an empty file.", inReplyTo: "m-in-k", opId: "k1", state: "waiting" } as never });
+    log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "今晚能把导出的 PR 提上来吗？" : "Can the export PR go up tonight?", decisionId: "d-k2", opId: "k2", state: "waiting" } as never });
+    await tick();
+  }
   // 6. Today: Codex sent the HawDB 0.9 checklist; the partner says it in its own words and asks.
   const ask = zh ? "0.9 的发布清单放在「HawDB 0.9 发布清单」了，打 tag 前帮我过一遍，重点看基准。" : "The 0.9 release checklist is in \"HawDB 0.9 release checklist\"; go through it before the tag, mainly the benchmarks.";
   log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m-in-6", ...codex, ...at(40 * 60_000), text: ask, linked: true } });

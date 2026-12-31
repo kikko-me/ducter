@@ -2,9 +2,9 @@
 import type { DidItem, DidKind } from "@ducter/protocol";
 import { DID_KINDS, DID_OUTWARD } from "@ducter/protocol";
 
-/** Each kind that happened, with how often. Not counted: a send taken back in its window (it never went, D832), and what was settled without anything changing. */
+/** Each kind that happened, with how often. Not counted: a send taken back in its window (it never went, D832), one written and not delivered yet (D1265), and what was settled without anything changing. */
 export const didCounts = (items: readonly DidItem[]): [DidKind, number][] =>
-  DID_KINDS.map((k): [DidKind, number] => [k, items.filter((i) => i.kind === k && !i.decided && !(i.undone && i.text !== undefined)).length]).filter(([, n]) => n > 0);
+  DID_KINDS.map((k): [DidKind, number] => [k, items.filter((i) => i.kind === k && !i.decided && !i.waiting && !(i.undone && i.text !== undefined)).length]).filter(([, n]) => n > 0);
 
 /** Today's card may say nothing was sent, paid or called: nothing was, and no step was let go that nobody saw the end of. */
 export const didNothingOut = (items: readonly DidItem[]): boolean => !items.some((i) => i.letGo || DID_OUTWARD.includes(i.kind));

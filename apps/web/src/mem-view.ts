@@ -374,7 +374,7 @@ export function peersPhase(b: BridgeView | undefined, switchOn: boolean): PeersP
 // D448: tasksent, a task's own message Ducter carried; taskin, an answer that went into that task.
 export type Handoff = { seq: number; at: string; agent: string; host?: string; way: "in" | "sent" | "replied" | "tasksent" | "taskin"; words: string; taskId?: string; mine?: boolean; role?: string; selfNamed?: boolean; state?: OutState };
 /** D433: an outgoing message that hasn't plainly gone: still going, being checked, given up on, or refused. */
-export type OutState = "sending" | "unknown" | "unconfirmed" | "failed";
+export type OutState = "waiting" | "sending" | "unknown" | "unconfirmed" | "failed";
 
 /**
  * What another agent is called, in this order: its own name in Mem (the sender's agent, else the readable
@@ -407,7 +407,7 @@ export function recentHandoffs(
     const p = e.peer;
     if (!p) continue;
     // D418: a contact test answered by code (and its answer) is a check, not an exchange worth listing.
-    const pending = p.direction === "out" && (p.state === "sending" || p.state === "unknown" || p.state === "unconfirmed" || p.state === "failed") ? (p.state as OutState) : undefined;
+    const pending = p.direction === "out" && (p.state === "waiting" || p.state === "sending" || p.state === "unknown" || p.state === "unconfirmed" || p.state === "failed") ? (p.state as OutState) : undefined;
     if (p.direction === "in" ? p.state === "early" || p.state === "set_aside" || p.state === "muted" || p.state === "ping" : (p.state !== undefined && p.state !== "sent" && p.state !== "followed" && !pending) || (p as { ack?: boolean }).ack) continue;
     const words = p.text.replace(/\s+/g, " ").trim();
     if (!words) continue;
@@ -665,7 +665,7 @@ export type Thread = { key: string; agent: string; host?: string; mine?: boolean
 type PeerBody = { direction: "in" | "out"; messageId?: string; inReplyTo?: string; agent?: string; host?: string; from?: string; to?: string; text: string; taskId?: string; decisionId?: string; state?: string; mine?: boolean; role?: string; selfNamed?: boolean; by?: string; ack?: boolean; opId?: string };
 type FeedEntry = { ev: { seq: number; ts: string }; peer?: PeerBody; ai?: unknown; user?: unknown };
 
-const OUT_STATES: readonly string[] = ["sending", "unknown", "unconfirmed", "failed"];
+const OUT_STATES: readonly string[] = ["waiting", "sending", "unknown", "unconfirmed", "failed"];
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**

@@ -113,7 +113,8 @@ type DidItem struct {
 	Amount  string      `json:"amount,omitempty"`
 	Count   int         `json:"count,omitempty"`
 	Files   *DidFiles   `json:"files,omitempty"`
-	Unsure  string      `json:"unsure,omitempty"` // no_answer | unconfirmed | uncertain
+	Unsure  string      `json:"unsure,omitempty"`  // no_answer | unconfirmed | uncertain
+	Waiting bool        `json:"waiting,omitempty"` // D1265: written, not delivered yet
 	Who     DidWho      `json:"who"`
 	Go      *DidGo      `json:"go,omitempty"`
 	Where   *DidWhere   `json:"where,omitempty"`

@@ -56,7 +56,9 @@ honest line from the partner instead.
 Not in it: the partner's own replies to the person, tasks' work inside their own place (a repo
 branch before merge), anything that failed before it went out (a held card, a refused send), and
 the values of anything saved (principle 18; `autofill.md`). A send whose answer never came back is
-listed with **没确认送到 / Not confirmed**; a call no one answered with **没人接 / No answer**.
+listed with **没确认送到 / Not confirmed**; a letter to another agent that Nowledge Mem hasn't taken yet
+(D1265) reads **写给 {to} / Written to {to}** with **写好了，还没送出去 / Written, not delivered yet**, in no
+count of what was sent, until it goes; a call no one answered with **没人接 / No answer**.
 
 **Honest about coverage.** The record lists what went through Ducter's gate. An agent running
 with its own approvals off could still run a command directly; the page says so once, at its end:

@@ -246,7 +246,7 @@ describe("S1: the result goes back to the agent that asked (J-Q7, D107)", () => 
     await partner.checkBridge();
     await partner.idle();
     expect(w.replies.length).toBe(1);
-    expect(r[1].note).toContain("Already sent");
+    expect(r[1].note).toContain("not sent again");
   });
 
   test("forMessage must name a message that is in the Log", async () => {

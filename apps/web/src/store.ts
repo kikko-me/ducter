@@ -1010,7 +1010,7 @@ export class Store {
           if ((b.opId && this.outOps.get(b.opId)?.b.state === "sent") || (b.inReplyTo && this.sentReplies.has(key))) return void this.bySeq.set(ev.seq, null);
           if (b.inReplyTo) this.sentReplies.add(key);
         }
-        if (b.direction === "out" && !b.ack && b.opId && b.text && b.state && ["sending", "sent", "failed", "unknown", "unconfirmed"].includes(b.state)) this.outOps.set(b.opId, { seq: ev.seq, ts: ev.ts, b });
+        if (b.direction === "out" && !b.ack && b.opId && b.text && b.state && ["waiting", "sending", "sent", "failed", "unknown", "unconfirmed"].includes(b.state)) this.outOps.set(b.opId, { seq: ev.seq, ts: ev.ts, b });
         if (b.direction === "out" && b.ack) {
           const seq = b.inReplyTo ? this.pingAt.get(b.inReplyTo) : undefined;
           const g = seq !== undefined ? this.pings.get(seq) : undefined;

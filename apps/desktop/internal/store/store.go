@@ -2109,7 +2109,7 @@ func (s *Store) ApplyEvent(ev protocol.LogEvent) {
 		}
 		if b.Direction == "out" && !b.Ack && b.OpID != "" && b.Text != "" {
 			switch b.State {
-			case "sending", "sent", "failed", "unknown", "unconfirmed":
+			case "waiting", "sending", "sent", "failed", "unknown", "unconfirmed":
 				if s.OutOps == nil {
 					s.OutOps = map[string]*Entry{}
 				}

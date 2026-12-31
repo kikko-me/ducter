@@ -1018,11 +1018,14 @@ S3  confirmed, sent, no answer, ≥ 2 h, user active in the last 15 min, not qui
 
 Every outgoing op (D106), logged before the CLI call:
     pending ─tap hold→ held
-    pending ─tap go→ sending ─→ sent | failed (refused, or Mem busy and not admitted: say once) | unknown
+    pending ─tap go→ sending ─→ sent | failed (refused) | waiting (Mem busy, not admitted) | unknown
          (D294: Mem's 503/busy is retried after 0.4 s and 1.2 s, a send only when Mem says it was not admitted;
           reads retry the same way; a card whose agent has no mailbox is never offered)
     unknown / sending left by a crash ─next check (and 30 s after)→ bridge outbox → inspect → resume (same op)
-         → sent | failed | still unknown ×3 → unconfirmed (say once; never resent)
+         → sent | failed | never arrived (whole outbox read, ≥ 2 min after the try) → waiting
+         | still unknown after 3 looks Mem answered → unconfirmed (say once; never resent)
+    waiting (D1265: written, not delivered yet) ─Mem answers, its turn per recipient→ sending (same op, same request id)
+         older than a day → the partner looks first (`letter_old`): same words go, changed ones replace it, else let go
 ```
 
 **When the home reads its mailbox (D335, D400).** Before nmem 0.10.121 `bridge inbox` was pull-only; 0.10.121
@@ -1103,7 +1106,9 @@ Clients don't render the quiet lines yet. Unknown kinds are skipped.
 - **Idempotency.**
   - *Incoming:* the Log is the ledger. Ids already logged are never opened again, across restarts.
   - *Outgoing (D106):* every op is in the Log before its CLI call, once per state. An unknown outcome is recovered
-    with `bridge outbox` → `inspect` → `resume` on the same operation, never a second send or reply. The same
+    with `bridge outbox` → `inspect` → `resume` on the same operation, never a second send or reply. Only one Mem's whole
+    outbox shows never arrived, and one Mem said it didn't admit, is tried again, as the same operation with the request id the
+    Log kept for it (D1265); later letters to that agent wait behind it. The same
     reply text to the same message goes once.
 - **What never crosses:**
   - the Log wholesale, transcripts, diffs, Working Memory, other tasks' content;
@@ -1761,7 +1766,7 @@ done or failed ─▶ the answer goes back from the helper's address (a wait is 
 - **Limits in code.** At most 6 helpers; a unique name; 10 pieces of work a day each without asking (the next
   asks; the person's own work has no such cap unless they set one, D1252); a teammate's agent writing to a helper gets its card as anywhere else; stopping ends its connection, so
   Mem tells senders its mailbox is closed, and work on hand finishes; a reply from a helper is recovered with its
-  own client by its operation, never resent.
+  own client by its operation, and kept like any letter when Mem can't take it (D1265).
 - **Shown** in Settings › Agent 通信 under **你的帮手 / Your helpers**, while there are any (words in the
   glossary), and (D507) on On hand as its own sheet with the work it keeps under it until each PR merges or
   closes (`on-hand.md` "A helper"). Its state is one home-side model (`HelperWork` in `OnHand.helpers`, built by
