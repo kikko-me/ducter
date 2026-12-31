@@ -22,6 +22,15 @@ export const waitFits = (text: string): boolean => !!text && nameWidth(text) <= 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 /** An amount of money, wherever it stands. */
 const MONEY = /(?:[$€£¥￥]|US\$|HK\$|\b(?:USD|EUR|GBP|CNY|RMB|SGD|HKD|JPY)\s?)\s?\d[\d,.]*|\d[\d,.]*\s?(?:元|块钱|美元|欧元|日元|港币|新币|(?:USD|EUR|GBP|CNY|RMB|SGD|HKD|JPY|dollars|euros|pounds)\b)/gi;
+/** The last sentence that asks, and where it stands. */
+function lastAsk(whole: string): { i: number; s: string } | undefined {
+  const end = Math.max(whole.lastIndexOf("？"), whole.lastIndexOf("?"));
+  if (end < 0) return undefined;
+  const from = [...whole.slice(0, end).matchAll(/[。！？!?；;]["”」)）]*\s*|\.\s+/g)].at(-1);
+  const i = from ? from.index + from[0].length : 0;
+  return { i, s: whole.slice(i, end + 1) };
+}
+
 /**
  * The question in its own whole sentences, in their order; undefined when one of them isn't in it word for word, or an
  * amount of money would be left out. Nothing of it can say what the question doesn't.
@@ -37,6 +46,9 @@ export function shortAsk(question: string, sentences: readonly string[]): string
     if (!at.some((x) => x.i <= i && x.i + x.s.length >= i + s.length)) at.push({ i, s });
   }
   if (!at.length) return undefined;
+  // No sentence of them asks: the last one that does belongs with them, or a card shows no question.
+  const asks = !at.some((x) => /[？?]/.test(x.s)) ? lastAsk(whole) : undefined;
+  if (asks) at.push(asks);
   const out = at.sort((a, b) => a.i - b.i).map((x) => x.s).join(/\p{Script=Han}/u.test(whole) ? "" : " ");
   if (out.length >= whole.length) return undefined;
   return (whole.match(MONEY) ?? []).every((m) => out.includes(m)) ? out : undefined;

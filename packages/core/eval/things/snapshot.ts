@@ -2,11 +2,11 @@
 // The prompts and the guards are the home's own; only the person's own sentence to a task isn't in a snapshot.
 //   import { wordsFor } from "./snapshot.ts";  await wordsFor(onHand, async (prompt) => <the model's answer>)
 import type { OnHand, TaskCard } from "@ducter/protocol";
-import { cleanName, sameName, TASK_NAME_MAX } from "@ducter/protocol/src/task-name.ts";
+import { sameName, TASK_NAME_MAX } from "@ducter/protocol/src/task-name.ts";
 import { nameWidth } from "@ducter/protocol/src/names.ts";
 import { ASK_MAX } from "@ducter/protocol/src/short.ts";
 import { taskGistAsk } from "../../src/gists.ts";
-import { saysNothing, thingNamesPrompt, type ThingWork } from "../../src/thing-names.ts";
+import { askNames, saysNothing, type ThingWork } from "../../src/thing-names.ts";
 import { thingsOf } from "../../src/things.ts";
 import { readWaits, waitPrompt, type WaitSaid } from "../../src/wait-words.ts";
 
@@ -34,23 +34,19 @@ export async function wordsFor(onHand: OnHand, ask: (prompt: string) => Promise<
   }
 
   const names = new Map<string, string>();
-  const due: ThingWork[] = [];
+  const due: (ThingWork & { name: string })[] = [];
   const seen: string[] = [];
   for (const t of [...old.list].sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {
     const c = t.main ? card(t.main) : undefined;
-    const twice = seen.some((n) => sameName(n, t.name));
-    seen.push(t.name);
-    if (t.auto || !t.main || t.state === "done" || !(twice || saysNothing(t.name, c?.projectName) || nameWidth(t.name) > TASK_NAME_MAX)) continue;
-    due.push({ id: t.main, title: c?.title ?? t.name, ...(c?.gist ? { does: c.gist.text } : {}) });
+    const over = t.state === "done";
+    if (over && !t.doneToday) continue;
+    const twice = !over && seen.some((n) => sameName(n, t.name));
+    if (!over) seen.push(t.name);
+    if (t.auto || !t.main || !(twice || saysNothing(t.name, c?.projectName) || (!over && nameWidth(t.name) > TASK_NAME_MAX))) continue;
+    due.push({ id: t.main, name: t.name, title: c?.title ?? t.name, ...(c?.gist ? { does: c.gist.text } : {}) });
   }
   for (let n = 0; n < due.length; n += 12) {
-    const works = due.slice(n, n + 12);
-    const taken = [...old.list.map((t) => t.name), ...names.values()];
-    const rows = await some(async () => (JSON.parse(/\{[\s\S]*\}/.exec(await ask(thingNamesPrompt(works, taken)))?.[0] ?? "") as { rows?: Record<string, unknown> }).rows ?? {}, {} as Record<string, unknown>);
-    for (const w of works) {
-      const name = typeof rows[w.id] === "string" && !/#\s?\d|\bPR\b|\d{4,}/i.test(rows[w.id] as string) ? cleanName(rows[w.id] as string, w.title) : undefined;
-      if (name && ![...taken, ...names.values()].some((x) => sameName(x, name))) names.set(w.id, name);
-    }
+    for (const [id, name] of await askNames(due.slice(n, n + 12), [...old.list.map((t) => t.name), ...names.values()], ask)) names.set(id, name);
   }
 
   const view = (id: string) => old.list.find((t) => t.id === id);

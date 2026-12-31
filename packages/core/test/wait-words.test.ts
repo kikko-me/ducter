@@ -22,10 +22,13 @@ test("short words hold no number, repository or link", () => {
 test("a question is cut to whole sentences of its own, in their order, with every amount", () => {
   const q = "比了三家搬家公司，都写下来了。周五订第二家，付 4200 元定金吗？定金不退。回头我把合同发你。";
   expect(shortAsk(q, ["定金不退。", "周五订第二家，付 4200 元定金吗？"])).toBe("周五订第二家，付 4200 元定金吗？定金不退。");
-  expect(shortAsk(q, ["定金不退。"])).toBeUndefined(); // the amount is gone
+  expect(shortAsk("第二家最合适，定金 4200 元。周五就订它吗？合同在任务里。", ["周五就订它吗？"])).toBeUndefined(); // the amount is gone
   expect(shortAsk(q, ["付 4200 元定金吗？"])).toBeUndefined(); // half a sentence
   expect(shortAsk(q, ["周五订第二家，付 4200 元吗？"])).toBeUndefined(); // other words
   expect(shortAsk(q, [])).toBeUndefined();
+  // None of them asks: the sentence that does comes along.
+  expect(shortAsk("比了三家。第二家周五能来，包打包。这样做吗？合同在任务里。", ["第二家周五能来，包打包。"])).toBe("第二家周五能来，包打包。这样做吗？");
+  expect(shortAsk("I compared 3.5 kg bags. The blue one fits. Shall I order it? The list is in the task.", ["The blue one fits."])).toBe("The blue one fits. Shall I order it?");
   expect(shortAsk("Go?", ["Go?"])).toBeUndefined(); // it is the whole
 });
 
@@ -50,6 +53,22 @@ test("read once for the same words, after a restart too; no answer is tried agai
   c.see(waits);
   await c.whenIdle();
   expect([calls, c.of(waits[1]!.reason)?.person]).toEqual([4, true]);
+});
+
+test("words that don't fit are asked for again, and kept as none only after the last try", async () => {
+  const t = tempDir();
+  const log = openLog({ path: join(t.dir, "log.db"), persona: "default" });
+  stops.push(t.cleanup, () => log.close());
+  let calls = 0;
+  const says = ["lin/shop#12 to be built", "the shop's checks"];
+  const w = createWaitWords({ log, settleMs: 0, ask: async () => JSON.stringify({ 1: { what: says[calls++] ?? "#12" } }) });
+  stops.push(() => w.stop());
+  w.see([{ taskId: "a", reason: "one", persona: "default" }]);
+  await w.whenIdle();
+  expect([calls, w.of("one")]).toEqual([2, { what: "the shop's checks" }]);
+  w.see([{ taskId: "a", reason: "two", persona: "default" }]);
+  await w.whenIdle();
+  expect([calls, w.of("two")]).toEqual([5, { what: "" }]);
 });
 
 test("of several waits a task has, its newest is the one shown", () => {

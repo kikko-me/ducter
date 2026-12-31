@@ -52,6 +52,31 @@ const refuse = (raw: unknown, x: ThingWork, others: readonly string[]): string |
   return others.some((o) => sameName(o, raw)) ? `"${raw}" is another's name` : undefined;
 };
 
+/** A name for each, once more for what code refused, with the reason. A long title says what the thing is: no name is refused too. */
+export async function askNames(works: readonly (ThingWork & { name?: string })[], taken: readonly string[], ask: (prompt: string) => Promise<string>): Promise<Map<string, string>> {
+  const got = new Map<string, string>();
+  let left = works;
+  let why: Record<string, string> = {};
+  for (let n = 0; n < 3 && left.length; n++) {
+    let rows: Record<string, unknown>;
+    try {
+      rows = (JSON.parse(/\{[\s\S]*\}/.exec(await ask(thingNamesPrompt(left, [...taken, ...got.values()], why)))?.[0] ?? "") as { rows?: Record<string, unknown> }).rows ?? {};
+    } catch (err) {
+      console.warn("[things] no names this time:", (err as Error).message);
+      break;
+    }
+    why = {};
+    for (const w of left) {
+      const raw = rows[w.id];
+      const no = raw === null ? (nameWidth(w.name ?? w.title) > TASK_NAME_MAX ? "null, but its TITLE says what it is: name that, short" : undefined) : refuse(raw, w, [...taken, ...got.values()]);
+      if (no) why[w.id] = no;
+      else if (typeof raw === "string") got.set(w.id, cleanName(raw, w.title)!);
+    }
+    left = left.filter((x) => why[x.id]);
+  }
+  return got;
+}
+
 export interface ThingNames {
   setAsk(a: NameAsk | undefined): void;
   /** The things as they stand: any with a name that says nothing is given one, in the background. */
@@ -84,11 +109,14 @@ export function createThingNames(o: {
     const seen: string[] = [];
     const out: { view: ThingView; work: ThingWork & { name: string } }[] = [];
     for (const t of [...list].sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {
-      const double = seen.some((n) => sameName(n, t.name));
-      seen.push(t.name);
-      if (t.auto || !t.main || t.state === "done") continue;
+      // One that is done takes nobody's name: the one still under way keeps what they have seen. Done today, it is still read: only a name that says nothing is replaced.
+      const over = t.state === "done";
+      if (over && !t.doneToday) continue;
+      const double = !over && seen.some((n) => sameName(n, t.name));
+      if (!over) seen.push(t.name);
+      if (t.auto || !t.main) continue;
       const w = o.work(t.main);
-      if (!w || !(double || saysNothing(t.name, w.project) || (nameWidth(t.name) > TASK_NAME_MAX && now() - Date.parse(t.askedAt) >= OWN_NAME_MS))) continue;
+      if (!w || !(double || saysNothing(t.name, w.project) || (!over && nameWidth(t.name) > TASK_NAME_MAX && now() - Date.parse(t.askedAt) >= OWN_NAME_MS))) continue;
       if (tried.get(t.main) !== JSON.stringify([w.title, w.said, w.does])) out.push({ view: t, work: w });
     }
     return out;
@@ -98,28 +126,7 @@ export function createThingNames(o: {
     const persona = all[0]?.view.persona;
     if (!ask || persona === undefined) return;
     const mine = all.filter((x) => x.view.persona === persona).slice(0, 12);
-    const taken = list.map((t) => t.name);
-    const got = new Map<string, string>();
-    let left = mine;
-    let why: Record<string, string> = {};
-    // Once more for what code refused, with the reason.
-    for (let n = 0; n < 2 && left.length; n++) {
-      let rows: Record<string, unknown>;
-      try {
-        rows = (JSON.parse(/\{[\s\S]*\}/.exec(await ask(thingNamesPrompt(left.map((x) => x.work), [...taken, ...got.values()], why), persona))?.[0] ?? "") as { rows?: Record<string, unknown> }).rows ?? {};
-      } catch (err) {
-        console.warn("[things] no names this time:", (err as Error).message);
-        break;
-      }
-      why = {};
-      for (const { work: w } of left) {
-        const raw = rows[w.id];
-        const no = raw === null ? undefined : refuse(raw, w, [...taken, ...got.values()]);
-        if (no) why[w.id] = no;
-        else if (typeof raw === "string") got.set(w.id, cleanName(raw, w.title)!);
-      }
-      left = left.filter((x) => why[x.work.id]);
-    }
+    const got = await askNames(mine.map((x) => x.work), list.map((t) => t.name), (p) => ask!(p, persona));
     if (stopped) return;
     for (const { view, work: w } of mine) {
       const name = got.get(w.id);

@@ -113,7 +113,7 @@ describe("D661: a task's own words, one line per report", () => {
     const good = ["Book the second one for ¥4,200 on Friday?", "The deposit isn't given back."];
     expect(await file([good])).toEqual([good]);
     expect(await file([["Book the second mover on Friday?"]])).toEqual([[]]); // changed
-    expect(await file([["The deposit isn't given back."]])).toEqual([[]]); // the amount left out
+    expect(await file([["Shall I book it?"]], `${long.replace("Book the second one for ¥4,200 on Friday?", "The second one is ¥4,200.")} Shall I book it?`)).toEqual([[]]); // the amount left out
     expect(await file([good], "Book it?")).toBeUndefined();
     expect(prompts.at(-1)).not.toContain('"asks"');
   });
