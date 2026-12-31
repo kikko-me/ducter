@@ -1,7 +1,7 @@
 # The table: what you asked for, laid out
 
 **Status: draft, 2026-12-31 (D1275). A prototype drawn from data; no product code.** Evidence: research/346 (games), research/347 (the
-first two rounds). Everything shown is made up. Pictures: `.shots/tasks-world/r3-*.png` (`r3-all-wide`, `r3-all-phone` hold every board).
+first two rounds). Everything shown is made up. Pictures: `.shots/tasks-world/r4-*.png` (the place it stands in, §2) and `r3-*.png` (every board, before that).
 The list is `tasks-page.md` (D1263); this page changes nothing there.
 
 **D1275: the table and the list are two faces of the same facts, equal, and neither is a fallback.** One arrangement says what stands where
@@ -19,10 +19,14 @@ It starts with the first thing they ask for: it stands on the table. Nothing to 
 
 ## 2. What stands on it
 
+**The place.** One scene in a rounded frame, as Your devices has: the same sea and sky behind (`Isles` tokens), home's island in the distance, a slab
+of the island's clay with its rolled rim in front, one light from the upper left. Ducter stands at the rim. **The Autos are lanterns on the rim**, one
+label for all (3 个 Auto，下一轮 18:00), lit while on duty (D1185); they light the slab in the evening. One with a round at work, or with news, is a dish.
+
 - **A dish** for what needs you, didn't work out, is being worked on, or said something new since you looked. While everything fits in two
   rows, everything has one.
 - **A road behind a barrier** for two or more things that wait for the same recorded thing (three or more while all fit in two rows): one
-  pull request, one check, one computer. Said once over it, with whether anyone is on it. At most three roads.
+  pull request, one check, one computer. Said once over it, with when it ends (明天 9:00 接着做) or whether anyone is on it. At most three roads; two short ones share a row.
 - **A tray** for what else waits, each with its name and what it waits for.
 - **The shelf**: what was handed back today, each with its proof.
 - **A name is never left out.** What doesn't fit is a number with a way to the list (还有 74 件 / 74 more).
@@ -32,7 +36,10 @@ table stands nearer; the fourth moves the view back and changes no order. In a m
 1.4 seats empty; closing every gap moved 43 % of what stayed, sorting by state 71 %.
 
 **What a dish carries.** Its picture when the model is sure and no other thing here has it; else a pebble with a character (zh) or a short
-word (en) from its own name, never a number, never the same one twice. Its project is the rim's color, and is said in words when opened.
+word (en) from its own name, never a number, never the same one twice. A pull request nobody named takes its title's
+words, and without a title the plain pull-request shape; **never an empty tile**. Picture, character and borrowed name are chosen once and kept. **At most three
+colors:** the largest project is plain clay, the next two lavender and slate, the rest plain; the project is said in words when opened. The list puts the same
+picture at the head of its rows, by the same rule.
 
 ## 3. The fact each part needs, and what is drawn without it
 
@@ -49,7 +56,7 @@ word (en) from its own name, never a number, never the same one twice. Its proje
 | Stones | milestones (D1271), last three kinds, runs folded; your own answers are never a stone; wide only | none | a path only grows |
 | The shelf's proof | `released`, `merged`, `outside` | 它说做完了 / Says it is done | – |
 | Its picture | a model's noun, once | the pebble | a wrong one: change it, §5 |
-| Counts | `ThingCounts` | no number | home out of reach: as it stood at {time} |
+| Counts | `ThingCounts` | no number; a zero is left out | home out of reach: as it stood at {time} |
 
 **The shelf says 今天交回 / Handed back today, not "finished".** "Done" is the task's own word, and about 4 of 18 had work left. The list should say
 the same; today it says 今天做完 / Done today.
@@ -91,10 +98,11 @@ Right-click, a long press, or the menu key on a dish: 打开 / Open · 改名…
   has everything the list has. Each thing is one button named by its name and its sentence; pictures are silent.
 - **Arrow keys** go by seats, Tab by the read order, Enter opens, the menu key changes.
 - **Color is never alone**: seen without red and green, and in gray, flag, hammer and words still tell the states apart.
+- **Lines break between words**: a Latin word, a number or a hyphenated name stays whole. (`text-wrap: balance` over such spans hung Chrome in the prototype.)
 - **200 % text**: one column, picture beside its words. **320 to 1720** wide: two to five columns, nothing runs out.
 - **On a phone** names are 16.5 px and sentences 15 px: about 21 minutes of arc for a Chinese character at 40 cm (computed); the 13 px of
   round two was 18. The question's card is part of the page, so it covers nothing.
-- **Reduced motion**: before, one fade, now; nobody breathes.
+- **Reduced motion**: before, one fade, now; nobody breathes. Otherwise only the light on the water drifts, and whoever works.
 
 ## 7. What it costs
 
@@ -112,6 +120,10 @@ ahead; the return needs its own timeline in Go. Not tried yet.
 One button at the top right, where the list keeps its own: on the table it says **列表 / List**, on the list **摆开看 / Laid out**. Each device
 remembers. It is in no settings page. "桌子 / Table" is out: 6 of 8 model readers expected rows and columns (all four in English); all eight
 expected 摆开看 or Laid out to spread the tasks out in some way. **Until §10 passes the list opens first for everybody.**
+
+**What both faces share** (agreed with the list's design, D1276): that button; one question block (the first open with its answers, the rest as rows; after an
+answer it keeps its height and the next opens in its place), at the right here and at the head of the list there; the composer at the foot of the right side.
+Choosing a thing opens its task on both.
 
 ## 9. What we won't draw
 
@@ -140,6 +152,11 @@ Model readers found every English sign (word or two letters, 12 of 12) and none 
 
 - From the home: whether anyone mends a cause, for every kind of cause; "together"; the model's noun and character for each
   thing (one short call beside D1259's names); a computer's sleep as a wait's cause, by record; a seat kept on the device.
-- On the author's own board today: no `things`, so tasks are joined by records on the Mac; no sentence for now, so 在做 only; long waits say
-  在等; nothing says whether anyone is on a cause. `ducter status --json` also came back without its board in some reads; the page asks again.
+- **Why each thing waits, sent as a key.** Read on the author's home (2026-12-31, read only): 15 things waited; the wait's sentence said nothing for 6 of them, yet
+  the home had written a reason for all 15: 12 as a record (the latest next step, or an armed wait with its check or its limit), 3 only as words. Asked of
+  the list's builder: `wait.key`, `what`, `at`, and `causes[key]` with `own` and `mend`. Its rules: next step first, then the armed wait, never the
+  sentence every wait shares; the key must stand in that thing's own record; two or more make a cause.
+- By `#number` in the wait's sentence no cause was found on that board; by record there are two, three things each. Others wait for a new build or an outside
+  test, but not the same one, so they stay apart.
+- `ducter status --json` also came back without its board in some reads; the page asks again.
 - Words to settle in the glossary with D1263's: 摆开看, 今天交回, 它说做完了, 停在一处, 换个样子.
