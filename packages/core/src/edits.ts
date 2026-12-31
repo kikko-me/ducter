@@ -38,7 +38,7 @@ interface Of {
   files: Map<string, Touched>;
 }
 /** Any other way they change a file of the copy: the whole-file editor, and putting a file back. */
-export interface Touch { path: string; version?: string; head?: string }
+export interface Touch { path: string; version?: string; head?: string; /** Nothing was written: they choose first. */ clashes?: unknown }
 /** Nothing was written, for certain. */
 const NOT = new Set(["outside", "missing", "too_big", "binary", "not_text", "conflict", "merging", "busy"]);
 const unwritten = (e: unknown) => ((x) => NOT.has(x.code ?? "") || x.sent === false)(e as { code?: string; sent?: boolean });
@@ -244,22 +244,29 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; /*
         }),
       ),
     whole: (id, path, send, look) =>
-      inTurn(id, () =>
-        around(id, path, { unknown: true }, send, async (_, a) => {
+      inTurn(id, async () => {
+        // What the task wrote over before this isn't by their hand: the page goes on saying it.
+        const over = new Set<string>();
+        for (const e of load(id).edits) {
+          const was = e.path === cleanRel(path) ? text(id, e.base) : undefined;
+          if (was !== undefined) await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text }).then((x) => x.now !== undefined && over.add(e.id), () => {});
+        }
+        return around(id, path, { unknown: true }, send, async (_, a) => {
+          if (a.clashes) return false;
           const k = load(id);
           touch(k, a.path, { ...(a.version === undefined ? {} : { version: a.version }), ...(a.head ? { head: a.head } : {}) });
           keep(id, k);
           // A line of theirs that is gone by this went by their own hand: nobody wrote over it.
           const left: Kept[] = [];
           for (const e of k.edits) {
-            const was = e.path === a.path ? text(id, e.base) : undefined;
+            const was = e.path === a.path && !over.has(e.id) ? text(id, e.base) : undefined;
             const gone = was !== undefined && (await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text }).then((x) => x.now !== undefined, (err) => (err as { code?: string }).code === "missing"));
             if (!gone) left.push(e);
           }
           if (left.length < k.edits.length) keep(id, { ...k, edits: left });
           return true;
-        }),
-      ),
+        });
+      }),
     standing: (id, look, over = []) =>
       inTurn(id, async () => {
         const out: WbEdit[] = [], there = new Map<WbEdit, string | null>();

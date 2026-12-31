@@ -227,7 +227,7 @@ func (a *App) editWrong(code string) string {
 	switch code {
 	case "offline", "missing", "too_big", "binary", "busy", "merging":
 		return a.L.T("edit.err." + code)
-	case "unsupported":
+	case "unsupported", "conflict": // a computer from before the editor's own care
 		return a.L.T("wb.err.unsupported")
 	}
 	return a.L.T("edit.err.failed")
@@ -764,13 +764,7 @@ func (a *App) editBox(c *ui.Context, task *store.Task, e *lineEdit) {
 		}
 	}
 	if k := e.clash; k != nil {
-		said := "edit.clash"
-		if k.Now.Text == nil {
-			said = "edit.clash.gone"
-		} else if strings.Contains(*k.Now.Text, "\n") {
-			said = "edit.clash.n"
-		}
-		a.editBoth(c, a.L.T(said), k.Now.Text, k.Yours.Text, true, e.saving, e.err, func() {
+		a.editBoth(c, a.clashSaid(k.Now.Text), k.Now.Text, k.Yours.Text, true, e.saving, e.err, func() {
 			a.dropEdit(id, e)
 			a.editKeysBack(id, e.path, k.From)
 			a.benchLoad(task)
@@ -857,8 +851,17 @@ func (a *App) editFoot(c *ui.Context, say string, wrong bool, buttons func()) {
 
 // editBoth is one place both wrote: its version, theirs, and whose it is to be.
 func (a *App) editBoth(c *ui.Context, said string, now, yours *string, ring, busy bool, err string, its, mine func()) {
+	a.editBothAt(c, said, now, yours, ring, busy, err, editEdge, its, mine)
+}
+
+// editBothAt is that, edge in from the left; 0: a card of its own, not among lines.
+func (a *App) editBothAt(c *ui.Context, said string, now, yours *string, ring, busy bool, err string, edge float32, its, mine func()) {
 	t := a.T
-	box := ui.Column(c.Key("edit-both")).Margin(t.S1, t.S3, t.S1, editEdge).Padding(t.S2+2, t.S3, t.S2, t.S3).Gap(t.S1+2).Radius(t.RadiusMD).Background(t.Surface).Border(1, t.Line).MinWidth(0).Role(ui.RoleGroup).Label(said)
+	right := t.S3
+	if edge == 0 {
+		right = 0
+	}
+	box := ui.Column(c.Key("edit-both")).Margin(t.S1, right, t.S1, edge).Padding(t.S2+2, t.S3, t.S2, t.S3).Gap(t.S1+2).Radius(t.RadiusMD).Background(t.Surface).Border(1, t.Line).MinWidth(0).Role(ui.RoleGroup).Label(said)
 	if ring {
 		box.Border(2, t.Accent)
 	}

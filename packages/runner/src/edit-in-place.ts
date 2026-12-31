@@ -22,6 +22,8 @@ const BUSY_MS = 5_000, STILL_MS = 30;
 type EditReq = Extract<WbRequest, { op: "edit" }>;
 type LookReq = Extract<WbRequest, { op: "edit_look" }>;
 type Edited = Extract<WbAnswer, { op: "edit" }>;
+type WriteReq = Extract<WbRequest, { op: "write" }> & { was: string };
+type Wrote = Extract<WbAnswer, { op: "write" }>;
 
 // ---------- where lines stand ----------
 
@@ -60,15 +62,24 @@ const some = (l: string[]) => (l.length ? bare(l.join("\n")) : null);
 
 /** `text` with its lines from..to rewritten. Every line that isn't touched keeps its own end; a new one takes that of
  *  the line it stands in for, else of the one before it. The last line of a file has none. */
-export function rewrite(text: string, from: number, to: number, typed: string[]): string {
+export const rewrite = (text: string, from: number, to: number, typed: string[]): string => rewriteAll(text, [{ from, to, typed }]);
+
+/** The same for several places, in the order of the file; none touches another. */
+function rewriteAll(text: string, places: readonly { from: number; to: number; typed: string[] }[]): string {
   const all = linesOf(text), last = all.length - 1;
   const segs = all.map((l, i) => (i < last && l.endsWith("\r") ? { l: l.slice(0, -1), end: "\r\n" } : { l, end: i < last ? "\n" : "" }));
-  const old = segs.slice(from - 1, Math.max(from - 1, to));
-  let head = 0, tail = 0;
-  while (head < old.length && head < typed.length && old[head]!.l === typed[head]) head++;
-  while (tail < old.length - head && tail < typed.length - head && old.at(-1 - tail)!.l === typed.at(-1 - tail)) tail++;
-  const mine = typed.map((l, i) => ({ l, end: (i >= typed.length - tail ? old[old.length - (typed.length - i)] : i < old.length - tail ? old[i] : undefined)?.end ?? "" }));
-  const out = [...segs.slice(0, from - 1), ...mine, ...segs.slice(Math.max(from - 1, to))];
+  const out: typeof segs = [];
+  let done = 0;
+  for (const { from, to, typed } of places) {
+    const old = segs.slice(from - 1, Math.max(from - 1, to));
+    let head = 0, tail = 0;
+    while (head < old.length && head < typed.length && old[head]!.l === typed[head]) head++;
+    while (tail < old.length - head && tail < typed.length - head && old.at(-1 - tail)!.l === typed.at(-1 - tail)) tail++;
+    for (; done < from - 1; done++) out.push(segs[done]!);
+    typed.forEach((l, i) => out.push({ l, end: (i >= typed.length - tail ? old[old.length - (typed.length - i)] : i < old.length - tail ? old[i] : undefined)?.end ?? "" }));
+    done = Math.max(from - 1, to);
+  }
+  for (; done < segs.length; done++) out.push(segs[done]!);
   const near = (i: number) => {
     for (let j = i - 1; j >= 0; j--) if (out[j]!.end) return out[j]!.end;
     return out.slice(i + 1).find((x) => x.end)?.end ?? segs.find((x) => x.end)?.end ?? "\n";
@@ -159,9 +170,14 @@ interface Note {
   after: Buffer;
   /** The commit the copy stood on. */
   head?: string;
+  /** A whole file: what they had typed, and what they had started from. */
+  sent?: string;
+  on?: string;
   /** The write came to its end. */
   done: boolean;
 }
+/** There is one, and it can't be read. */
+const DAMAGED = "damaged";
 const sum = (b: Uint8Array | string) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
 const safe = (id: string) => (/^[\w-]{1,64}$/.test(id) ? id : sum(id));
 
@@ -169,17 +185,18 @@ function notes(ctx: WbCtx) {
   const root = join(ctx.dataDir, WRITTEN_DIR), dir = join(root, safe(ctx.taskId));
   const at = (id: string, undo: boolean) => join(dir, `${safe(id)}${undo ? ".undo" : ""}`);
   return {
-    read(id: string, undo: boolean, path: string): Note | undefined {
+    read(id: string, undo: boolean, path: string): Note | typeof DAMAGED | undefined {
       try {
         const x = JSON.parse(Buffer.from(Bun.gunzipSync(readFileSync(`${at(id, undo)}.gz`))).toString("utf8"));
-        if (x.path !== path || !Array.isArray(x.from) || typeof x.to !== "string") return undefined;
+        if (!Array.isArray(x.from) || [x.path, x.to, x.before, x.after].some((v) => typeof v !== "string")) return DAMAGED;
+        if (x.path !== path) return undefined;
         let done = "";
         try {
           done = readFileSync(`${at(id, undo)}.done`, "utf8");
         } catch {}
         return { ...x, before: Buffer.from(x.before, "base64"), after: Buffer.from(x.after, "base64"), done: done === x.to };
-      } catch {
-        return undefined;
+      } catch (e) {
+        return (e as { code?: string }).code === "ENOENT" ? undefined : DAMAGED;
       }
     },
     write(id: string, undo: boolean, x: Omit<Note, "done">) {
@@ -205,7 +222,7 @@ function notes(ctx: WbCtx) {
         console.warn(`[workbench] ${(e as Error).message}`);
       }
     },
-    /** The last one of a file, whatever its id. */
+    /** The last one of a file, whatever its id; none when a later one can't be read: that may have been it. */
     last(path: string): Note | undefined {
       let all: { f: string; at: number }[] = [];
       try {
@@ -213,6 +230,7 @@ function notes(ctx: WbCtx) {
       } catch {}
       for (const { f } of all.sort((a, b) => b.at - a.at)) {
         const id = f.slice(0, -3), x = this.read(id.replace(/\.undo$/, ""), id.endsWith(".undo"), path);
+        if (x === DAMAGED) return undefined;
         if (x) return x;
       }
       return undefined;
@@ -287,13 +305,17 @@ export async function headAt(abs: string): Promise<{ head?: string }> {
   return h.ok ? { head: h.out } : {};
 }
 
-/** One at a time for a file: two saves at one moment go one after the other. */
-const turns = new Map<string, Promise<unknown>>();
 export async function edit(ctx: WbCtx, req: EditReq): Promise<WbAnswer> {
   checked(req);
-  const { abs, rel, root } = confine(ctx, req.path);
+  return inTurn(ctx, req.path, (abs, rel) => write(ctx, req, abs, rel));
+}
+
+/** One at a time for a file: two saves at one moment go one after the other. */
+const turns = new Map<string, Promise<unknown>>();
+async function inTurn<T extends Edited | Wrote>(ctx: WbCtx, path: string, run: (abs: string, rel: string) => Promise<T>): Promise<T> {
+  const { abs, rel, root } = confine(ctx, path);
   notGits(root, abs);
-  const before = turns.get(abs), mine = (before ?? Promise.resolve()).catch(() => {}).then(() => write(ctx, req, abs, rel));
+  const mine = (turns.get(abs) ?? Promise.resolve()).catch(() => {}).then(() => run(abs, rel));
   turns.set(abs, mine);
   try {
     const a = await mine;
@@ -305,7 +327,7 @@ export async function edit(ctx: WbCtx, req: EditReq): Promise<WbAnswer> {
 
 async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promise<Edited> {
   const { typed } = checked(req), id = typeof req.id === "string" && req.id ? req.id : undefined, undo = req.undo === true;
-  const book = notes(ctx), noted = id ? book.read(id, undo, rel) : undefined, asked = sum(JSON.stringify(req.text));
+  const book = notes(ctx), read = id ? book.read(id, undo, rel) : undefined, noted = read === DAMAGED ? undefined : read, asked = sum(JSON.stringify(req.text));
   const at = id ? await headAt(abs) : {};
   // An agent that writes the file again and again leaves a moment between two of them.
   for (const until = Date.now() + BUSY_MS; ; await Bun.sleep(5)) {
@@ -343,10 +365,16 @@ async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promis
       next = { bytes: made(had.before, from, to, typed), was: had.lines.was, now: [from, from + typed.length - 1], base: had };
     } else if (undo && id) {
       const it = book.read(id, false, rel);
-      if (it && it.to === is) next = { bytes: it.before, was: it.lines.now, now: it.lines.was };
+      if (it && it !== DAMAGED && it.to === is) next = { bytes: it.before, was: it.lines.now, now: it.lines.was };
     }
     if (!next) {
       const h = await held(req.was, f.text, req.from, req.to, typed);
+      // Its note can't be read, so it may have been written: what is there is looked at and said, never written again.
+      if (read === DAMAGED && f.text !== req.was) {
+        const n = typed.length, at = req.to < req.from ? h.lines.from - n : h.lines.from;
+        const there = h.there === h.yours || !(await merge(req.was, rewrite(req.was, req.from, req.to, typed), f.text)).some((x) => x.kind !== "its");
+        return there ? said(f.bytes, ...(h.there === h.yours ? ([h.lines.from, h.lines.to] as const) : ([Math.max(1, at), Math.max(1, at) + n - 1] as const))) : no(h);
+      }
       // The same words from both.
       if (h.at.hit) return h.there === h.yours ? said(f.bytes, h.lines.from, h.lines.to) : no(h);
       next = { bytes: made(f.bytes, h.lines.from, h.lines.to, typed), was: [h.lines.from, h.lines.to], now: [h.lines.from, h.lines.from + typed.length - 1] };
@@ -367,9 +395,110 @@ async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promis
     return said(next.bytes, ...next.now);
   }
 }
-function made(bytes: Buffer, from: number, to: number, typed: string[]): Buffer {
-  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-  return Buffer.concat([bom ? bytes.subarray(0, 3) : Buffer.alloc(0), Buffer.from(rewrite(plain(bytes), from, to, typed))]);
+const marked = (bytes: Buffer, text: string) => Buffer.concat([bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(0, 3) : Buffer.alloc(0), Buffer.from(text)]);
+const made = (bytes: Buffer, from: number, to: number, typed: string[]): Buffer => marked(bytes, rewrite(plain(bytes), from, to, typed));
+
+// ---------- a whole file ----------
+
+/** One place where the file they started from isn't what it is now, or isn't what they made of it. from..to: in the file now. */
+interface Part {
+  kind: "mine" | "its" | "clash";
+  from: number;
+  to: number;
+  now: string[];
+  yours: string[];
+}
+/** What changed between two texts: lines a up to b of the one are c up to d of the other, from 0. A last line without its end is a line. */
+async function hunks(was: string, now: string): Promise<{ a: number; b: number; d: number }[]> {
+  if (was === now) return [];
+  const dir = mkdtempSync(join(tmpdir(), "ducter-edit-"));
+  try {
+    writeFileSync(join(dir, "a"), `${was}\n`, { mode: 0o600 }), writeFileSync(join(dir, "b"), `${now}\n`, { mode: 0o600 });
+    const out = await noIndex(join(dir, "a"), join(dir, "b"), ["-U0", "--no-ext-diff", "--text", "--diff-algorithm=histogram"]);
+    return [...out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)].map((m) => {
+      const n = Number(m[2] ?? 1), a = Number(m[1]) - (n ? 1 : 0);
+      return { a, b: a + n, d: Number(m[3] ?? 1) - n };
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+/** Three ways: what they started from, what they made of it, and the file now. The same from both is one change; on the
+ *  same lines, or put in at the same spot, it is a clash. Lines that only stand beside each other are not. */
+async function merge(was: string, mine: string, now: string): Promise<Part[]> {
+  const [w, m, n] = [bare(was), bare(mine), bare(now)], [ml, nl] = [linesOf(m), linesOf(n)];
+  const [my, its] = await Promise.all([hunks(w, m), hunks(w, n)]);
+  const all = [...my.map((h) => ({ ...h, my: true })), ...its.map((h) => ({ ...h, my: false }))].sort((x, y) => x.a - y.a || x.b - y.b);
+  const out: Part[] = [];
+  let dm = 0, dn = 0;
+  for (let i = 0; i < all.length; ) {
+    const a = all[i]!.a;
+    let b = all[i]!.b, em = 0, en = 0, both = 0;
+    do {
+      const h = all[i++]!;
+      b = Math.max(b, h.b);
+      if (h.my) (em += h.d), (both |= 1);
+      else (en += h.d), (both |= 2);
+    } while (i < all.length && (all[i]!.a < b || (all[i]!.a === a && all[i]!.b === a && b === a)));
+    const yours = ml.slice(a + dm, b + dm + em), there = nl.slice(a + dn, b + dn + en);
+    const same = yours.length === there.length && yours.every((l, j) => l === there[j]);
+    out.push({ kind: both === 2 || same ? "its" : both === 1 ? "mine" : "clash", from: a + dn + 1, to: b + dn + en, now: there, yours });
+    (dm += em), (dn += en);
+  }
+  return out;
+}
+
+/** The whole file as they have it in the editor, written once per id: what the task wrote since they opened it stays. */
+export async function writeWhole(ctx: WbCtx, req: WriteReq): Promise<WbAnswer> {
+  if (typeof req.text !== "string") throw new WbFail("failed");
+  if (Math.max(Buffer.byteLength(req.text), Buffer.byteLength(req.was)) > WB_WRITE_CAP) throw new WbFail("too_big");
+  return inTurn(ctx, req.path, (abs, rel) => writeAll(ctx, req, abs, rel));
+}
+async function writeAll(ctx: WbCtx, req: WriteReq, abs: string, rel: string): Promise<Wrote> {
+  const id = typeof req.id === "string" && req.id ? req.id : undefined, book = notes(ctx), read = id ? book.read(id, false, rel) : undefined;
+  const noted = read === DAMAGED || (read && (read.sent === undefined || read.on === undefined)) ? undefined : (read as (Note & { sent: string; on: string }) | undefined);
+  const asked = sum(bare(req.text)), at = id ? await headAt(abs) : {};
+  for (const until = Date.now() + BUSY_MS; ; await Bun.sleep(5)) {
+    if (Date.now() > until) throw new WbFail("busy");
+    const known = (h: string) => h === noted?.to || !!noted?.from.includes(h);
+    if (!known(sum(readFileSync(abs))) && (await moving(abs, req.was))) continue;
+    const f = whole(abs), is = sum(f.bytes);
+    const said = (bytes: Buffer): Wrote => ({ op: "write", path: rel, version: versionOf(bytes), text: plain(bytes), saved: true });
+    // on: what they started from. once: theirs was written, or may have been, so it isn't written again.
+    let on = req.was, once = false, had = noted;
+    if (bare(f.text) === bare(req.was)) had = undefined;
+    else if (read && !noted) once = true;
+    else if (had) {
+      if (had.asked === asked && is === had.to) return said(f.bytes);
+      const wrote = had.done || is === had.to || (!had.from.includes(is) && (await apart(plain(had.after), f.text)) < (await apart(plain(had.before), f.text)));
+      if (had.asked === asked) (on = had.on), (once = wrote);
+      // They typed on after a save whose answer never came: from there, when it was written.
+      else on = wrote ? had.sent : had.on;
+    }
+    const parts = (await merge(on, req.text, f.text)).filter((p) => p.kind !== "its");
+    if (!parts.length) return said(f.bytes);
+    if (once || parts.some((p) => p.kind === "clash")) {
+      const mine = once ? [] : parts.filter((p) => p.kind === "mine");
+      let by = 0;
+      const clashes = parts.flatMap((p) => {
+        if (mine.includes(p)) return (by += p.yours.length - p.now.length), [];
+        return [{ from: p.from + by, to: p.to + by, now: some(p.now), yours: some(p.yours) }];
+      });
+      return { op: "write", path: rel, version: versionOf(f.bytes), text: f.text, merged: bare(rewriteAll(f.text, mine.map((p) => ({ from: p.from, to: p.to, typed: p.yours })))), clashes };
+    }
+    const next = marked(f.bytes, rewriteAll(f.text, parts.map((p) => ({ from: p.from, to: p.to, typed: p.yours })))), to = sum(next);
+    if (next.length > WB_WRITE_CAP) throw new WbFail("too_big");
+    if (id) book.write(id, false, { path: rel, asked, from: [...new Set([...(had?.asked === asked ? had.from : []), is])], to, lines: { was: [1, 0], now: [1, 0] }, before: f.bytes, after: next, sent: req.text, on, ...at });
+    let ok = false;
+    try {
+      ok = replace(abs, f.bytes, next);
+    } finally {
+      if (!ok && id) book.back(id, false, noted);
+    }
+    if (!ok) continue; // the task wrote while this was made
+    if (id) book.done(id, false, to);
+    return said(next);
+  }
 }
 
 // ---------- in the pull request? ----------

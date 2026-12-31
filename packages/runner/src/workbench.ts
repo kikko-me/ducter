@@ -28,7 +28,7 @@ import { rank } from "@ducter/protocol/src/mentions.ts";
 import { patchesOf, readOrder, type WbAlike } from "@ducter/protocol/src/read-order.ts";
 import { forkPoint } from "./fork-point.ts";
 import { git } from "./places.ts";
-import { edit, editLook, editsIn, headAt } from "./edit-in-place.ts";
+import { edit, editLook, editsIn, headAt, writeWhole } from "./edit-in-place.ts";
 import { createSims, holdsApp, type Sims } from "./sim.ts";
 import { killTree } from "@ducter/protocol/src/which.ts";
 import { agentRoots, readAgent, type AgentRoots, type AgentSession } from "./subagent.ts";
@@ -228,7 +228,7 @@ function read(ctx: WbCtx, path: string): WbAnswer {
   return text === undefined ? { op: "read", path: rel, size: st.size, version: versionOf(bytes), binary: true } : { op: "read", path: rel, size: st.size, version: versionOf(bytes), text };
 }
 
-/** Writes the file the user edited, if it is still the version they opened. Atomic; mode kept. */
+/** From an app that doesn't say what was opened: writes the file the user edited, if it is still the version they opened. Atomic; mode kept. */
 async function write(ctx: WbCtx, path: string, text: unknown, base: unknown): Promise<WbAnswer> {
   if (typeof text !== "string" || typeof base !== "string") throw new WbFail("failed");
   const bytes = new TextEncoder().encode(text);
@@ -623,7 +623,7 @@ export async function wbOp(
     case "read":
       return read(ctx, req.path);
     case "write":
-      return write(ctx, req.path, req.text, req.base);
+      return typeof req.was === "string" ? writeWhole(ctx, { ...req, was: req.was }) : write(ctx, req.path, req.text, req.base);
     case "edit":
       return edit(ctx, req);
     case "edit_look":

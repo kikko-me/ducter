@@ -65,6 +65,23 @@ export interface WbEdit {
   out?: true;
 }
 
+/** Lines both changed: from..to in `merged` (to is from - 1 where the task left none), as the task has them and as they do. */
+export interface WbClash {
+  from: number;
+  to: number;
+  now: string | null;
+  yours: string | null;
+}
+/** The file as they chose it, clash by clash; one that isn't chosen stays the task's. */
+export function composed(merged: string, clashes: readonly WbClash[], picks: readonly ("mine" | "its" | undefined)[]): string {
+  const l = merged.split("\n");
+  for (let i = clashes.length - 1; i >= 0; i--) {
+    const c = clashes[i]!;
+    if (picks[i] === "mine") l.splice(c.from - 1, c.to - c.from + 1, ...(c.yours === null ? [] : c.yours.split("\n")));
+  }
+  return l.join("\n");
+}
+
 /** A web page the task runs: a port listening on the task's computer. */
 export interface WbPort {
   port: number;
@@ -79,8 +96,9 @@ export interface WbPort {
 export type WbRequest =
   | { op: "files"; path: string }
   | { op: "read"; path: string }
-  // base: the version the editor opened (read's `version`); a file changed since is refused with `conflict`.
-  | { op: "write"; path: string; text: string; base: string }
+  // was: the file as the editor opened it; what the task wrote since is kept beside theirs. id: the client's own word for
+  // this save, written once under it. base: that file's version, for a computer from before `was`: it refuses with `conflict`.
+  | { op: "write"; path: string; text: string; base: string; was?: string; id?: string }
   // visit: one stay at the page, the client's own word for it. What changed is told against the look before it.
   | { op: "changes"; visit?: string }
   // since: against what they saw before this visit, not against the base; was: that text, from the home to the
@@ -141,7 +159,9 @@ export type WbAnswer =
       /** Over the cap: shown only as its size. */
       tooBig?: boolean;
     }
-  | { op: "write"; path: string; version: string; /** The commit the copy stands on. */ head?: string }
+  // saved: theirs is in the file, and text is all of it as it is now. Else the task wrote on the same lines and nothing was
+  // written: merged is what both can keep, with the task's own lines at each clash (`composed`). An older computer says neither.
+  | { op: "write"; path: string; version: string; saved?: true; text?: string; merged?: string; clashes?: WbClash[]; /** The commit the copy stands on. */ head?: string }
   // saved: it is in the file. Else, of an edit, `now` is what the task wrote on the same lines (from..to), and nothing was
   // written; `yours` is theirs for just those lines. text: the whole file as it is.
   | { op: "edit"; path: string; version: string; text: string; from: number; to: number; saved?: true; now?: string | null; yours?: string | null; /** The commit the copy stands on. */ head?: string }

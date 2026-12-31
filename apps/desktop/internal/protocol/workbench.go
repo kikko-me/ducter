@@ -13,7 +13,10 @@ type WbRequest struct {
 	Path string `json:"path,omitempty"`
 	Text string `json:"text,omitempty"`
 	Base string `json:"base,omitempty"`
-	Port int    `json:"port,omitempty"`
+	// D1293: write, against the file as it was opened, once under its own word.
+	Was  *string `json:"was,omitempty"`
+	ID   string  `json:"id,omitempty"`
+	Port int     `json:"port,omitempty"`
 	// D1285: one stay at the changes (changes, seen); Since: a file's change against the look before that stay.
 	Visit string   `json:"visit,omitempty"`
 	Since string   `json:"since,omitempty"`
@@ -48,6 +51,12 @@ type WbEditReq struct {
 func (r WbRequest) MarshalJSON() ([]byte, error) {
 	type plain WbRequest
 	if r.Edit == nil {
+		if r.Op == "write" { // an emptied file is a text, too
+			return json.Marshal(struct {
+				plain
+				Text string `json:"text"`
+			}{plain(r), r.Text})
+		}
 		return json.Marshal(plain(r))
 	}
 	if r.Op == "edit_done" {
@@ -86,6 +95,14 @@ type WbEdit struct {
 	Before *string `json:"before"`
 	Now    Lines   `json:"now"`
 	Out    bool    `json:"out,omitempty"`
+}
+
+// WbClash are lines both changed: From..To in Merged, as the task has them and as the person does; nil: none.
+type WbClash struct {
+	From  int     `json:"from"`
+	To    int     `json:"to"`
+	Now   *string `json:"now"`
+	Yours *string `json:"yours"`
 }
 
 // WbSim is a booted iOS Simulator on the task's computer (D220).
@@ -200,6 +217,9 @@ type WbAnswer struct {
 	Saved bool  `json:"saved,omitempty"`
 	Now   Lines `json:"now"`
 	Yours Lines `json:"yours"`
+	// write, both on the same lines: Merged is the file with the task's lines at each.
+	Merged  string    `json:"merged,omitempty"`
+	Clashes []WbClash `json:"clashes,omitempty"`
 	// seen
 	Kept []string `json:"kept,omitempty"`
 	// diff; Since: against what they saw, not the base

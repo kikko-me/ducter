@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.391 - 2027-01-01
+
+<!-- whats-new
+zh: 在「文件」里改整个文件，你写的和它写的都不会丢
+en: Edit a whole file in Files, and neither your words nor its work get lost
+-->
+
+**Editing a file yourself loses nothing**
+
+- What you type while a save is on its way stays in the editor and says Not saved. Before, it looked saved and wasn't.
+- If the task changed other lines of the file since you opened it, both are kept. On the same lines, you see both and choose, place by place. Keep mine used to write over everything it had done.
+- When no answer comes, Try again never writes twice and never blames the task for your own save.
+- Leave the file and come back: what you typed is still there, as long as the app or page stays open.
+
 ## 0.1.388 - 2027-01-01
 
 <!-- whats-new

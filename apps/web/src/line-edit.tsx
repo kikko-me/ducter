@@ -40,14 +40,14 @@ export const boxIn = (taskId: string, path: string) => of(taskId).some((e) => e.
 export const canEdit = (task: Task) => !!dataOf(task.id).changes?.editable && !task.acting && task.card?.integrated?.act !== "merge" && !["dropped", "superseded"].includes(attention(task));
 
 /** Asks now, or says at once that the home can't be reached: a save never waits unsaid for a link to come back. */
-const tell: typeof ask = (id, req) => (A.status === "connected" ? ask(id, req) : Promise.reject({ error: "home" }));
-const wrong = (e: unknown) => {
+export const tell: typeof ask = (id, req) => (A.status === "connected" ? ask(id, req) : Promise.reject({ error: "home" }));
+export const wrong = (e: unknown) => {
   const x = e as { error?: WbError | "home"; message?: string };
   if (x.error === "home") return t("edit.err.home");
   if (x.error === "offline") return t("edit.err.offline");
   if (x.error === "failed" && x.message === "timeout") return t("edit.err.quiet");
   if (x.error && ["missing", "too_big", "binary", "busy", "merging"].includes(x.error)) return t(`edit.err.${x.error}`);
-  return x.error === "unsupported" ? t("wb.err.unsupported") : t("edit.err.failed");
+  return x.error === "unsupported" || x.error === "conflict" ? t("wb.err.unsupported") : t("edit.err.failed");
 };
 const read = async (task: Task, path: string) => {
   const a = (await tell(task.id, { op: "read", path })) as Read;
@@ -222,9 +222,11 @@ async function place(task: Task, e: LineEdit) {
   }
 }
 
+export const clashSaid = (now: string | null) => t(now === null ? "edit.clash.gone" : now.includes("\n") ? "edit.clash.n" : "edit.clash");
+
 const Code = ({ text }: { text: string }) => <pre class="line-edit-code">{text || " "}</pre>;
 
-function Both({ said, now, yours, busy, err, onTheirs, onMine, focus }: { said: string; now: string | null; yours: string | null; busy?: boolean; err?: string; onTheirs: () => void; onMine: () => void; focus?: boolean }) {
+export function Both({ said, now, yours, busy, err, onTheirs, onMine, focus }: { said: string; now: string | null; yours: string | null; busy?: boolean; err?: string; onTheirs: () => void; onMine: () => void; focus?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) box.current?.querySelector<HTMLElement>(".btn.primary")?.focus({ preventScroll: true });
@@ -281,7 +283,7 @@ function EditBox({ task, e, lines }: { task: Task; e: LineEdit; lines: number })
     const c = e.clash;
     return (
       <div class="line-edit" ref={box} onKeyDown={(ev) => ev.key === "Escape" && (ev.preventDefault(), ev.stopPropagation(), delete e.clash, leave())}>
-        <Both focus said={t(c.now === null ? "edit.clash.gone" : (c.now.includes("\n") ? "edit.clash.n" : "edit.clash"))} now={c.now} yours={c.yours} busy={e.saving} err={e.err} onTheirs={() => (drop(task, e), again(task, e.path), A.changed())} onMine={() => void save(task, e, c)} />
+        <Both focus said={clashSaid(c.now)} now={c.now} yours={c.yours} busy={e.saving} err={e.err} onTheirs={() => (drop(task, e), again(task, e.path), A.changed())} onMine={() => void save(task, e, c)} />
       </div>
     );
   }

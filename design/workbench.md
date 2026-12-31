@@ -481,11 +481,20 @@ Code: `packages/protocol/src/subagent.ts` (the op, its answer, who opens), `pack
 
 ## Editing and the agent
 
-- A save names the version the file was opened at (a content hash). If the agent (or anyone)
-  wrote the file since, the save is refused and the workbench says **你打开以后，它又改了这个
-  文件。 / It changed this file after you opened it.** with **查看它的版本 / See its version** and
-  **用我的版本覆盖 / Keep mine** (which reads again and writes over what is there now). While the
-  task works, editing shows **它还在做，可能也在改这个文件。** once.
+- **The whole-file editor keeps D1285's rule: a save is written once per id (D1293).** It sends the file as it was opened, the
+  text, and a word of its own. The task's computer holds them three ways against the file as it is. What each changed on
+  its own stays, and the editor shows the file as it became: **已保存。它也改了这个文件的别处，两边都留着。 / Saved. It had
+  changed other lines of this file, and both are kept.** On the same lines nothing is written: each place is shown as in
+  Changes, its version and theirs, with 用它的 / Use its and 用我的 / Use mine; after the last one it is saved, under a new
+  id. 接着改 / Keep editing goes back to the text.
+- Typed while a save is on its way: that stays in the editor and says 未保存 / Not saved. An answer that never came: the same
+  save sent again is known by its id. Going back to the files, or to another file, keeps what was typed until the app or
+  the page is closed.
+- **A note of a write that can't be read** (a whole file's, or an edit's in Changes) counts as "may have been written": the
+  file is looked at, theirs is said to be saved when it is there, else both versions are shown. It is never written again.
+- An app from before D1293 names the version only, and is refused when the file changed. A computer from before it refuses,
+  too, and the editor says that Ducter there has to be updated. While the task works, editing shows **它还在做，可能也在改这个
+  文件。** once.
 - Writes are atomic (a temporary file renamed over), keep the file's mode, and are capped at
   1 MB of text.
 - **The agent hears it with its next turn**: the runner keeps, per task, the files the user

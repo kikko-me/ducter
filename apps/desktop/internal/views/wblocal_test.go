@@ -49,22 +49,27 @@ func TestWorkbenchReadsAWorkingCopyHere(t *testing.T) {
 	if _, code, _ := app.wbLocal(id, protocol.WbRequest{Op: "read", Path: "../x"}); code != "outside" {
 		t.Fatalf("outside: %q", code)
 	}
-	// Save: the home is asked for the file first; it changed there, so it's a conflict, never a write.
-	app.benchSave(id, b.file, false)
+	// Save: against the text that was opened. It changed at the home since, so no version is claimed for it: a home from
+	// before this refuses, and one that knows it merges.
+	app.Status = client.Connected
+	b.file.st.Buffer.Set("mine\n")
+	app.benchSave(id, b.file)
 	answerBench(app, sent, func(r protocol.WbRequest) (protocol.WbAnswer, string) {
-		if r.Op == "write" {
-			t.Fatalf("wrote over a changed file")
-		}
 		tx := "const teas = [\"oolong\"];\n"
 		return protocol.WbAnswer{Op: "read", Path: r.Path, Version: "v9", Text: &tx}, ""
 	})
-	if !b.file.conflict {
-		t.Fatal("no conflict for a file changed since it was opened")
+	answerBench(app, sent, func(r protocol.WbRequest) (protocol.WbAnswer, string) {
+		if r.Op != "write" || r.Base != "" || r.Was == nil || *r.Was != "const teas = [];\n" {
+			t.Fatalf("%+v", r)
+		}
+		return protocol.WbAnswer{}, "conflict"
+	})
+	if b.file.wrong == "" || !b.file.unsaved() {
+		t.Fatal("refused, and that isn't said")
 	}
 	// Unchanged at the home: written over the home's version.
-	b.file.conflict, b.file.saving = false, false
 	var wroteBase string
-	app.benchSave(id, b.file, false)
+	app.benchSave(id, b.file)
 	answerBench(app, sent, func(r protocol.WbRequest) (protocol.WbAnswer, string) {
 		tx := "const teas = [];\n"
 		return protocol.WbAnswer{Op: "read", Path: r.Path, Version: "v9", Text: &tx}, ""
