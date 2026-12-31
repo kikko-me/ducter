@@ -653,6 +653,13 @@ func (a *App) landEdges(c *ui.Context, w, h float32, asks []landAsk, still bool)
 	t, l, s := a.T, &a.land, a.land.scene
 	seen := s.Card.Pinned || float32(s.Card.Y) < l.roll.Y+h-80 && float32(s.Card.Y)+200 > l.roll.Y
 	said := map[string]bool{}
+	// The words at the lower edge keep clear of the card: in the middle of what is left beside it.
+	left := w
+	if s.Card.Pinned {
+		left = w - float32(s.Card.W) - t.S5
+	} else if y := float32(s.Card.Y) - l.roll.Y; len(asks) > 0 && y < h && y+l.cardH > h-90 {
+		left = float32(s.Card.X)
+	}
 	for i, q := range asks {
 		if i == 0 && seen {
 			continue
@@ -676,7 +683,7 @@ func (a *App) landEdges(c *ui.Context, w, h float32, asks []landAsk, still bool)
 			if side == "up" {
 				row.Top(t.S4)
 			} else {
-				row.Top(h - t.ControlSM - t.S4)
+				row.Top(h-t.ControlSM-t.S4).Width(left).Padding(0, t.S3, 0, t.S3)
 			}
 			row.Children(func() {
 				if a.button(c, a.L.T("land."+side, q.name), btnSecondary, t.ControlSM, t.Bg) {
