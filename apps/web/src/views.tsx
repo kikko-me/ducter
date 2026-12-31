@@ -1,7 +1,7 @@
 // The phone's screens: the conversation (default), 任务 / On hand, an opened task, and the
 // sheets (a decision opened from a notification; this phone's settings). Behavior follows the
 // desktop client (apps/desktop/internal/views); copy comes only from i18n.ts.
-import { MergeLines, MergePrBtn, PrNext } from "./refusal.tsx";
+import { MergeLines, MergePrBtn, PrNext, StuckBtn, stuckNow } from "./refusal.tsx";
 import { PinTabs, pinTabsShown, useTabSwipe } from "./desk.tsx";
 import { answersInRow, defaultable, goOnAllDefaults } from "./ask-row.ts";
 import { PicksBlock } from "./picks.tsx";
@@ -178,7 +178,9 @@ import {
   effortOf,
   outsideActs,
   placeOf,
+  canDraft,
   canIntegrate,
+  canMerge,
   noRemote,
   countsChanges,
   reportOf,
@@ -1232,7 +1234,7 @@ export function outcomeActions(task: Task): { pr?: string; merge: boolean; draft
   }
   if (!canIntegrate(task)) return { merge: false, draft: false };
   const pr = taskPr(task);
-  return { pr, merge: true, draft: !pr && !noRemote(task) };
+  return { pr, merge: canMerge(task), draft: !pr && canDraft(task) };
 }
 
 /** D685 (9): one PR control per outcome. When the outcome offers a PR action (看 PR / 看草稿 PR,
@@ -1272,6 +1274,7 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
   if (!h && (!canIntegrate(task) || p.kind !== "repo")) return go ? <div class="btns">{go}{rest}</div> : null;
   const base = (p.kind === "repo" ? p.baseBranch : "") || "main";
   const offer = outcomeActions(task);
+  const stuck = h ? undefined : stuckNow(task);
   const size = go ? ({ size: "sm" } as const) : {};
   return (
     <>
@@ -1297,6 +1300,7 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
           {offer.pr && !(h && mergedElsewhere(h.pr)) && <Btn kind="secondary" {...size} label={t(h && prSaid(h.pr).draft ? "info.pr.draft" : "info.pr.open")} about={title(task)} onClick={() => window.open(offer.pr, "_blank", "noopener")} />}
           {/* D1285: on a phone the row is one line: the draft PR is under the bar's ⋯, where the copy is. */}
           {offer.draft && <Btn kind="secondary" {...size} class={inTask ? "off-phone" : undefined} label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
+          {stuck && <StuckBtn task={task} r={stuck} {...size} />}
           {h ? <MergePrBtn task={task} {...size} /> : offer.merge && <Btn kind="primary" {...size} label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
         </>
       )}
@@ -1355,6 +1359,7 @@ function MergeAction({ task }: { task: Task }) {
         {t("result.merged", base)}
       </span>
     );
+  if (!h && !offer.merge) return null; // what is in the way is on the task's page
   const label = h ? t("onhand.prs.merge") : t("result.merge", base);
   return <button class="tb act" aria-label={spoken(A.L, label, title(task))} onClick={() => A.taskAction(task.id, h ? "merge_pr" : "merge")}>{label}</button>;
 }
@@ -1364,11 +1369,11 @@ function MergeAction({ task }: { task: Task }) {
 function ResultDetails({ task, detail }: { task: Task; detail?: string }) {
   if (!finished(task)) return <TaskLine task={task} detail={detail} />;
   A.history(task.id);
-  const pr = !headPrs(task) && canIntegrate(task) && !task.acting && !(task.acted?.ok && task.acted.action === "merge");
+  const pr = !headPrs(task) && canDraft(task) && !task.acting && !(task.acted?.ok && task.acted.action === "merge");
   return (
     <>
       <ProofLine task={task} evs={resultEvidence(task)} withTitle />
-      {pr && !noRemote(task) && (
+      {pr && (
         <div class="proof">
           <button class="qlink" onClick={() => A.taskAction(task.id, "open_pr")}>
             {t("result.pr")}

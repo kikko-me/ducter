@@ -95,7 +95,7 @@ function DiffBody({ task, f }: { task: Task; f: WbChange }) {
   if (!diff) return <p class="bench-note quiet fc-say">{t("task.loading")}</p>;
   if ("err" in diff) return <p class="bench-note fc-say">{diff.err}</p>;
   if (diff.binary) return <p class="bench-note quiet fc-say">{t("wb.diff.binary")}</p>;
-  if (!rows.length) return <p class="bench-note quiet fc-say">{t(f.status === "renamed" ? "changes.renamed.same" : f.status === "added" ? "changes.empty" : "wb.diff.same")}</p>;
+  if (!rows.length) return <p class="bench-note quiet fc-say">{t(moved(f) ? "changes.moved.same" : f.status === "renamed" ? "changes.renamed.same" : f.status === "added" ? "changes.empty" : "wb.diff.same")}</p>;
   return (
     <>
       <CodeRows key={f.path} task={task} path={f.path} rows={rows} html={html} among />
@@ -120,12 +120,32 @@ function Picture({ task, path, stamp }: { task: Task; path: string; stamp: numbe
   );
 }
 
+/** Renamed only by its folder: its own name says nothing of what happened. */
+const moved = (f: WbChange) => f.status === "renamed" && !!f.from && split(f.from)[1] === split(f.path)[1];
+
 /** Closed unless opened: a deleted file, and one inside a closed group (its change is shown over it). */
 const startsShut = (f: WbChange) => f.status === "deleted" || f.alike !== undefined || !!f.made;
 const isShut = (task: Task, f: WbChange) => dataOf(task.id).folds.get(f.path) ?? startsShut(f);
 
 /** About how tall a file's change is before it is read, so the scroll bar tells the truth. */
 const guess = (f: WbChange) => (f.binary ? 60 : (((f.adds ?? 0) + (f.dels ?? 0)) > 300 ? 122 : ((f.adds ?? 0) + (f.dels ?? 0)) * 1.3 + 8) * 21);
+
+/** The shortest folder that tells files of one name apart, for a phone's narrow head: index.ts of api, of web. */
+export function tellApart(files: readonly { path: string }[]): Map<string, string> {
+  const by = new Map<string, string[][]>();
+  const at = files.map((f) => f.path.split("/"));
+  for (const p of at) by.set(p.at(-1)!, [...(by.get(p.at(-1)!) ?? []), p.slice(0, -1)]);
+  const out = new Map<string, string>();
+  for (const p of at) {
+    const dirs = by.get(p.at(-1)!)!, own = p.slice(0, -1);
+    if (dirs.length < 2 || !own.length) continue;
+    let n = 1;
+    const tail = () => own.slice(-n).join("/");
+    while (n < own.length && dirs.filter((d) => d.slice(-n).join("/") === tail()).length > 1) n++;
+    out.set(p.join("/"), tail());
+  }
+  return out;
+}
 
 function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: string } }) {
   const d = dataOf(task.id);
@@ -136,6 +156,8 @@ function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: 
   const [menu, setMenu] = useState(false);
   const shut = isShut(task, f);
   const [dir, name] = split(f.path);
+  const files = d.changes?.files;
+  const tell = useMemo(() => tellApart(files ?? []), [files]).get(f.path);
   // Its lines come as it comes near, and are read again when the change moved on.
   useEffect(() => {
     const el = box.current;
@@ -170,7 +192,7 @@ function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: 
   }, [near, shut, f.path]);
   const set = (to: boolean) => (d.folds.set(f.path, to), A.changed());
   const canRevert = (placeOf(task).kind === "repo" || placeOf(task).kind === "folder") && attention(task) !== "working";
-  const say = f.clash ? t("changes.clash") : f.status === "added" ? t("wb.status.added") : f.status === "deleted" ? t("wb.status.deleted") : f.status === "renamed" && f.from ? t("wb.status.renamed", split(f.from)[1]) : "";
+  const say = f.clash ? t("changes.clash") : f.status === "added" ? t("wb.status.added") : f.status === "deleted" ? t("wb.status.deleted") : f.status === "renamed" && f.from ? moved(f) ? t("changes.moved", split(f.from)[0].replace(/\/$/, "") || "/") : t("wb.status.renamed", split(f.from)[1]) : "";
   return (
     <section class={`fc st-${f.status}${shut ? " shut" : ""}${f.clash ? " clash" : ""}`} data-file={f.path} ref={box} aria-label={f.path}>
       <header class="fh">
@@ -179,6 +201,7 @@ function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: 
           <span class="wb-path">
             <span class="nm">{name}</span>
             {dir && <span class="dir">{dir.replace(/\/$/, "")}</span>}
+            {tell && <span class="tell">{tell}</span>}
           </span>
           {say && <span class="wb-st" title={f.from}>{say}</span>}
           <Counts c={f} />

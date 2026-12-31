@@ -266,6 +266,24 @@ test("On hand carries each repo task's diff stat, counted after a turn and cache
   expect(ch.get("r1")).toMatchObject({ files: 5, adds: 60, dels: 9 });
 });
 
+test("D1285: a branch that can't merge is looked at again until it can", async () => {
+  const { core } = boot();
+  let stat: BranchChanges = { commits: 1, uncommitted: false, files: 1, adds: 1, dels: 0, stuck: { code: "conflict", facts: { branch: "b", base: "main", files: ["a"] } } };
+  let calls = 0;
+  const runner = { branchChanges: async () => (calls++, stat) } as unknown as Runner;
+  const ch = createChanges({ log: core.log, tasks: core.tasks, runner: () => runner, onChange: () => {}, debounceMs: 5, stuckMs: 20 });
+  stops.push(() => ch.stop());
+  core.log.append({ stream: "task:r1", origin: "system", kind: "task_open", body: { taskId: "r1", title: "Fix", project: "p", place: { kind: "repo", device: "local", repoPath: "/r", worktree: "/w", branch: "b", baseBranch: "main" }, harness: "claude-code", brief: "b" } });
+  expect((await ch.refresh("r1"))?.stuck?.code).toBe("conflict");
+  const { stuck: _, ...clean } = stat;
+  stat = clean;
+  await Bun.sleep(80);
+  expect(ch.get("r1")?.stuck).toBeUndefined();
+  const n = calls;
+  await Bun.sleep(60);
+  expect(calls).toBe(n);
+});
+
 test("the running core pushes On hand with the diff stat once counted", async () => {
   const { core } = boot();
   fakeRunner(core, { changes: { commits: 1, uncommitted: true, files: 2, adds: 9, dels: 1 } });

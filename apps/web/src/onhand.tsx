@@ -32,7 +32,7 @@ import { seeDraft } from "./finds.tsx";
 import { openDid } from "./did.tsx";
 import { ago, clock, day, harnessName, spoken, when } from "./format.ts";
 import { CallRow } from "./phone.tsx";
-import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, heldBy, LANE, leftStopped, ownRun, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
+import { attention, canDraft, canIntegrate, canMerge, cantOf, endable, ended, finished, harnessOf, headlineEvidence, heldBy, LANE, leftStopped, ownRun, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
 import { nameOf, nameWords, wholeTitle } from "./task-name.tsx";
 import { liveRow, liveWords, rowWords, shortTitle, StepMark } from "./transcript.tsx";
 import { mendBrowser } from "./set-land.ts";
@@ -1519,7 +1519,7 @@ export function finishedOf(task: Task): Finished | undefined {
   const p = placeOf(task);
   const integrated = !!task.card?.integrated || !!(task.acted?.ok && (task.acted.action === "merge" || task.acted.action === "open_pr"));
   // D508: a repo task with a branch and no PR offers its merge and a draft PR in ⋯. An ending never does.
-  const integrate = !failed && !ending && p.kind === "repo" && canIntegrate(task) && !integrated && !task.acting && !hasPR(task) ? { base: p.baseBranch ?? "main" } : undefined;
+  const integrate = !failed && !ending && p.kind === "repo" && canIntegrate(task) && !integrated && !task.acting && !hasPR(task) ? { base: p.baseBranch ?? "main", ...(canMerge(task) && canDraft(task) ? {} : { no: { merge: !canMerge(task), pr: !canDraft(task) } }) } : undefined;
   return { name: nameWords(task) || t("task.unknown"), taskIds: [task.id], failedIds: failed ? [task.id] : [], openId: task.id, ...(integrate ? { integrate } : {}), ...(endable(task) ? { ends: true } : {}) };
 }
 
@@ -2789,11 +2789,11 @@ function Find({ auto }: { auto?: boolean }) {
 export function bulkOf(ids: Iterable<string>) {
   const ts = [...ids].map((id) => A.S.tasks.get(id)).filter((x): x is Task => !!x);
   const integrated = (x: Task) => !!x.card?.integrated || !!(x.acted?.ok && (x.acted.action === "merge" || x.acted.action === "open_pr"));
-  const merge = ts.filter((x) => finished(x) && canIntegrate(x) && !integrated(x) && !x.acting && !hasPR(x)); // D508
+  const can = ts.filter((x) => finished(x) && canIntegrate(x) && !integrated(x) && !x.acting && !hasPR(x)); // D508
   return {
     all: ts,
-    merge,
-    pr: merge,
+    merge: can.filter(canMerge),
+    pr: can.filter(canDraft),
     pause: ts.filter((x) => attention(x) === "working"),
     drop: ts.filter((x) => !finished(x) && attention(x) !== "dropped"),
   };

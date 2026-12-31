@@ -334,6 +334,13 @@ async function folderStat(copy: string, root: string, rel: string, status: WbCha
   return m[1] === "-" ? { binary: true } : { adds: Number(m[1]), dels: Number(m[2]) };
 }
 
+/** What a file new since `mb` was called there, as git's own reading of the change has it. */
+async function renamedFrom(root: string, mb: string, path: string): Promise<string | undefined> {
+  const f = (await git(root, ["diff", "--name-status", "-z", "-M", "--diff-filter=R", "--relative", mb])).out.split("\0");
+  for (let i = 0; i + 2 < f.length; i += 3) if (f[i + 2] === path) return f[i + 1];
+  return undefined;
+}
+
 /** A unified diff of one file against its base, the headers naming it by its path in the task. */
 export async function fileDiff(ctx: WbCtx, path: string): Promise<WbAnswer> {
   const clean = cleanRel(path);
@@ -345,7 +352,9 @@ export async function fileDiff(ctx: WbCtx, path: string): Promise<WbAnswer> {
   const repo = asRepo(ctx.place);
   if (repo) {
     const mb = await forkOf(root, repo.baseBranch!);
-    const tracked = await git(root, ["diff", "--no-color", "-M", mb, "--", clean]);
+    // Renamed: against the file it was, or its few changed lines would read as a whole new file.
+    const from = (await git(root, ["cat-file", "-e", `${mb}:./${clean}`])).ok ? undefined : await renamedFrom(root, mb, clean);
+    const tracked = await git(root, ["--literal-pathspecs", "diff", "--no-color", "-M", mb, "--", ...(from ? [from] : []), clean]);
     patch = tracked.out;
     if (!patch) {
       const untracked = await git(root, ["ls-files", "--others", "--exclude-standard", "--", clean]);

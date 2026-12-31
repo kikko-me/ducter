@@ -4613,7 +4613,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // on the interface the home listens on).
   const hostname = opts.hostname ?? (process.env.DUCTER_HOST || "127.0.0.1");
   const previews = createPreviews({ hostname, route: (id) => runner?.pageRoute?.(id), loopback: loopbackOf });
-  const workbench = createWbFrames({ log, runner: () => runner, previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
+  const workbench = createWbFrames({ log, looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
     const dev = tasks.get(id)?.place.device;
     const l = dev && dev !== "local" ? workersRef?.link(dev) : undefined;
     return l ? { id: l.id, name: l.name } : undefined;
@@ -4704,6 +4704,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const ws = createWsHandler({
     opened: () => readyToRead(),
     prMerges,
+    recount: (taskId) => void changes.refresh(taskId),
     standIn: { undo: (id) => api.standIn?.undo(id) ?? { ok: false as const, error: "answers for you are not available" }, kinds: () => api.standIn?.kinds() ?? [], prepared: () => api.standIn?.prepared() ?? [], move: (kind, dir) => api.standIn?.move(kind, dir) ?? { ok: false as const, error: "answers for you are not available" } },
     home: {
       fp: identity.fp,

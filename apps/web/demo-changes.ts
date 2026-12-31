@@ -99,6 +99,8 @@ export function odd() {
       "src/map/tiles.ts": "export function draw(ctx: CanvasRenderingContext2D) {\n  ctx.fillStyle = \"#ff8a3d\";\n  ctx.fillRect(0, 0, 12, 12);\n}\n",
       "src/map/old-tiles.ts": null,
       "src/pay/.keep": "",
+      "src/pay/index.ts": "export * from \"./charge.ts\";\n",
+      "src/map/index.ts": "export * from \"./tiles.ts\";\nexport { default as pin } from \"./pin.png\";\n",
       "docs/map.md": `The map is drawn in tiles. ${"Each one is asked for as it comes into sight and let go once it is far, so a long scroll costs what a short one does. ".repeat(5)}\n`,
     },
     [["src/map/draw.ts", "src/map/tiles.ts"], ["src/util/names.ts", "src/text/names.ts"]],

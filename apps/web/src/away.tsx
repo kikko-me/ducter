@@ -22,7 +22,7 @@ export interface Finished {
   groupId?: string;
   /** D508: a finished repo task with a branch and no PR: ⋯ offers 合进 {base} and 开草稿 PR (never
    *  on the row, where they pushed the time out). */
-  integrate?: { base: string };
+  integrate?: { base: string; /** D1285: not offered as it stands. */ no?: { merge?: boolean; pr?: boolean } };
   /** D602: a finished task an open PR still holds: ⋯ offers 结束任务 / End task, asked in place in the task. */
   ends?: boolean;
 }
@@ -30,7 +30,7 @@ export interface Finished {
 /** What ⋯ offers on a finished card, in order (pure: the Mac's FinishedMenu says the same). */
 export function finishedMenu(f: Pick<Finished, "failedIds" | "openId" | "integrate" | "ends">): ("retry" | "why" | "open" | "remove" | "merge" | "open_pr" | "end")[] {
   if (f.failedIds.length) return ["retry", "why", "remove"];
-  if (f.openId && f.integrate) return ["merge", "open_pr", "open", "remove"];
+  if (f.openId && f.integrate) return [...(f.integrate.no?.merge ? [] : ["merge" as const]), ...(f.integrate.no?.pr ? [] : ["open_pr" as const]), "open", "remove"];
   if (f.openId && f.ends) return ["end", "open", "remove"];
   return f.openId ? ["open", "remove"] : ["remove"];
 }

@@ -388,3 +388,23 @@ test("D1285: changes come in the order to read them; an open conflict is first, 
   expect(c.files[0]!.clash).toBe(true);
   expect(c.files.at(-1)!.made).toBe("generated");
 });
+
+test("D1285: a renamed file's diff is against what it was, its few lines and no more", async () => {
+  const { root, place } = repo();
+  const ctx = ctxOf(root, place);
+  const lines = Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`);
+  sh(root, "switch", "-q", "main");
+  writeFileSync(join(root, "src", "list.ts"), lines.join("\n") + "\n");
+  sh(root, "add", ".");
+  sh(root, "commit", "-qm", "list");
+  sh(root, "switch", "-qC", "ducter/t1");
+  mkdirSync(join(root, "lib"));
+  sh(root, "mv", "src/list.ts", "lib/values.ts");
+  sh(root, "mv", "src/a.ts", "lib/a.ts");
+  writeFileSync(join(root, "lib", "values.ts"), lines.join("\n").replace("v7 = 7", "v7 = 70") + "\n");
+  sh(root, "add", ".");
+  const body = async (path: string) => (await op<"diff">(ctx, { op: "diff", path })).patch.split("\n").filter((l) => /^[+-](?![+-]{2})/.test(l));
+  expect(await body("lib/values.ts")).toEqual(["-export const v7 = 7;", "+export const v7 = 70;"]);
+  expect(await body("lib/a.ts")).toEqual([]);
+  expect(await body("src/list.ts")).toHaveLength(30); // the old name, asked for itself, is gone
+});

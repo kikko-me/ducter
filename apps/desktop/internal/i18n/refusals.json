@@ -247,6 +247,24 @@
       "pr_failing": "Checks failed on {pr}: {checks}. Find out why and fix it."
     }
   },
+  "stands": {
+    "zh": {
+      "conflict": "{branch} 和 {base} 改了同样的地方：{files}。解决了才能合。",
+      "conflict_any": "{branch} 和 {base} 改了同样的地方。解决了才能合。",
+      "unmerged": "{files} 里的冲突还没解决，现在还合不了。",
+      "git_busy": "它的工作副本里有一次合并或变基做到一半，现在还合不了。",
+      "other_branch": "它的工作副本现在在 {on} 上，不在 {branch} 上，现在还合不了。",
+      "detached": "它的工作副本停在单独一个提交上，不在 {branch} 上，现在还合不了。"
+    },
+    "en": {
+      "conflict": "{branch} and {base} changed the same lines: {files}. That has to be resolved before it can merge.",
+      "conflict_any": "{branch} and {base} changed the same lines. That has to be resolved before it can merge.",
+      "unmerged": "Conflicts aren't resolved yet, so it can't merge: {files}.",
+      "git_busy": "A merge or rebase is halfway there in its working copy, so it can't merge yet.",
+      "other_branch": "Its working copy is on {on}, not {branch}, so it can't merge yet.",
+      "detached": "Its working copy is on a commit by itself, not on {branch}, so it can't merge yet."
+    }
+  },
   "list": {
     "zh": {
       "sep": "、",

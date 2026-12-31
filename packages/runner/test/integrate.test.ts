@@ -248,6 +248,31 @@ test("D596: under the person's go, a PR ready for review with the task's own tit
   expect(base.message).toContain("nothing was pushed");
 });
 
+test("D1285: what keeps a branch from merging is known before anyone taps, and gone once it is settled", async () => {
+  const p = repoWithTaskBranch();
+  const stuck = async () => (await branchChanges(p))?.stuck;
+  expect(await stuck()).toBeUndefined();
+  writeFileSync(join(p.worktree!, "a.txt"), "the task's\n");
+  sh(p.worktree!, "commit", "-qam", "a");
+  writeFileSync(join(p.repoPath, "a.txt"), "theirs\n");
+  sh(p.repoPath, "commit", "-qam", "theirs");
+  expect(await stuck()).toMatchObject({ code: "conflict", facts: { branch: "ducter/fix", base: "main", files: ["a.txt"] }, ways: [{ do: "ask" }, { do: "changes" }] });
+  // The merge itself says the same, and reading it moved nothing.
+  expect(await mergeTaskBranch(p)).toMatchObject({ ok: false, refusal: { code: "conflict" } });
+  sh(p.worktree!, "merge", "main");
+  expect(await stuck()).toMatchObject({ code: "unmerged", facts: { files: ["a.txt"] } });
+  expect(await mergeTaskBranch(p)).toMatchObject({ ok: false, refusal: { code: "unmerged" } });
+  writeFileSync(join(p.worktree!, "a.txt"), "both\n");
+  sh(p.worktree!, "add", ".");
+  expect(await stuck()).toMatchObject({ code: "git_busy" });
+  sh(p.worktree!, "commit", "-qm", "settled");
+  expect(await stuck()).toBeUndefined();
+  sh(p.worktree!, "checkout", "-q", "-b", "aside");
+  expect(await stuck()).toMatchObject({ code: "other_branch", facts: { on: "aside" } });
+  sh(p.worktree!, "checkout", "-q", "ducter/fix");
+  expect(await mergeTaskBranch(p)).toMatchObject({ ok: true });
+});
+
 test("branchChanges: commits ahead of the base and uncommitted work; nothing on a fresh branch", async () => {
   const p = repoWithTaskBranch();
   expect(await branchChanges(p)).toEqual({ commits: 1, uncommitted: false, files: 1, adds: 1, dels: 0 });

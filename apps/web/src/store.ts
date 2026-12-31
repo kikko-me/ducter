@@ -257,6 +257,15 @@ export const canIntegrate = (t: Task): boolean => {
   const p = placeOf(t);
   return !isLent(t.card) && attention(t) !== "failed" && p.kind === "repo" && !!p.branch && hasBranchChanges(reportOf(t));
 };
+/** D1285: why its branch can't be merged as it stands (counted by the home); absent: nothing known against it. */
+export const stuckOf = (t: Task) => t.card?.changes?.stuck;
+/** Merge is offered only where it can go through: a base to go into, and nothing standing in the way. */
+export const canMerge = (t: Task): boolean => {
+  const p = placeOf(t);
+  return canIntegrate(t) && p.kind === "repo" && !!p.baseBranch && !stuckOf(t);
+};
+/** A draft PR takes a branch that conflicts with its base; it takes no half-merged copy. */
+export const canDraft = (t: Task): boolean => canIntegrate(t) && !noRemote(t) && !(stuckOf(t) && !stuckOf(t)!.code.startsWith("conflict"));
 /** The repo has nowhere to push to, so a PR can't be opened: Open draft PR isn't offered. */
 export function noRemote(task: Task): boolean {
   if ((placeOf(task) as { hasRemote?: boolean }).hasRemote === false) return true;

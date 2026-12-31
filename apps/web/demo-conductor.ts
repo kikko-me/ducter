@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import type { Bodies, Place, Runner, WbRequest } from "@ducter/protocol";
 import { createSilentGo } from "../../packages/core/src/silent-go.ts";
 import { odd, trash, zoned } from "./demo-changes.ts";
+import { branchChanges } from "../../packages/runner/src/integrate.ts";
 import { repoChanges, wbOp } from "../../packages/runner/src/workbench.ts";
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
@@ -314,8 +315,11 @@ runner.send = async (id, text, _mode, _from, clientId) => {
 };
 runner.branchChanges = async (id: string) => {
   if (!big[id]) return undefined;
-  const { files } = await repoChanges(big[id].dir, "main");
-  return { commits: 1, uncommitted: true, files: files.length, adds: files.reduce((n, f) => n + (f.adds ?? 0), 0), dels: files.reduce((n, f) => n + (f.dels ?? 0), 0) };
+  const dir = big[id].dir;
+  const { files } = await repoChanges(dir, "main");
+  const branch = Bun.spawnSync(["git", "-C", dir, "branch", "--show-current"]).stdout.toString().trim();
+  const stuck = (await branchChanges({ kind: "repo", device: "local", repoPath: dir, worktree: dir, branch, baseBranch: "main" }))?.stuck;
+  return { commits: 1, uncommitted: true, files: files.length, adds: files.reduce((n, f) => n + (f.adds ?? 0), 0), dels: files.reduce((n, f) => n + (f.dels ?? 0), 0), ...(stuck ? { stuck } : {}) };
 };
 core.setRunner(runner);
 core.setPartner({ onTrigger() {} });

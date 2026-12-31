@@ -16,6 +16,8 @@ export const quoteWords: { zh: Record<string, string>; en: Record<string, string
     "lines.away": "%s 不在下面的内容里，原来是：",
     "lines.count": "引用了 %d 处代码",
     "lines.rest": "接着看，还有 %d 行",
+    "lines.rest.del": "删掉的还有 %d 行",
+    "lines.rest.add": "新写的还有 %d 行",
     "lines.back": "回去写",
   },
   en: {
@@ -33,6 +35,8 @@ export const quoteWords: { zh: Record<string, string>; en: Record<string, string
     "lines.away": "%s isn't in what's below. It was:",
     "lines.count": "Code quoted: %d",
     "lines.rest": "Keep reading, %d more lines",
+    "lines.rest.del": "%d more removed lines",
+    "lines.rest.add": "%d more added lines",
     "lines.back": "Back to your message",
   },
 };

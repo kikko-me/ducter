@@ -7,11 +7,12 @@
 // the composer. While the task works the lines are looked at again: moved ones follow, changed ones
 // say so above the code instead of standing at a line that isn't theirs.
 import { lineLabel, pickLines, placeQuotes, QUOTE_NOTE_MAX, type PatchLine, type QuoteLines, type SentLine } from "@ducter/protocol";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type JSX } from "preact";
 import { A } from "./app.ts";
 import { Btn, Field } from "./controls.tsx";
 import type { LineDraft } from "./follow.ts";
+import { endOf, longRuns, LONG, START } from "./long-runs.ts";
 import { PointChips, type ChipWords } from "./point-chips.tsx";
 import type { Task } from "./store.ts";
 import { dataOf, openLines } from "./workbench.tsx";
@@ -21,8 +22,6 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 const WORDS: ChipWords = { list: "quote.chips", remove: "quote.remove", clear: "quote.clear", clearAbout: "quote.clear.about" };
 const touch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
 const PAGE = 600;
-/** D1285: among other files a very long one shows its start, and the rest when asked for. */
-const START = 120, LONG = 300;
 
 /** Its number in the composer: after the pins, in the order quoted. */
 const numberOf = (taskId: string, q: LineDraft) => (A.previewPoints.get(taskId)?.length ?? 0) + (A.lineQuotes.get(taskId) ?? []).indexOf(q) + 1;
@@ -107,7 +106,10 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
   // The line the arrows go on from, and whether the keyboard is what brought it there: only then is it marked.
   const cursor = useRef(-1);
   const keyed = useRef(false);
-  const end = file ? rows.length : Math.min(shown, rows.length);
+  const [more, setMore] = useState<Record<number, number>>({});
+  const cuts = useMemo(() => (among ? longRuns(rows, more) : []), [among, rows, more]);
+  const end = file ? rows.length : endOf(rows.length, cuts, shown);
+  const cutAt = (i: number) => cuts.find((c) => i >= c.from && i < c.to);
   const mine = (A.lineQuotes.get(task.id) ?? []).filter((q) => q.lines.path === path);
   const at = mine.map((q) => ({ q, rows: q.gone ? undefined : rowsOfLines(rows, q.lines) }));
   const picked = pick && pickLines(rows, pick[0], pick[1])?.rows;
@@ -172,7 +174,7 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
       e.preventDefault();
       keyed.current = true;
       let j = pick ? pick[1] + dir : cursor.current >= 0 ? cursor.current : dir > 0 ? 0 : end - 1;
-      while (rows[j]?.k === "hunk" && j < end) j += dir;
+      for (let c; (rows[j]?.k === "hunk" && j < end) || (c = cutAt(j)); ) j = c ? (dir > 0 ? c.to : c.from - 1) : j + dir;
       if (j < 0 || j >= end) return;
       setPick(e.shiftKey && pick ? [pick[0], j] : [j, j]);
       cursor.current = j;
@@ -186,6 +188,8 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
   const goal = d.goto?.path === path ? rowsOfLines(rows, d.goto) : undefined;
   useEffect(() => {
     if (!d.goto || d.goto.path !== path || !rows.length) return;
+    const under = goal && cutAt(goal[1]);
+    if (under) return setMore({ ...more, [under.run]: (more[under.run] ?? 0) + goal[1] - under.from + PAGE });
     if (goal && goal[1] >= end) return setShown(goal[1] + PAGE);
     const to = goal?.[0];
     d.goto = undefined;
@@ -231,6 +235,13 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
         }}
       >
         {rows.slice(0, end).map((l, i) => {
+          const cut = cutAt(i);
+          if (cut)
+            return i !== cut.from ? null : (
+              <button key={i} class={`qlink wb-more in ${cut.k}`} onClick={() => setMore({ ...more, [cut.run]: (more[cut.run] ?? 0) + PAGE })}>
+                {t(`lines.rest.${cut.k}`, cut.to - cut.from)}
+              </button>
+            );
           const on = picked && i >= picked[0] && i <= picked[1];
           return (
             <Fragment key={i}>
