@@ -149,6 +149,9 @@ export function whyOf(r: { code: number; out: string; err: string } | { missing:
   // D572: Mem's words ride along with every reason it gave; the clients show them only on demand.
   const words = memWords(r.err || r.out || `exit ${r.code}`);
   const said = words ? { message: words } : {};
+  // D1264: Mem's own server error (any 5xx, or too many requests) is Mem away for now, never a refusal
+  // of the file: read first, whatever else its page says.
+  if (/\breturned (?:5\d\d|408|429)\b/.test(text)) return { why: "unreachable", ...said };
   if (/api key|unauthori[sz]ed|not (signed in|configured|connected)|connect link|\b401\b|\b403\b/i.test(text)) return { why: "signed_out", ...said };
   if (/timed? ?out|connection (refused|reset)|could not connect|unreachable|dns|network|\b50[234]\b|ECONN/i.test(text)) return { why: "unreachable", ...said };
   // D572: Mem wants a Space named (folders mk: "Pass --space (or --parent) to choose where the folder goes.").

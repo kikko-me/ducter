@@ -118,7 +118,8 @@ administrator password. Then, in Nowledge Mem, open **Settings â€º Connectors â€
 click **Generate connect link & copy prompt**, paste everything it copied, and tap **Sign in**. Nowledge Mem signs that computer in and connects its
 Codex and Claude Code, and the card names the AIs there that share your one memory. A link works once, within 15
 minutes, and Ducter doesn't keep it. Without Nowledge Mem, nothing about it shows. If the
-computer later can't reach your Nowledge Mem, the card says so with **Check again**; if its sign-in
+computer later can't use your Nowledge Mem, the card says so with **Check again**; if Nowledge Mem itself is having
+trouble, the card says that, and it goes away by itself; if its sign-in
 stopped working, it asks for a new one the same way. If you installed Nowledge Mem there yourself
 long ago and your copy is too old to sign in, the card says so before you paste anything and offers
 **Install a current one**: Ducter puts its own current copy in its own folder and uses that one

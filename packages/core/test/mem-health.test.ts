@@ -16,6 +16,10 @@ const CRED = check("credential home", "pass", "/home/x/.nowledge-mem/config.json
 const CRED_DEFAULT = check("credential home", "pass", "config.json not present — using http://127.0.0.1:14242 (default), no api key");
 const UP = check("server reachable", "pass", "https://mem.example.invalid (server v0.1.0)");
 const DOWN = check("server reachable", "fail", "error sending request: dns error");
+// D1264: what nmem 0.10.146's doctor printed on 2026-12-31 against a server of our own, per failure.
+const said = (words: string) => check("server reachable", "fail", `https://mem.example.invalid: ${words}`);
+const HTTP = (code: number) => said(`/health returned ${code}: Error proxying request to container: Container is taking too long to accept the connection`);
+const SEND = "connecting to https://mem.example.invalid: error sending request for url (https://mem.example.invalid/health): ";
 const KEY_OK = check("api key", "pass", "authenticated probe ok");
 const KEY_BAD = check("api key", "fail", "key invalid or rotated — ask for a fresh connect link or key, then run `nmem connect`");
 const KEY_SKIP = check("api key", "warn", "skipped (server unreachable)");
@@ -58,6 +62,117 @@ describe("D375 memHealthOf: the one thing worth saying, from Mem's doctor", () =
   });
   test("a notice line before the JSON is read past", () => {
     expect(memHealthOf(ok(`note: a newer nmem is out\n${doctor(CRED, UP, KEY_BAD)}`, 1), [])).toEqual({ issue: "signed_out" });
+  });
+});
+
+describe("D1264 Mem in trouble itself is told apart from a computer that can't get to it", () => {
+  const issue = (c: ReturnType<typeof check>, cred = CRED) => memHealthOf(ok(doctor(cred, c, KEY_SKIP), 1), [])?.issue;
+  test("Mem answered with a server error (or too many requests): trouble, on Mem's side", () => {
+    for (const code of [500, 502, 503, 504, 429]) expect([code, issue(HTTP(code))]).toEqual([code, "trouble"]);
+  });
+  test("no answer at all: unreachable, however it failed", () => {
+    for (const how of ["client error (Connect): dns error: failed to lookup address information", "client error (Connect): tcp connect error: Connection refused (os error 61)", "operation timed out", "client error (SendRequest): connection closed before message completed"])
+      expect([how, issue(said(SEND + how))]).toEqual([how, "unreachable"]);
+  });
+  test("a number in an address, a port or another answer is not Mem's trouble", () => {
+    expect(issue(check("server reachable", "fail", "http://10.0.0.5:5003: connecting to http://10.0.0.5:5003: operation timed out"))).toBe("unreachable");
+    expect(issue(HTTP(404))).toBe("unreachable");
+    expect(issue(said("parsing JSON from /health: expected value at line 1 column 1"))).toBe("unreachable");
+  });
+  test("Mem's words never leave: only the state", () => {
+    expect(memHealthOf(ok(doctor(CRED, HTTP(500), KEY_SKIP), 1), ["codex"])).toEqual({ issue: "trouble" });
+  });
+});
+
+describe("D1264 the home's reader while Mem is in trouble", () => {
+  const MIN = 60_000;
+  function rig() {
+    const r = { t: 0, out: doctor(CRED, UP, KEY_OK), changed: 0, runs: 0, on: true, timers: [] as { at: number; fn: () => void }[] };
+    const h = createMemHealth({ run: async () => (r.runs++, ok(r.out)), on: () => r.on, agents: async () => [], changed: () => r.changed++, now: () => r.t, later: (fn, ms) => void r.timers.push({ at: r.t + ms, fn }) });
+    /** Time passes: every look the reader set for itself runs when it is due. */
+    const pass = async (ms: number) => {
+      const end = r.t + ms;
+      for (;;) {
+        const next = r.timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        r.timers.splice(r.timers.indexOf(next), 1);
+        r.t = Math.max(r.t, next.at);
+        next.fn();
+        await flush();
+      }
+      r.t = end;
+    };
+    return { r, h, pass };
+  }
+  test("one passing 500 says nothing, on the page or to the person, whoever looks again at once", async () => {
+    const { r, h, pass } = rig();
+    await h.refresh();
+    r.out = doctor(CRED, HTTP(500), KEY_SKIP);
+    await h.refresh();
+    r.t += 5_000;
+    await h.refresh();
+    expect(h.get()!.issue).toBeUndefined();
+    r.out = doctor(CRED, UP, KEY_OK);
+    await pass(5 * MIN);
+    expect(h.get()!.issue).toBeUndefined();
+    expect(r.changed).toBe(1);
+  });
+  test("still so a minute later: said, since when, lasting after half an hour; gone by itself on the next good answer", async () => {
+    const { r, h, pass } = rig();
+    r.out = doctor(CRED, HTTP(500), KEY_SKIP);
+    await h.refresh();
+    expect(h.get()).toBeUndefined();
+    await pass(2 * MIN);
+    expect(h.get()).toMatchObject({ issue: "trouble", since: new Date(0).toISOString() });
+    expect(h.get()!.lasting).toBeUndefined();
+    await pass(40 * MIN);
+    expect(h.get()!.lasting).toBe(true);
+    r.out = doctor(CRED, UP, KEY_OK);
+    const before = r.changed;
+    await pass(6 * MIN); // nobody opened a page
+    expect(h.get()!.issue).toBeUndefined();
+    expect(r.changed).toBe(before + 1);
+    const runs = r.runs;
+    await pass(60 * MIN);
+    expect(r.runs).toBe(runs); // well again: it stops looking by itself
+  });
+  test("one look that gets no answer in the middle of it is no change; two in a row are", async () => {
+    const { r, h, pass } = rig();
+    r.out = doctor(CRED, HTTP(500), KEY_SKIP);
+    await h.refresh();
+    await pass(2 * MIN);
+    r.out = doctor(CRED, DOWN, KEY_SKIP);
+    await h.refresh();
+    expect(h.get()!.issue).toBe("trouble");
+    await pass(2 * MIN);
+    expect(h.get()!.issue).toBe("unreachable");
+  });
+  test("looking back is said to work only after a real search answered during it, lately, and not after one failed", async () => {
+    const { r, h, pass } = rig();
+    h.searched(true); // before the trouble: proves nothing about it
+    r.t += MIN;
+    r.out = doctor(CRED, HTTP(500), KEY_SKIP);
+    await h.refresh();
+    await pass(2 * MIN);
+    expect(h.get()!.finds).toBeUndefined();
+    const before = r.changed;
+    h.searched(true);
+    expect(h.get()!.finds).toBe(true);
+    expect(r.changed).toBe(before + 1);
+    h.searched(false);
+    expect(h.get()!.finds).toBeUndefined();
+    h.searched(true);
+    await pass(45 * MIN);
+    expect(h.get()!.finds).toBeUndefined();
+  });
+  test("memory switched off meanwhile: it stops looking", async () => {
+    const { r, h, pass } = rig();
+    r.out = doctor(CRED, HTTP(500), KEY_SKIP);
+    await h.refresh();
+    r.on = false;
+    const runs = r.runs;
+    await pass(60 * MIN);
+    expect(r.runs).toBe(runs);
   });
 });
 
@@ -272,8 +387,9 @@ function workerRig(o: { doctor: () => { code: number; out: string }; nmemAt?: (d
       return { code: 1, out: "unknown" };
     },
   };
-  const m = createWorkerMem({ dataDir, sys, agents: () => ["claude-code", "codex"], changed: () => {} });
-  return { m, calls, dataDir, done: () => rmSync(dataDir, { recursive: true, force: true }) };
+  const later: (() => void)[] = [];
+  const m = createWorkerMem({ dataDir, sys, agents: () => ["claude-code", "codex"], changed: () => {}, later: (fn) => void later.push(fn) });
+  return { later, m, calls, dataDir, done: () => rmSync(dataDir, { recursive: true, force: true }) };
 }
 
 describe("D375 a lent computer's Mem row", () => {
@@ -281,6 +397,30 @@ describe("D375 a lent computer's Mem row", () => {
     const w = workerRig({ doctor: () => ok(doctor(CRED, DOWN, KEY_SKIP), 1) });
     await w.m.look();
     expect(w.m.view()).toMatchObject({ state: "sign_in", health: { issue: "unreachable" } });
+    w.done();
+  });
+  test("D1264: Mem in trouble at the first look: said as Mem's, and looked at again by itself until it answers", async () => {
+    let out = doctor(CRED, HTTP(500), KEY_SKIP);
+    const w = workerRig({ doctor: () => ok(out, 1) });
+    await w.m.look();
+    // An older client knows only the issue: "can't reach it", never the box that asks to sign in.
+    expect(w.m.view()).toMatchObject({ state: "sign_in", health: { issue: "unreachable", mem: true } });
+    out = doctor(CRED, UP, KEY_OK, CC());
+    expect(w.later).toHaveLength(1);
+    w.later.shift()!();
+    await until(() => w.m.view().state === "ready");
+    expect(w.m.view().health).toBeUndefined();
+    expect(w.later).toHaveLength(0);
+    w.done();
+  });
+  test("D1264: Mem in trouble after it was ready: the row stays as it was", async () => {
+    let out = doctor(CRED, UP, KEY_OK, CC());
+    const w = workerRig({ doctor: () => ok(out) });
+    await w.m.look();
+    const was = w.m.view();
+    out = doctor(CRED, HTTP(503), KEY_SKIP);
+    await w.m.look();
+    expect(w.m.view()).toEqual(was);
     w.done();
   });
   test("a key that stopped working says so; a first sign-in stays the row's own state", async () => {

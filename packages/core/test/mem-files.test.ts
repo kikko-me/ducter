@@ -227,6 +227,14 @@ test("on by default, where Mem only offers a Space others read: nothing kept, no
   expect(t.mf.trouble()?.why).toBe("shared_space");
 });
 
+test("D1264: a server error is Mem away for now, so the file is tried again; a refusal is not", () => {
+  const why = (err: string) => whyOf({ code: 1, out: "", err }).why;
+  expect(why("error: /sources/upload returned 500: Error proxying request to container (ref 403)")).toBe("unreachable");
+  expect(why("error: /sources/upload returned 429: slow down")).toBe("unreachable");
+  expect(why("error: /sources/upload returned 422: not a file type")).toBe("refused");
+  expect(why("error: /sources/upload returned 401: unauthorized")).toBe("signed_out");
+});
+
 test("Mem unreachable: the default tries again by itself, kept across a restart, and at once when another save gets through", async () => {
   const timers: { fn: () => void; ms: number; live: boolean }[] = [];
   const later = (fn: () => void, ms: number) => {

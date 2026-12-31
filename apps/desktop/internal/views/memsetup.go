@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
 
@@ -535,6 +536,7 @@ func (a *App) memSetup(c *ui.Context, key string, mailbox bool, intro func(), af
 			}
 		}
 		a.headRow(c, key, a.memTile(c, !v.Done), a.L.T("mem.group"), a.memWord(v.Head), tone, ctl)
+		a.memTroubleRow(c, key)
 		if intro != nil {
 			intro()
 		}
@@ -549,6 +551,23 @@ func (a *App) memSetup(c *ui.Context, key string, mailbox bool, intro func(), af
 			foot()
 		}
 	})
+}
+
+// memTroubleRow is Mem in trouble itself (D1264): one quiet row, what still works after it, nothing
+// to tap; gone on the next good answer. The web's MemTroubleRow.
+func (a *App) memTroubleRow(c *ui.Context, key string) {
+	v := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), "")
+	if v == nil || v.State != "trouble" {
+		return
+	}
+	line := a.memWord(v.Line)
+	if v.Facts != nil {
+		if a.L.Lang != i18n.ZH {
+			line += " "
+		}
+		line += a.memWord(*v.Facts)
+	}
+	a.tileRow(c, key+"-trouble", nil, a.memWord(v.Title), line, nil)
 }
 
 // memSetupSteps is the checklist: one setupStep per step, the next one's action under its words.

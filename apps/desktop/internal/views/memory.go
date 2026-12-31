@@ -86,9 +86,11 @@ type memWord struct {
 // "workspace admin" in its lines: the name a person would repeat to Mem's people is behind 详情
 // (Fact), so a red sentence never asks them to decode a name they never chose.
 type memStateView struct {
-	State    string
-	Title    memWord
-	Line     memWord
+	State string
+	Title memWord
+	Line  memWord
+	// Facts (D1264, trouble): what still works and what waits, only as seen; said after the line.
+	Facts    *memWord
 	Overview memWord
 	Need     memWord
 	NeedPage string
@@ -98,7 +100,9 @@ type memStateView struct {
 	// D755 (D705 (4)): Bridge is optional and nothing is lost while the place waits: its
 	// pane row and setup step stay, but Overview asks nothing (no need, no 记得 line).
 	Quiet bool
-	Fact  *memWord
+	// Lasting (D1264): long enough that Overview's 记得 line says it too, though it is no need.
+	Lasting bool
+	Fact    *memWord
 }
 
 type memStateDef struct {
@@ -110,6 +114,7 @@ var memStateTable = map[string]memStateDef{
 	"signed_out":       {Title: "mem.health.signed_out", Line: "mem.health.signed_out.line", Overview: "home.mem.down", Need: "need.mem.signed_out", Page: "memory", Action: "sign_in", Act: "mem.health.signin", Tone: "bad"},
 	"closed":           {Title: "bridge.mem.closed", Line: "bridge.mem.closed.open", Overview: "home.mem.closed", Need: "need.mem.closed", Page: "memory", Action: "open_mem", Act: "bridge.mem.open", Tone: "muted"},
 	"unreachable":      {Title: "mem.health.unreachable", Line: "mem.health.unreachable.line", Overview: "home.mem.down", Need: "need.mem.unreachable", Page: "memory", Action: "check_again", Act: "mem.health.again", Tone: "bad"},
+	"trouble":          {Title: "mem.health.trouble", Line: "mem.health.trouble.line", Overview: "home.mem.trouble", Need: "home.mem.trouble", Page: "memory", Action: "none", Tone: "muted"},
 	"old":              {Title: "mem.health.old", Line: "mem.health.old.line", Overview: "home.mem.old", Need: "need.mem.old", Page: "memory", Action: "update", Act: "mem.health.old.go", Tone: "bad"},
 	"old_elsewhere":    {Title: "mem.health.old", Line: "mem.health.old.elsewhere", Overview: "home.mem.old", Need: "need.mem.old", Page: "memory", Action: "none", Tone: "bad"},
 	"local_mem":        {Title: "bridge.mem.local.title", Line: "bridge.mem.local", Overview: "home.mem.local", Need: "need.mem.local", Page: "peers", Action: "retry", Act: "bridge.retry", Tone: "bad"},
@@ -141,7 +146,7 @@ func memStateOf(m *protocol.MemView, b *protocol.BridgeView, home, why string) *
 	word := func(key string, args ...any) memWord { return memWord{Key: key, Args: args} }
 	h := func(k string) []any {
 		switch k {
-		case "mem.health.unreachable.line", "bridge.mem.closed.open", "bridge.mem.local", "mem.health.old.elsewhere":
+		case "mem.health.unreachable", "mem.health.unreachable.line", "bridge.mem.closed.open", "bridge.mem.local", "mem.health.old.elsewhere":
 			return []any{home}
 		case "bridge.failed":
 			return []any{why}
@@ -159,7 +164,7 @@ func memStateOf(m *protocol.MemView, b *protocol.BridgeView, home, why string) *
 			}
 		}
 		return &memStateView{
-			State: state, Title: word(d.Title), Line: line, Overview: word(d.Overview),
+			State: state, Title: word(d.Title, h(d.Title)...), Line: line, Overview: word(d.Overview),
 			Need: memWord{Key: d.Need, Args: needArgs(d.Need, home)}, NeedPage: d.Page, Action: d.Action, Act: d.Act, Tone: d.Tone,
 			Quiet: state == "pick_space",
 		}
@@ -217,6 +222,25 @@ func memStateOf(m *protocol.MemView, b *protocol.BridgeView, home, why string) *
 		return make("signed_out")
 	case "unreachable":
 		return make("unreachable")
+	case "trouble":
+		// D1264: only what was seen: a real search that answered, a save that waits. 「不是你这边的问题」
+		// is said of Mem's cloud; a Mem the person may run themselves is only said to be in trouble.
+		v := make("trouble")
+		v.Quiet, v.Lasting = true, m.Health.Lasting
+		if b.Where != "cloud" {
+			v.Line = word("mem.health.trouble.own")
+		}
+		switch waits := len(m.Waiting) > 0; {
+		case m.Health.Finds && waits:
+			v.Facts = &memWord{Key: "mem.health.trouble.both"}
+		case m.Health.Finds:
+			v.Facts = &memWord{Key: "mem.health.trouble.finds"}
+		case waits:
+			v.Facts = &memWord{Key: "mem.health.trouble.waits"}
+		default:
+			v.Facts = &memWord{Key: "mem.health.trouble.none"}
+		}
+		return v
 	case "old":
 		if look.CanUpdate {
 			return make("old")
@@ -343,7 +367,7 @@ func memHealthLook(h *protocol.MemHealth, b *protocol.BridgeView, home []protoco
 			return memHealthView{Look: "unread"}
 		}
 		return memHealthView{Look: "old", CanUpdate: b != nil && b.CanRun}
-	case "unreachable", "signed_out":
+	case "unreachable", "trouble", "signed_out": // trouble (D1264) is Mem's own: never in memTrouble
 		return memHealthView{Look: h.Issue}
 	case "plugin":
 		of := func(a string) *protocol.MemPluginView {

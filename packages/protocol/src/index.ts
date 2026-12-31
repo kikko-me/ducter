@@ -4670,13 +4670,23 @@ export interface MemCheck {
 /**
  * D375: what Nowledge Mem's own `nmem doctor` says is wrong on a computer, the one thing worth
  * saying, in order of what blocks most. old: this nmem has no doctor (too old to tell); unreachable:
- * Mem is set up there but doesn't answer; signed_out: it answers, the sign-in doesn't work (fresh:
+ * Mem is set up there but nothing answers (DNS, refused, a timeout); trouble (D1264): Mem answered and
+ * said it is in trouble itself (a 5xx), so nothing is wrong on that computer; signed_out: it answers, the sign-in doesn't work (fresh:
  * never signed in there); plugin: signed in, these agents (harness ids) aren't connected to it.
  * No issue: all well. Read-only, cached; never a detail line (the credential line carries a key's tail).
  */
-export type MemHealthIssue = "old" | "unreachable" | "signed_out" | "plugin";
+export type MemHealthIssue = "old" | "unreachable" | "trouble" | "signed_out" | "plugin";
 export interface MemHealth {
   issue?: MemHealthIssue;
+  /** D1264, trouble on the home: since when (ISO); lasting: long enough to say on Overview; finds: a real search answered during it, lately. */
+  since?: string;
+  lasting?: true;
+  finds?: true;
+  /**
+   * D1264, a lent computer's row only, beside `unreachable`: it is Mem that is in trouble. Sent so, and
+   * not as `trouble`, because an older client reads an issue it doesn't know there as "sign in".
+   */
+  mem?: true;
   fresh?: true;
   agents?: string[];
   checkedAt?: string; // ISO

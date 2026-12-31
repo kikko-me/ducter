@@ -326,7 +326,7 @@ function homeMem(): string {
   // 「Nowledge Mem 没开着」, never 「还没连上」.
   const sv = memStateView(A.mem, A.bridge, A.bridge?.home || homeName());
   // Agent messaging off by the person's own choice is not a problem to raise here.
-  if (sv && !sv.quiet && (sv.need.page === "memory" || (!!A.settings.peers && peersSwitchOn(A.settings.peers.reach, A.bridge)))) return t(sv.overview.key, ...sv.overview.args);
+  if (sv && (!sv.quiet || sv.lasting) && (sv.need.page === "memory" || (!!A.settings.peers && peersSwitchOn(A.settings.peers.reach, A.bridge)))) return t(sv.overview.key, ...sv.overview.args);
   const ph = memPhase(true, A.mem, A.bridge);
   if (ph === "on") {
     const n = groupNoted(A.mem?.noted ?? []).filter((g) => g.when !== "earlier").reduce((k, g) => k + g.items.length, 0);
@@ -338,6 +338,13 @@ function homeMem(): string {
 function homeReach(): string {
   const names = linkedChats();
   return names.length ? t("home.reach", names.join(t("acct.sep"))) : "";
+}
+
+/** D1264: a phone's list has no fact lines, so a trouble of Mem's own that lasts is the Memory row's line. */
+export function memLasting(): string {
+  if (!A.settings?.memory) return "";
+  const sv = memStateView(A.mem, A.bridge, A.bridge?.home || homeName());
+  return sv?.lasting ? t(sv.overview.key, ...sv.overview.args) : "";
 }
 
 /** D470: the person's own agents that reach the partner, standalone (never a leading-comma fragment). */

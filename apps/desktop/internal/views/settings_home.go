@@ -693,7 +693,7 @@ func (a *App) homeMem() string {
 	if b := a.S.Bridge; b != nil {
 		why = a.failedWhy(b.Detail)
 	}
-	if v := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), why); v != nil && !v.Quiet {
+	if v := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), why); v != nil && (!v.Quiet || v.Lasting) {
 		peersOn := a.S.Settings.Peers != nil && peersSwitchOn(a.S.Settings.Peers.Reach, a.S.Bridge)
 		if v.NeedPage == "memory" || peersOn {
 			return a.memWord(v.Overview)
