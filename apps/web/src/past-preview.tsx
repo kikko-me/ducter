@@ -5,7 +5,7 @@
 import type { PastItem, PastStep, ServerFrame } from "@ducter/protocol";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
-import { Btn, Chev, Facts } from "./controls.tsx";
+import { Btn, Facts, GoRow } from "./controls.tsx";
 import { harnessName } from "./format.ts";
 import { tidyWords } from "@ducter/protocol/src/tidy.ts";
 import { Menu, MenuHead, MenuItem } from "./menu.tsx";
@@ -290,7 +290,7 @@ export function RedoSheet({ dateOf }: { dateOf: (iso: string) => string }) {
                 {/* The newest first: that is where one goes on from most. The Mac's redoStepRow, part for part. */}
                 {[...st.steps].reverse().map((x) => (
                   <li key={x.n}>
-                    <button class="redo-step" onClick={() => ((r.step = x.n), (r.words = x.text), A.changed())} autoFocus={x.n === st.steps.length}>
+                    <GoRow onClick={() => ((r.step = x.n), (r.words = x.text), A.changed())} autoFocus={x.n === st.steps.length}>
                       <span class="pv-n" aria-hidden="true">
                         {x.n}
                       </span>
@@ -302,8 +302,7 @@ export function RedoSheet({ dateOf }: { dateOf: (iso: string) => string }) {
                         </span>
                         <span class="pv-said">{x.text}</span>
                       </span>
-                      <Chev cls="redo-chev" />
-                    </button>
+                    </GoRow>
                   </li>
                 ))}
               </ol>

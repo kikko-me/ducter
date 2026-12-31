@@ -453,7 +453,7 @@ func (a *App) redoPick(c *ui.Context, it *protocol.PastItem, steps *protocol.Pas
 	ui.Column(c.Key("pick")).Gap(t.S2).Children(func() {
 		for i := len(steps.Steps) - 1; i >= 0; i-- {
 			st := steps.Steps[i]
-			a.redoStepRow(c.Key(fmt.Sprintf("step:%d", st.N)), it, st)
+			a.redoStepRow(c, it, st)
 		}
 	})
 }
@@ -462,17 +462,7 @@ func (a *App) redoPick(c *ui.Context, it *protocol.PastItem, steps *protocol.Pas
 // chevron that says it leads on. The web's .redo-step, part for part.
 func (a *App) redoStepRow(c *ui.Context, it *protocol.PastItem, st protocol.PastStep) {
 	t := a.T
-	row := ui.Row(c).Gap(t.S3).Padding(t.S3, t.S3+2).Radius(t.RadiusMD).AlignItems(ui.Start).MinWidth(0).
-		Role(ui.RoleButton).Label(spoken(a.L, a.L.T("past.step.redo"), a.L.T("past.step", st.N))).Cursor(ui.CursorPointer).Focusable()
-	bg := t.SurfaceSunken.Mix(t.Surface, 0.45)
-	if row.Hovered() || row.Focused() {
-		bg = t.SurfaceSunken
-	}
-	row.Background(bg).Shadow(0, 2, 0, 0, t.Line)
-	if row.Clicked() {
-		a.openRedo(it, st)
-	}
-	row.Children(func() {
+	if a.goRow(c, fmt.Sprintf("step:%d", st.N), spoken(a.L, a.L.T("past.step.redo"), a.L.T("past.step", st.N), st.Text), func() {
 		ui.Row(c.Key("n")).Size(24, 24).Radius(12).Background(t.Surface).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).AccessHidden(true).Children(func() {
 			uiText(c, fmt.Sprint(st.N)).FontSize(t.XS).FontWeight(700).TextColor(t.InkSoft).FontFeatures("tnum").SingleLine()
 		})
@@ -491,10 +481,9 @@ func (a *App) redoStepRow(c *ui.Context, it *protocol.PastItem, st protocol.Past
 			})
 			uiText(c.Key("text"), keepWords(autospace(strings.Join(strings.Fields(st.Text), " ")))).FontSize(t.SM).TextColor(t.Ink).LineHeight(1.45).MaxLines(2).MinWidth(0)
 		})
-		ui.Row(c.Key("go")).MinHeight(24).AlignSelf(ui.Center).AlignItems(ui.Center).Shrink(0).AccessHidden(true).Children(func() {
-			a.glyph(c, 12, drawChevron(t.InkMuted, false))
-		})
-	})
+	}) {
+		a.openRedo(it, st)
+	}
 }
 
 // redoSheet is 从第 n 步开新任务 / New task from step n.

@@ -18872,7 +18872,7 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
 .redo-of { margin: 4px 0 0; font-size: var(--sm); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redo-pick, .redo-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 22px 12px; }
 .redo-pick .pv-steps { gap: 6px; }
-.redo-step {
+.go-row {
   width: 100%;
   display: flex;
   gap: 12px;
@@ -18888,9 +18888,9 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
   cursor: pointer;
   transition: transform 140ms var(--ease), box-shadow 140ms var(--ease);
 }
-.redo-step .redo-chev { align-self: center; flex: none; color: var(--ink-muted); }
-.redo-step .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.redo-step:hover, .redo-step:focus-visible { transform: translateY(-1px); box-shadow: 0 3px 0 var(--line), inset 0 0 0 2px var(--accent); outline: 0; }
+.go-row .chev-g { align-self: center; flex: none; color: var(--ink-muted); }
+.go-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.go-row:hover, .go-row:focus-visible { transform: translateY(-1px); box-shadow: 0 3px 0 var(--line), inset 0 0 0 2px var(--accent); outline: 0; }
 .redo-k { display: block; margin: 12px 0 6px; font-size: var(--xs); font-weight: 700; letter-spacing: 0.02em; color: var(--ink-muted); }
 .redo-k:first-child { margin-top: 4px; }
 .redo-words {
@@ -18927,7 +18927,7 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
   .redo-foot { padding: 10px 16px max(14px, var(--safe-bottom)) 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .redo-sheet, .pv-sheet, .redo-step, .pv-redo { animation: none; transition: none; }
+  .redo-sheet, .pv-sheet, .go-row, .pv-redo { animation: none; transition: none; }
 }
 /* D391 designer pass: the step's way on sits at its head on hover (no empty row under each step); the preview's foot stays one line. */
 .pv { width: 420px; }

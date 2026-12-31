@@ -265,7 +265,7 @@ func TestTheMenusSayTheSame(t *testing.T) {
 	app.S.Past.Steps["f1"] = &protocol.PastStepsFrame{TaskID: "f1", Repo: true, Steps: []protocol.PastStep{
 		{N: 1, Who: "you", Text: "Prepare the live demo"}, {N: 2, Who: "you", Text: "Show a recording for the main part"}}}
 	sbSettle(tt)
-	if err := tt.Click("New task from this step"); err != nil { // the newest is first
+	if err := tt.Click("Show a recording for the main part"); err != nil { // the newest is first
 		t.Fatal(err)
 	}
 	sbSettle(tt)
