@@ -31545,5 +31545,5 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 /* D1276: 重命名 under an opened task's head. */
 .task-naming {
   max-width: 420px;
-  margin-top: var(--s2);
+  margin: var(--s2) 0 0 calc(-1 * var(--s1)); /* the field's own edge on the title's */
 }

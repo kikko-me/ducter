@@ -294,7 +294,7 @@ export function RedoSheet({ dateOf }: { dateOf: (iso: string) => string }) {
             {!st ? (
               <p class="pv-wait">{t("pv.reading")}</p>
             ) : (
-              <ol class="pv-steps pick">
+              <ol class="pv-steps">
                 {st.steps.map((x) => (
                   <li key={x.n}>
                     <button class="redo-step" onClick={() => ((r.step = x.n), (r.words = x.text), A.changed())} autoFocus={x.n === st.steps.length}>

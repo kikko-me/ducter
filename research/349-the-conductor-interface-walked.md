@@ -83,11 +83,12 @@ only ever goes back.** Pause is ⌘. and the button.
 ### 3. An opened task that waits says less than its row should
 
 Seen: 同步偶尔丢一条笔记 opens with its name replaced by 等 #482 合进主干, #482 is not a link, its last
-report (改好了，也复查过了，就差端到端测试) is not on the page, and a stop button offers to stop nothing.
+report (改好了，也复查过了，就差端到端测试) is not on the page. (Corrected: the stop button there is not dead, as first written; it rests the
+wait itself, D1229.)
 
 Drawn: its name stays; one block says what it waits for, that it is being done, by which task (one
 press opens it), that five others wait with it, and that nothing is asked of you. Under it, what the
-person said and what came of it. No stop button while nothing runs.
+person said and what came of it.
 
 ### 4. Reading a change is a detour out of the conversation
 
@@ -139,7 +140,7 @@ changes), which is what this interface is for.
 ## Build order proposed
 
 1. Small and safe, no new data: ⌘J reaches groups, the focus lands on the answer, Esc only goes back,
-   the seen fold tells the truth, New takes the place, toasts off the answers, one menu, no dead stop.
+   the seen fold tells the truth, New takes the place, toasts off the answers, one menu. (Built: D1276, first part.)
 2. The wait's key, and the cause said once: in the list and the opened task.
 3. One list in two widths with the shared right side, and the switch, together with the table.
 4. The changes in one scroll with editing in place.
@@ -155,7 +156,8 @@ and `pair-6-same-place.png` (left the table, right the list). The walk is `now/`
 
 - No person timed, and no reader test of the drawn list. Nothing ran on a live home. The Mac app's
   look was judged from headless views, the phone's from a browser at 390, not a device.
-- The Mac's menus were not walked item by item; its fork path is read from the design, not pressed.
+- The Mac's menus and its new task from a step were pressed later, in the headless view (`askrun_test.go`): the `/` way to it
+  opened nothing on an opened task, and now does.
 - The drawing leaves out Auto, to-dos, past tasks, done for you, by project and filters. They need a
   place before step 3; my default is a quiet foot of the list, and Find.
 - Hiding reviews inside their thing must keep each one openable and findable by ⌘K.

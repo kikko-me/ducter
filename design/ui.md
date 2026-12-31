@@ -1486,8 +1486,8 @@ it slides up once and goes with either button. Simulator shot: `.shots/d200/`.
    and the context meter (its ring and **上下文 22%**; under 420 the chip's name short, under 340 the
    chip its level alone and the meter its ring alone, its label carrying the share), then Pause and
    Send at the right edge; nothing is drawn under the box, at rest or on focus (a row that came with
-   the focus moved the box under the pointer). Over it, **the foot** says only the moment (D268): Esc once,
-   **再按一次 Esc 就暂停** with **继续** and **暂停**; over to you, **等你回复** in the needs ink and
+   the focus moved the box under the pointer). Over it, **the foot** says only the moment (D268):
+   over to you, **等你回复** in the needs ink and
    the hint muted. Where it is at is the working line at the transcript's end. Every task opens
    at its latest, a finished one too; a task the person left scrolled up reopens at that turn
    (the web keeps it per device), and a reader at the end follows the newest step. One who

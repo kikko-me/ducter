@@ -130,6 +130,24 @@ phone: 待你处理's cards, then the same tree, each item said once.
 ⌃⌘S the sidebar, ⌘⇧] ⌘⇧[ in the sidebar's order, ⌘K. Listed in the keys sheet under **在任务栏里 / In
 the sidebar**.
 
+**⌘J ends in the answer (D1276).** It stops at each task that asks, also inside a group the count says once, and at each
+question of no task, and puts the keyboard on the question's card. The card has it first, where Enter does nothing. It
+moves onto the suggested answer when the question can be taken back and may be answered on its row (`goInRow`, D1154),
+Enter and Space are both up, and the card has stood in view for 40 ms a character, between 0.7 and 1.5 s. An Enter on the
+card starts that moment again; a repeated Enter answers nothing on any card. ← → go between the answers. An answer given
+by key goes on to the next question; one that can be taken back waits 6 s on this device with **撤销 / Undo** (leaving the
+page or quitting sends it). One that can't is never picked: its card says **→ 选一个回答 / choose an answer**. The rule is
+`ask-run.ts` on the web and `askrun.go` on the Mac, step for step.
+
+**Esc only goes back (D1276);** menus, sheets and open editors close first. Pause is ⌘. and the button by Send.
+
+**One menu.** A task's row and its ⋯ hold the same items for the work itself: 暂停 / Pause (while it works, or rests on its
+own wait), 从某一步开新任务… / New task from a step… (the sheet lists the steps, newest first), 重命名 / Rename (from the ⋯, typed
+under the task's head).
+
+**The fold of what finished** says **还有 n 个，你都看过了** only when every row in it was opened on this device; else
+**还有 n 个 / n more**. One that didn't work out stays out of the fold until it was opened.
+
 **Where the stand-in would surface** (another design, not decided here): an answer given for the person
 is a line in the task's 经过, its row's mark unchanged; nothing of its own in the sidebar.
 
