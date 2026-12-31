@@ -299,17 +299,26 @@ func (a *App) changesEnd(c *ui.Context, task *store.Task) {
 	t := a.T
 	n := len(a.lines.by[task.ID])
 	b := a.benchOf(task.ID)
-	done := allSeen(b.changes, b.page.seen.saw)
 	// Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
 	acts := n == 0 && !a.linesQuiet(task) && offersResult(task)
-	if n == 0 && !acts && !done {
-		return
-	}
-	ui.Row(c.Key("changes-end")).Gap(t.S3).Padding(t.S2, 0, t.S3, t.S1).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		if done {
-			uiText(c, a.L.T("changes.done")).FontSize(t.SM).TextColor(t.InkSoft).SingleLine().Shrink(0)
+	// The buttons keep one row: where the words beside them don't fit, those stand on a line above.
+	need := float32(0)
+	if acts {
+		labels := []string{a.L.T("result.pr"), a.L.T("result.merge", firstNonEmpty(task.Place().BaseBranch, "main"))}
+		if hasPR(task) {
+			labels = []string{a.L.T("info.pr.open"), a.L.T("pr.merge.later")}
 		}
-		ui.Column(c.Key("next")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.End).Children(func() {
+		for _, l := range labels {
+			w, _ := c.MeasureText(0, ui.Span{Text: l, Size: t.MD, Weight: 700})
+			need += w + 2*t.S5
+		}
+		if v := b.page.view.W; v > 0 {
+			need = min(need, v-2*t.S5)
+		}
+	}
+	ui.Row(c.Key("changes-end")).Wrap().Gap(t.S3).Padding(t.S2, 0, t.S3, t.S1).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		a.changesReached(c, b)
+		ui.Column(c.Key("next")).Grow(1).Shrink(1).MinWidth(need).AlignItems(ui.End).Children(func() {
 			if acts {
 				a.resultActions(c, task, false)
 				return

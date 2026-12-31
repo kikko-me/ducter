@@ -378,7 +378,8 @@ everything else, and while there is one, the button offers to have the task fix 
 
 When you come back and the task has changed something, you see **Since you looked** first: only the lines
 that changed since you read them, and the files you hadn't got to. **All changes** is beside it. A file
-counts as seen once its end has been on the screen for a moment, so there is nothing to tick. Ducter keeps
+counts as seen once its end has been on the screen for a moment, so there is nothing to tick. At the end of a
+long change you see how many files you haven't reached; press that to go to the first. Ducter keeps
 what you saw where it runs, sends it nowhere, and removes it after the task is closed.
 
 **Point at what to change.** In the workbench's **Preview** (the page the task serves) and its

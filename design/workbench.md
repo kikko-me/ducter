@@ -237,16 +237,22 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   changed**, and one **还没看过 / Not seen yet**, whole; a file **改回原样了 / Back as it was**, as a row; all the others
   folded in **{n} 个文件，你看过之后没再变**. A removed line there is in neither the file nor the base, so it takes no
   note, and the arrows pass over it. A note's chip that points at a line of the base opens the whole change.
-- **A file is seen** once its end stood still on the screen for 0.8 s, with the window in front and a touch in the
-  last two minutes. A closed one is seen only when opened. There is no tick to keep.
+- **A file is seen** once its end was on the screen for 0.8 s, with the window in front and a touch in the last two
+  minutes. Counted by time, not by standing still: slow reading scrolls all the way, a flick past the end is no look.
+  A closed file is seen only when opened. There is no tick to keep.
 - **A look is one stay.** A minute away, or notes sent, begins the next one. Two devices share the looks: the home
   keeps them.
-- **都看完了 / You've seen it all** stands beside the buttons at the end once every file read by hand was seen as it is
-  now. Files closed because a tool wrote them, or because they hold the same change, are not waited for.
+- **At the end, what was passed by, and only where there was something to miss** (more than one screen): **还有 {n}
+  个文件没翻到 / {n} files you haven't reached**, which leads to the first; else **每个文件都翻到了 / You've been through
+  every file**, or **打开着的文件都翻到了 / You've been through every open file** where some are closed by rule. It says
+  what was on the screen, never that it was read: it stands beside Merge. A file with lines folded at its end counts as
+  reached there, and is still not seen: the next look says 还没看过.
 - **Kept on the home** (`core/src/seen.ts`): `<home>/seen/<task>/`, the last two looks and the text of the files seen,
   readable by the person's own account only, at most 20 MB a task; gone a day after the task is closed, or a month after
   the last look. It is never sent anywhere. A text that was not kept shows the whole change of that file.
-- **A task on a computer with an older Ducter** has no versions to tell by: the page is as before, with no choice.
+- **Never claimed:** a task on a computer with an older Ducter has no versions to tell by, so the page is the whole
+  change, with no choice and nothing at the end, also when they looked before. One file that can't be told is shown. In
+  a list cut short, a file past its end is not called back as it was.
 
 **How the order was chosen.** 30 merged pull requests of this repository, each with a later fix that shows
 which file held the mistake. Where that file stood: its middle place, and how often in the first 3 and first 5.

@@ -28,7 +28,7 @@ interface Kept {
 
 export interface Seen {
   /** Notes what the change holds, and tells it against the look before this visit. */
-  listed(taskId: string, visit: string, files: readonly WbChange[]): WbLook | undefined;
+  listed(taskId: string, visit: string, files: readonly WbChange[], /** Changed files past the list's end. */ more?: number): WbLook | undefined;
   /** The text they saw of a file before this visit. */
   was(taskId: string, visit: string, path: string): string | undefined;
   /** Files read to the end; read(): what the file is now. Answers with those kept. */
@@ -84,14 +84,15 @@ export function createSeen(o: { dataDir: string; clock?: Pick<Clock, "now">; /**
   };
 
   return {
-    listed(id, visit, files) {
+    listed(id, visit, files, more = 0) {
       const now: Record<string, string> = obj(undefined);
       for (const f of files) if (safe(f.version)) now[f.path] = f.version;
       lists.delete(id);
       lists.set(id, now);
       if (lists.size > 50) lists.delete(lists.keys().next().value!);
       const b = base(id, visit);
-      if (!b) return undefined;
+      // A computer with an older Ducter says no versions: nothing can be told, so nothing is.
+      if (!b || (files.length && !Object.keys(now).length)) return undefined;
       const look: WbLook = { at: b.at, changed: [], fresh: [], unseen: [], gone: [] };
       const here = new Set(files.map((f) => f.path));
       for (const f of files) {
@@ -101,7 +102,7 @@ export function createSeen(o: { dataDir: string; clock?: Pick<Clock, "now">; /**
         else if ((saw ?? had) !== v) look.changed.push(f.path);
         else if (saw === undefined) look.unseen.push(f.path);
       }
-      for (const p of Object.keys(b.files)) if (!here.has(p)) look.gone.push(p);
+      if (!more) for (const p of Object.keys(b.files)) if (!here.has(p)) look.gone.push(p); // else it may stand past the end
       return look;
     },
     was(id, visit, path) {

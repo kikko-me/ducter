@@ -77,7 +77,7 @@ export function createWbFrames(o: { log: LogStore; /** D1285: its changes were a
         if (req?.op === "changes") o.looked?.(taskId);
         if (req?.op === "changes" && o.seen && typeof req.visit === "string") {
           const a = (await r.workbench(taskId, { op: "changes" }, {})) as Extract<WbAnswer, { op: "changes" }>;
-          const look = o.seen.listed(taskId, req.visit, a.files);
+          const look = o.seen.listed(taskId, req.visit, a.files, a.more);
           return { ok: true, answer: look ? { ...a, look } : a };
         }
         if (req?.op === "diff") {

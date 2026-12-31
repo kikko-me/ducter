@@ -15,7 +15,7 @@ import { CodeRows, sendLines, toldAndQuiet } from "./line-quotes.tsx";
 import { Menu, MenuItem } from "./menu.tsx";
 import { usePhone } from "./wide.ts";
 import { Ways } from "./refusal.tsx";
-import { allSeen, byRule, endsInView, movedOn, STILL_MS, THERE_MS, toRead } from "./changes-since.ts";
+import { byRule, endsInView, movedOn, notReached, STILL_MS, THERE_MS, toRead } from "./changes-since.ts";
 import { stamp } from "./format.ts";
 import { attention, placeOf, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
@@ -231,7 +231,7 @@ function FileCard({ task, f, aim, since = false, note }: { task: Task; f: WbChan
           </div>
         </div>
       )}
-      {!shut && (near ? <div class={`fc-body${whole ? " whole-in" : ""}`} ref={body}><DiffBody task={task} f={f} since={since} /></div> : <div class="fc-body" style={{ height: `${d.tall.get(key) ?? guess(f)}px` }} />)}
+      {!shut && (near ? <div class={`fc-body${f.binary || (diff && "patch" in diff) ? " read-in" : ""}${whole ? " whole-in" : ""}`} ref={body}><DiffBody task={task} f={f} since={since} /></div> : <div class="fc-body" style={{ height: `${d.tall.get(key) ?? guess(f)}px` }} />)}
     </section>
   );
 }
@@ -286,18 +286,49 @@ function toFile(page: HTMLElement, path: string | HTMLElement) {
   return true;
 }
 
+/** What was passed by, where there was something to miss: how many files' ends never came on the screen, and the way
+ *  to the first; else that every one did. It says what was shown, never that it was read. */
+function Reached({ task }: { task: Task }) {
+  const d = dataOf(task.id), c = d.changes;
+  const box = useRef<HTMLParagraphElement>(null);
+  // Longer than a screen, and whose end stands in view now: those are about to count.
+  const [at, setAt] = useState<{ long: boolean; ends: string }>({ long: false, ends: "" });
+  const look = () => {
+    const all = box.current?.closest<HTMLElement>(".wb-changes"), page = all?.closest<HTMLElement>(".bench-page");
+    if (!all || !page) return;
+    const long = box.current!.getBoundingClientRect().top - all.getBoundingClientRect().top > page.clientHeight;
+    const ends = endsInView(page).map((e) => e.path).join("\n");
+    if (long !== at.long || ends !== at.ends) setAt({ long, ends });
+  };
+  const now = useRef(look);
+  now.current = look;
+  useLayoutEffect(look);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver !== "function") return;
+    const io = new IntersectionObserver(() => now.current(), { root: el.closest(".bench-page") });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const shut = (f: WbChange) => byRule(f) && d.folds.get(f.path) !== false;
+  const left = at.long && c && d.keepsSeen !== false ? notReached(c.files, c.more, c.look, d.saw, shut, d.past) : undefined;
+  const ends = at.ends.split("\n"), passed = left?.filter((f) => !ends.includes(f.path) && d.toldSeen.get(f.path) !== f.version);
+  return (
+    <p class="wb-reached" ref={box}>
+      {passed?.length ? <Btn kind="text" size="sm" class="flush" label={t(passed.length === 1 ? "changes.left.one" : "changes.left", passed.length)} onClick={() => (revealFile(task, passed[0]!.path), A.changed())} /> : left && !left.length ? t(c!.files.some(shut) ? "changes.reached.open" : "changes.reached") : null}
+    </p>
+  );
+}
+
 /** The end of the scroll: what is quoted goes from here, else the result's own buttons. */
 function End({ task, phone }: { task: Task; phone: boolean }) {
   const n = A.lineQuotes.get(task.id)?.length ?? 0;
   if (n && phone) return null; // the sheet's foot has it
   // Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
   const acts = n || toldAndQuiet(task, A.linesTold.get(task.id)) ? null : benchTalk.acts?.(task);
-  const d = dataOf(task.id), c = d.changes;
-  const done = !!c && allSeen(c.files, c.more, c.look, d.saw);
-  if (!n && !acts && !done) return null;
   return (
     <div class="wb-end">
-      {done && <p class="wb-done">{t("changes.done")}</p>}
+      <Reached task={task} />
       {n > 0 ? <Btn kind="primary" size="sm" label={t(n === 1 ? "lines.send.one" : "lines.send.n", n)} onClick={() => void sendLines(task)} /> : acts}
     </div>
   );
@@ -338,24 +369,35 @@ function pageKeys(e: KeyboardEvent, page: HTMLElement, task: Task) {
   enter(to, !step && by < 0);
 }
 
-/** The page notes what was read: a file whose end stood still in view, while somebody was there. */
+/** The page notes what was on the screen: a file whose end was in view a moment, while somebody was there. */
 function useSeen(task: Task, box: { current: HTMLElement | null }, on: boolean) {
   useEffect(() => {
     const page = box.current?.closest<HTMLElement>(".bench-page");
     const d = dataOf(task.id);
     if (!page || !on) return;
-    let touched = Date.now(), timer = 0, was: string[] = [];
+    let touched = Date.now(), timer = 0, was = new Map<string, number>(), folded = new Set<string>();
+    // Since when each end is in view: slow reading scrolls all the time, a flick past the end is no look at it.
+    const ends = () => {
+      const now = Date.now();
+      const at = endsInView(page);
+      was = new Map(at.map((e) => [e.path, was.get(e.path) ?? now]));
+      folded = new Set(at.filter((e) => e.folded).map((e) => e.path));
+    };
     const look = () => {
       timer = 0;
+      ends();
       if (document.visibilityState === "hidden" || Date.now() - touched > THERE_MS || d.keepsSeen === false) return;
-      const now = endsInView(page), still = now.filter((p) => was.includes(p));
-      was = now;
-      const files = still.flatMap((path) => {
+      const now = Date.now(), long = [...was].filter(([, at]) => now - at >= STILL_MS).map(([p]) => p);
+      if (was.size > long.length) again();
+      const files = long.flatMap((path) => {
         const f = d.changes?.files.find((x) => x.path === path), diff = d.diffs.get(path), since = d.diffs.get(SINCE + path);
         const version = f?.binary ? f.version : [d.since ? since : undefined, diff].map((x) => (x && "patch" in x ? x.version : undefined)).find(Boolean);
+        if (version && folded.has(path)) {
+          if (d.past.get(path) !== version) d.past.set(path, version), A.changed();
+          return [];
+        }
         return version && d.toldSeen.get(path) !== version ? [{ path, version }] : [];
       });
-      if (now.length > still.length) again();
       if (!files.length || !d.visit) return;
       const saw = d.saw, asked = d.toldSeen;
       for (const f of files) asked.set(f.path, f.version);
@@ -370,8 +412,12 @@ function useSeen(task: Task, box: { current: HTMLElement | null }, on: boolean) 
         },
       );
     };
-    const again = () => (clearTimeout(timer), (timer = window.setTimeout(look, STILL_MS)));
-    const moved = () => ((was = endsInView(page)), again());
+    const again = () => {
+      clearTimeout(timer);
+      const now = Date.now(), due = [...was.values()].filter((at) => now - at < STILL_MS).map((at) => STILL_MS - (now - at));
+      timer = window.setTimeout(look, Math.max(30, Math.min(STILL_MS, ...due)));
+    };
+    const moved = () => (ends(), timer || again());
     const here = () => ((touched = Date.now()), timer || again());
     // Out of sight nothing is read: back, what moved meanwhile is.
     const hid = () => (document.visibilityState === "hidden" ? void (d.left = Date.now()) : (here(), void loadChanges(task)));

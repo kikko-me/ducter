@@ -10,20 +10,28 @@ import { wbOp } from "../../runner/src/workbench.ts";
 import { createSeen, SEEN_DIR } from "../src/seen.ts";
 import { createWbFrames } from "../src/workbench.ts";
 
-let dir: string, root: string, now: number, closed: boolean, away: boolean;
+let dir: string, root: string, now: number, closed: boolean, away: boolean, older: boolean, cut: boolean;
 let frames: ReturnType<typeof createWbFrames>;
 const put = (p: string, text: string) => (mkdirSync(join(root, p, ".."), { recursive: true }), writeFileSync(join(root, p), text));
 const git = (...a: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.email=t@t", "-c", "user.name=t", ...a]);
 const start = () => {
   const place = { kind: "repo", repoPath: root, worktree: root, branch: "ducter/t", baseBranch: "main" } as Place;
-  const runner = { workbench: (taskId: string, req: WbRequest) => (away ? Promise.reject(Object.assign(new Error("offline"), { code: "offline" })) : wbOp({ taskId, cwd: root, place, dataDir: join(dir, "data") }, req)) };
+  const work = async (taskId: string, req: WbRequest) => {
+    // A computer with an older Ducter knows nothing of versions, nor of the text they saw.
+    const r = older && req.op === "diff" ? { op: "diff" as const, path: req.path } : req;
+    const a = await wbOp({ taskId, cwd: root, place, dataDir: join(dir, "data") }, r);
+    if (a.op !== "changes") return a;
+    if (older) return { ...a, files: a.files.map(({ version: _, ...f }) => f) };
+    return cut ? { ...a, files: a.files.slice(0, 1), more: a.files.length - 1 } : a;
+  };
+  const runner = { workbench: (taskId: string, req: WbRequest) => (away ? Promise.reject(Object.assign(new Error("offline"), { code: "offline" })) : work(taskId, req)) };
   frames = createWbFrames({ log: { read: () => [] } as never, runner: () => runner as never, exclude: () => [], seen: createSeen({ dataDir: join(dir, "data"), clock: { now: () => now }, closed: () => closed }) });
 };
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "ducter-seen-")));
   root = join(dir, "app");
   now = Date.parse("2027-01-01T20:58:00Z");
-  closed = away = false;
+  closed = away = older = cut = false;
   Bun.spawnSync(["git", "init", "-q", "-b", "main", root]);
   for (const p of ["a.ts", "b.ts", "c.ts", "d.ts"]) put(p, "one\ntwo\nthree\n");
   git("add", "."), git("commit", "-qm", "init"), git("switch", "-qc", "ducter/t");
@@ -112,4 +120,28 @@ test("a closed task's look goes a day later, one left alone after a month", asyn
   age(20), expect(await sweep()).toBe(true);
   closed = true, age(0.5), expect(await sweep()).toBe(true);
   age(2), expect(await sweep()).toBe(false);
+});
+
+test("a computer with an older Ducter: they looked before, and nothing is claimed about the change now", async () => {
+  put("a.ts", "one\nTWO\nthree\n"), put("b.ts", "one\n");
+  await see("v1", "a.ts", "b.ts");
+  now += 3_600_000;
+  put("a.ts", "one\nTWO\nthree\nfour\n"), put("b.ts", "one\ntwo\nthree\n"); // one moved on, one is back
+  older = true;
+  const c = await ask({ op: "changes", visit: "v2" });
+  expect(c.look).toBeUndefined();
+  expect(c.files.map((f) => f.path)).toEqual(["a.ts"]);
+  const d = await ask({ op: "diff", path: "a.ts", since: "v2" });
+  expect(d.since).toBeUndefined();
+  expect(d.patch).toContain("+TWO"); // the whole change
+  older = false; // updated: the look from before is still there
+  expect(await look("v3")).toMatchObject({ changed: ["a.ts"], gone: ["b.ts"] });
+});
+
+test("a list cut short: a file past its end is not said to be back as it was", async () => {
+  put("a.ts", "one\nTWO\nthree\n"), put("b.ts", "one\n");
+  await see("v1", "a.ts", "b.ts");
+  now += 3_600_000;
+  cut = true;
+  expect((await look("v2"))?.gone).toEqual([]);
 });

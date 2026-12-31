@@ -18,7 +18,7 @@ import (
 // seen.ts); the web's twin is changes-since.ts.
 
 const (
-	seenStill = 800 * time.Millisecond // how long a file's end stands still before it was seen
+	seenStill = 800 * time.Millisecond // how long a file's end is on the screen before it was seen
 	seenThere = 2 * time.Minute        // without a touch this long, nobody is there
 	seenAway  = time.Minute            // away this long, coming back is a new visit
 )
@@ -29,13 +29,14 @@ type changesSeen struct {
 	arrived bool   // its first answer, which says what is shown, hasn't come yet
 	since   bool   // only what changed since the stay before is shown
 	left    time.Time
-	saw     map[string]string // files whose end stood on the screen, by version
-	asked   map[string]string // and those the home was told of
-	none    bool              // a home that keeps none
-	ends    []string          // whose end stands in view, this frame
-	still   []string          // and since when the same ones did, at the same place
-	stillY  float32
-	stillAt time.Time
+	saw     map[string]string    // files whose end stood on the screen, by version
+	asked   map[string]string    // and those the home was told of
+	none    bool                 // a home that keeps none
+	ends    []string             // whose end stands in view, this frame
+	inView  map[string]time.Time // and since when each does
+	folded  map[string]bool      // of those, with lines left out at the end
+	past    map[string]string    // gone past with them left out: reached, and still not seen
+	atY     float32
 	touched time.Time
 	px, py  float32
 	// The other view's files, kept while this one is shown.
@@ -71,7 +72,7 @@ func (p *changesPage) readChanges(ans *protocol.WbAnswer) {
 	s := &p.seen
 	p.seq++
 	if s.arrived {
-		s.arrived, s.saw, s.asked = false, map[string]string{}, map[string]string{}
+		s.arrived, s.saw, s.asked, s.past = false, map[string]string{}, map[string]string{}, map[string]string{}
 		moved := movedOn(ans.Look) && p.aim == ""
 		if s.since {
 			p.files, p.tall = map[string]*fileDiff{}, map[string]float32{}
@@ -96,7 +97,8 @@ func movedOn(l *protocol.WbLook) bool {
 // what they never got to; same is the rest.
 func toRead(files []protocol.WbChange, l *protocol.WbLook) (read, same []protocol.WbChange) {
 	for _, f := range files {
-		if slices.Contains(l.Changed, f.Path) || slices.Contains(l.Fresh, f.Path) || slices.Contains(l.Unseen, f.Path) && !startsShut(f) {
+		// One that can't be told (no version) is shown, never said to be the same.
+		if slices.Contains(l.Changed, f.Path) || slices.Contains(l.Fresh, f.Path) || !startsShut(f) && (f.Version == "" || slices.Contains(l.Unseen, f.Path)) {
 			read = append(read, f)
 		} else {
 			same = append(same, f)
@@ -105,22 +107,66 @@ func toRead(files []protocol.WbChange, l *protocol.WbLook) (read, same []protoco
 	return read, same
 }
 
-// allSeen: every file that is read by hand was seen as it is now, on this stay
-// or before it.
-func allSeen(ch *protocol.WbAnswer, saw map[string]string) bool {
+// notReached is the files whose end was never on their screen as they are now,
+// on this stay or before it; one closed by rule and never opened isn't spoken
+// of (closed). ok is false when it can't be told: some aren't listed, or their
+// computer's Ducter is older and says no versions.
+func (p *changesPage) notReached(ch *protocol.WbAnswer) (left []protocol.WbChange, closed, ok bool) {
 	hand := 0
 	for _, f := range ch.Files {
-		if startsShut(f) {
+		if shut, set := p.folds[f.Path]; startsShut(f) && (!set || shut) {
+			closed = true
 			continue
 		}
 		hand++
+		if f.Version == "" {
+			return nil, closed, false
+		}
 		l := ch.Look
 		before := l != nil && !slices.Contains(l.Changed, f.Path) && !slices.Contains(l.Fresh, f.Path) && !slices.Contains(l.Unseen, f.Path)
-		if f.Version == "" || saw[f.Path] != f.Version && !before {
-			return false
+		if p.seen.saw[f.Path] != f.Version && p.seen.past[f.Path] != f.Version && !before {
+			left = append(left, f)
 		}
 	}
-	return hand > 0 && ch.More == 0
+	return left, closed, hand > 0 && ch.More == 0
+}
+
+// changesReached is what was passed by, where there was something to miss: how
+// many files' ends never came on the screen, and the way to the first; else
+// that every one did. It says what was shown, never that it was read.
+func (a *App) changesReached(c *ui.Context, b *benchTask) {
+	t, p := a.T, &b.page
+	left, closed, ok := p.notReached(b.changes)
+	if !ok || p.seen.none || p.scroll.MaxY <= 0 {
+		return
+	}
+	n, first := 0, ""
+	for _, f := range left {
+		if _, now := p.seen.inView[f.Path]; !now && p.seen.asked[f.Path] != f.Version { // else it is about to count
+			if n++; n == 1 {
+				first = f.Path
+			}
+		}
+	}
+	switch {
+	case n > 0:
+		say := a.L.T("changes.left", n)
+		if n == 1 {
+			say = a.L.T("changes.left.one")
+		}
+		ui.Row(c.Key("left")).Margin(0, 0, 0, -t.S3).Shrink(0).Children(func() { // its words on the page's edge
+			if a.button(c, say, btnText, t.ControlSM, t.BgDeep) {
+				p.reveal(b.changes, first, nil)
+				c.Invalidate()
+			}
+		})
+	case len(left) == 0:
+		key := "changes.reached"
+		if closed {
+			key = "changes.reached.open"
+		}
+		uiText(c, a.L.T(key)).FontSize(t.SM).TextColor(t.InkSoft).SingleLine().Shrink(0)
+	}
 }
 
 // changesPoint is where the pointer stands on the page: moved, somebody is there.
@@ -157,23 +203,29 @@ func (a *App) changesBack(c *ui.Context, task *store.Task, p *changesPage) {
 	}
 }
 
-// changesSaw notes the files whose end stood still in view while somebody was
-// there: open, all of it shown, between the page's bar and its foot.
+// changesSaw notes the files whose end was in view a moment while somebody was
+// there (slow reading scrolls all the time, a flick past the end is no look at it): open, all of it shown, between the page's bar and its foot.
 func (a *App) changesSaw(c *ui.Context, task *store.Task, b *benchTask) {
 	p := &b.page
 	s, now := &p.seen, a.Now()
 	ends := s.ends
 	s.ends = nil
-	if p.scroll.Y != s.stillY || p.keys.has && p.keys.keyed || s.touched.IsZero() {
+	if p.scroll.Y != s.atY || p.keys.has && p.keys.keyed || s.touched.IsZero() {
 		s.touched = now
 	}
-	if p.scroll.Y != s.stillY || !slices.Equal(ends, s.still) {
-		s.still, s.stillY, s.stillAt = ends, p.scroll.Y, now
+	s.atY = p.scroll.Y
+	in := map[string]time.Time{}
+	for _, e := range ends {
+		if in[e] = now; !s.inView[e].IsZero() {
+			in[e] = s.inView[e]
+		}
 	}
+	s.inView = in
 	if s.none || s.saw == nil || len(ends) == 0 || !c.WindowActive() || c.WindowHidden() || now.Sub(s.touched) > seenThere {
 		return
 	}
 	var files []protocol.WbSeen
+	wait := time.Duration(0)
 	for _, f := range b.changes.Files {
 		if !slices.Contains(ends, f.Path) {
 			continue
@@ -183,14 +235,27 @@ func (a *App) changesSaw(c *ui.Context, task *store.Task, b *benchTask) {
 			version = d.version
 		}
 		if version != "" && s.asked[f.Path] != version {
+			if s.folded[f.Path] && s.past[f.Path] == version {
+				continue
+			}
+			if left := seenStill - now.Sub(in[f.Path]); left > 0 {
+				if wait == 0 || left < wait {
+					wait = left
+				}
+				continue
+			}
+			if s.folded[f.Path] {
+				s.past[f.Path] = version
+				c.Invalidate()
+				continue
+			}
 			files = append(files, protocol.WbSeen{Path: f.Path, Version: version})
 		}
 	}
-	if len(files) == 0 {
-		return
-	}
-	if wait := seenStill - now.Sub(s.stillAt); wait > 0 {
+	if wait > 0 {
 		c.After(wait)
+	}
+	if len(files) == 0 {
 		return
 	}
 	saw, asked := s.saw, s.asked

@@ -10399,7 +10399,7 @@ dl.call-summary dd { margin: 0; }
 .wb-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 6px 4px 0; font-size: var(--sm); color: var(--ink-soft); }
 .wb-end > :not(.btn, .btns) { flex: 1 1 12em; min-width: 0; margin: 0; }
 .wb-end > .btns { order: 1; margin: 0; }
-.wb-end > .wb-done { flex: 1 1 auto; }
+.wb-end > .wb-reached { flex: 1 1 auto; }
 /* Since they looked: the choice stands where the sum does. */
 .wb-sum > .seg { align-self: center; flex: none; }
 .wb-sum > .seg button { flex: 1 0 auto; } /* each as wide as its own words: equal halves ran the longer one into its edge */

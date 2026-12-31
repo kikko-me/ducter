@@ -104,17 +104,18 @@ func TestChangesSeen(t *testing.T) {
 		return send(m)
 	}
 	p := &app.benchOf("t_tea").page
+	tt.SetSize(1400, 1200)
 	app.benchLoad(app.S.Task("t_tea"))
 	for range 12 {
 		step()
 	}
 	if len(asked) != 1 || asked[0].Path != "src/api/trash.ts" {
-		t.Fatalf("seen: %+v (ends %v)", asked, p.seen.still)
+		t.Fatalf("seen: %+v (ends %v)", asked, p.seen.inView)
 	}
 	app.Receive(protocol.ServerFrame{T: "wb", ID: last, TaskID: "t_tea", OK: true, Answer: &protocol.WbAnswer{Op: "seen"}})
 	step()
-	if hasText(tt, app.L.T("changes.done")) || len(p.seen.saw) > 0 {
-		t.Errorf("not kept, and said to be seen")
+	if len(p.seen.saw) > 0 {
+		t.Errorf("not kept, and counted")
 	}
 	if len(asked) != 1 {
 		t.Errorf("told of the same again and again: %+v", asked)
@@ -125,13 +126,18 @@ func TestChangesSeen(t *testing.T) {
 	}
 	app.Receive(protocol.ServerFrame{T: "wb", ID: last, TaskID: "t_tea", OK: true, Answer: &protocol.WbAnswer{Op: "seen", Kept: []string{"src/api/trash.ts"}}})
 	step()
-	if !hasText(tt, app.L.T("changes.done")) {
-		t.Errorf("all of it seen, and nothing says so: %q", texts(tt))
+	reached := app.L.T("changes.reached.open") // the lock file is closed
+	if hasText(tt, reached) {
+		t.Errorf("a change on one screen has nothing to miss, and something is said")
 	}
 	tt.SetScale(2)
+	tt.SetSize(1400, 560)
 	p.scroll.Y = 1e6
 	step()
 	step()
+	if !hasText(tt, reached) {
+		t.Errorf("every end was on the screen, and nothing says so: %q", texts(tt))
+	}
 	saidShot(t, tt, "since-4-done")
 	// Notes sent, or a minute elsewhere: what comes back is told against this look.
 	visit := p.seen.visit
@@ -142,18 +148,80 @@ func TestChangesSeen(t *testing.T) {
 	}
 }
 
-func TestAllSeen(t *testing.T) {
+// D1285: at the end it says how many files were passed by, and leads to the first; slow scrolling is reading, too.
+func TestChangesNotReached(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		ch, patch := changesFixture()
+		hand := 0
+		for i := range ch.Files {
+			ch.Files[i].Version = "v" + ch.Files[i].Path
+			if !startsShut(ch.Files[i]) {
+				hand++
+			}
+		}
+		app, tt, frames, _ := changesBench(t, lang, lang == i18n.EN, ch, patch)
+		now := time.Now()
+		app.Now = func() time.Time { return now }
+		step := func(d time.Duration) { now = now.Add(d); frames() }
+		p := &app.benchOf("t_tea").page
+		tt.SetScale(2)
+		for range 8 { // straight to the end, as with End or a flick
+			p.scroll.Y = 1e6
+			step(10 * time.Millisecond)
+		}
+		n := hand - len(p.seen.inView)
+		if n < 2 || !hasText(tt, app.L.T("changes.left", n)) {
+			t.Fatalf("%s: passed by %d, not said: %q", lang, n, texts(tt))
+		}
+		saidShot(t, tt, "since-"+string(lang)+"-5-left")
+		at, ok := tt.Access(app.L.T("changes.left", n))
+		if !ok {
+			t.Fatalf("%s: no way to the first", lang)
+		}
+		tt.ClickAt(at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2)
+		for range 6 {
+			step(10 * time.Millisecond)
+		}
+		if p.scroll.Y > 200 {
+			t.Errorf("%s: not at the first one passed by: %v", lang, p.scroll.Y)
+		}
+		// Always moving, a little at a time: each end is on the screen long enough.
+		for i := 0; i < 400 && p.scroll.Y < p.scroll.MaxY; i++ {
+			p.scroll.Y += 40
+			step(100 * time.Millisecond)
+		}
+		for range 12 {
+			step(100 * time.Millisecond)
+		}
+		// list.tsx has 200 removed lines folded at its end: gone past, and still not seen.
+		_, folded := p.seen.saw["src/ui/list.tsx"]
+		if len(p.seen.saw) != hand-1 || folded || !hasText(tt, app.L.T("changes.reached.open")) {
+			t.Errorf("%s: read slowly to the end, and %d of %d count", lang, len(p.seen.saw), hand)
+		}
+	}
+}
+
+func TestNotReached(t *testing.T) {
 	f := func(path string) protocol.WbChange {
 		return protocol.WbChange{Path: path, Status: "modified", Version: "v" + path}
 	}
 	lock := f("bun.lock")
 	lock.Made = "lock"
 	ch := &protocol.WbAnswer{Files: []protocol.WbChange{f("a"), f("b"), lock}}
-	if allSeen(ch, map[string]string{"a": "va"}) || !allSeen(ch, map[string]string{"a": "va", "b": "vb"}) || allSeen(ch, map[string]string{"a": "va", "b": "older"}) {
+	left := func(saw map[string]string) int {
+		p := changesPage{}
+		p.seen.saw = saw
+		l, closed, ok := p.notReached(ch)
+		if !closed || !ok {
+			return -1
+		}
+		return len(l)
+	}
+	if left(map[string]string{"a": "va"}) != 1 || left(map[string]string{"a": "va", "b": "vb"}) != 0 || left(map[string]string{"a": "va", "b": "older"}) != 1 {
 		t.Error("on this stay")
 	}
 	ch.Look = &protocol.WbLook{Changed: []string{"b"}}
-	if allSeen(ch, nil) || !allSeen(ch, map[string]string{"b": "vb"}) {
+	if left(nil) != 1 || left(map[string]string{"b": "vb"}) != 0 {
 		t.Error("before it")
 	}
 	ch.Look.Unseen = []string{"bun.lock"}
@@ -161,7 +229,12 @@ func TestAllSeen(t *testing.T) {
 		t.Error("a closed file that didn't change is nothing to catch up on")
 	}
 	ch.More = 2
-	if allSeen(ch, map[string]string{"b": "vb"}) {
+	if left(nil) != -1 {
 		t.Error("some aren't even listed")
+	}
+	ch.More = 0
+	ch.Files[0].Version = "" // an older computer can't say
+	if read, _ := toRead(ch.Files, ch.Look); left(nil) != -1 || len(read) != 2 {
+		t.Error("what can't be told is shown, and nothing is said of it")
 	}
 }

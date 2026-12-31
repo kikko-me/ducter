@@ -12,7 +12,8 @@ en: Back at a task's changes, see only what moved since
 - When a task has changed something since you read it, Changes opens on just that. All changes is one press away.
 - Files you hadn't got to are listed as not seen yet. The ones that stayed the same fold into one line.
 - A file counts as seen once its end has been on the screen for a moment. There is nothing to tick.
-- At the end, it says when you've seen it all.
+- At the end of a long change, it says how many files you haven't reached, and takes you to the first.
+- On the Mac, Merge is now the last button in its row, as in the browser.
 
 ## 0.1.384 - 2027-01-01
 

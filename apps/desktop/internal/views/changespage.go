@@ -528,10 +528,18 @@ func (a *App) changeFile(c *ui.Context, task *store.Task, b *benchTask, f protoc
 			}
 		}
 	})
+	if p.seen.folded == nil {
+		p.seen.folded = map[string]bool{}
+	}
 	if end := at.Y + at.H; !shut && near && at.H > 0 && end > view.Y+changesBarH+44 && end <= view.Y+view.H+1 {
-		// All of it is shown: nothing cut, nothing left out at its end.
-		if d := p.files[f.Path]; f.Binary || d != nil && !d.asking && d.err == "" && !d.cut && d.rest <= 0 && d.tail == nil && d.seq >= 0 {
+		// Folded: lines are left out at its end. Gone past, but not seen.
+		if d := p.files[f.Path]; f.Binary || d != nil && !d.asking && d.err == "" && d.seq >= 0 {
 			p.seen.ends = append(p.seen.ends, f.Path)
+			if !f.Binary && (d.cut || d.rest > 0 || d.tail != nil) {
+				p.seen.folded[f.Path] = true
+			} else {
+				delete(p.seen.folded, f.Path)
+			}
 		}
 	}
 	if p.aim == f.Path && at.H > 0 {

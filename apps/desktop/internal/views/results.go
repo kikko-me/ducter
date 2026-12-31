@@ -340,13 +340,13 @@ func (a *App) resultActions(c *ui.Context, task *store.Task, held bool) {
 		} else {
 			// The primary last, as macOS orders a group (D76). No remote,
 			// no PR to open: only Merge. D1285: only where it can go through.
+			if canDraft(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, h, t.Surface) {
+				act("open_pr")
+			}
 			if r := stuckNow(task); r != nil {
 				a.stuckButton(c, task, r, btnPrimary, h)
 			} else if a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, h, t.Surface) {
 				act("merge")
-			}
-			if canDraft(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, h, t.Surface) {
-				act("open_pr")
 			}
 		}
 	})
@@ -386,10 +386,10 @@ func (a *App) prActions(c *ui.Context, task *store.Task, held bool) {
 			}
 			return
 		}
-		a.mergePRButton(c, task, h)
 		if a.buttonFor(c, a.L.T("info.pr.open"), task.Title(), btnSecondary, h, t.Surface) {
 			c.OpenURL(firstNonEmpty(pr.URL, prLink(pr.PR)))
 		}
+		a.mergePRButton(c, task, h)
 	})
 	a.mergeLines(c, "result:"+task.ID, task)
 }
