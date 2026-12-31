@@ -31268,6 +31268,8 @@ html.kb body { touch-action: none; }
   font-size: var(--sm);
   line-height: 1.5;
 }
+/* D1286: it stopped and asks nothing: said, never in the colour of what needs you. */
+.stopped-bar.rests { background: var(--surface-sunken); color: var(--ink-muted); }
 .stopped-bar .why { flex: 1 1 240px; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .stopped-bar .do { display: flex; flex: none; flex-direction: row-reverse; align-items: center; gap: 4px; }
 /* issue 895: the websites a 1Password item names, under the words that say it fills only there. */

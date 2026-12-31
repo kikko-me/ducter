@@ -310,6 +310,7 @@ steps left, each with whose it is, or that this is standing work. It assumes no 
 | the person's | told to ask them now, one question: what is done, what Go does, the link |
 | another task's, or something outside, on a pull request it looks after | nothing is said. Its own timer is held at the steps of a wait on the person (30, 60, 120 min); news of the pull request wakes it |
 | another's or something outside, with no pull request watched and no wait set | told once to set a wait, or to say who has it |
+| nobody's: nothing is left, no pull request is open, no wait is set, and it never said done (D1286) | asked once to say done, or what it waits for, or to ask the person its question. Resting again just so (a report or none): done, about ten minutes later, when every pull request it had is merged and no hand-off of its is open; otherwise the partner looks, once |
 | nobody's | nothing is said; for an Auto that says done, this is its end |
 
 **Done, and nothing open (D1237).** A done report is read too, in two steps. The line the small model writes for its row (`gists.ts`)

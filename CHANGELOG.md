@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.381 - 2026-12-31
+
+<!-- whats-new
+zh: 任务的名字不再只是一个编号，一眼看出是什么事
+en: Tasks named only by a number now say what they are
+-->
+
+**Names that say what it is**
+
+- A task called only by a number or a repository gets a name that says what the work is, once. It stays where it was in the list, the old name still finds it, and a name you gave is never changed.
+- When a task waits for something only you can do and hasn't asked you, Ducter tells it to ask, once.
+
+## 0.1.380 - 2026-12-31
+
+<!-- whats-new
+zh: 任务停下了，但没有事要你做，就不再算「待你处理」
+en: Needs you now means there is something to answer or do
+-->
+
+**Needs you means there is something to answer or do**
+
+- A task that stopped without a question, or without naming a step that is yours, no longer counts under Needs you. It stands under In progress and says that it stopped, with the last thing it said. Continue and Put down are still there; on a phone, open the task for them.
+- When nothing seems left in such a task, Ducter asks it once what it waits for. If it still doesn't say, and every pull request it had is merged, it is done. Otherwise your partner takes a look.
+- A question, or a step only you can do, still comes to you as before.
+- The line at the top of All tasks counts stopped tasks as stopped, not as waiting.
+
 ## 0.1.379 - 2026-12-31
 
 <!-- whats-new

@@ -289,7 +289,9 @@ row under the head line; the section heads are h2 under the page's h1.
    **等你** carries `waitsFor`, one line of what the person owes it, until the answer is delivered to
    that task; **等结果** waits on a named thing that comes back by itself, says when it is blind, and
    after half an hour becomes **等你** with its fix; **停下了** is a rest with nothing running and
-   nothing asked (D467), and after its half hour it is 等你. A Keep's held item and a routine Ducter
+   nothing asked (D467). **It is 等你 only with something in it to answer or do, in words (D1286);** any other
+   stop stays 停下了 however long, stands with 等结果 without the needs-you colour, says what it said last, its ways on shown on hover (on a phone in the opened task),
+   while Ducter asks it once what it waits for (`self-repair.md`). A Keep's held item and a routine Ducter
    paused for a budget or a sign-in count as 等你 through the same function. D584: a row whose story
    is only the state's own word (**在做 / 做完了**, a task that said nothing yet) has no second line:
    its time (**在做 3 分钟了 / 7:52 做完**) says it. D661 turn 2: a stopped task that now needs the
@@ -370,7 +372,7 @@ row under the head line; the section heads are h2 under the page's h1.
    nine of them in the needs-you wash read as a list to work through, and the partner's one line at
    the head is what stands out. The card itself (wash, ledge, radius, buttons) is unchanged.
    Sections by attention (D467): 待你处理, 在做, 等结果, D507's **你的帮手 / Your helpers**, D498's **一直在跑的 / Ongoing**, 今天做完. 待你处理 answers in place (decision cards),
-   then what **stopped** (a wait nothing brings back on its own: no waiter of any kind, not a
+   then what **stopped** and is theirs (D1286; a wait nothing brings back on its own: no waiter of any kind, not a
    question put off, not a computer that will come back, quiet for 30 minutes or more; D796,
    issue #387: when the card carries core's state, a wait core named, such as a PR on CI or a
    reviewer or the next round, is never a stop, and only core's fresh stop is aged by the clock) with

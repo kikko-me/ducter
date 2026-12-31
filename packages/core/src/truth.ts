@@ -48,7 +48,6 @@ const W = {
     ready: "{pr} 可以合并了，等你合并。",
     merges: "{pr} 能合并时就合并，在等。",
     keepReady: "它手上的 {pr} 可以合并了，等你合并。",
-    keepYou: "它在等你的回答。",
     timer: "在等 {what}。",
     github: "在等 {what}。GitHub 要到 {at} 才让再看。",
     ownRun: "它等的程序还在跑，等{what}",
@@ -64,7 +63,6 @@ const W = {
     callWaiting: "给「{name}」的电话在等你回答。",
     callWaitingAny: "一通电话在等你回答。",
     stopJust: "它刚停下，没说在等什么。",
-    keepWait: "「{keep}」在等你回答。",
     callWait: "「{who}」在等你回答。",
     callGeneric: "一通电话在等你回答。",
     pr: {
@@ -94,7 +92,6 @@ const W = {
     ready: "{pr} is ready to merge; the merge is yours.",
     merges: "{pr} merges as soon as it can.",
     keepReady: "The {pr} it holds is ready to merge; the merge is yours.",
-    keepYou: "It is waiting for your answer.",
     timer: "Waiting for {what}.",
     github: "Waiting for {what}. GitHub lets us look again at {at}.",
     ownRun: "The program it waits for is still running, until {what}",
@@ -110,7 +107,6 @@ const W = {
     callWaiting: "The call to {name} is waiting for you.",
     callWaitingAny: "A call is waiting for you.",
     stopJust: "It just stopped without saying what it waits for.",
-    keepWait: "\"{keep}\" is waiting for your answer.",
     callWait: "The call to {who} is waiting for you.",
     callGeneric: "A call is waiting for you.",
     pr: {
@@ -185,10 +181,8 @@ function namedQuestion(q: string, card: TaskCard, lang: LangTag, keepName?: stri
   return fill(words(W, lang).namedAsk, { object, q: s });
 }
 
-/** The fact a stopped task says, never a bare question: what its report said it is blocked on (D1171), else that it did not say. */
-function stoppedLine(card: TaskCard, now: number, lang: LangTag, w: (typeof W)["zh"] | (typeof W)["en"]): Pick<TaskTruth, "waitsFor" | "unsaid"> {
-  const said = card.lastReport?.state === "blocked" ? firstSentence(card.lastReport.summary ?? "", 120) : "";
-  if (said) return { waitsFor: said };
+/** The fact a stopped task says over a card that is open and asks nothing itself: that it did not say. */
+function stoppedLine(card: TaskCard, now: number, w: (typeof W)["zh"] | (typeof W)["en"]): Pick<TaskTruth, "waitsFor" | "unsaid"> {
   const at = Date.parse(card.updatedAt || card.openedAt);
   // How long is the row's right edge (D471); the line says only the fact, never the time twice.
   return Number.isFinite(at) && now - at >= 60_000 ? { waitsFor: w.stopAgo, unsaid: true } : { waitsFor: w.stopJust, unsaid: true };
@@ -212,6 +206,8 @@ export interface TruthInput {
   mending?: boolean;
   /** D1229: stopped by the person, and what runs may run on, on a computer that is away. */
   away?: boolean;
+  /** D1286: whose step comes next, as read from its record (D1214). yours: the step that is the person's, in words; without it, none is. Absent: nobody has read it. */
+  next?: { yours?: string };
 }
 
 /**
@@ -263,14 +259,10 @@ export function truthOf(i: TruthInput): TaskTruth {
   // 2. A Keep's held item that waits for the person (a PR ready to merge is theirs; D508).
   if (i.keepItem?.at === "you") {
     const yours = i.keepItem.yours?.trim();
-    const line = yours && !BARE_STOP.test(yours) ? namedQuestion(yours, card, lang, i.keepName) : i.keepName ? fill(w.keepWait, { keep: i.keepName }) : w.keepYou;
-    return { state: "needs_you", needs: "keep", waitsFor: line, since };
+    if (yours && !BARE_STOP.test(yours)) return { state: "needs_you", needs: "keep", waitsFor: namedQuestion(yours, card, lang, i.keepName), since };
+    // D1286: no words, nothing to answer: how the task itself stands says it.
   }
-  if (i.keepItem?.at === "ready") {
-    const ref = i.keepItem.pr;
-    const line = ref ? fill(w.keepReady, { pr: prShort(ref) }) : i.keepName ? fill(w.keepWait, { keep: i.keepName }) : w.keepYou;
-    return { state: "needs_you", needs: "ready", waitsFor: line, since };
-  }
+  if (i.keepItem?.at === "ready" && i.keepItem.pr) return { state: "needs_you", needs: "ready", waitsFor: fill(w.keepReady, { pr: prShort(i.keepItem.pr) }), since };
 
   // 2b. D1161: the person has it in their own terminal: not done, not stopped, and it asks nothing.
   if (card.terminal) return { state: "waiting", wait: { name: w.terminal, whole: true }, since: card.terminal.at };
@@ -371,16 +363,14 @@ export function truthOf(i: TruthInput): TaskTruth {
     return { state: "waiting", wait, since };
   }
 
-  // 8. Blocked with nothing named: a rest. Fresh, it is stopped; after its quiet it is the person's
-  //    (D467's 停下了, with 接着做 and 放下). D653's subject line is a fact of the same work and the
-  //    task's own words when the card has no question of its own.
-  if (card.attention === "needs_you") {
-    return { state: "needs_you", needs: "stopped", ...stoppedLine(card, i.now, lang, w), since };
-  }
-  if (card.attention === "blocked") {
-    const quiet = i.now - Date.parse(card.updatedAt || card.openedAt);
-    if (Number.isFinite(quiet) && quiet < STOPPED_AFTER_MS) return { state: "stopped", since };
-    return { state: "needs_you", needs: "stopped", ...stoppedLine(card, i.now, lang, w), since };
+  // 8. Blocked with nothing named: a rest, said as stopped. D1286: it is the person's only with something to
+  //    answer or do, in words: the step read from its record that is theirs (D1214), or, while nobody has read
+  //    whose step it is, what its own report says it is stuck on. A task that said nothing asks nothing, however
+  //    long it rests: Ducter asks it (next-step.ts).
+  if (card.pendingDecision && !card.pendingDecision.offer && !later) return { state: "needs_you", needs: "stopped", ...stoppedLine(card, i.now, w), since };
+  if ((card.attention === "needs_you" || card.attention === "blocked") && (card.attention === "needs_you" || !(quiet < STOPPED_AFTER_MS))) {
+    const theirs = i.next ? i.next.yours?.trim() : card.lastReport?.state === "blocked" ? firstSentence(card.lastReport.summary ?? "", 120) : "";
+    if (theirs) return { state: "needs_you", needs: "stopped", waitsFor: theirs, since };
   }
   return { state: "stopped", since };
 }
@@ -425,6 +415,7 @@ export interface OnHandTruthInput {
   keepItemOf?: (taskId: string) => Pick<KeepItem, "at" | "yours" | "pr" | "said"> | undefined;
   mendingOf?: (taskId: string) => boolean;
   awayOf?: (taskId: string) => boolean;
+  nextOf?: (taskId: string) => TruthInput["next"];
   asOf?: number;
   at?: string;
 }
@@ -460,6 +451,12 @@ export function doneToday(at: string | undefined, day: string): boolean {
   return `${y}-${m}-${dd}` === day;
 }
 
+/** Whose step a resting task's is, as `truthOf` takes it: looked up only for one that rests. */
+export const nextIn = (c: Pick<TaskCard, "taskId" | "attention">, of: OnHandTruthInput["nextOf"]): Pick<TruthInput, "next"> => {
+  const next = c.attention === "blocked" || c.attention === "needs_you" ? of?.(c.taskId) : undefined;
+  return next ? { next } : {};
+};
+
 export function onHandTruth(i: OnHandTruthInput): OnHandTruthLite {
   const out: OnHandTruthLite = { needsYou: [], working: [], waiting: [], stopped: [], done: [], failed: [], asOf: i.asOf ?? 0, at: i.at ?? new Date(i.now).toISOString() };
   const keepByTask = new Map<string, { id: string; title: string; follows?: true; item: Pick<KeepItem, "at" | "yours" | "pr" | "said"> }>();
@@ -480,6 +477,7 @@ export function onHandTruth(i: OnHandTruthInput): OnHandTruthLite {
       ...(i.subjectOf?.(c.taskId) ? { subject: i.subjectOf(c.taskId) } : {}),
       ...(i.mendingOf?.(c.taskId) ? { mending: true } : {}),
       ...(i.awayOf?.(c.taskId) ? { away: true } : {}),
+      ...nextIn(c, i.nextOf),
     });
     if (t.state === "ended") continue;
     const item = truthItem(t, {

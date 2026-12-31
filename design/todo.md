@@ -5976,4 +5976,5 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
   the other's session still has. It matters only to an agent that starts its bridge again. Trigger: DeepSeek Harness losing Ducter's tools.
 - [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.
 - **D1287, an Auto's own page and its card disagree about one kind of task.** One the person only gave an instruction or an answer stays in the Auto's card on Tasks, but leaves the Auto's page (D1028 lets it go on any word). *Trigger:* the first drawing of `ThingView.place`.
+- **D1287, a better name for two alike and for one too wide for a row.** Left as they are: the names given to such were never judged on a real board. *Trigger:* the weekly limit's reset, 2027-01-04 21:00 UTC: each kind apart, how many good of how many, bare numbers and repositories too.
 - **D1287, sorting a heap that is really the person's own** (`on-hand.md` "Sorting a heap"). *Trigger:* the weekly limit's reset, 2027-01-04 21:00 UTC, for the measuring named there; then the build.

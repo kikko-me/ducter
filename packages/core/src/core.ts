@@ -264,7 +264,7 @@ import { createWaitWords } from "./wait-words.ts";
 import { createThingReader } from "./thing-ask.ts";
 import { createThingNames } from "./thing-names.ts";
 import { createThingsBack } from "./things-back.ts";
-import { countsOfTruth, longRun, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
+import { countsOfTruth, longRun, nextIn, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
 import { createReleaseWatch, type Fetch as ReleaseFetch, type ReleaseWatch } from "./release.ts";
@@ -1826,6 +1826,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       keepItemOf: (id) => keepItems.get(id),
       mendingOf: (id) => !!o.tasks.find((c) => c.taskId === id)?.mending,
       awayOf: (id) => !!runner?.runsThere?.(id),
+      nextOf: (id) => nextSteps?.turn(id),
       asOf: log.head(),
     });
     // D1229: a task the person stopped says what the Stop holds and what came in under it, finished or not,
@@ -1851,6 +1852,7 @@ export function startCore(opts: CoreOptions = {}): Core {
           ...(subjects.cardOf(c.taskId) ? { subject: subjects.cardOf(c.taskId) } : {}),
           ...(c.mending ? { mending: true } : {}),
           ...(runner?.runsThere?.(c.taskId) ? { away: true } : {}),
+          ...nextIn(c, (id) => nextSteps?.turn(id)),
         });
         return { ...c, truth: withHeld(c, t) };
       }
@@ -1880,7 +1882,6 @@ export function startCore(opts: CoreOptions = {}): Core {
   // Their first sentence to it, and what it changes: its pull requests' titles and the last line about it.
   const thingNames = createThingNames({
     log,
-    now: () => clock.now(),
     ...(opts.things ? { ...opts.things, ask: opts.things.names } : {}),
     work: (id) => {
       const c = tasks.mayRename(id) ? tasks.get(id) : undefined;
@@ -3876,6 +3877,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
+    handing: (id) => handoffs.open().some((h) => h.taskId === id || h.from.task === id),
     finishes: (pr, head) => !!finishRef?.handles(pr, head), // D1227
   }));
   // D1220: each thing the person says to a task is read once for what of it still holds after its step.

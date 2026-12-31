@@ -1207,7 +1207,8 @@ export interface Bodies {
     /** D1259: they said to leave what it waits for from them; their last word then (its seq). A later one opens it again. */
     aside?: number;
     standing?: true;
-    said?: "own" | "person" | "wait";
+    /** rest (D1286): nothing was left, and it was asked to say done or what it waits for. */
+    said?: "own" | "person" | "wait" | "rest";
     stuck?: true;
     /** With stuck (D1237): it said done, and its report names a step nobody has; it was told nothing. */
     left?: true;
