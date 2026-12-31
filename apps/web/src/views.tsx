@@ -86,7 +86,7 @@ import { NewTaskSheet } from "./newtask.tsx";
 import { AddFolderSheet } from "./addfolder.tsx";
 import { MemoryPage, Notebook, PeersPage, peersPageShown } from "./memory.tsx";
 import { railShow } from "./set-land.ts";
-import { homeThinks, PaneSays, SetBrief, SetFoot, speakerThinks } from "./settings-home.tsx";
+import { homeThinks, memLasting, PaneSays, SetBrief, SetFoot, speakerThinks } from "./settings-home.tsx";
 import { memBadge, memUpdate, peerCalled, peerInConversation } from "./mem-view.ts";
 import { benchable, benchShown, openBenchAt, syncPreviewPoint } from "./workbench.tsx";
 import { PointChips } from "./point-chips.tsx";
@@ -4855,7 +4855,7 @@ export function SettingsSheet() {
                 <span class="grow">
                   <b>{t(x.page === "peers" ? "settings.short.peers" : x.title)}</b>
                   {/* D720 (setpolish-web): kept as a row's line is, so 「Claude / Code」 never splits. */}
-                  {x.page === "partner" ? <small>{keepClauses(partnerLede() || t("settings.list.partner"))}</small> : x.page === "devices" && updatesWaiting() ? <small class="update">{updatesWaiting()}</small> : x.page === "memory" && memWaiting() ? <small class="update">{memWaiting()}</small> : <small>{keepClauses(t(`settings.list.${x.page}`))}</small>}
+                  {x.page === "partner" ? <small>{keepClauses(partnerLede() || t("settings.list.partner"))}</small> : x.page === "devices" && updatesWaiting() ? <small class="update">{updatesWaiting()}</small> : x.page === "memory" && memWaiting() ? <small class="update">{memWaiting()}</small> : x.page === "memory" && memLasting() ? <small>{keepClauses(memLasting())}</small> : <small>{keepClauses(t(`settings.list.${x.page}`))}</small>}
                 </span>
                 <Chev />
               </button>

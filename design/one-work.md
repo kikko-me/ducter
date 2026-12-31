@@ -517,7 +517,42 @@ no progress and no next step, which is what was missing. If the author wants tha
 - **First stretch.** The hardest unknowns are made to run before anything is split; then one thing to look at and one yes. Until that yes code
   opens nothing side by side; reversible work goes on. Then the session doing the work says what the things are, and the list appears.
 
-## 18. How it starts, and what goes away (draft)
+## 18. How it starts, and what goes away (the start built, D1250; the rest draft)
+
+**Who and what they feel.** Somebody says one ordinary sentence, on a phone or between two other things. It may be a typo or a
+month of work. They shouldn't have to know which, name a mode, or say how to organise it, and they should be able to put the phone away.
+
+**One rule for every size: one goal is one task.** Nothing at the start decides how large it is.
+
+| Where | What happens |
+|---|---|
+| The partner | One goal opens one task with the person's words whole (D1198), at work or at home, "先…然后…最后…" included. It asks only for a fact the work can't begin without. It never splits a goal, never asks how to go about it, never gives it back as a list to do |
+| | Things with nothing to do with each other stay apart, by place. Each ends in the same turn as a task, an answer or a question |
+| | Asked for separate tasks, or told who does which, it does that. One that builds on another, or was asked for after it, is held behind it (`task_open` `after`) and starts from its branch, only once that one is really done. If that one fails, is put down or is gone, the held one asks; opened again as another task, it follows the new one |
+| | A held task is an ordinary task to the partner: it sees it by id, behind which, and the person's words drop it, start it now or add to it (`task_send`). The same repository on another computer hasn't the first one's unmerged work, so the partner is told to keep it on that computer or say what the other choice means |
+| The task | It gets the person's words and finds the parts and their order itself. Nothing in its brief speaks of size, so a small task carries nothing extra. If the work turns out large, §13's reading of it makes the list, and how to go about large work is sent with that list (D1249), never before |
+| The person | Later words go to the same task. "这个先停一下" stops it; "我先睡了" is the end of their day, and the work goes on. One line says which of the two happened and how to turn it round |
+
+**Tried and taken out: the task names its own parts.** A field on `checkpoint` let a task say what its work is made of, and from five things
+the answer told it how to go about large work. In six live runs on a made-up program (one each, so thin) it was filled once. Four
+jobs of eight to ten features said in a sentence (three on Haiku, one on Sonnet) left it empty and were built in one sitting of one to
+five minutes, which is right: that isn't large work. Given a plan file of twelve parts, Haiku filled it, worked part by part and had a
+fresh helper look, which found real faults; Sonnet left it empty. Every task paid a sentence for it, lines that do a job had been cut to
+make room, and the list would have had two sources that can disagree. What the one run says for the how-to itself stands: it is worth sending, with the list.
+
+**Which of the person's words were lost, and why.** In a message of three unlike things one was dropped in silence in 4 of 11 runs, each time the one that needed a fact from the person first.
+Two causes were Ducter's own: `task_open` answered "your turn is done, call nothing else", and a rule of ours threw away a short line
+after the ack, a real answer among them. Guessing from its length or its question mark lost answers and let filler through ("斯洛文尼亚的
+首都是…" is as short as "好了告诉你"). So nothing is guessed: **the partner says what is owed, and code only carries it**, through one door: the
+tool `say`, whose words go to the person. Once work was handed to a task (opened, held or sent), free text in that turn isn't shown,
+whatever began it: their words, a Go tapped, a report.
+If there was any, the partner gets it back once, unseen, with what the person has read already: it calls `say` with what they are still
+owed (an answer, a question, something that failed or didn't start), or does nothing. Ducter stopped in between asks at its next start. Only `say` works in that turn, and nothing else it writes is shown. If that question fails twice the text goes out as it was
+written: too much beats nothing. And **a message of theirs never ends with nothing**: when no words of the turn, no card and no picture
+reached them, what the turn wrote is shown as written; with nothing written, what it did (a task dropped, words passed on), else that
+there is no answer. Code reads that from the Log and asks no model. A turn a report or a tap began may stay silent.
+A first version had three doors (a field on `task_open`, a hidden mark, the unseen question); each lost an answer or let filler or
+somebody else's words through, since code still read free words to know whether something was owed.
 
 It starts from one sentence; from a plan file ("do this"); from a task that is running, by itself; or from several, by
 saying so or from a layout the person already named after the subject (offered once, never by itself). Nothing moves without a line

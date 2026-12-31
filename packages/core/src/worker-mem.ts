@@ -288,6 +288,9 @@ export function readDoctor(out: string): { ready: boolean; agents: string[] } | 
   return { ready, agents };
 }
 
+/** D1264: how long until a computer looks again while Mem is in trouble itself. */
+const TROUBLE_LOOK_MS = 5 * 60_000;
+
 export function createWorkerMem(o: {
   dataDir: string;
   sys: WorkerMemSys;
@@ -299,6 +302,8 @@ export function createWorkerMem(o: {
   connected?: () => void;
   /** D386: Ducter's nmem went ahead on PATH or stepped back: the worker widens its PATH again. */
   pathChanged?: () => void;
+  /** D1264: the next look while Mem is in trouble itself (default: an unref'd timer). */
+  later?: (fn: () => void, ms: number) => void;
   /** Tests: another uv pin (a fake download's checksum). */
   uv?: typeof UV_RELEASE;
 }): WorkerMem {
@@ -313,6 +318,16 @@ export function createWorkerMem(o: {
   const prefer = toolsPreferBin(o.dataDir);
   let view: DeviceMemView = { state: "absent", ...(asset ? { installable: true } : {}) };
   let step: DeviceMemView["step"];
+  // D1264: Mem in trouble itself says nothing about this computer: what it showed stays, and it is
+  // looked at again by itself until Mem answers.
+  const later = o.later ?? ((fn: () => void, ms: number) => void (setTimeout(fn, ms) as { unref?: () => void }).unref?.());
+  let known = false;
+  let armed = false;
+  const lookLater = () => {
+    if (armed) return;
+    armed = true;
+    later(() => ((armed = false), running ? lookLater() : void look().catch(() => {})), TROUBLE_LOOK_MS);
+  };
   let running = false;
   /** D386: the nmem Ducter uses here, as the last look found it (one whose doctor answers), or undefined. */
   let usable: string | undefined;
@@ -392,7 +407,12 @@ export function createWorkerMem(o: {
     // D375: what Mem's own doctor says is wrong here, said on the row (a first sign-in and an agent
     // not connected yet are the row's own states already).
     const h = memHealthOf(d, o.agents());
-    const health = h?.issue && h.issue !== "plugin" && !(h.issue === "signed_out" && h.fresh) ? { health: { issue: h.issue } } : {};
+    if (h?.issue === "trouble") {
+      usable = nmem;
+      lookLater();
+      if (known && view.state !== "absent") return say();
+    } else known = true;
+    const health = h?.issue === "trouble" ? { health: { issue: "unreachable" as const, mem: true as const } } : h?.issue && h.issue !== "plugin" && !(h.issue === "signed_out" && h.fresh) ? { health: { issue: h.issue } } : {};
     if (h?.issue !== "old") usable = nmem;
     view = {
       state: doc?.ready ? "ready" : "sign_in",

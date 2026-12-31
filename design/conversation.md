@@ -250,8 +250,8 @@ whole message and came back as one blob (「三项安排也都没写入」), or 
 - **No new object, no new word.** What the person asked, in their own short words, is a row of the
   task that does it (`task_open` / `task_send` `asks`). How many tasks run them is the partner's
   choice, by place, never by thing: things that share a browser, a sign-in, a phone or one repo change
-  run in one task with all their lines; things elsewhere run in a task each, under one group (D360).
-  One goal told in several clauses (a trip; one fix) is one task with no lines.
+  run in one task with all their lines; things elsewhere run in a task each (no group made for them, D1250).
+  One goal, however large and told in however many steps, is one task with no lines (`one-work.md` §18).
 - **Under the message.** One small card hangs from the person's bubble, on its side: a row per thing,
   its drawn mark (the tick, working bars, flag and cross of On hand's groups), the person's words, one
   muted note under them (what came of it, from the task's report; else **等你定一下 / Needs you** or

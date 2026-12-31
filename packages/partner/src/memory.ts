@@ -351,6 +351,15 @@ export function noRoute(text: string): boolean {
   return /unsupported_on_backend/i.test(text) || /returned 404:?[ \t]*(?:$|["}\]])/im.test(text);
 }
 
+/**
+ * D1264: Mem answered that it can't right now (`/memories returned 500: …`, a timeout, too many
+ * requests). Read before any other word of the answer: an error page may hold any number or phrase.
+ */
+export const inTrouble = (text: string): boolean => /\breturned (?:5\d\d|408|429)\b/.test(text);
+
+/** D1264: Mem read what it was sent and refused it as it is. */
+const refusedIt = (text: string): boolean => /\breturned 4\d\d\b/.test(text) && !inTrouble(text);
+
 /** Mem's own words for the log: clipped, Mem's connect links, tokens and keys hidden (D597), a bearer token too. */
 export function memSaid(text: string): string {
   return clip(hideMemSecrets(text).text.replace(/(bearer\s+)[A-Za-z0-9._~+\/=-]{8,}/gi, "$1…"), 300);
@@ -419,7 +428,7 @@ export function createNmemClient(opts: NmemOptions = {}): MemoryClient {
   const failure = (r: { code: number; err: string; out: string } | { missing: true }) => {
     if ("missing" in r) return { ok: false as const, reason: "not_configured" as const, message: "Nowledge Mem isn't installed on this machine.", why: "missing" as const };
     const text = `${r.err}\n${r.out}`;
-    if (/api key|unauthori[sz]ed|not configured|no (api )?url|connect link|401|403/i.test(text))
+    if (!inTrouble(text) && /api key|unauthori[sz]ed|not configured|no (api )?url|connect link|401|403/i.test(text))
       return { ok: false as const, reason: "not_configured" as const, message: "Nowledge Mem isn't connected.", why: "signed_out" as const };
     if (noRoute(text)) return { ok: false as const, reason: "unsupported" as const, message: `This Nowledge Mem can't do that yet (${memSaid(r.err || r.out || `exit ${r.code}`).slice(0, 120)}).` };
     return { ok: false as const, reason: "unavailable" as const, message: `Nowledge Mem didn't answer (${memSaid(r.err || r.out || `exit ${r.code}`).slice(0, 120)}).` };
@@ -440,7 +449,7 @@ export function createNmemClient(opts: NmemOptions = {}): MemoryClient {
     const f = failure(r);
     if (f.reason !== "unavailable" || "missing" in r) return f;
     const text = `${r.err}\n${r.out}`.trim();
-    if (!text || /timed? ?out|connection (refused|reset|aborted|closed)|could not connect|unreachable|name resolution|dns|network|\b5\d\d\b|ECONN|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN/i.test(text)) return f;
+    if (!text || inTrouble(text) || /timed? ?out|connection (refused|reset|aborted|closed)|could not connect|unreachable|name resolution|dns|network|\b5\d\d\b|ECONN|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN/i.test(text)) return f;
     return { ok: false as const, reason: "rejected" as const, message: `Nowledge Mem didn't take it (${memSaid(r.err || r.out).slice(0, 120)}).` };
   };
   // D764 (#354): the verbs this store answered with no route, remembered for this run per store
@@ -622,7 +631,14 @@ export function createNmemClient(opts: NmemOptions = {}): MemoryClient {
       const who = opts.identity?.();
       if (who) args.push("--agent-id", who.agentId, ...(who.space ? ["--space", who.space] : []));
       const [r, seen] = await Promise.all([run(args, m.content), before]);
-      if ("missing" in r || r.code !== 0) return failure(r);
+      // D1264: a save Mem read and refused (a 4xx) is said now: it would wait in the outbox for nothing,
+      // in front of the others there. Anything else (no answer, a server error) may go in later.
+      if ("missing" in r || r.code !== 0) {
+        logFail("add", r);
+        const f = failure(r);
+        if (f.reason !== "unavailable" || "missing" in r || !refusedIt(`${r.err}\n${r.out}`)) return f;
+        return { ok: false, reason: "rejected", message: `Nowledge Mem didn't take it (${memSaid(r.err || r.out).slice(0, 120)}).` };
+      }
       let id: string | undefined;
       let addedSpace: string | undefined;
       let addedSpaceInvalid = false;

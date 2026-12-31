@@ -9,6 +9,11 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## While Nowledge Mem is in trouble, after D1264
+
+- [ ] **Mail to other agents isn't kept and sent later.** Mem busy (429, 503): marked not sent, the person asks again; a plain 500: looked up three times in about twelve minutes, then "couldn't confirm". A task's outcome owed to another agent is lost the same way. It needs Mem's own request key, so a second try can't arrive twice. Trigger: next; it happened in a real outage of most of a day.
+- [ ] **The first try of a fact carries no id of its own,** so one Mem took while answering 500 could be saved twice. Trigger: the first double seen.
+
 ## Background jobs that show life, after D1253
 
 - [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.
@@ -5908,3 +5913,12 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **Finished again, with rounds added after its last done report:** paused rounds leave it done instead of stopped, and a wait for
   its agent's limit goes, so the next round may meet the limit again. Rare; when a real one is seen.
 - **The repair at the start can send one done notice for old work,** where done notices are on (off by default).
+
+## How work starts, after D1250
+
+- **Work that builds on another computer's unmerged work** is kept on that computer (the partner says so and can be told otherwise).
+  *Trigger:* someone wants it elsewhere; then the first one's branch is pushed or carried, as a moved task's is.
+- **A person who writes English sometimes gets a Chinese task title** now and then. *Trigger:* someone
+  reports it, or the openings show it in more than one run in ten.
+- **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
+  the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.

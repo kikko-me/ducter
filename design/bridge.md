@@ -480,7 +480,8 @@ and who to tell in Mem, is behind **详情** (`bridge.refused.detail`), as "Simp
 |---|---|---|---|
 | signed out | **Nowledge Mem 的登录失效了** · 你之前跟我说的我这会儿翻不到；点「登录」，把 Nowledge Mem 的连接提示贴进来就好。 | 这会儿记不进 Nowledge Mem · need to sign in | **登录** (the link field in place; the same name as the first sign-in's) |
 | closed | **Nowledge Mem 没开着** · {home} 上的应用关着，记忆先放着，打开就接上。 | **Nowledge Mem 没开着** · need | **打开 Nowledge Mem** when the home can; else none, and the line says which computer |
-| out of reach | **{home} 现在连不上 Nowledge Mem** · {home} 这会儿没应答。记着的都还在；等它回来，或者点「再看一次」。 | 这会儿记不进 Nowledge Mem · need | **再看一次** |
+| out of reach | **{home} 这会儿用不上 Nowledge Mem** · 可能是 {home} 的网断了，也可能是 Nowledge Mem 没应答。记着的都还在；等它回来，或者点「再看一次」。 | 这会儿记不进 Nowledge Mem · need | **再看一次** |
+| in trouble itself (D1264) | **Nowledge Mem 那边这会儿出了点问题** · 不是你这边的问题，你不用做什么。 (your own server: 它应答了，但报了错；要是你自己在跑它，重启一下也许就好。) and what was seen to work | after half an hour, the same title; never a need | none |
 | too old, Ducter can run it | **Nowledge Mem 太旧了** · 它说不出自己好不好。点「更新」，照它当初装的方式更新；登录和记忆都不动。 | **Nowledge Mem 太旧了** · need | **更新** (D225's own path) |
 | too old, only its computer can | **Nowledge Mem 太旧了** · 在 {home} 上更新 Nowledge Mem，才能知道它好不好；登录和记忆都不动。 | **Nowledge Mem 太旧了** · need | none, and the line says which computer |
 | local Mem | **这台上的 Nowledge Mem 帮不了你的 agent** · {home} 上的这份只记它自己的；更新它，或者用云端工作区登录，再点「再试一次」。 | 这台上的 Nowledge Mem 不跟你的 agent 连 · need | **再试一次** |

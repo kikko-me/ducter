@@ -45,10 +45,13 @@ func memRowLook(m *protocol.DeviceMemView) string {
 
 // memRowHealth is what Mem's own doctor there says is wrong when the row
 // would otherwise just ask to sign in (D375, the web's memRowHealth):
-// unreachable | signed_out | old, or "".
+// unreachable | trouble (D1264) | signed_out | old, or "".
 func memRowHealth(m *protocol.DeviceMemView) string {
 	if memRowLook(m) != "sign_in" || m.Health == nil || memRowTheirs(m) == "old" {
 		return ""
+	}
+	if m.Health.Mem {
+		return "trouble" // D1264: Mem's own trouble, nothing wrong on that computer
 	}
 	switch m.Health.Issue {
 	case "unreachable", "signed_out", "old":
@@ -216,6 +219,8 @@ func (a *App) memOnDevice(c *ui.Context, dv *protocol.DeviceView) {
 		word = a.L.T("wmem.signin.line")
 		if theirs == "old" {
 			word, ink = a.L.T("wmem.theirs.old", name), t.Failed.Ink
+		} else if health == "trouble" {
+			word, ink = a.L.T("wmem.health.trouble", name), t.InkMuted
 		} else if health != "" {
 			word, ink = a.L.T("wmem.health."+health, name), t.Failed.Ink
 		}
@@ -250,7 +255,7 @@ func (a *App) memOnDevice(c *ui.Context, dv *protocol.DeviceView) {
 				installKind = btnSecondary
 			}
 			switch {
-			case carried && look == "sign_in" && !own && theirs != "old" && health != "unreachable" && health != "old":
+			case carried && look == "sign_in" && !own && theirs != "old" && health != "unreachable" && health != "trouble" && health != "old":
 				if awake && a.buttonFor(c, a.L.T("wmem.own.go"), "Nowledge Mem", btnSecondary, t.ControlSM, t.Surface) {
 					if a.wm.own == nil {
 						a.wm.own = map[string]bool{}
@@ -346,7 +351,7 @@ func (a *App) memOnDevice(c *ui.Context, dv *protocol.DeviceView) {
 				uiText(c, a.L.T("wmem.theirs.guide")).FontSize(t.XS).TextColor(t.InkMuted).LineHeight(1.4)
 			}
 		}
-		if awake && theirs != "old" && ((look == "sign_in" && health != "unreachable" && health != "old" && (!m.Carried || own)) || (look == "failed" && m.State == "sign_in")) {
+		if awake && theirs != "old" && ((look == "sign_in" && health != "unreachable" && health != "trouble" && health != "old" && (!m.Carried || own)) || (look == "failed" && m.State == "sign_in")) {
 			a.memSignIn(c, dv)
 		}
 		if r := a.wm.answer; r != nil && r.Device == dv.ID {
