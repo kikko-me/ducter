@@ -6018,3 +6018,8 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
   run now, one a scenario before), and an eval stopped halfway leaves the headless Chromes of its page checks
   (`app-check.ts`, `media-look.ts`) running. *Do:* end the eval's own process group on a signal, and sign-in checks that
   start no server, for the home too. *Trigger:* the next change to the eval runner or to `harness-probe.ts`.
+
+## The land (D1288)
+
+- **A model says what a thing is about**, for the picture it wears: from its name and first words, once, when it arrives. Trigger: the web or the Mac draws the land, and calls are allowed again (2027-01-04 21:00 UTC). Those already in a plain house keep it.
+- **Landmarks for a place whose name says nothing.** The design is drawing neutral ones and says which `look` number is which; until then `look` is only a number. Trigger: the new ground pieces.

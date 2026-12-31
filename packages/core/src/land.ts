@@ -1,0 +1,199 @@
+// D1288: the land, kept. Who stands where (land-rule.ts), what each wears (land-looks.ts) and the day it was last tidied, in
+// land.json in the data folder: one land for all of a person's devices. It is brought up to date as On
+// hand goes to a window that shows it, from the things in it (D1259, D1287), so it reads nothing of the Log and says nothing twice.
+// Nobody shows it: no land, no file.
+//
+// A thing that isn't on hand for a moment keeps its seat until the next morning: nothing comes back somewhere else.
+// A file that is gone or can't be read, and one of a rule that is no more, is a land laid out afresh, never an error.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { LandPlace, LandView, ThingPlace, ThingView } from "@ducter/protocol";
+import { pictureFor } from "./land-looks.ts";
+import { isLandTable, LandRule, NOPLACE, SLOPE, type LandMove, type LandTable } from "./land-rule.ts";
+
+export const LAND_FILE = "land.json";
+/** Goes up when a table of before means something else to the rule: such a land is laid out afresh. */
+const RULE = 1;
+/** Pictures of things that are gone are remembered this many back: one opened again wears its own. */
+const LOOKS_MAX = 600;
+
+interface Saved {
+  version: 1;
+  rule: number;
+  table: LandTable;
+  /** Each thing's picture. */
+  looks: Record<string, string>;
+  /** Each place's number (LandPlace.look). */
+  grounds: Record<string, number>;
+  /** The day it was last tidied, and what moved then. */
+  day: string;
+  moved: LandMove[];
+  /** What went to the garden since: it goes there once. */
+  planted: string[];
+}
+
+export interface LandInput {
+  things: readonly ThingView[];
+  /** Every Auto that is on or paused, by its Keep. */
+  autos: readonly string[];
+  /** Today, where the person is. */
+  day: string;
+}
+export interface Land {
+  /** The land as it is with these on hand. */
+  of(i: LandInput): LandView;
+  /** The person has the page in front of them: the first time in a day it is tidied, at the next drawing. */
+  opened(): void;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const only = <T>(v: unknown, is: (x: unknown) => x is T): Record<string, T> => (isRecord(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, T] => is(e[1]))) : {});
+const isText = (x: unknown): x is string => typeof x === "string";
+
+/** A project goes by its own key: moving the home renames the folder in it (home-moves.ts). */
+const placeId = (p: ThingPlace | undefined): string => (!p ? NOPLACE : p.kind === "project" ? p.id : `${p.kind}:${p.id}`);
+
+export function createLand(o: { dataDir: string }): Land {
+  const file = join(o.dataDir, LAND_FILE);
+  let s: Saved | undefined;
+  let rule: LandRule;
+  /** Pictures and grounds outlive a table that can't be used. */
+  const afresh = (day: string, was?: Partial<Saved>) => {
+    rule = new LandRule();
+    s = { version: 1, rule: RULE, table: rule.t, looks: only(was?.looks, isText), grounds: {}, day, moved: [], planted: [] };
+  };
+  const load = (day: string): boolean => {
+    let j: Partial<Saved> | undefined;
+    try {
+      j = JSON.parse(readFileSync(file, "utf8")) as Partial<Saved>;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`[land] ${file} can't be read; laid out afresh:`, (err as Error).message);
+    }
+    if (!isRecord(j) || j.rule !== RULE || !isLandTable(j.table)) return afresh(day, isRecord(j) ? j : undefined), true;
+    rule = new LandRule(j.table);
+    s = {
+      version: 1, rule: RULE, table: rule.t, looks: only(j.looks, isText), grounds: only(j.grounds, Number.isInteger as (x: unknown) => x is number), day: isText(j.day) ? j.day : day,
+      moved: Array.isArray(j.moved) ? j.moved.filter((m) => isRecord(m) && isText(m.why) && isText(m.p)) : [], planted: Array.isArray(j.planted) ? j.planted.filter(isText) : [],
+    };
+    return false;
+  };
+  let written = "";
+  const save = () => {
+    const text = JSON.stringify(s);
+    if (text === written) return;
+    written = text; // one that can't be written is said once, not at every drawing
+    try {
+      mkdirSync(o.dataDir, { recursive: true });
+      writeFileSync(`${file}.tmp`, text + "\n", { mode: 0o600 });
+      renameSync(`${file}.tmp`, file);
+    } catch (err) {
+      console.warn(`[land] ${file} can't be written:`, (err as Error).message);
+    }
+  };
+
+  let open = false;
+  /** What of it is on hand: the rest keeps its seat, undrawn, until the morning. */
+  const update = ({ things, autos, day }: LandInput, first: boolean): void => {
+    const land = s!, { t } = rule;
+    const mine = things.filter((x) => !x.auto).sort((a, b) => a.askedAt.localeCompare(b.askedAt) || (a.id < b.id ? -1 : 1));
+    const keeps = new Set([...autos, ...things.flatMap((x) => x.auto ?? [])]);
+    const seated = new Map(Object.values(t.seat).map((x) => [x.id, x.p]));
+    const plant = (x: ThingView) => {
+      rule.finish(x.id, placeId(x.place));
+      if (!land.planted.includes(x.id)) land.planted.push(x.id);
+    };
+    if (first) {
+      const open = mine.filter((x) => x.state !== "done").map((x) => ({ id: x.id, p: placeId(x.place) }));
+      rule.fill(open);
+      for (const x of open) seated.set(x.id, x.p);
+    }
+    for (const x of mine) {
+      const p = placeId(x.place), at = seated.get(x.id);
+      if (x.state === "done") {
+        if (at !== undefined || (x.doneToday && !land.planted.includes(x.id))) plant(x);
+      } else if (at === undefined) {
+        rule.gone(x.id); // out of the garden: it goes on
+        land.planted = land.planted.filter((id) => id !== x.id);
+        rule.arrive(x.id, p);
+      } else if (at !== p) rule.learn(x.id, p);
+    }
+    for (const k of [...keeps].sort()) {
+      const id = `auto:${k}`;
+      if (rule.of(id).length) rule.gone(id);
+      else if (!seated.has(id)) rule.arrive(id, SLOPE);
+    }
+    if (open && land.day !== day) {
+      const here = new Set([...mine.map((x) => x.id), ...[...keeps].map((k) => `auto:${k}`)]);
+      for (const x of Object.values(t.seat)) if (!here.has(x.id)) rule.gone(x.id);
+      land.moved = rule.morning();
+      land.day = day;
+      land.planted = [];
+      for (const x of mine) if (x.state === "done" && x.doneToday) plant(x);
+    }
+    open = false;
+
+    const names = new Map(mine.map((x) => [x.id, x.name]));
+    const standing = [...Object.values(t.seat).filter((x) => x.p !== SLOPE), ...t.garden.flatMap((g) => g ?? [])].map((x) => x.id);
+    const worn = new Set(standing.flatMap((id) => land.looks[id] ?? []));
+    for (const id of standing) {
+      if (land.looks[id]) continue;
+      worn.add((land.looks[id] = pictureFor(names.get(id) ?? "", worn)));
+    }
+    const all = Object.keys(land.looks);
+    if (all.length > LOOKS_MAX) {
+      const stay = new Set(standing);
+      for (const id of all.filter((id) => !stay.has(id)).slice(0, all.length - LOOKS_MAX)) delete land.looks[id];
+    }
+    for (const p in land.grounds) if (!t.place[p] && !t.left[p]) delete land.grounds[p];
+    for (const p in t.place) {
+      if (land.grounds[p] !== undefined) continue;
+      const used = new Set(Object.values(land.grounds));
+      let n = 0;
+      while (used.has(n)) n++;
+      land.grounds[p] = n;
+    }
+  };
+
+  const view = ({ things }: LandInput): LandView => {
+    const { t } = rule, { looks, grounds, day, moved } = s!;
+    const here = new Map(things.filter((x) => !x.auto).map((x) => [x.id, x]));
+    const seats = Object.entries(t.seat).flatMap(([k, x]) => {
+      if (x.p === SLOPE || !here.has(x.id)) return [];
+      const [c, r, i] = k.split(",").map(Number) as [number, number, number];
+      return [{ id: x.id, at: [c, r] as [number, number], i, look: looks[x.id]! }];
+    });
+    const places: LandPlace[] = [];
+    for (const [p, P] of Object.entries(t.place).sort(([, a], [, b]) => a.n - b.n)) {
+      const on = rule.on(p).filter((k) => here.has(t.seat[k]!.id));
+      const place = on.length ? here.get(t.seat[on[0]!]!.id)!.place : undefined;
+      if (place) places.push({ ...place, at: [P.c, P.r], rows: Math.max(...on.map((k) => +k.split(",")[1]!)) - P.r + 1, look: grounds[p]! });
+    }
+    return {
+      places,
+      seats,
+      slope: Object.entries(t.seat).flatMap(([k, x]) => (x.p === SLOPE ? [{ keep: x.id.slice(5), i: +k.split(",")[2]! }] : [])),
+      garden: t.garden.flatMap((g, i) => (g && here.get(g.id)?.state === "done" ? [{ id: g.id, i, look: looks[g.id]! }] : [])),
+      ...(moved.length ? { tidied: { day, moved: moved.map(({ why, p, id }) => ({ why, ...(p !== NOPLACE ? { place: p.replace(/^(group|auto):/, "") } : {}), ...(id ? { id } : {}) })) } } : {}),
+    };
+  };
+
+  return {
+    opened: () => void (open = true),
+    of(i) {
+      let first = s ? false : load(i.day);
+      const was = open;
+      try {
+        update(i, first);
+      } catch (err) {
+        // A table that reads well and still means nothing to the rule.
+        console.warn("[land] this table can't go on; laid out afresh:", (err as Error).message);
+        afresh(i.day, s);
+        first = true;
+        open = was;
+        update(i, first);
+      }
+      save();
+      return view(i);
+    },
+  };
+}

@@ -268,6 +268,7 @@ import { createWaitWords } from "./wait-words.ts";
 import { createThingReader } from "./thing-ask.ts";
 import { createThingNames } from "./thing-names.ts";
 import { createThingsBack } from "./things-back.ts";
+import { createLand } from "./land.ts";
 import { countsOfTruth, longRun, nextIn, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
@@ -1887,6 +1888,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     );
   };
   const thingLinks = createThingLinks({ log });
+  const land = createLand({ dataDir }); // D1288
   const ownGroupOf = (id: string) => ((g) => (g && ownGroup(g) ? { id: g.id, name: g.name } : undefined))(taskGroups.of(id));
   /** The project a repository on GitHub is: one the person has, under the name they gave it, else by its own. */
   const projectAt = (repo: string, list: OnHand["projectList"]) => ((key) => ({ key, name: list?.find((p) => p.key === key)?.name || repo.split("/").at(-1)! }))(projects.canonical(canonicalProjectKey(`github.com/${repo}`)));
@@ -4798,6 +4800,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     partners,
     customFigures,
     removePartner: (id: string) => removeOther(id),
+    // D1288: worked out only for a window that shows it: a home where nobody does has no land at all.
+    land: {
+      of: (o: OnHand) => land.of({ things: o.things?.list ?? [], autos: (o.keeps ?? []).filter((k) => k.life === "on" || k.life === "paused").map((k) => k.id), day: dayKey(clock.now(), zone()) }),
+      opened: land.opened,
+    },
     things: {
       look: (who: object, on: boolean) => {
         thingsBack.look(who, on);
