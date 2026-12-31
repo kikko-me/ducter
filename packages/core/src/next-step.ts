@@ -30,6 +30,7 @@ import { langOfText } from "./lang.ts";
 import { refsIn } from "./ask-gate.ts";
 import { prStands, SAID_LIST, type NextAsk, type NextFacts, type NextRead, type NextStep, type StepAct } from "./next-ask.ts";
 import { mergedEnds } from "./holdings.ts";
+import type { Kept as KeptViews } from "./kept.ts";
 import type { PieceCheck } from "./piece-check.ts";
 import type { CoreRegistry } from "./registry.ts";
 
@@ -71,6 +72,8 @@ export interface OwnSaid {
 
 export interface NextStepDeps {
   log: LogStore;
+  /** Keeps what every drawing of Tasks asks of the Log; absent: read each time. */
+  kept?: Pick<KeptViews, "view">;
   tasks: Pick<CoreRegistry, "get" | "pendingDecisions" | "openQuestions" | "asideOnly" | "stoppedAt" | "wentOnAt" | "setState">;
   runner: () => Pick<Runner, "send"> | undefined;
   clock?: Clock;
@@ -393,7 +396,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   };
 
   const listOf = (taskId: string) => (o.list?.has(taskId) ? o.list : undefined);
-  const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
+  const reportsOf = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
+  const lastReport = o.kept?.view("its last reports", reportsOf) ?? reportsOf;
   /** Every fact a reading rests on, its waits by their ids: any of them new, and an old reading says nothing. */
   const keyOf = (taskId: string) => {
     const more = o.prs(taskId).flatMap(({ ref, standing: s }) => [...(finishing(ref, s) ? [`f:${ref}`] : []), ...(askedBy(taskId, ref, s?.head) !== undefined ? [`a:${ref}`] : [])]).sort();
