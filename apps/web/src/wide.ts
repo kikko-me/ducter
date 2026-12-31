@@ -9,7 +9,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { A, type Route } from "./app.ts";
 import { canFill, currentSplit, markSplit, onFoldChange, WIDE, wideNow, type Split } from "./fold.ts";
-import { escPause } from "./esc.ts";
 import { tellBack } from "./native.ts";
 
 /** Two panes from WIDE (fold.ts): an iPad held across (1133–1366), a 13" iPad upright (1024–1032),
@@ -97,14 +96,19 @@ export function upFrom(r: Route): Route | undefined {
   return;
 }
 
-/** Esc goes up one level. Sheets and the live view take their own Esc; a field being typed in
+/** Esc goes up one level, and does nothing else (D1276: ⌘. pauses, keymap.tsx). Sheets and the live view take their own Esc; a field being typed in
  *  keeps it. */
 export function escUp(e: KeyboardEvent) {
-  if (e.key !== "Escape" || e.defaultPrevented || layerUp()) return;
-  // D210: on a task at work, Esc (in its composer too) asks to pause it; a second Esc pauses.
-  if (A.route.name === "task" && escPause(A.route.id)) return void e.preventDefault();
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (layerUp()) {
+    // The keyboard fell out of the sheet (its button is gone): the key is still the sheet's.
+    const top = lastMatch(MODAL_SEL);
+    if (e.isTrusted && top && !top.contains(document.activeElement)) top.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    return;
+  }
   const el = document.activeElement;
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return;
+  if (closeInTask()) return void e.preventDefault();
   // D535: a drill-in inside On hand (a Keep's page) goes up to the overview first.
   if (A.route.name === "onhand" && (A.upInPlace?.() || A.wholeTasks?.())) return void e.preventDefault();
   if (A.partnersUp()) return void (e.preventDefault(), A.hidePartners()); // D1183
@@ -118,6 +122,9 @@ export function escUp(e: KeyboardEvent) {
 const LAYER_POP_SEL = "[role=menu], .dselect-list, .mention-pop, .ctune-pop, .ctx-pop, .app-home";
 /** Imperative/standalone modal overlays mounted outside A.sheet. */
 const LAYER_MODAL_SEL = ".md-mermaid-lb, .phone-install, .handset-guide, .phone-live[aria-modal=true]";
+/** Any sheet that covers the page and is no A.sheet (the steps to start from). The workbench over a narrow task is
+ *  part of the task: its keys go on, and Back closes it by its own way. */
+const MODAL_SEL = "[role=dialog][aria-modal=true]:not(.bench)";
 
 function lastMatch(sel: string): HTMLElement | null {
   if (typeof document === "undefined") return null;
@@ -145,7 +152,23 @@ export function canGoUpToPartners(): boolean {
 export function layerUp(): boolean {
   const liveOverlay = !!A.live && !(A.live.watch && A.live.taskId && A.live.taskId === A.liveInBenchId);
   if (A.sheet || liveOverlay || A.viewer || A.fileView || A.fileLink || A.agentView) return true;
-  return !!lastMatch(`${LAYER_POP_SEL}, ${LAYER_MODAL_SEL}`);
+  return !!lastMatch(`${LAYER_POP_SEL}, ${LAYER_MODAL_SEL}, ${MODAL_SEL}`);
+}
+
+/** Something covers the page: a key for what is under it does nothing (a menu is no such thing). */
+export const coveredUp = (): boolean => !!(A.sheet || A.viewer || A.fileView || lastMatch(`${LAYER_MODAL_SEL}, ${MODAL_SEL}`));
+
+/** D1276: what is open in the task itself closes before Esc leaves it: when the question asks again, an answer being
+ *  written (its words are kept), its name, whether to end it. Their own fields take Esc while the keyboard is in them. */
+function closeInTask(): boolean {
+  if (A.route.name !== "task") return false;
+  const id = A.route.id;
+  const d = A.S.pendingDecision(id);
+  if (d && A.laterOpen.delete(d.decisionId)) return A.changed(), true;
+  if (d && A.replyOpen.delete(d.decisionId)) return A.changed(), true;
+  if (A.naming?.id === id) return (A.naming = undefined), A.changed(), true;
+  if (A.ending === id) return (A.ending = undefined), A.changed(), true;
+  return false;
 }
 
 /** Whether Back currently has an overlay, sub-state, or parent level to step back to (false at root). */

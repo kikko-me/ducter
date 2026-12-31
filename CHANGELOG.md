@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.375 - 2026-12-31
+
+<!-- whats-new
+zh: 按 ⌘J 到下一个问题，回车就答；Esc 只会返回，不再让任务停下
+en: ⌘J goes to the next question, Enter answers it; Esc only goes back
+-->
+
+**Answer without the mouse**
+
+- ⌘J takes you to the next question. Once you have had a moment to read it, its suggested answer is ready: Enter gives it and moves on to the next one. Holding Enter down never answers a question you haven't seen.
+- An answer you can take back shows Undo for 6 seconds before it is sent. One that can't be undone is never chosen for you: press → first, and the card says so.
+- ⌘J also stops at each question inside a group.
+
+**Esc only goes back**
+
+- In an opened task, Esc used to pause the work when pressed twice. Now it only goes back, everywhere. To pause, press ⌘. or use the button beside Send.
+
+**The same menu for a task everywhere**
+
+- A task's row and its ⋯ now hold the same things on the Mac, the web and the phone: Pause, New task from a step, Rename. New is in the same place whichever way you came.
+- "You've seen them" counts only tasks you opened on this device. One that didn't work out stays in sight until you open it.
+- On the Mac, New task from a step now opens from any task; before, nothing appeared. On the web, its list of steps is wide enough to read.
+
 ## 0.1.374 - 2026-12-31
 
 <!-- whats-new

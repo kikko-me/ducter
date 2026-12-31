@@ -616,6 +616,7 @@ A new control is added to the set (and to this table) before it is used.
 | A row's words beside its control while they keep 160, else the control under them on the text edge (D445; on a phone the web keeps a 12rem column, where English lines no longer come out under about 160) | `wordsThenControl` (`settings_rows.go`; `row`, `tileRow`, `headRow`) | `chat-row` / `set-item` (D273), and a group's head row `chat-head` by the same rule (D589, D618; never its switch); `Seg` stacks when its own words overflow |
 | A live preview stage on the paper: the page's choices drawn as the thing they change, the partner smiling a moment after a change (D150, D445) | `lookPreview`, `notifyPreview` (`settings_delight.go`), `cheer` | `LookPreview`, `NotifyPreview`, `cheer` (`settings-delight.tsx`) |
 | The partner's voice under a language choice: a small partner bubble in that language (D445) | `talkSample` | `TalkSample` |
+| One of a few to go on from, the whole row its button, a chevron at its end (a step to start a new task from; D1276) | `goRow` (`shared.go`) | `GoRow` (`controls.tsx`) |
 | Choice row (a theme, Remove's plan; D705 #284: a quiet variant for the personal places to pick from, its words on the step's text edge) | `selectRow` (`shared.go`; `quiet`) | `SelectRow` (`controls.tsx`; `quiet`) |
 | A clock mark beside a waiting line (a sign-in's wait, D955): a ring and two hands in the line's muted ink | `drawClock` (`components.go`) | `ClockMark` (`controls.tsx`) |
 | A choice mark at a row's trailing edge (D705 #284): an empty ring at rest, filled with the check once picked; the ring is the affordance a touch screen can see, never a hint of its own | `choiceMark` (`shared.go`) | `ChoiceMark` (`controls.tsx`) |
@@ -1486,8 +1487,8 @@ it slides up once and goes with either button. Simulator shot: `.shots/d200/`.
    and the context meter (its ring and **上下文 22%**; under 420 the chip's name short, under 340 the
    chip its level alone and the meter its ring alone, its label carrying the share), then Pause and
    Send at the right edge; nothing is drawn under the box, at rest or on focus (a row that came with
-   the focus moved the box under the pointer). Over it, **the foot** says only the moment (D268): Esc once,
-   **再按一次 Esc 就暂停** with **继续** and **暂停**; over to you, **等你回复** in the needs ink and
+   the focus moved the box under the pointer). Over it, **the foot** says only the moment (D268):
+   over to you, **等你回复** in the needs ink and
    the hint muted. Where it is at is the working line at the transcript's end. Every task opens
    at its latest, a finished one too; a task the person left scrolled up reopens at that turn
    (the web keeps it per device), and a reader at the end follows the newest step. One who

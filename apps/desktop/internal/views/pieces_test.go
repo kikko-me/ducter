@@ -696,8 +696,8 @@ func TestPiecesKeyboard(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if app.benchShown(app.S.Task(mossID)) || app.escTask != "" {
-		t.Errorf("Escape: the list shown %v, the task's stop armed for %q", app.benchShown(app.S.Task(mossID)), app.escTask)
+	if app.benchShown(app.S.Task(mossID)) || app.Route != RouteTask {
+		t.Errorf("Escape: the list shown %v, on %v", app.benchShown(app.S.Task(mossID)), app.Route)
 	}
 	if !at(line) {
 		t.Error("the focus didn’t go back to the line")

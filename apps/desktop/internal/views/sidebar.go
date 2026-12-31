@@ -712,33 +712,6 @@ func (a *App) sidebarAppRow(c *ui.Context, m *protocol.AppMeta) bool {
 	return row.Clicked()
 }
 
-// nextNeeds opens the next thing that needs the person after the one open (⌘J).
-func (a *App) nextNeeds(b store.Board) {
-	items := a.needsYouIn(b, true)
-	if len(items) == 0 {
-		return
-	}
-	at := -1
-	for i, it := range items {
-		if it.task != nil && a.Route == RouteTask && it.task.ID == a.TaskID {
-			at = i
-		}
-	}
-	for n := 1; n <= len(items); n++ {
-		it := items[(at+n+len(items))%len(items)]
-		switch {
-		case it.task != nil:
-			a.OpenTask(it.task.ID)
-			return
-		case it.keep != "":
-			a.Route = RouteOnHand
-			a.openKeep(it.keep)
-			return
-		}
-	}
-	a.Route = RouteOnHand // a question of no task: it is on the board's 等你
-}
-
 // sidebarPart is one part: its head (when heads show), its open rows, today's finished.
 func (a *App) sidebarPart(c *ui.Context, p *sbPart, heads bool) {
 	t := a.T
@@ -1183,8 +1156,7 @@ func (a *App) sidebarRow(c *ui.Context, it sbItem) {
 		x := it.task
 		a.sbInline(c, "task-name:"+x.ID, a.L.T("sidebar.task.rename"), &a.oh.sb.nameDraft, shortTitle(x.Name()), func(text string) {
 			if text != x.Name() {
-				n := text
-				a.send(protocol.PastMarkReq{T: "past_mark", TaskID: x.ID, Patch: protocol.PastMarkPatch{Name: &n}})
+				a.renameTask(x.ID, text)
 			}
 		}, func() { a.oh.sb.rename = "" })
 		return
@@ -1378,12 +1350,14 @@ func (a *App) rowMenu(c *ui.Context, m *ui.Menu, it sbItem) {
 		if in != "" && m.Item(a.L.T("group.out")).Chosen() {
 			a.groupSend(protocol.TaskGroupFrame{Op: "remove", GroupID: in, Member: x.ID})
 		}
-		if m.Item(a.L.T("sidebar.task.rename")).Chosen() {
-			a.oh.sb.rename, a.oh.sb.nameDraft = x.ID, x.Name()
-		}
+		m.Separator()
+		a.workItems(m, x, func() { a.oh.sb.rename, a.oh.sb.nameDraft = x.ID, x.Name() })
 		// D1023: a task still at work can be cancelled from its row; 撤销 comes with it (issue #293).
-		if !finished(x) && x.Attention() != protocol.Dropped && m.Item(a.L.T("task.action.drop")).Danger().Chosen() {
-			a.DropTask(x.ID)
+		if !finished(x) && x.Attention() != protocol.Dropped {
+			m.Separator()
+			if m.Item(a.L.T("task.action.drop")).Danger().Chosen() {
+				a.DropTask(x.ID)
+			}
 		}
 	}
 	if td := it.todo; td != nil {
@@ -1940,6 +1914,10 @@ func (a *App) sbMenuMark(c *ui.Context, key, label string, build func(m *ui.Menu
 // is the nearest thing Esc can close.
 func (a *App) sbEsc() bool {
 	sb := &a.oh.sb
+	if a.naming != "" { // D1276: the opened task's name, typed under its head
+		a.naming, a.nameDraft, sb.focusFor = "", "", ""
+		return true
+	}
 	if sb.todoAdd == "" && sb.todoEdit == "" && sb.rename == "" && a.oh.groupRename == "" {
 		return false
 	}

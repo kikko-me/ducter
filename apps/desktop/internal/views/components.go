@@ -455,6 +455,8 @@ func (a *App) buttonForState(c *ui.Context, label, about string, kind btnKind, h
 		Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(name).Focusable().Shrink(0)
 	if disabled {
 		b.Disabled(true)
+	} else {
+		a.askButton(c, b, kind, a.buttonRadius(h)) // D1276: in a question's row only
 	}
 	fg := a.buttonLook(c, b, kind, h, onSurface)
 	b.Children(func() {
@@ -1041,7 +1043,7 @@ func (a *App) decisionButtons(c *ui.Context, d *store.DecisionState, st decision
 func (a *App) decideRow(c *ui.Context, d *store.DecisionState, about string, height float32, bg ui.Color, after, under func()) {
 	// D493: the row and what stands under it keep one step of the scale
 	// apart (12; the Go's ledge takes 4 of it), on every surface.
-	ui.Column(c.Key("dk:" + d.DecisionID)).Gap(a.T.S3).Children(func() {
+	a.askAnswers(c, d, func() {
 		a.handsetNote(c, d) // D1187: what lending the phone means, over its two buttons
 		a.decideRowIn(c, d, about, height, bg, after, under, nil)
 	})
@@ -1050,7 +1052,7 @@ func (a *App) decideRow(c *ui.Context, d *store.DecisionState, about string, hei
 // decideRowLead is decideRow with lead drawn where Go stands (D599: Open
 // {service} on a one-time-code sign-in, a page to open, not a Go).
 func (a *App) decideRowLead(c *ui.Context, d *store.DecisionState, about string, height float32, bg ui.Color, lead, under func()) {
-	ui.Column(c.Key("dk:" + d.DecisionID)).Gap(a.T.S3).Children(func() { a.decideRowIn(c, d, about, height, bg, nil, under, lead) })
+	a.askAnswers(c, d, func() { a.decideRowIn(c, d, about, height, bg, nil, under, lead) })
 }
 
 func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, height float32, bg ui.Color, after, under, lead func()) {
@@ -1077,7 +1079,7 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 		a.standInReadyBlock(c, sr)
 		ui.Row(c.Key("decide:" + id)).Gap(t.S1).Wrap().AlignItems(ui.Center).Children(func() {
 			if a.buttonFor(c, a.L.T("standin.ready.go"), about, btnPrimary, height, bg) {
-				a.Decide(id, "reply", sr.Answer)
+				a.giveAnswer(id, "reply", sr.Answer)
 			}
 			ui.Box(c).Width(t.S2).Shrink(0)
 			if a.buttonFor(c, a.L.T("standin.ready.edit"), about, btnText, height, bg) {
@@ -1096,7 +1098,7 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 				// D233: a key card's Go is its own, carrying the key; a plain Go
 				// here could only be refused by the home and hide the card.
 				if a.buttonFor(c, a.goLabel(d), about, goKind, height, bg) {
-					a.Decide(id, "go", "")
+					a.giveAnswer(id, "go", "")
 				}
 				ui.Box(c).Width(t.S2).Shrink(0)
 			}
@@ -1112,10 +1114,10 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 				// X1 (D170): the asking agent's second option, answered in its own
 				// words (a reply), never Hold.
 				if a.buttonFor(c, d.Asker.Other, about, btnText, height, bg) {
-					a.Decide(id, "reply", d.Asker.Other)
+					a.giveAnswer(id, "reply", d.Asker.Other)
 				}
 			} else if a.buttonFor(c, a.holdLabel(d), about, holdKind, height, bg) {
-				a.Decide(id, "hold", "")
+				a.giveAnswer(id, "hold", "")
 			}
 			if d.Deploys != nil {
 				ui.Box(c).Width(t.S2).Shrink(0)
@@ -1171,7 +1173,7 @@ func (a *App) replyField(c *ui.Context, d *store.DecisionState, about string, he
 	a.answerBox(c, answerOpts{
 		key: "reply:" + id, label: a.L.T("decision.reply.placeholder"), about: about, draft: &draft, height: height, bg: bg, autoFocus: true,
 		onSend: func(text string) {
-			a.Decide(id, "reply", text)
+			a.giveAnswer(id, "reply", text)
 			draft = ""
 		},
 		onCancel: func() { a.replyOpen[id] = false },

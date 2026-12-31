@@ -136,7 +136,7 @@ export function slashSections(entries: SlashEntry[], q: string, word: (e: SlashE
 export async function runSlash(run: NonNullable<SlashEntry["run"]>, where: string) {
   switch (run) {
     case "new_task":
-      return A.openNewTask();
+      return A.command("new");
     case "find":
       return A.command("switch");
     case "handover":
