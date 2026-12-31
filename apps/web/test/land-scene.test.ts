@@ -126,3 +126,23 @@ test("the scale holds while a row is added", () => {
   const a = at(1400, 900, board(6, 0), { rows: 7 }), b = at(1400, 900, board(9, 12), { rows: 7 });
   expect(b.S).toBe(a.S);
 });
+
+test("at a glance: what waits is smaller and quiet, what works or asks is lit and larger; an Auto shows its own at its mill", () => {
+  const b = board(0, 3, "waiting"), [w, a] = ["a1", "a2"];
+  b.things.set(w!, thing(w!, "working")), b.things.set(a!, thing(a!, "needs_you"));
+  b.land.slope = Array.from({ length: 13 }, (_, i) => ({ keep: `k${i}`, i }));
+  const autos = new Map([["k9", "needs_you"], ["k7", "working"]] as const);
+  for (const [width, h, mills] of [[1400, 900, 13], [390, 844, 4]] as const) {
+    const s = at(width, h, b, { autos, asks: ["auto:k9", a!] }), of = (k: string) => s.sprites.find((x) => x.key === k);
+    const size = (id: string) => ((x) => x.w / x.e.w)(of(`${id}/t/body`)!);
+    expect(size("a0")).toBeLessThan(size(w!) * 0.85);
+    expect([of("a0/t/body")!.rest, of(`${w}/t/body`)!.rest, of(`${a}/t/body`)!.rest]).toEqual([true, undefined, undefined]);
+    expect([!!of("a0/lamp/body"), !!of(`${w}/lamp/body`), !!of(`${a}/ask/body`)]).toEqual([false, true, true]);
+    const auto = s.spots.filter((x) => x.kind === "auto");
+    expect(auto.length).toBe(mills);
+    expect(auto.map((x) => x.id)).toContain("k9");
+    expect(auto.map((x) => x.id)).toContain("k7");
+    expect([!!of("auto/k9/needs_you/body"), !!of("auto/k7/working/body"), of("auto/k9/body")!.rest, of("auto/k7/body")!.rest]).toEqual([true, true, undefined, undefined]);
+    expect(s.spots.some((x) => x.kind === "autos")).toBe(mills === 4); // the others are behind the sign
+  }
+});

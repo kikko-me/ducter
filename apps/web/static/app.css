@@ -31807,6 +31807,42 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land-world i.far {
   opacity: 0.16;
 }
+/* What waits for something outside is quiet; what is at work moves, and so catches the eye. */
+.land-world i.rest {
+  filter: saturate(0.5) contrast(0.86) brightness(1.08);
+}
+.land[data-sky="night"] .land-world i.rest {
+  filter: saturate(0.6) brightness(0.8);
+}
+.land.ready:not(.moving) .land-world i.puffs {
+  animation: land-puff 3.4s ease-in-out infinite;
+}
+.land.ready:not(.moving) .land-world i.busy {
+  transform-origin: 50% 96%;
+  animation: land-busy 1.5s ease-in-out infinite;
+}
+@keyframes land-puff {
+  0% {
+    opacity: 0;
+    transform: translateY(16%) scale(0.86);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22%) scale(1.12);
+  }
+}
+@keyframes land-busy {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(3deg) translateY(-4%);
+  }
+}
 .land-world i.in {
   animation: fade var(--t-med) var(--ease) both;
 }
@@ -31959,6 +31995,14 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 }
 .land:not(.near) .land-tag.two .lt-s {
   -webkit-line-clamp: 1;
+}
+/* A name at work is as strong as any; one that waits is read, not called out. */
+.land-tag.rests:not(.tip) {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--ink-soft);
+  font-family: var(--font);
+  font-weight: 500;
+  box-shadow: none;
 }
 .land :is(.land-sign, .land-tag).asks {
   background: var(--accent);
@@ -32119,6 +32163,8 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 }
 .lc-more {
   flex: none;
+  align-self: center;
+  margin: -10px -10px -10px 0; /* its words end where the card's do */
   font-weight: 500;
 }
 .lc-ask {
@@ -32265,6 +32311,8 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   }
   .land-world i.in,
   .land-world i.p-thing.in,
+  .land.ready:not(.moving) .land-world i.puffs,
+  .land.ready:not(.moving) .land-world i.busy,
   .land.narrow .land-card.pinned {
     animation: none;
   }

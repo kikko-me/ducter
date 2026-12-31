@@ -18,14 +18,16 @@ export interface Sprite {
   x: number; y: number; w: number; h: number; z: number;
   id?: string;
   place?: string;
+  /** It waits for something outside: drawn quieter. */
+  rest?: true;
   /** What it is, for how it comes in: a thing, who tends it, the rest. */
   kind: "thing" | "hand" | "land";
 }
 export interface Tile { f: string; x: number; y: number; w: number; h: number }
 export interface Box { x: number; y: number; w: number; h: number }
-/** Something to press and to read: a thing, a place, an Auto at rest. In reading order. */
+/** Something to press and to read: a thing, a place, an Auto, all of them (a phone draws a few). In reading order. */
 export interface Spot extends Box {
-  kind: "thing" | "place" | "auto";
+  kind: "thing" | "place" | "auto" | "autos";
   /** The thing's id, the place's key, the Auto's Keep. */
   id: string;
   /** Its foot, where its words begin; how wide they may be. */
@@ -42,7 +44,7 @@ export interface Spot extends Box {
 }
 export interface Sign { place: string; left: number; right: number; mid: number; y: number; big?: boolean; /** Room for its second line. */ two: boolean }
 /** A question over a thing: where it points, and the largest it can be there. */
-export interface Bubble { id: string; x: number; y: number; size: number }
+export interface Bubble { /** The thing's id, or `auto:` and the Keep's. */ id: string; x: number; y: number; size: number }
 export interface Scene {
   /** px of a unit. */
   S: number;
@@ -61,13 +63,18 @@ export interface Scene {
   empty?: number;
   /** Small signs: the land is far away. */
   tiny: boolean;
-  autos?: { x: number; y: number };
+  /** more: a phone draws only some of them. */
+  autos?: { x: number; y: number; more?: true };
   cause?: { x: number; y: number };
   /** Each place's own ground, for going near. */
   boxes: Map<string, Box>;
 }
 
 export const NARROW_LAND = 700;
+/** How large a thing is drawn: at work or asking, and waiting for something outside. */
+const ALIVE = 1.08, REST = 0.86;
+/** Mills on a phone. */
+const MILLS = 4;
 /** px of a unit of the partner that looks over a pinned card. */
 const PEEK = 26;
 /** The room a place's name has under its landmark, at the usual text size. */
@@ -85,6 +92,8 @@ export interface SceneIn {
   h: number;
   /** The place that is open. */
   near?: string;
+  /** Autos that ask or are at work, by their Keep. */
+  autos?: ReadonlyMap<string, "needs_you" | "working">;
   /** What asks, the first one first: the partner holds it up. "" is a question of no thing. */
   asks: readonly string[];
   /** Something several of them wait for. */
@@ -186,10 +195,10 @@ export function scene(i: SceneIn): Scene {
 
   // ---------- what stands
   const sprites: Sprite[] = [];
-  const draw = (key: string, e: Entry | undefined, layer: Sprite["layer"], x: number, zz: number, o: { sc?: number; up?: number; dz?: number; id?: string; place?: string; kind?: Sprite["kind"] } = {}) => {
+  const draw = (key: string, e: Entry | undefined, layer: Sprite["layer"], x: number, zz: number, o: { sc?: number; up?: number; dz?: number; id?: string; place?: string; kind?: Sprite["kind"]; rest?: boolean } = {}) => {
     if (!e) return;
     const sc = o.sc ?? 1;
-    sprites.push({ key, layer, e, x: X(x) + e.x * S * sc, y: Y(zz) - (o.up ?? 0) * g.C * S + e.y * S * sc, w: e.w * S * sc, h: e.h * S * sc, z: Math.round((zz + 1000 + (o.dz ?? 0)) * 100), kind: o.kind ?? "land", ...(o.id ? { id: o.id } : {}), ...(o.place ? { place: o.place } : {}) });
+    sprites.push({ key, layer, e, x: X(x) + e.x * S * sc, y: Y(zz) - (o.up ?? 0) * g.C * S + e.y * S * sc, w: e.w * S * sc, h: e.h * S * sc, z: Math.round((zz + 1000 + (o.dz ?? 0)) * 100), kind: o.kind ?? "land", ...(o.id ? { id: o.id } : {}), ...(o.place ? { place: o.place } : {}), ...(o.rest ? { rest: true as const } : {}) });
   };
   const stand = (key: string, name: string, x: number, zz: number, o: Parameters<typeof draw>[5] = {}, layer: Sprite["layer"] = "body") => {
     const p = pack.pieces[name]?.[env];
@@ -214,8 +223,19 @@ export function scene(i: SceneIn): Scene {
     const e = pack.pieces[markName(p)]?.[env]?.body;
     if (!e) return;
     const sc = tall ? Math.min(0.92, tall / (e.h * S)) : Math.min(0.84, (pitch - signRoom - 7) / (e.h * S));
-    if (sc > 0) stand(`mark/${placeKey(p)}`, markName(p), x, zz + (0.2 - (e.y + e.h) * sc) / g.k, { sc, place: placeKey(p) });
+    const at = zz + (0.2 - (e.y + e.h) * sc) / g.k;
+    if (sc > 0) isAuto(p) ? auto(`mark/${placeKey(p)}`, p.id, markName(p), x, at, sc, { place: placeKey(p) }) : stand(`mark/${placeKey(p)}`, markName(p), x, at, { sc, place: placeKey(p) });
   };
+  /** An Auto's mill, on the slope or as a landmark: what asks or works there shows it, as at a thing. */
+  const auto = (key: string, keep: string, name: string, x: number, zz: number, sc: number, o: { place?: string } = {}) => {
+    const st = i.autos?.get(keep), own = st === "needs_you" ? "mill/ask" : "mill/lit", drawn = st && pack.pieces[own] ? own : name;
+    stand(key, drawn, x, zz, { ...o, sc, kind: o.place ? "land" : "thing", ...(st ? {} : { rest: true }) });
+    if (!st) return;
+    const e = pack.pieces[drawn]?.[env]?.body, by = sc / 0.5;
+    if (drawn === name) stand(`${key}/${st}`, st === "needs_you" ? "c/ask" : "c/lamp", x, zz, { ...o, sc: Math.min(1, by * 0.72), dz: 0.5, kind: "hand" });
+    if (st === "needs_you") bubbles.push({ id: `auto:${keep}`, x: X(x), y: Y(zz) + (e?.y ?? -2) * S * sc, size: 24 });
+  };
+  const spots: Spot[] = [], bubbles: Bubble[] = [];
   const signY = (zz: number) => Y(zz) + 0.2 * S + 1;
   const signs: Sign[] = [];
   let peek: Sprite[] = [], pinned = false, room = 384;
@@ -248,7 +268,8 @@ export function scene(i: SceneIn): Scene {
         const x = colX(b), zz = Z(b.y), long = ((b.rows - 1) * plan.pitch) / (g.k * S), cell = (plan.per === 3 ? step3 : step4) * S, mid = X(x + cellAt(0));
         plate(p, x + g.W / 2, zz, 1 + Math.ceil(long / g.dz - 0.01), long);
         const e = pack.pieces[markName(p)]?.[env]?.body;
-        if (e) stand(`mark/${key}`, markName(p), x + cellAt(0), zz + (0.2 - (e.y + e.h) * 0.8) / g.k, { sc: 0.8, place: key });
+        const at = zz + (0.2 - ((e?.y ?? 0) + (e?.h ?? 0)) * 0.8) / g.k;
+        if (e) isAuto(p) ? auto(`mark/${key}`, p.id, markName(p), x + cellAt(0), at, 0.8, { place: key }) : stand(`mark/${key}`, markName(p), x + cellAt(0), at, { sc: 0.8, place: key });
         signs.push({ place: key, left: Math.max(4, mid - cell / 2 - 4), right: mid + cell / 2 - 3, mid, y: signY(zz), two: true });
         boxes.set(key, { x: X(x), y: b.y - 2.1 * S, w: g.W * S, h: b.end - b.y + 2.1 * S });
         continue;
@@ -316,7 +337,6 @@ export function scene(i: SceneIn): Scene {
     if (i.cause) stand("cause", "cause", causeAt[0], causeAt[1], { sc: causeAt[2] });
   }
 
-  const spots: Spot[] = [], bubbles: Bubble[] = [];
   const free = (x: LandSeat, at: number) => {
     const row = land.seats.filter((o) => o !== x && o.at[0] === x.at[0] && o.at[1] === x.at[1]).map((o) => o.i % 3);
     const c = narrow ? g.colX[1]! : g.colX[x.at[0]]!, i = x.i % 3, mid = (o: number) => (at + c + g.lone[o]!) / 2;
@@ -327,10 +347,13 @@ export function scene(i: SceneIn): Scene {
   const thing = (x: LandSeat, p?: LandPlace) => {
     const t = things.get(x.id);
     if (!t) return;
-    const a = seatAt(x, p), key = p && placeKey(p), o = { id: x.id, ...(key ? { place: key } : {}), sc: a.sc }, name = thingPiece(pack, x.look);
+    // At a glance: what is at work or asks is lit and a little larger, what waits for something outside is closed and paler.
+    const lit = t.state === "working" || t.state === "needs_you", rest = !lit && t.state !== "failed";
+    const open = thingPiece(pack, x.look), shut = pack.pieces[`${open}-rest`] ? `${open}-rest` : "", name = rest && shut ? shut : open;
+    const a = seatAt(x, p), key = p && placeKey(p), part = lit ? ALIVE : rest ? REST : 1, o = { id: x.id, ...(key ? { place: key } : {}), sc: a.sc * part, ...(rest && !shut ? { rest: true } : {}) };
     const e = pack.pieces[name]?.[env]?.body;
-    const words = planned(x, p), small = isAuto(p) && !close && !words, lit = t.state === "working" || t.state === "needs_you";
-    if (!p && !close) stand(`${x.id}/pad`, "pad/~", a.x, a.z, { ...o, dz: -50 }, "ground");
+    const words = planned(x, p), small = isAuto(p) && !close && !words;
+    if (!p && !close) stand(`${x.id}/pad`, "pad/~", a.x, a.z, { ...o, sc: a.sc, dz: -50 }, "ground");
     stand(`${x.id}/t`, name, a.x, a.z, { ...o, kind: "thing" });
     if (lit) {
       const l = pack.pieces[`${name}-lit`]?.[env];
@@ -345,11 +368,12 @@ export function scene(i: SceneIn): Scene {
     if (!small) {
       if (t.state === "working") by("stack", -0.4), by("smoke", -0.3, true), by("lamp", 0.2), by(["hammer", "paint", "read", "carry"][hash(x.id) % 4]!, 0.4);
       if (t.state === "needs_you") by("ask", 0.7);
+      if (t.state === "waiting") by("wait", 0.4);
       if (t.state === "stopped" || t.state === "failed") by("stop", 0.4);
     }
     const u = S * a.sc, mx = X(a.x), my = Y(a.z);
-    const footY = my + (e ? (e.y + e.h) * u : 0) + 2;
-    if (t.state === "needs_you" && !close) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u, size: 24 });
+    const footY = my + (e ? (e.y + e.h) * u * part : 0) + 2;
+    if (t.state === "needs_you" && !close) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u * part, size: 28 });
     if (words) {
       const foot = Math.max(footY, my + 0.3 * u);
       spots.push({ kind: "thing", id: x.id, x: mx - words.room / 2, y: my - 1.75 * u, w: words.room, h: foot - my + 1.75 * u + plan!.words, foot, mid: mx, room: words.room, named: plan!.line ? "line" : "name", ...(key ? { place: key } : { lone: true }) });
@@ -375,13 +399,16 @@ export function scene(i: SceneIn): Scene {
     // One column: at the right edge, clear of what is said at the top left.
     const across = Math.max(4, Math.floor((w - 380) / (1.75 * S)));
     const millX = (w / 2 - 44) / S - 1.75 * Math.min(across - 1, Math.max(0, ...land.slope.map((x) => x.i)));
-    for (const x of land.slope) {
-      const [sx, sz] = narrow ? [((0.6 + (x.i % 4) * 1.6) * unit) / S, end.mill + Math.floor(x.i / 4) * 1.4] : plan?.cols === 1 ? [millX + (x.i % across) * 1.75, -12.7 - Math.floor(x.i / across) * 1.2] : ((at, more) => [at[0] + more * 0.9, at[1] - more * 2.3])(g.slope[x.i % g.slope.length]!, Math.floor(x.i / g.slope.length));
-      stand(`auto/${x.keep}`, `mill/${x.i % 4}`, sx!, sz!, { sc: narrow ? (0.5 * unit) / S : 0.5, kind: "thing" });
+    const rank = (k: string) => ((s) => (s === "needs_you" ? 0 : s ? 1 : 2))(i.autos?.get(k));
+    const mills = narrow ? [...land.slope].sort((a, b) => rank(a.keep) - rank(b.keep) || a.i - b.i).slice(0, MILLS).map((x, n) => ({ ...x, i: n })) : land.slope;
+    for (const x of mills) {
+      const [sx, sz] = narrow ? [((0.6 + x.i * 1.6) * unit) / S, end.mill] : plan?.cols === 1 ? [millX + (x.i % across) * 1.75, -12.7 - Math.floor(x.i / across) * 1.2] : ((at, more) => [at[0] + more * 0.9, at[1] - more * 2.3])(g.slope[x.i % g.slope.length]!, Math.floor(x.i / g.slope.length));
+      auto(`auto/${x.keep}`, x.keep, `mill/${x.i % 4}`, sx!, sz!, (narrow ? (0.5 * unit) / S : 0.5) * (i.autos?.has(x.keep) ? 1.15 : 1));
       const u = Math.max(44, 1.4 * S);
       spots.push({ kind: "auto", id: x.keep, x: X(sx!) - u / 2, y: Y(sz!) - 0.4 * S - u / 2, w: u, h: u, foot: Y(sz!) + 6, mid: X(sx!), room: 240 });
     }
-    if (land.slope.length) autos = narrow ? { x: X((-0.35 * unit) / S), y: Y(end.mill) - 0.6 * g.C * S } : { x: X((plan?.cols === 1 ? millX : g.slope[0]![0]) - 0.95), y: Y(g.slope[0]![1]) - 0.55 * g.C * S };
+    if (land.slope.length) autos = narrow ? { x: X((-0.35 * unit) / S), y: Y(end.mill) - 0.6 * g.C * S, ...(land.slope.length > MILLS ? { more: true as const } : {}) } : { x: X((plan?.cols === 1 ? millX : g.slope[0]![0]) - 0.95), y: Y(g.slope[0]![1]) - 0.55 * g.C * S };
+    if (autos?.more) spots.push({ kind: "autos", id: "all", x: 8, y: autos.y - 22, w: autos.x - 8, h: 44, foot: autos.y + 22, mid: autos.x / 2, room: 240 });
     if (i.cause) cause = plan && !narrow ? { x: X(causeAt[0]) + 1.6 * low(S) + 120, y: Y(causeAt[1]) - 34 } : { x: X(causeAt[0] + 0.55), y: Y(causeAt[1] + 1.15) };
     const last = Math.max(-1, ...land.garden.map((x) => x.i));
     if (last >= 0) stand("garden", `garden/${last < 3 ? 3 : last < 5 ? 5 : 9}`, gardenAt[0], gardenAt[1], { sc: gardenAt[2] }, "ground");
@@ -398,8 +425,8 @@ export function scene(i: SceneIn): Scene {
   const solid = sprites.filter((x) => x.layer === "body" && !/\/(smoke|lit)/.test(x.key));
   const shown = bubbles.flatMap((b) => {
     let air = 34;
-    for (const x of solid) if (x.id !== b.id && x.x < b.x + 17 && x.x + x.w > b.x - 17 && x.y + x.h <= b.y + 26 && x.y + x.h > b.y - 42) air = Math.min(air, b.y - (x.y + x.h) - 5);
-    const size = Math.min(24, Math.floor(air / 1.36));
+    for (const x of solid) if (x.id !== b.id && !x.key.includes(b.id) && x.x < b.x + 17 && x.x + x.w > b.x - 17 && x.y + x.h <= b.y + 26 && x.y + x.h > b.y - 42) air = Math.min(air, b.y - (x.y + x.h) - 5);
+    const size = Math.min(b.size, Math.floor(air / 1.36));
     return size < 14 ? [] : [{ ...b, size }];
   });
 
