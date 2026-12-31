@@ -1483,6 +1483,10 @@ export interface Bodies {
   // D1279: what Tasks kept (core/src/kept.ts) wasn't as it is when made anew: which view, and what it had missed (names, never a
   // content). On the "looks" stream, never shown; `ducter repairs` counts it.
   kept_wrong: { view: string; missed: string[] };
+  // D1262: the person's older words were due to be made shorter for the partner and weren't (they stay whole): how many lines,
+  // whether the model couldn't be asked ("call") or its answer couldn't be read ("answer"), and the tries since the last one
+  // written, at most one an hour. Never a word of theirs. On the "looks" stream, never shown; `ducter repairs` counts it.
+  words_whole: { lines: number; why: "call" | "answer"; tries: number };
   // D969: one read through the decision port at a chat-app door (core/src/decide.ts):
   // which door asked, which backend answered, the pick and its confidence, how long it took, and
   // whether it fell back to today's behaviour (and why). Never the words read. On the "looks"

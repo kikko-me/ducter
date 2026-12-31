@@ -52,6 +52,10 @@ test("the lines say each week's failures, where they ended, and the repairs that
   expect(en).toContain("Ducter mended 2 by itself, the partner found another way for 1, 1 reached you (75% without you)");
   expect(en).toContain("Repairs that worked: reopen 0/1, clone_here 2/2");
   expect(en).toContain("Why tasks couldn't start: no_folder 2, other 1");
+  expect(en).not.toContain("older messages");
+  const whole = { ...r, wordsWhole: { n: 7, why: "answer" as const, lines: 41, at: "2026-11-20T08:05:00.000Z" } };
+  expect(repairLines(translator("en"), whole).at(-1)).toContain("times: 7. It still has all 41 of them whole, so its sessions begin larger. The model's answer couldn't be read; last at 2026-11-20 08:05 UTC.");
+  expect(repairLines(translator("zh"), whole).at(-1)).toContain("有 7 次没能为伙伴缩短。这 41 句");
   const zh = repairLines(translator("zh"), r).join("\n");
   expect(zh).toContain("Ducter 自己修好 2 次，伙伴换了办法 1 次，到了你这里 1 次（75% 没用到你）");
 });
