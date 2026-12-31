@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.359 - 2026-12-31
+
+<!-- whats-new
+zh: 压缩上下文后，显示的大小准确了
+en: The size shown after a compaction is now the real one
+-->
+
+**The size after a compaction is the real one**
+- When Claude Code shortens a long conversation, the task shows how large it was and how large it is now. The second number
+  was three to five times too small. It is now what the next step really started from. Lines already in your tasks stay as they were.
+
+**Newer agent support**
+- Ducter now drives your agents through OAR 0.161.0. Conversations begun before the update go on with what they knew
+  (tried with Claude Code and pi).
+- Codex is also found inside the newest ChatGPT app.
+- Antigravity has a minute to start, up from half.
+
 ## 0.1.358 - 2026-12-31
 
 <!-- whats-new
