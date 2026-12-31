@@ -191,10 +191,11 @@ read the whole Log.
   and digits glued in turns, such as `5requests4mentions`) is sent back once, unlogged, to be
   written again; the second one goes as it is
 - `questions[]`: each has `blocking`, a `default`, and whether the default is reversible. The
-  home keeps the task's `reversible`, but drops a Go default (the card holds, with no time, D984)
-  while another AI's look still has findings open on the result, and for a Go that would reach
-  other people (its words, or a step among `branch_push`, `pr_open`, `pr_comment`,
-  `issue_comment`, `ci_rerun`) unless a look read what it sends and left nothing open
+  home keeps the task's `reversible`, but it is no proof: a Go default stays only once a read
+  found that nothing in it goes out (D1254, `goal-go.md`). Else the card holds, with no time: unread,
+  another AI's look still has findings open on the result (D984), or the Go would reach other people
+  or a live system (its words, or a step among `branch_push`, `pr_open`, `pr_comment`,
+  `issue_comment`, `ci_rerun`), whatever was read
 - `evidence[]`: refs such as CI run, artifact, diff, URL
 
 Ducter adds two fields when a done or failed report is logged, never the task: `branch` (what

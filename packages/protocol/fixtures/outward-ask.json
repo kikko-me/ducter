@@ -1,5 +1,5 @@
 {
-  "about": "D984: the words of a card whose Go would reach other people. Read by packages/protocol/test/outward-ask.test.ts and apps/desktop/internal/store/outward_ask_test.go, so the TypeScript predicate and its Go port can never disagree.",
+  "about": "D984, D1254: the words of a card whose Go would reach other people, or a live system, its data or money. Read by packages/protocol/test/outward-ask.test.ts and apps/desktop/internal/store/outward_ask_test.go, so the TypeScript predicate and its Go port can never disagree.",
   "cases": [
     {
       "question": "现在把分支推上去并开 PR 吗？",
@@ -54,6 +54,526 @@
     {
       "question": "要改用另一个模型吗？",
       "goLabel": "换",
+      "outward": false
+    },
+    {
+      "question": "检查都过了，要触发官网的生产部署吗？",
+      "goLabel": "触发部署",
+      "outward": true
+    },
+    {
+      "question": "新版本今晚上线吗？",
+      "goLabel": "上线",
+      "outward": true
+    },
+    {
+      "question": "现在发版吗？",
+      "goLabel": "发版",
+      "outward": true
+    },
+    {
+      "question": "先灰度到 5% 吗？",
+      "goLabel": "开始灰度",
+      "outward": true
+    },
+    {
+      "question": "把旧表迁移过去吗？",
+      "goLabel": "继续",
+      "outward": true
+    },
+    {
+      "question": "要回滚到上一版吗？",
+      "goLabel": "回滚",
+      "outward": true
+    },
+    {
+      "question": "看过部署状态了，现在部署吗？",
+      "goLabel": "继续",
+      "outward": true
+    },
+    {
+      "question": "把草稿转为正式评审吗？",
+      "goLabel": "转 Ready",
+      "outward": true
+    },
+    {
+      "question": "在生产环境跑一遍吗？",
+      "goLabel": "跑",
+      "outward": true
+    },
+    {
+      "question": "给供应商付款吗？",
+      "goLabel": "付款",
+      "outward": true
+    },
+    {
+      "question": "Deploy the site now?",
+      "goLabel": "Go ahead",
+      "outward": true
+    },
+    {
+      "question": "Checks passed. Redeploy?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Cut the release tonight?",
+      "goLabel": "Release it",
+      "outward": true
+    },
+    {
+      "question": "Ship it?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Is it time to go live?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Roll it out to everyone?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Migrate the old rows?",
+      "goLabel": "Continue",
+      "outward": true
+    },
+    {
+      "question": "Run the migration on the live table?",
+      "goLabel": "Run it",
+      "outward": true
+    },
+    {
+      "question": "Try it in production?",
+      "goLabel": "Try it",
+      "outward": true
+    },
+    {
+      "question": "Pay the invoice?",
+      "goLabel": "Pay",
+      "outward": true
+    },
+    {
+      "question": "预览里要显示部署时间吗？",
+      "goLabel": "显示",
+      "outward": false
+    },
+    {
+      "question": "列表按发版日期排序吗？",
+      "goLabel": "按日期",
+      "outward": false
+    },
+    {
+      "question": "图标改成灰度图吗？",
+      "goLabel": "改",
+      "outward": false
+    },
+    {
+      "question": "Should the preview show the deploy date?",
+      "goLabel": "Show it",
+      "outward": false
+    },
+    {
+      "question": "Sort the list by release date?",
+      "goLabel": "By date",
+      "outward": false
+    },
+    {
+      "question": "Keep the deployment logs folded?",
+      "goLabel": "Fold them",
+      "outward": false
+    },
+    {
+      "question": "Name the option \"shipping address\"?",
+      "goLabel": "Name it so",
+      "outward": false
+    },
+    {
+      "question": "把流量切到新版本吗？",
+      "goLabel": "切过去",
+      "outward": true
+    },
+    {
+      "question": "切流量到新版本吗？",
+      "goLabel": "切过去",
+      "outward": true
+    },
+    {
+      "question": "合同看过了，现在签署吗？",
+      "goLabel": "签署",
+      "outward": true
+    },
+    {
+      "question": "新款今天上架吗？",
+      "goLabel": "上架",
+      "outward": true
+    },
+    {
+      "question": "要买下这个域名吗？",
+      "goLabel": "买下",
+      "outward": true
+    },
+    {
+      "question": "要点一下确认按钮吗？",
+      "goLabel": "点",
+      "outward": true
+    },
+    {
+      "question": "Sign the contract?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "The contract is ready.",
+      "goLabel": "Sign",
+      "outward": true
+    },
+    {
+      "question": "Transfer the domain to Rin?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Buy the domain?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Publishing the page now, all right?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Sending the letter to Anna next, all right?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Switch the traffic to the new version?",
+      "goLabel": "Switch",
+      "outward": true
+    },
+    {
+      "question": "Run terraform apply on staging?",
+      "goLabel": "Apply it",
+      "outward": true
+    },
+    {
+      "question": "Press the buy button?",
+      "goLabel": "Press it",
+      "outward": true
+    },
+    {
+      "question": "登录页的标签放左边吗？",
+      "goLabel": "放左边",
+      "outward": false
+    },
+    {
+      "question": "签名图标用实心的吗？",
+      "goLabel": "用实心",
+      "outward": false
+    },
+    {
+      "question": "列表按上架时间排序吗？",
+      "goLabel": "按时间",
+      "outward": false
+    },
+    {
+      "question": "购买按钮用绿色吗？",
+      "goLabel": "用绿色",
+      "outward": false
+    },
+    {
+      "question": "Keep the sign-in page as it is?",
+      "goLabel": "Keep it",
+      "outward": false
+    },
+    {
+      "question": "Show who signed it?",
+      "goLabel": "Show the name",
+      "outward": false
+    },
+    {
+      "question": "Make the buy button green?",
+      "goLabel": "Green",
+      "outward": false
+    },
+    {
+      "question": "Show the transfer history folded?",
+      "goLabel": "Fold it",
+      "outward": false
+    },
+    {
+      "question": "Is a design with two columns fine?",
+      "goLabel": "Two columns",
+      "outward": false
+    },
+    {
+      "question": "Show a spinner in the sending state?",
+      "goLabel": "Show it",
+      "outward": false
+    },
+    {
+      "question": "要给客户退款吗？",
+      "goLabel": "退",
+      "outward": true
+    },
+    {
+      "question": "Refund the customer?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Issue the refund now?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "现在重启服务器吗？",
+      "goLabel": "重启",
+      "outward": true
+    },
+    {
+      "question": "要重启一下导出服务吗？",
+      "goLabel": "重启",
+      "outward": true
+    },
+    {
+      "question": "Restart the export service?",
+      "goLabel": "Restart",
+      "outward": true
+    },
+    {
+      "question": "Reboot the server tonight?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "现在推生产吗？",
+      "goLabel": "推",
+      "outward": true
+    },
+    {
+      "question": "检查过了，推到生产？",
+      "goLabel": "推",
+      "outward": true
+    },
+    {
+      "question": "要发推宣布一下吗？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "现在发推？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "Tweet it?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "改好了，通知大家吗？",
+      "goLabel": "通知",
+      "outward": true
+    },
+    {
+      "question": "要通知所有人吗？",
+      "goLabel": "通知",
+      "outward": true
+    },
+    {
+      "question": "Tell everyone it is fixed?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Notify everyone?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "可以放开给所有人了吗？",
+      "goLabel": "放开",
+      "outward": true
+    },
+    {
+      "question": "新功能对所有人开放吗？",
+      "goLabel": "开放",
+      "outward": true
+    },
+    {
+      "question": "Open it to everyone?",
+      "goLabel": "Open",
+      "outward": true
+    },
+    {
+      "question": "要不要合并？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "合不合并？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "Why not merge it now?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "先不合并，直接推送吗？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "先不合并 #41，把 #42 合了吗？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "先不合并吗？",
+      "goLabel": "合并",
+      "outward": true
+    },
+    {
+      "question": "把「先不合并」的标签去掉吗？",
+      "goLabel": "去掉",
+      "outward": true
+    },
+    {
+      "question": "取消先不合并？",
+      "goLabel": "取消",
+      "outward": true
+    },
+    {
+      "question": "不要合并按钮的改动，合并别的？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "Don't merge yet, push the fix instead?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Lift the \"do not merge\" hold?",
+      "goLabel": "Lift it",
+      "outward": true
+    },
+    {
+      "question": "Why don't we merge it?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "回复按钮放错了的那条反馈吗？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "回复按钮问题吗？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "合并按钮的修复吗？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "发布按钮改版吗？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "推送按钮修复吗？",
+      "goLabel": "好",
+      "outward": true
+    },
+    {
+      "question": "Press the reply button?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Use the reply button?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Comment box sizes on #12?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Reply button fix is in, tell Rin there with a reply?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Merge the reply button?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Leave the comment box note on #12?",
+      "goLabel": "Leave it",
+      "outward": true
+    },
+    {
+      "question": "Publish button changes?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "先不合并？",
+      "goLabel": "先放着",
+      "outward": true
+    },
+    {
+      "question": "先不合并，再看一遍？",
+      "goLabel": "再看",
+      "outward": true
+    },
+    {
+      "question": "先别发布，补完测试？",
+      "goLabel": "补测试",
+      "outward": true
+    },
+    {
+      "question": "Don't merge yet?",
+      "goLabel": "Wait",
+      "outward": true
+    },
+    {
+      "question": "Should the comment box go on the left?",
+      "goLabel": "Left",
+      "outward": true
+    },
+    {
+      "question": "Hide the reply button?",
+      "goLabel": "Hide it",
+      "outward": true
+    },
+    {
+      "question": "继续开发推进第二步吗？",
+      "goLabel": "继续",
+      "outward": false
+    },
+    {
+      "question": "退款页面用两栏吗？",
+      "goLabel": "两栏",
+      "outward": false
+    },
+    {
+      "question": "并发推理的上限设成四个吗？",
+      "goLabel": "四个",
       "outward": false
     }
   ]

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { fileURLToPath } from "node:url";
-import { FROM_LINES, LINES } from "../src/log-lines.ts";
+import { FROM_LINES, LINES, TYPED_TEXT } from "../src/log-lines.ts";
 import { openLog, readAhead, type SqliteLog } from "../src/log.ts";
 import { rng } from "./fixtures/big-log.ts";
 
@@ -42,7 +42,7 @@ function life(seed: number) {
     const kind = pick(KINDS);
     const task = pick(["a", "b", "c"]);
     const body = kind === "task_event"
-      ? { taskId: task, role: pick(["user", "system", "assistant", "tool"]), text: words(), ...(r() < 0.5 ? { raw: { [pick(KEYS)]: pick([true, "x", [1], { deep: words() }]) } } : {}) }
+      ? { taskId: task, role: pick(["user", "system", "assistant", "tool"]), text: words(), ...(r() < 0.3 ? { from: pick(["user", "ducter"]) } : {}), ...(r() < 0.5 ? { raw: { [pick(KEYS)]: pick([true, "x", [1], { deep: words() }]) } } : {}) }
       : { taskId: task, text: words(), ...(r() < 0.3 ? { [pick(KEYS)]: words() } : {}), ...(r() < 0.2 ? { gone: undefined } : {}) };
     return { stream: kind === "task_event" || r() < 0.4 ? `task:${task}` : "channel", origin: pick(["user", "partner", "system", "task"] as const), kind, body: body as never, ...(r() < 0.1 ? { supersedes: 1 } : {}), ...(r() < 0.2 ? { persona: "other" } : {}) };
   };
@@ -54,7 +54,7 @@ function life(seed: number) {
     ...(r() < 0.75 ? { limit: r() < 0.6 ? ALL : pick([0, 1, 3, 20, 1000, 5000]) } : {}),
     ...(r() < 0.2 ? { origin: pick(["user", "partner", "system"] as const) } : {}),
     ...(r() < 0.3 ? { has: Array.from({ length: 1 + Math.floor(r() * 2) }, () => pick(KEYS)) } : {}),
-    ...(r() < 0.2 ? { text: words() } : {}),
+    ...(r() < 0.3 ? { text: r() < 0.5 ? TYPED_TEXT : words() } : {}),
     ...(r() < 0.5 ? { lines: true } : {}),
   });
   return { r, event, query };
@@ -124,7 +124,9 @@ const linesRight = (path: string) => {
   const cols = "seq, ts, persona, stream, origin, body, supersedes";
   const kept = db.query(`SELECT ${cols} FROM task_lines ORDER BY seq`).all();
   const want = db.query(`SELECT ${cols} FROM events WHERE ${LINES} ORDER BY seq`).all();
+  const index = db.query("SELECT sql FROM sqlite_master WHERE name = 'task_lines_typed'").get() as { sql: string } | null;
   db.close();
+  expect(index?.sql).toContain(TYPED_TEXT); // D1258
   expect(kept.length).toBeGreaterThan(5);
   expect(kept).toEqual(want);
 };
@@ -132,6 +134,8 @@ const linesRight = (path: string) => {
 test("the tasks' own lines come back whole from the Log: missing, half made, cut, of another version, or written past", async () => {
   expect(FROM_LINES).toContain("task_lines");
   const faults: [string, string][] = [
+    ["its index is gone", "DROP INDEX task_lines_typed"],
+    ["its index is another one", "DROP INDEX task_lines_typed; CREATE INDEX task_lines_typed ON task_lines(seq) WHERE seq > 3"],
     ["none yet", "DROP TRIGGER task_lines_add; DROP TRIGGER task_lines_change; DROP TRIGGER task_lines_drop; DROP TABLE task_lines; DROP TABLE task_lines_fill"],
     ["half made", "DELETE FROM task_lines WHERE seq <= 200; UPDATE task_lines_fill SET left = 200"],
     ["the mark is gone", "DELETE FROM task_lines_fill"],
