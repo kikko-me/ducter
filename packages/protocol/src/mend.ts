@@ -117,4 +117,6 @@ export interface RepairReport {
   weeks: RepairWeek[];
   /** Start failures by cause (CantStart.why) over the whole span. */
   causes: Record<string, number>;
+  /** D1279: times something kept for Tasks was old and made anew, by view, with what was missed the last time. */
+  keptWrong?: { view: string; n: number; missed: string[]; at: string }[];
 }

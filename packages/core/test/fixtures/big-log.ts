@@ -14,6 +14,9 @@ export interface BigLog {
   past?: number;
   /** D1273: that many Autos still on, each one task in rounds with a long stream, 30 rounds each whatever `past` is. */
   autos?: number;
+  /** D1279: the 20 Autos of a home in use (9 loops, 9 routines, 2 with an inbox), with the rounds, runs, letters and
+   *  tasks counted there on 2026-12-31, each number times this. */
+  live?: number;
   seed?: number;
   /** The search text too: most of the file, none of what a start reads. */
   search?: boolean;
@@ -35,6 +38,13 @@ export function rng(seed: number): () => number {
 }
 
 const DAY = 86_400_000;
+/** Counted on a home in use: each loop's steps, reports, looks, states and wakes; each routine's runs and the tasks they
+ *  ran in; each inbox's letters and the tasks they became. And how often its Keep was written and its rounds read. */
+const LIVE = {
+  loops: [[5713, 191, 25, 2071, 287, 50, 173], [1092, 26, 0, 489, 67, 26, 22], [1544, 48, 0, 428, 58, 17, 33], [1476, 66, 0, 452, 35, 27, 61], [4333, 146, 140, 960, 106, 5, 92], [740, 17, 0, 108, 4, 12, 16], [4086, 77, 9, 509, 15, 12, 47], [393, 13, 0, 98, 2, 5, 6], [900, 24, 4, 200, 20, 10, 20]],
+  routines: [[669, 446, 71, 693], [42, 30, 14, 55], [33, 22, 18, 33], [22, 22, 3, 22], [285, 59, 77, 257], [14, 2, 5, 14], [9, 1, 3, 9], [675, 1, 24, 551], [1, 1, 5, 1]],
+  inboxes: [[1877, 211, 32, 4774], [1085, 23, 115, 385]],
+};
 const WORDS = "the build passes on every branch 看一下 this change keeps older rows 已经合并 and reads them in order 明天早上 with one test per case while nothing else moves 没有别的 so it can go out today".split(" ");
 
 interface Row {
@@ -207,7 +217,7 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
   inTask(1066, "bring", (t, at) => ({ bringId: id("br_"), taskId: t.id, ask: { from: { device: "local", name: "home" }, to: { device: "local", name: "home" }, items: [{ path: text(300) }], why: text(200) }, state: "here", got: [], since: iso(at) }));
   inTask(663, "source_write", (t) => ({ source: "github", item: { source: "github", id: t.pr, title: t.title, url: `https://github.com/${t.pr.replace("#", "/issues/")}` }, op: "comment", state: "done", by: "rule", taskId: t.id, text: text(449), said: text(23), standing: id("st") }));
   const routines = Array.from({ length: Math.max(2, n(15)) }, () => ({ id: id("r_"), at: r() * 0.5 }));
-  const routineBody = (x: (typeof routines)[0], state: string) => () => ({ routineId: x.id, name: text(17), trigger: { kind: "time", every: "day", at: ["08:00"], tz: "Asia/Singapore" }, triggerWords: "every day 08:00", brief: text(1845), reports: "every", effect: "read_only", budget: { monthTokens: 1_000_000 }, state, createdAt: iso(x.at), reviewAt: iso(1) });
+  const routineBody = (x: (typeof routines)[0], state: string) => () => ({ routineId: x.id, name: text(17), trigger: { kind: "time", every: "day", time: "08:00", tz: "Asia/Singapore" }, triggerWords: "every day 08:00", brief: text(1845), reports: "every", effect: "read_only", budget: { monthTokens: 1_000_000 }, state, createdAt: iso(x.at), reviewAt: iso(1) });
   for (const x of routines) {
     add(x.at, `routine:${x.id}`, "system", "routine", routineBody(x, "active"));
     for (let i = 0; i < 7; i++) add(x.at + (0.98 - x.at) * r(), `routine:${x.id}`, "system", "routine", routineBody(x, "active"));
@@ -240,6 +250,63 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
       if (i % 7 !== 2) add(at + 0.003, stream, "task", "report", () => ({ taskId, state: i % 4 ? "done" : "progress", summary: `Round ${i}: ${text(60)}`, questions: [], evidence: [] }));
     }
     add(0.985, stream, "system", "task_state", () => ({ taskId, attention: "blocked", residency: "parked" }));
+  }
+
+  if (o.live) {
+    const m = (x: number) => (x ? Math.max(1, Math.round(x * o.live!)) : 0);
+    const from = 0.45;
+    const some = () => from + 0.53 * r();
+    const kept = (i: string, title: string, k: Record<string, unknown>, writes: number, read: number, keyOf: (n: number) => string) => {
+      const body = { keepId: `klive_${i}`, title, said: text(1100), from: k, run: "same", wakes: [{ kind: "every", everyMs: 3_600_000 }], life: "on", made: "keep_make", createdAt: iso(from), end: { at: iso(from), said: "none" } };
+      add(from + 0.0003, "keeps", "system", "keep", () => body);
+      for (let j = 1; j < m(writes); j++) add(some(), `keep:klive_${i}`, "system", "keep", () => body);
+      for (let j = 0; j < m(read); j++) add(some(), `keep:klive_${i}`, "system", "keep_round", () => ({ keepId: `klive_${i}`, round: keyOf(j), line: text(35) }));
+    };
+    LIVE.loops.forEach(([steps, reports, looks, states, wakes, writes, read], i) => {
+      const taskId = `tlive${i}`;
+      const stream = `task:${taskId}`;
+      add(from, stream, "partner", "task_open", () => ({ taskId, title: text(32), project: "", place: { kind: "none" }, harness: "claude-code", brief: text(3500) }));
+      add(from + 0.0002, stream, "system", "task_loop", () => ({ taskId, state: "on", reason: text(31), everyMs: 3_600_000, since: iso(from), by: "rounds", rhythmBy: "task" }));
+      kept(`l${i}`, text(27), { kind: "loop", taskId }, writes!, read!, (j) => `${taskId}:${j}`);
+      for (let j = m(steps!); j > 0; j--) {
+        const x = r();
+        add(some(), stream, "task", "task_event", () => (x < 0.8 ? { taskId, role: "tool", tool: { name: "Bash", input: { command: text(200) }, output: text(900), ok: true } } : x < 0.93 ? { taskId, role: "assistant", text: text(120) } : { taskId, role: "user", from: x < 0.935 ? "user" : "ducter", text: text(800) }));
+      }
+      for (let j = m(states!); j > 0; j--) add(some(), stream, "system", "task_state", () => ({ taskId, attention: pick(["working", "blocked"]), residency: pick(["hot", "parked"]) }));
+      for (let j = m(looks!); j > 0; j--) add(some(), stream, "system", "waiter_look", () => ({ waiterId: id("w_"), taskId, ok: true, met: false, summary: text(15) }));
+      for (let j = m(reports!); j > 0; j--) add(some(), stream, "task", "report", () => ({ taskId, state: "progress", summary: text(400), questions: [], evidence: [] }));
+      for (let j = m(wakes!); j > 0; j--) {
+        const at = some();
+        add(at, "channel", "system", "waiter", () => ({ waiterId: `wlive${i}_${j}`, taskId, wakes: "task", reason: text(30), state: "fired", at: iso(at), kind: "timer" }));
+      }
+      add(0.9999, stream, "task", "report", () => ({ taskId, state: "progress", summary: text(200), questions: [], evidence: [] }));
+      add(0.99991, "channel", "system", "waiter", () => ({ waiterId: `wlive${i}`, taskId, wakes: "task", reason: text(30), state: "armed", at: new Date(end + 20 * DAY).toISOString(), kind: "timer" }));
+      add(0.99992, stream, "system", "task_state", () => ({ taskId, attention: i % 3 ? "blocked" : "working", residency: "parked" }));
+    });
+    LIVE.routines.forEach(([runs, ran, writes, read], i) => {
+      const routineId = `rlive${i}`;
+      const in_ = tasks.filter((t) => t.from > from && !t.open).slice(0, m(ran!)).map((t) => t.id);
+      add(from, `routine:${routineId}`, "system", "routine", () => ({ routineId, name: text(17), trigger: { kind: "time", every: "month", dayOfMonth: new Date(end + 2 * DAY).getUTCDate(), time: "08:00", tz: "UTC" }, triggerWords: "every month 08:00", brief: text(1845), reports: "exceptions", effect: "read_only", budget: { monthTokens: 1_000_000 }, state: "active", createdAt: iso(from), reviewAt: new Date(end + 60 * DAY).toISOString() }));
+      kept(`r${i}`, text(27), { kind: "routine", routineId }, writes!, read!, (j) => `run:run${i}_${j}`);
+      for (let j = 0; j < m(runs!); j++) {
+        const at = some();
+        const run = { routineId, runId: `run${i}_${j}`, scheduledFor: iso(at), taskId: in_[j % in_.length]! };
+        add(at, `routine:${routineId}`, "system", "routine_run", () => ({ ...run, state: "started" }));
+        add(at + 0.0005, `routine:${routineId}`, "system", "routine_run", () => ({ ...run, state: "done", tokens: 40_000 }));
+      }
+    });
+    LIVE.inboxes.forEach(([letters, took, writes, read], i) => {
+      const helper = `hlive${i}`;
+      kept(`h${i}`, text(27), { kind: "helper", helperId: helper }, writes!, read!, (j) => `${pick(tasks).id}:${j}`);
+      const by = tasks.filter((t) => t.from > from && !t.open);
+      const held = Array.from({ length: Math.min(by.length, m(took!)) }, (_, j) => by[Math.floor((j * by.length) / m(took!))]!);
+      for (let j = 0; j < m(letters!) / 2; j++) {
+        const at = some();
+        const t = held[j % held.length]!;
+        add(at, "channel", "system", "bridge_msg", () => ({ direction: "in", messageId: `mlive${i}_${j}`, text: text(330), agent: "ada@home", helper }));
+        add(at + 0.0002, "channel", "system", "bridge_msg", () => ({ direction: "out", messageId: `olive${i}_${j}`, inReplyTo: `mlive${i}_${j}`, text: text(200), agent: "ada@home", helper, mine: true, state: "sent", taskId: t.id }));
+      }
+    });
   }
 
   // ---- written in the order it happened ----

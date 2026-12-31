@@ -32,6 +32,7 @@ import {
 } from "@ducter/protocol";
 import { fill, initialsIn, nearIn, words, type LangTag } from "@ducter/protocol";
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
+import { source } from "./kept.ts";
 import { neverStarted } from "./registry.ts";
 
 // ---------- marks ----------
@@ -60,6 +61,7 @@ export function createMarks(opts: { dataDir: string; now?: () => number }): Mark
   const file = join(opts.dataDir, "marks.json");
   const now = opts.now ?? Date.now;
   let all: Record<string, Record<string, PastMark>> = {};
+  const moved = source("the person's marks");
   try {
     if (existsSync(file)) {
       const j = JSON.parse(readFileSync(file, "utf8")) as { personas?: Record<string, Record<string, PastMark>> };
@@ -76,6 +78,7 @@ export function createMarks(opts: { dataDir: string; now?: () => number }): Mark
   };
   return {
     get: (persona, taskId) => {
+      moved.read(taskId);
       const m = all[persona]?.[taskId];
       return m ? structuredClone(m) : undefined;
     },
@@ -116,6 +119,7 @@ export function createMarks(opts: { dataDir: string; now?: () => number }): Mark
       all[persona] ??= {};
       if (empty) delete all[persona]![taskId];
       else all[persona]![taskId] = m;
+      moved.changed(taskId);
       save();
       return empty ? undefined : structuredClone(m);
     },

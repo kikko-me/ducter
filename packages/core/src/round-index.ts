@@ -6,25 +6,24 @@
 // again: on a big home with a few channel-bound Autos one On hand took seconds, and the event loop
 // spent all its time rebuilding it (hel, 0.1.195–0.1.204). Here the channel's decisions and waits
 // are grouped by task once and the mail is kept as a window; both catch up from the Log's head
-// on the next use (never a second read of what was read), and each task has a version that moves
-// when anything its rounds read moved, so a finished task's rounds are worked out once.
+// on the next use (never a second read of what was read). D1279: a view that asks is told what it
+// would have read (kept.ts), so its rounds are worked out again when one of those is written.
 import type { Bodies, EventKind, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import { unnoted } from "./kept.ts";
 
 /** The channel's decisions and waits read at first use (what taskRounds read on every call before). */
 export const SHARED_WINDOW = 8000;
 /** The Bridge mail window a helper's arrivals are read from (as before). */
 export const MAIL_WINDOW = 5000;
 
-const CATCH_UP_KINDS: EventKind[] = ["decision", "waiter", "report", "task_event", "bridge_msg"];
+const CATCH_UP_KINDS: EventKind[] = ["decision", "waiter", "bridge_msg"];
 
 export interface RoundIndex {
   /** The channel's decisions and waits naming this task, oldest first. */
   shared(taskId: string): LogEvent[];
   /** The channel's newest Bridge mail, oldest first (at most MAIL_WINDOW). */
   mail(): LogEvent[];
-  /** Moves whenever anything a task's rounds read moved: its own stream, or the channel's decisions and waits naming it. */
-  version(taskId: string): number;
   /** How many events the index has read from the Log so far (tests: work stays incremental). */
   readCount(): number;
 }
@@ -35,22 +34,17 @@ export function createRoundIndex(log: LogStore, o: { sharedWindow?: number; mail
   let at: number | undefined;
   let read = 0;
   const byTask = new Map<string, LogEvent[]>();
-  const versions = new Map<string, number>();
   let mailList: LogEvent[] = [];
-  const bump = (taskId: string) => versions.set(taskId, (versions.get(taskId) ?? 0) + 1);
   const addShared = (e: LogEvent) => {
     const t = (e.body as { taskId?: string }).taskId;
     if (!t) return;
     const l = byTask.get(t);
     if (l) l.push(e);
     else byTask.set(t, [e]);
-    bump(t);
   };
   const take = (e: LogEvent) => {
-    if (e.stream === "channel") {
-      if (e.kind === "decision" || e.kind === "waiter") addShared(e);
-      else if (e.kind === "bridge_msg") mailList.push(e);
-    } else if (e.stream.startsWith("task:")) bump(e.stream.slice(5));
+    if (e.kind === "decision" || e.kind === "waiter") addShared(e);
+    else mailList.push(e);
   };
   const catchUp = () => {
     if (at === undefined) {
@@ -64,7 +58,7 @@ export function createRoundIndex(log: LogStore, o: { sharedWindow?: number; mail
     }
     const head = log.head();
     if (head <= at) return;
-    const fresh = log.read({ fromSeq: at + 1, limit: Number.MAX_SAFE_INTEGER, kinds: CATCH_UP_KINDS });
+    const fresh = log.read({ stream: "channel", fromSeq: at + 1, limit: Number.MAX_SAFE_INTEGER, kinds: CATCH_UP_KINDS });
     read += fresh.length;
     at = head;
     for (const e of fresh) take(e);
@@ -72,16 +66,14 @@ export function createRoundIndex(log: LogStore, o: { sharedWindow?: number; mail
   };
   return {
     shared(taskId) {
-      catchUp();
+      log.wouldRead?.({ stream: "channel", kinds: ["decision", "waiter"], text: taskId });
+      unnoted(catchUp);
       return byTask.get(taskId) ?? [];
     },
     mail() {
-      catchUp();
+      log.wouldRead?.({ stream: "channel", kinds: ["bridge_msg"] });
+      unnoted(catchUp);
       return mailList;
-    },
-    version(taskId) {
-      catchUp();
-      return versions.get(taskId) ?? 0;
     },
     readCount: () => read,
   };
