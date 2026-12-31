@@ -272,7 +272,10 @@ interface TurnState {
   /** D1250: free text after the person's words were handed to a task, not shown: the partner is asked once what of it was owed. */
   unshown?: string[];
   /** D1250: a `say` that never reached Ducter (live, haiku: called by a name its agent doesn't have, 3 in 160). Cleared by one that does. */
-  missedSay?: string;
+  missedSay?: true;
+  /** D1250: all the words it wrote for them, shown or not, in order; and what code did in it that no line has told. */
+  wrote?: string[];
+  did?: string[];
   /** The ones that did, whose end hasn't come by yet. */
   sayGot?: number;
   /** D1250: that one unseen question: only `say` works in it, and only its words reach the person. */
@@ -2088,6 +2091,35 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       else askOwed({ ...o, again: true });
     }
   };
+  /**
+   * D1250: they wrote, so something reaches them: words of this turn, a card or a picture, by the Log, never by
+   * what a call answered. When nothing did, what the turn wrote is shown as written, else what it did, else that
+   * there is no answer. No model is asked. A turn a report or a tap began may stay silent.
+   */
+  const reachThem = (t: TurnState, from: number) => {
+    const theirs = t.triggers.filter((e) => e.kind === "user_msg" && e.origin === "user");
+    if (!theirs.length || t.internal) return;
+    const to = new Set([t.replyTo, ...theirs.map((e) => e.seq)]);
+    const reached = () =>
+      core.log.read({ stream: "channel", fromSeq: from + 1, limit: 200, kinds: ["ai_msg", "ack", "memory_noted", "web_look", "decision", "waiter", "todo_set", "setting_said", "passed_on"] }).some((e) => {
+        const b = e.body as { replyTo?: number; taskId?: string; state?: string };
+        // Another task's question, or a line of code's about something else, is not an answer to them.
+        if (e.kind === "decision") return !b.taskId;
+        if (e.kind === "waiter") return b.state === "armed";
+        if (e.kind === "todo_set" || e.kind === "setting_said" || e.kind === "passed_on") return e.origin !== "user";
+        return e.origin !== "user" && b.replyTo !== undefined && to.has(b.replyTo);
+      });
+    if (t.asked || t.handed || reached()) return; // asked, handed: their card or line is up, whoever wrote it
+    // A line held back for its one correction round goes out there, or as it was.
+    if (!t.unshown?.length && (promised || relang.length)) return;
+    const lang = t.lang ?? userLang() ?? NO_WORDS_YET;
+    const words = [...new Set(t.wrote ?? [])].join("\n\n");
+    // Words that answered an open card settled it there: its own line says so.
+    const silent = !personSaidOf(t) || theirs.every((e) => (e.body as Bodies["user_msg"]).reply?.answers);
+    const text = words || [...new Set(t.did ?? [])].join("\n") || (silent ? "" : t.failed ? said(lang, "partway", { why: "" }).replace(/ {2,}/, " ") : said(lang, "noAnswer", {}));
+    unsaid = undefined; // shown, so not asked about
+    if (text) core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: parseRich(text, userLang()).text, ...(t.replyTo !== undefined ? { replyTo: t.replyTo } : {}) } });
+  };
   const queueCorrections = () => {
     if (promised) {
       // D462, D490: the line went unsaid; this round's tool call takes it as its ack, or "OK" says it as it was.
@@ -2276,6 +2308,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   const notShown = (t: TurnState, text: string) => {
     (t.unshown ??= []).push(text);
+    (t.wrote ??= []).push(text);
     opts.unsaid?.(text);
   };
   const flushPending = () => {
@@ -2292,6 +2325,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (list && turn.lastSaid !== undefined) listedUnder(turn.lastSaid, list);
       return;
     }
+    if (!turn.acked) (turn.wrote ??= []).push(p); // whatever becomes of it below
     // D373: the line after a call that took a finished task up again is that task's ack.
     const late = turn.lateContinue;
     if (late && !turn.acked && !turn.quiet) {
@@ -2447,7 +2481,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (ev.tool && /(^|__)say$/.test(ev.tool.name) && (ev.tool.output !== undefined || ev.tool.ok !== undefined)) {
       const text = (ev.tool.input as { text?: unknown } | undefined)?.text;
       if (turn.sayGot) turn.sayGot--;
-      else if (typeof text === "string" && text.trim()) turn.missedSay = text;
+      else if (typeof text === "string" && text.trim()) {
+        const t = takeRecallMark(takeLaterMark(text).text).text.trim();
+        turn.missedSay = true;
+        if (!turn.owes && !turn.unshown?.includes(t)) notShown(turn, t);
+      }
     }
     if (ev.tool && turn.owes) return; // D1250: a refused call in the unseen question puts up no line
     // A task_open after its line: the ack goes out now and ends the waiting line (D120), so no
@@ -3506,7 +3544,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (tasks.length) keepPromise({ at: new Date(now()).toISOString(), text: turn.later.slice(0, 200), tasks });
       }
       flushPending();
-      if (turn.missedSay && !turn.owes) notShown(turn, turn.missedSay);
       if (turn.unshown?.length && !turn.internal && !end?.again) {
         const o: Owes = { text: turn.unshown.join("\n\n"), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}) };
         if (turn.failed) sayHeldLine(o); // nobody to ask: as it was written
@@ -3573,6 +3610,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D222: a day card asked for with no words after it still shows, on its own.
       if (turn.cal) core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "", cal: turn.cal, ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) } }), (turn.cal = undefined);
       appendNoted(turn);
+      if (!end) reachThem(turn, redo ? Math.min(redo.flight.from, turnFrom) : turnFrom);
       await settleOwed(batch, turnFrom);
       confirmResults(batch);
       // A turn without its answer is marked done where it is given up, after its line is written: a kill in
@@ -4166,6 +4204,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!t) return { ok: false, error: "No turn is open: nothing was said." };
       (t.sayGot = (t.sayGot ?? 0) + 1), (t.missedSay = undefined);
       const { text, mark } = takeRecallMark(takeLaterMark(a.text).text);
+      t.unshown = t.unshown?.filter((u) => u !== text.trim()); // called again by its right name
       // A report's or a tap's turn that handed nothing over: free text is shown there, and this is nearly always the
       // same again (live, haiku: a result written, then said, 2 in 10). The unseen question knows what they read.
       if (!t.owes && !t.acked && !t.userTexts.length && (t.lastSaid !== undefined || t.pending?.trim())) return notShown(t, text), { ok: true, note: "They read what you wrote in this turn. Nothing more to do." };
@@ -4825,7 +4864,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           { stopped: () => heldBack(core.tasks.stopOf(args.taskId)?.why ?? "left"), gone: unsaid, away: unsaid, failed: unsaid },
         );
         if (!("delivered" in r)) return r;
-        if (t) (t.wordsTo ??= new Set()).add(args.taskId), (t.sentBack ??= new Set()).add(args.taskId);
+        if (t) (t.wordsTo ??= new Set()).add(args.taskId), (t.sentBack ??= new Set()).add(args.taskId), (t.did ??= []).push(said(t.lang ?? userLang(), "toldTask", { title: core.tasks.get(args.taskId)?.title ?? "" }));
         linesUnder(t, args.taskId, sendWords);
         // D1028: the person's own message started this turn, so this is their work in that task now.
         if (theirs && !core.log.read({ stream: `task:${args.taskId}`, kinds: ["task_owner"], limit: 1 }).length)
@@ -4922,7 +4961,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (args.mode === "pause") return { ok: false, error: `Nothing to stop: "${h.title}" hasn't started. mode "end" drops it.` };
     if (args.mode === "end") {
       const out = groups.dropHeld(core.persona.id, h.key);
-      return out ? { ok: true, note: `Dropped: it never starts.${out.next.length ? ` ${out.next.map((x) => `"${x}"`).join(", ")} was to start after it and now starts after what it was waiting for: tell the user, in case that goes too.` : ""} One short line that it is dropped, or nothing.` } : gone;
+      if (out) (t.did ??= []).push(said(t.lang ?? userLang(), "dropped", { title: h.title }));
+      return out ? { ok: true, note: `Dropped: it never starts.${out.next.length ? ` ${out.next.map((x) => `"${x}"`).join(", ")} was to start after it and now starts after what it was waiting for: tell the user, in case that goes too.` : ""} Tell them in one short line that it is dropped.` } : gone;
     }
     const told = wordsOfTurn(t, args.earlier);
     const words = markWords({ words: told.words, came: told.came, note: redactSecrets(args.text ?? "", t.userTexts).trim(), who: partnerName() });

@@ -11,6 +11,10 @@ const W = {
     // D1250: one held until another is done: nothing has started.
     ackHeld: "好，先排着：{title}",
     ackHeldPlain: "好，先排上了。",
+    dropped: "「{title}」不做了。",
+    toldTask: "已经告诉「{title}」了。",
+    // They wrote, and the turn ended with nothing for them.
+    noAnswer: "刚才那条我没写出回答。再跟我说一声，我重新看。",
     // The ack when the task's title isn't in a language the person reads: it isn't quoted.
     ackPlain: "好，我去做。",
     // D380: a quick web look didn't settle it, so a browsing task takes it (when the model wrote no line).
@@ -122,6 +126,9 @@ const W = {
     ack: "On it: {title}",
     ackHeld: "Lined up: {title}",
     ackHeldPlain: "It's lined up.",
+    dropped: "Dropped: {title}",
+    toldTask: "Passed on to: {title}",
+    noAnswer: "I didn't write you an answer to that. Say it again and I'll take another look.",
     ackPlain: "On it.",
     lookAck: "A quick look didn't settle it, so a task is checking properly: {title}",
     trustedBrief: "(Your {agent} asked for this; you let its work start without asking.)",

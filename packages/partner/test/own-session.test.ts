@@ -225,12 +225,13 @@ test("the MacBook's records wait for a yes there, and Claude Code wrote there la
   let found: R | undefined;
   const t = setup(async (_i, s) => {
     found = await call(t.fc, "own_session_find", { agent: "claude-code" });
+    s.say("好。");
     s.end();
   });
   onTwo(t, false);
   t.user("接着我终端里那个 Claude 在做的，把剩下的测试补上");
   await t.partner.idle();
-  expect(aiTexts(t.fc)).toEqual(["我看了 fake-home 上你在 Claude Code 里的对话记录：只看名字、文件夹、时间和你说的头一句，不看代码和文件。"]);
+  expect(aiTexts(t.fc)).toEqual(["我看了 fake-home 上你在 Claude Code 里的对话记录：只看名字、文件夹、时间和你说的头一句，不看代码和文件。", "好。"]);
   expect(found!.sessions).toBeUndefined();
   expect(found!.note).toContain("Carry nothing on");
   expect((found as R & { say?: string }).say).toBe("你最近在 Macbook Pro M3 上用过 Claude Code，那台电脑上的记录我还没读过。在「你的设备」里打开 Macbook Pro M3，点「读它们留下的记录」，我就去找。");
@@ -241,6 +242,7 @@ test("after the yes: the MacBook's session is found first, said by computer, and
   let found: (R & { sessions?: { id: string; computer?: string }[] }) | undefined;
   const t = setup(async (_i, s) => {
     found = (await call(t.fc, "own_session_find", { agent: "claude-code" })) as typeof found;
+    s.say("好。");
     s.end();
   });
   onTwo(t, true);
@@ -250,6 +252,6 @@ test("after the yes: the MacBook's session is found first, said by computer, and
     ["fake-cc-mac-01", "Macbook Pro M3"],
     ["fake-cc-0001", "fake-home"],
   ]);
-  expect(aiTexts(t.fc)).toEqual(["我看了 Macbook Pro M3、fake-home 上你在 Claude Code 里的对话记录：只看名字、文件夹、时间和你说的头一句，不看代码和文件。"]);
+  expect(aiTexts(t.fc)).toEqual(["我看了 Macbook Pro M3、fake-home 上你在 Claude Code 里的对话记录：只看名字、文件夹、时间和你说的头一句，不看代码和文件。", "好。"]);
   expect(found!.note).toContain("own_session_continue it");
 });

@@ -548,7 +548,9 @@ tool `say`, whose words go to the person. Once work was handed to a task (opened
 whatever began it: their words, a Go tapped, a report.
 If there was any, the partner gets it back once, unseen, with what the person has read already: it calls `say` with what they are still
 owed (an answer, a question, something that failed or didn't start), or does nothing. Ducter stopped in between asks at its next start. Only `say` works in that turn, and nothing else it writes is shown. If that question fails twice the text goes out as it was
-written: too much beats nothing.
+written: too much beats nothing. And **a message of theirs never ends with nothing**: when no words of the turn, no card and no picture
+reached them, what the turn wrote is shown as written; with nothing written, what it did (a task dropped, words passed on), else that
+there is no answer. Code reads that from the Log and asks no model. A turn a report or a tap began may stay silent.
 A first version had three doors (a field on `task_open`, a hidden mark, the unseen question); each lost an answer or let filler or
 somebody else's words through, since code still read free words to know whether something was owed.
 

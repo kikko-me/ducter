@@ -406,6 +406,115 @@ describe("live-run regressions", () => {
     expect(asked).toBe(2);
   });
 
+  describe("D1250: they wrote, so something reaches them, however the turn ends", () => {
+    type Turn = { call: (name: string, args: object) => Promise<any>; s: any; fc: ReturnType<typeof fakeCore> };
+    const missed = (s: any, text: string) => s.emit({ role: "tool", tool: { name: "say", input: { text }, output: "No such tool available: say", ok: false } });
+    /** One message of theirs, the turn it gets, and what stands in the conversation after it. `began`: what woke it instead. */
+    const ends = async (turn: (t: Turn) => unknown, o: { text?: string; body?: object; began?: (fc: ReturnType<typeof fakeCore>) => any; unseen?: (t: Turn) => unknown } = {}) => {
+      const asked: string[] = [];
+      const h = setup(async (i, s) => {
+        const t = { call: (n: string, a: object) => h.fc.callTool(n, a) as Promise<any>, s, fc: h.fc };
+        if (i.includes("so it wasn't shown")) asked.push(i), await o.unseen?.(t);
+        else await turn(t);
+        s.end();
+      });
+      const e = o.began ? o.began(h.fc) : h.fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: o.text ?? "what is the capital of Slovenia", ...o.body } } as never);
+      h.partner.onTrigger(e);
+      await h.partner.idle();
+      return { asked, said: h.fc.events.filter((x) => x.kind === "ai_msg" || x.kind === "ack").map((x) => (x.body as any).text) };
+    };
+    const report = (fc: ReturnType<typeof fakeCore>) => {
+      fc.cards.set("t1", { taskId: "t1", title: "x", project: "", place: { kind: "none" }, harness: "codex", attention: "done", residency: "parked", openedAt: "", updatedAt: "" } as never);
+      return fc.core.log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "done", summary: "done", questions: [], evidence: [] } });
+    };
+    const NONE = "I didn't write you an answer to that. Say it again and I'll take another look.";
+
+    test("nothing at all, or only a look: that there is no answer, in their language; words of its own stand alone", async () => {
+      expect((await ends(() => {})).said).toEqual([NONE]);
+      expect((await ends(() => {}, { text: "斯洛文尼亚的首都是哪里" })).said).toEqual(["刚才那条我没写出回答。再跟我说一声，我重新看。"]);
+      expect((await ends(({ call }) => call("memory_search", { query: "x" }))).said).toEqual([NONE]);
+      expect((await ends(({ s }) => s.say("Ljubljana."))).said).toEqual(["Ljubljana."]);
+    });
+
+    test("a `say` by the wrong name with nothing else: its words, as written, and nobody is asked; two are both there, in order, once each", async () => {
+      expect(await ends(({ s }) => missed(s, "Ljubljana."))).toEqual({ asked: [], said: ["Ljubljana."] });
+      expect(await ends(({ s }) => (missed(s, "Ljubljana."), missed(s, "It rains."), missed(s, "Ljubljana.")))).toEqual({ asked: [], said: ["Ljubljana.\n\nIt rains."] });
+    });
+
+    test("two of them where something did reach them: both are asked about; the one said again by its right name isn't", async () => {
+      const open = async ({ s, call }: Turn) => {
+        s.say("I'll fix CI.");
+        await call("task_open", { title: "t", brief: "b" });
+        s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+        missed(s, "Ljubljana."), missed(s, "It rains."), missed(s, "It rains.");
+      };
+      const both = await ends(open);
+      expect(both.asked).toHaveLength(1);
+      expect(both.asked[0]!.indexOf("Ljubljana.")).toBeGreaterThan(-1);
+      expect(both.asked[0]!.indexOf("It rains.")).toBeGreaterThan(both.asked[0]!.indexOf("Ljubljana."));
+      expect(both.asked[0]!.match(/It rains\./g)).toHaveLength(1);
+      expect(both.said).toEqual(["I'll fix CI."]); // answered with nothing, and something reached them: silence is its answer
+      const one = await ends(async (t) => {
+        await open(t);
+        await Bun.sleep(5);
+        await t.call("say", { text: "Ljubljana." });
+      });
+      expect(one.said).toEqual(["I'll fix CI.", "Ljubljana."]);
+      expect(one.asked[0]!.match(/It rains\./g)).toHaveLength(1);
+      expect(one.asked[0]!.split("What they have read")[0]).not.toContain("Ljubljana.");
+    });
+
+    test("a card, a picture's message or a saved note is something; a question of another task's isn't", async () => {
+      const card = (more: object) => ({ fc }: Turn) => void fc.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d9", question: "Send it?", goLabel: "Go", holdLabel: "Hold", defaultOption: "hold", reversible: true, ...more } } as never);
+      expect((await ends(card({}))).said).toEqual([]);
+      expect((await ends(card({ taskId: "t9" }))).said).toEqual([NONE]);
+      // A card this turn put up, whichever task it is on.
+      const shown = await ends((t) => (card({ taskId: "t9" })(t), t.s.emit({ role: "tool", tool: { name: "mcp__ducter__keep_change", output: '{"ok":true,"cardShown":true}', ok: true } })));
+      expect(shown.said).toEqual([]);
+      for (const kind of ["todo_set", "setting_said", "passed_on"]) expect((await ends(({ fc }) => void fc.core.log.append({ stream: "channel", origin: "partner", kind, body: {} } as never))).said).toEqual([]);
+      const wait = (state: string) => ends(({ fc }) => void fc.core.log.append({ stream: "channel", origin: "waiter", kind: "waiter", body: { waiterId: "w9", state } } as never));
+      expect((await wait("armed")).said).toEqual([]);
+      expect((await wait("cancelled")).said).toEqual([NONE]);
+      expect((await ends(({ fc }) => void fc.core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "", media: [], replyTo: 1 } } as never))).said).toEqual([""]);
+      expect((await ends(({ fc }) => void fc.core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "About something else." } } as never))).said).toEqual(["About something else.", NONE]);
+    });
+
+    test("words that went on to a task with no line: said, in one", async () => {
+      const go = (after: string) =>
+        ends(async ({ s, call, fc }) => {
+          fc.cards.set("t1", { taskId: "t1", title: "The page", project: "", place: { kind: "none" }, harness: "codex", attention: "working", residency: "hot", openedAt: "", updatedAt: "" } as never);
+          expect(await call("task_send", { taskId: "t1", text: "Make it blue." })).toMatchObject({ ok: true });
+          if (after) s.say(after);
+        });
+      expect((await go("")).said).toEqual(["Passed on to: The page"]);
+      expect((await go("Blue it is.")).said).toEqual(["Blue it is."]);
+    });
+
+    test("a line held back as the same one again, about the same task: theirs to hear when they asked", async () => {
+      let n = 0;
+      const h = setup((i, s) => {
+        inputs.push(i);
+        s.say("The page is done.");
+        if (!n++) h.user("is the page done?"), h.partner.onTrigger(report(h.fc)); // both wait, and share the next turn
+        s.end();
+      });
+      const inputs: string[] = [];
+      h.partner.onTrigger(report(h.fc));
+      await h.partner.idle();
+      expect(inputs).toHaveLength(2);
+      expect(h.fc.events.filter((x) => x.kind === "ai_msg").map((x) => (x.body as any).text)).toEqual(["The page is done.", "The page is done."]);
+    });
+
+    test("not theirs, or settled on its card: silence stays right", async () => {
+      expect((await ends(() => {}, { began: report })).said).toEqual([]);
+      expect((await ends(({ s }) => missed(s, "Ljubljana."), { began: report })).said).toEqual([]); // the unseen question's to say
+      expect((await ends(() => {}, { body: { forwarded: true } })).said).toEqual([]);
+      const reply = (more: object) => ({ body: { reply: { seq: 1, from: "partner", kind: "question", quote: "Send it?", ts: "", ...more } } });
+      expect((await ends(() => {}, reply({ answers: true }))).said).toEqual([]);
+      expect((await ends(() => {}, reply({}))).said).toEqual([NONE]);
+    });
+  });
+
   test("D1250: a result written and then said again in other words: read once, and the unseen question knows it", async () => {
     let asked = "";
     const { fc, partner } = setup(async (i, s) => {
@@ -500,6 +609,7 @@ describe("live-run regressions", () => {
       async () => {},
     );
     expect(r.after[0]).toMatch(/That turn also put in line: h\S+ "The page"\. Don't open it again\./);
+    expect(r.said).toEqual(["API first."]); // what the cut-off turn said is what reached them
   });
   let held = false;
 
@@ -574,6 +684,13 @@ describe("live-run regressions", () => {
     await partner.idle();
     return { fc, fr, groups, page };
   };
+
+  test("D1250: a held task dropped with no words: one line says so", async () => {
+    const r = await heldPage(async ({ call, page }) => void (await call("task_send", { taskId: page, mode: "end", text: "" })));
+    const said = r.fc.events.filter((e) => e.kind === "ai_msg" || e.kind === "ack").map((e) => (e.body as any).text);
+    expect(said.at(-1)).toBe("Dropped: The page");
+    expect(said.filter((x) => x.startsWith("Dropped"))).toHaveLength(1);
+  });
 
   test("D1250: a held task is on the partner's board, behind which, and is dropped, started or added to by its id", async () => {
     let out: any;
