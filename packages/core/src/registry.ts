@@ -18,7 +18,7 @@ export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.att
 /** D1226: a title no name came of this many times keeps it: never asked about at every start for ever. */
 export const NAME_TRIES = 3;
 
-export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "import_run", "import_removed"] as const;
+export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "task_gist", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "import_run", "import_removed"] as const;
 
 /** D216: a step or the agent's words, the kind On hand's latest line is made from. */
 export const isStepEvent = (b: Bodies["task_event"]) =>

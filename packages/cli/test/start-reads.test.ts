@@ -40,6 +40,7 @@ const KINDS = new Set<string>([
   "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
   "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_owner", "task_state", "task_talk", "thing_link", "until",
   "until_try", "user_msg", "waiter", "waiter_look",
+  "task_gist", // each card's line, its wait and what is being done: one short event per report (hel: 11,764, under 1 MB)
   "wait_said", // the first screen says each wait in these few words; one short event per wording, ever
 ]);
 

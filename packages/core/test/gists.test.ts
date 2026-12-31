@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies } from "@ducter/protocol";
 import { openLog, type LogStore } from "../src/log.ts";
+import { createRegistry } from "../src/registry.ts";
 import { createGists, gistOf, taskGistAsk } from "../src/gists.ts";
 
 let dir = "";
@@ -146,5 +147,25 @@ describe("D661: a task's own words, one line per report", () => {
     await g.whenIdle();
     expect([calls, gistOf(l, "t1")?.waits]).toEqual([1, "上游合并"]);
     g.stop();
+  });
+
+  test("D1259: a card has its line, its wait and what is being done after a restart as before it", () => {
+    const l = boot();
+    const live = createRegistry(l);
+    const say = (taskId: string, state: "blocked" | "progress", gist: Partial<Bodies["task_gist"]>) => {
+      if (taskId !== "t1") l.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title: taskId, brief: "", place: { kind: "none" }, harness: "codex" } });
+      const e = l.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state, summary: "s", questions: [], evidence: [] } });
+      l.append({ stream: `task:${taskId}`, origin: "system", kind: "task_gist", body: { taskId, reportSeq: e.seq, text: "看过了。", ...gist } });
+    };
+    say("t1", "progress", { doing: "sorting the photos" });
+    say("t2", "blocked", { waits: "the upstream merge" });
+    say("t3", "blocked", { waits: "access", person: true, act: "Give the disk read access" });
+    say("t4", "progress", { doing: "an older report's" });
+    l.append({ stream: "task:t4", origin: "task", kind: "report", body: { taskId: "t4", state: "progress", summary: "newer, not read yet", questions: [], evidence: [] } });
+    const gists = (r: ReturnType<typeof createRegistry>) => ["t1", "t2", "t3", "t4"].map((id) => r.get(id)?.gist);
+    expect(gists(live)[0]).toMatchObject({ doing: "sorting the photos" });
+    const again = createRegistry(l);
+    expect(gists(again)).toEqual(gists(live));
+    expect(["t1", "t2", "t3"].map((id) => again.asksOf?.(id))).toEqual(["t1", "t2", "t3"].map((id) => live.asksOf?.(id)));
   });
 });
