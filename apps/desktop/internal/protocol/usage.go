@@ -76,9 +76,28 @@ type UsageReport struct {
 		You     UsageTokens `json:"you"`
 		Partner UsageTokens `json:"partner"`
 	} `json:"by"`
-	Talk  UsagePart   `json:"talk"`
-	Looks UsagePart   `json:"looks"`
-	Tasks []UsageTask `json:"tasks"`
+	Talk  UsagePart `json:"talk"`
+	Looks UsagePart `json:"looks"`
+	// Replies: how long the partner's replies took and whose time it was (D1261); nil from an older home.
+	Replies *UsageReplies `json:"replies,omitempty"`
+	Tasks   []UsageTask   `json:"tasks"`
+}
+
+// ReplyTook is where one reply's time went, in ms, one part after another (D1261).
+type ReplyTook struct {
+	Read   int `json:"read"`
+	Behind int `json:"behind"`
+	Ready  int `json:"ready"`
+	First  int `json:"first"`
+	Rest   int `json:"rest"`
+}
+
+// UsageReplies is how long the replies of those days took: half within Half, nine in ten within Most.
+type UsageReplies struct {
+	N     int       `json:"n"`
+	Half  int       `json:"half"`
+	Most  int       `json:"most"`
+	Parts ReplyTook `json:"parts"`
 }
 
 // UsageDays asks for the count: the last Days days in the person's own days

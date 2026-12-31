@@ -163,6 +163,27 @@ background, or a second computer whose `~/.ducter` was copied from the first. St
 started by hand, or join the second computer with its own code (`ducter worker <address> --code <code>`).
 A computer with a current Ducter waits quietly while the other one is connected.
 
+### Replies are slow
+
+`ducter usage` says how long replies took and whose time it was: how long the AI needed, and what
+Ducter spent before it (seeing whether your message was for a task, waiting for its last turn to
+end, getting ready). The log has the same for every reply, one line with no words of yours in it:
+
+```
+a reply took 14.2 s: Pi 13.9 s (first sign after 13.5 s), Ducter 0.3 s (0.3 s getting ready)
+```
+
+(The numbers are an example.)
+
+- **Nearly all of it is the AI.** A quicker model, or less thinking, is what helps:
+  **Settings › Partner**. A shorter way to Ducter won't change it.
+- **"Behind the turn before it"** is your partner still busy with something else.
+- **"Getting ready"** is long after a restart, or when the disk is busy: a backup running on the same
+  hard disk, for one. Keep Ducter's folder on a solid-state disk if you can.
+
+The way from your device to Ducter comes on top, usually well under a second. In the same network,
+your devices can skip the tunnel: [add its address there](install.md#in-the-same-network-go-direct).
+
 ### "Reconnecting to …" or "Can't reach your Ducter on …"
 
 Your Mac, phone or browser is still connected to your Ducter; it just can't reach it right now.

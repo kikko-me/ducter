@@ -476,6 +476,25 @@ What a container can't do: use your Mac's apps, your own Chrome or iMessage.
 Over a plain `http://` address, notifications and voice stay off in the browser. Don't open port 7777 to
 the internet.
 
+### In the same network, go direct
+
+Connected through a tunnel or your domain, with the computer Ducter runs on in the same house? Give it
+that computer's address in your own network, with a fixed one from your router if you can:
+
+```sh
+ducter reach add http://192.168.1.20:7777
+```
+
+In a container, put `docker compose exec ducter` in front, and use the NAS's own address, not one that
+starts with `172.`: that one is only seen inside Docker. The Ducter apps on your phone and Mac learn the
+address the next time they connect. At home they move to it within about a minute, after checking that it
+really is your Ducter; away from home they go back to the tunnel by themselves. The device's card in
+**Your devices**, under **How it's connected**, says which way it uses now.
+
+This saves the trip through the tunnel, usually a fraction of a second. It doesn't make the AI quicker
+([Replies are slow](troubleshooting.md#replies-are-slow)). An `http://` address isn't encrypted, so use it
+only in a network you trust.
+
 ### Already using Ducter on your Mac, and want it on a server
 
 To take your conversation, partners and tasks with you, [move it](move.md). To start the server as a
