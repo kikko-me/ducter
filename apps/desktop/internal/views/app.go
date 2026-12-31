@@ -75,8 +75,14 @@ type App struct {
 	// saidHere (D866, setsaid.go): the messages this Mac sent and the device
 	// lines it changed by itself, for a device's own setting said in the chat.
 	saidHere saidHere
-	// railSeen is the Settings tab last brought into the rail's view (settings.go railTab).
-	railSeen string
+	// railSeen is the Settings tab last brought into the rail's view, where it stood and how tall the rail was
+	// (settings.go railShow); railBox is how tall it is.
+	railSeen struct {
+		tab string
+		at  int
+		box float32
+	}
+	railBox float32
 	// railScroll is where the Settings rail's tabs are scrolled (D851: their edges fade
 	// where more tabs are out of view, so a tab never runs cut under the version).
 	railScroll ui.ScrollState
@@ -288,6 +294,9 @@ type App struct {
 	// Move is what main does for a move to another computer, or here from one (D1211, mv.go).
 	Move MoveHands
 	mv   moveState
+	// Backup is the home's backup door (D1212, backup.go).
+	Backup BackupDoor
+	bk     backupState
 	// Backend is the Ducter this app runs itself (Ducter.app); nil when
 	// the window only connects.
 	Backend Backend
@@ -820,6 +829,7 @@ func (a *App) View(c *ui.Context) {
 	a.askFrame(c)      // D1276
 	a.watchStopAfter() // D161: 做完再停 lands wherever the window is
 	a.MoveTick()       // D1211: what the move's door said
+	a.BackupTick()     // D1212: and the backup's
 	a.shortcuts(c)
 	a.deskSettle(c) // D1154: a group two tasks just made is pinned and laid out
 	a.settleNav()   // D535: a Keep's page lives only while On hand is shown

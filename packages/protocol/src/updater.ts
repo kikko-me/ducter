@@ -9,7 +9,7 @@ export type UpdaterAsk = "look" | "ready";
 export type UpdaterAnswer = { ok: true } | { ok: false; busy: RestWhy[] };
 
 /** What a restart would cut or disturb right now. */
-export type RestWhy = "task" | "background" | "partner" | "person" | "terminal" | "browser" | "call" | "update" | "move" | "critical";
+export type RestWhy = "task" | "background" | "partner" | "person" | "terminal" | "browser" | "call" | "update" | "move" | "backup" | "critical";
 
 /** On the home's card: the updater was here in the last days. */
 export interface NightUpdater {

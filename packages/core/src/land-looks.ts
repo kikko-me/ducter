@@ -5,9 +5,12 @@
 import names from "./land-names.json";
 
 /** The names of the pictures there are, in the order they are given out: written by scripts/land-pack.ts, with the pictures. */
-export const NAMES: { things: string[]; grounds: string[]; marks: string[] } = names;
-/** The plain house, and what is left when every house is taken: a slab with the first word of its name on it. */
-const PLAIN = "hut", LAST = "slab-none-0";
+export const NAMES: { things: string[]; plain: string[]; grounds: string[]; marks: string[] } = names;
+/** Plain houses: they say nothing of what a thing is about, its name does. */
+const PLAIN = NAMES.things.filter((k) => NAMES.plain.includes(k.split("-")[0]!));
+const KNOWN = new Set(NAMES.things);
+/** A picture there is no more is given up: the thing gets another. */
+export const isPicture = (look: string): boolean => KNOWN.has(look);
 const colours = (kind: string) => names.things.filter((k) => k.startsWith(`${kind}-`));
 
 /** Words that mean this and little else. Left out on purpose: book, key, note, table, watch, plug, image, build, schedule, 设置, 比较, 主题. */
@@ -62,12 +65,22 @@ export function kindsIn(name: string): string[] {
     .map((x) => x.kind);
 }
 
-/** A picture for what is called so; `taken`: those on the land now. */
-export function pictureFor(name: string, taken: Iterable<string>): string {
-  const used = new Set(taken);
-  for (const kind of [...kindsIn(name), PLAIN]) {
-    const free = colours(kind).find((k) => !used.has(k));
+/**
+ * A picture for what is called so; `taken`: those on the land now, `near`: those of its own place. A plain house is one that
+ * stands there least: this very one, then its shape beside it, its shape anywhere, its colour beside it.
+ */
+export function pictureFor(name: string, taken: readonly string[], near: readonly string[] = []): string {
+  for (const kind of kindsIn(name)) {
+    const free = colours(kind).find((k) => !taken.includes(k));
     if (free) return free;
   }
-  return LAST;
+  const part = (look: string, i: number) => look.split("-")[i];
+  const many = (l: readonly string[], look: string, i: number) => l.filter((k) => part(k, i) === part(look, i)).length;
+  const score = (look: string) => [taken.filter((k) => k === look).length, many(near, look, 0), many(taken, look, 0), many(near, look, 1), many(taken, look, 1)];
+  let best = PLAIN[0]!, least = score(best);
+  for (const look of PLAIN.slice(1)) {
+    const s = score(look), i = s.findIndex((n, k) => n !== least[k]);
+    if (i >= 0 && s[i]! < least[i]!) (best = look), (least = s);
+  }
+  return best;
 }

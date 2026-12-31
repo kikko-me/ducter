@@ -38,7 +38,7 @@ test("the Mac's table and the shared cases are this table's", () => {
 
 test("both languages say every code with the same facts, and plainly", () => {
   const slots = (s: string) => [...new Set(s.match(/\{\w+\}/g) ?? [])].sort();
-  for (const table of [REFUSAL_WORDS.say, REFUSAL_WORDS.ask, REFUSAL_WORDS.way] as { zh: Record<string, string>; en: Record<string, string> }[]) {
+  for (const table of [REFUSAL_WORDS.say, REFUSAL_WORDS.ask, REFUSAL_WORDS.stands, REFUSAL_WORDS.way] as { zh: Record<string, string>; en: Record<string, string> }[]) {
     expect(Object.keys(table.zh).sort()).toEqual(Object.keys(table.en).sort());
     for (const k of Object.keys(table.en)) {
       expect(`${k} ${slots(table.zh[k]!)}`).toBe(`${k} ${slots(table.en[k]!)}`);

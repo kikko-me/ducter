@@ -189,6 +189,10 @@ export function keepClauses(s: string): string {
   // Settings 3: a clause that opens with a short word before a name or a number (「？在 Hetzner
   // Server 上」, 「。还有 1 套外观」) keeps that word with it: a line never ends on a lone 在 or 还有.
   out = out.replace(/(?<=(?:^|[，。；：？！、」）])(?:\p{Script=Han}[​⁠]?){1,3})[ ](?=[A-Za-z0-9])/gu, " ");
+  // The same for the end: a short name with a particle after it (「兼容 S3 的。」) is no last line of its own.
+  out = out.replace(/(?<=\p{Script=Han}) (?=[A-Za-z0-9.+]{1,4}(?:\u00a0\p{Script=Han}(?:\u2060?\p{Script=Han})?)?\u2060?[。？！]$)/u, "\u00a0");
+  // A clause's short last word stays with the one before it: never 「nobody can open / it, me included」.
+  out = out.replace(/(?<=[A-Za-z]) (?=[A-Za-z]{1,2}[,;:](?:\s|$))/g, "\u00a0");
   out = loosen(out);
   // D855: a short quoted phrase (「今天有什么安排」, at most ten characters) is said whole: its
   // word breaks are kept shut, so a line breaks before the quote, never inside it (Accounts at 390).

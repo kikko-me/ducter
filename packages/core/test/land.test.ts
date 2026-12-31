@@ -7,7 +7,7 @@ import { onHandParts, onHandWith, type OnHandParts } from "@ducter/protocol/src/
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { createLand, LAND_FILE } from "../src/land.ts";
-import { kindsIn, pictureFor } from "../src/land-looks.ts";
+import { kindsIn, NAMES, pictureFor } from "../src/land-looks.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => unknown)[] = [];
@@ -132,14 +132,16 @@ test("a file that is gone, broken, someone else's or of another rule: laid out a
   expect(x.of(list)).toEqual(v);
 });
 
-test("a word that means one thing gives its picture; anything else a plain house, and never two alike", () => {
+test("a word that means one thing gives its picture; anything else a plain house, as unlike its neighbours as there are", () => {
   expect([kindsIn("Search is slow"), kindsIn("Offline search crashes"), kindsIn("春节回家的机票"), kindsIn("笔记本电脑换电池")]).toEqual([["search"], ["search", "bug"], ["suitcase"], ["laptop"]]);
   for (const name of ["Book a table", "Research the market", "The key decision", "Watch #12", "Take note", "docker image", "比较好的办法", "设置提醒之外的事".slice(0, 2), "debugger", "Carla", "health check"]) expect([name, kindsIn(name)]).toEqual([name, []]);
   const worn: string[] = [];
-  for (let i = 0; i < 20; i++) worn.push(pictureFor("Search", worn));
-  expect(worn.slice(0, 3)).toEqual(["search-blue-0", "search-red-1", "hut-blue-0"]);
-  expect(new Set(worn.slice(0, 10)).size).toBe(10);
-  expect(worn.at(-1)).toBe("slab-none-0");
+  for (let i = 0; i < 40; i++) worn.push(pictureFor("Search", worn, worn.slice(-3)));
+  expect(worn.slice(0, 2)).toEqual(["search-blue-0", "search-red-1"]);
+  const plain = NAMES.things.filter((k) => NAMES.plain.includes(k.split("-")[0]!));
+  expect(worn.slice(2).every((k) => plain.includes(k))).toBe(true); // never a tablet with a word on it
+  expect(new Set(worn.slice(2, 2 + plain.length)).size).toBe(plain.length); // each once before any comes twice
+  for (let i = 3; i < worn.length; i++) expect(worn.slice(i - 3, i)).not.toContain(worn[i]!);
 });
 
 /** A real home with a clock of its own, and windows onto it. */
@@ -230,4 +232,20 @@ test("a window that shows it: everything stands once, the same after a restart a
   other.say({ t: "land_show", on: true });
   await other.until(() => other.held!.land);
   expect(plain.bytes).not.toContain('"land"');
+});
+
+test("moved to another computer or put back from a backup, it opens as it was, though the clock there is behind", () => {
+  const x = boot(), y = boot();
+  const things = [thing("a", { place: site }), thing("b", { place: site }), thing("c", { place: trip }), thing("d")];
+  expect(y.of([]).seats).toEqual([]);
+  expect(existsSync(y.file)).toBe(false); // an empty land writes nothing
+  x.opens("2027-01-02");
+  const was = x.of(things, ["k1"]);
+  writeFileSync(y.file, readFileSync(x.file)), y.restart();
+  for (const day of ["2027-01-01", "2027-01-02"]) {
+    y.opens(day);
+    const now = y.of(things, ["k1"]);
+    expect([now.seats, now.places, now.slope]).toEqual([was.seats, was.places, was.slope]);
+    expect(now.tidied).toEqual(was.tidied);
+  }
 });

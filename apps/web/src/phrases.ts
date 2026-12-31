@@ -79,8 +79,12 @@ const HAN = /\p{Script=Han}/u;
 const han = (c: string | undefined) => !!c && HAN.test(c);
 /** Punctuation that ends a clause: a run before it keeps its last four characters together. */
 export const CLAUSE_END = "，。；：？！、";
+const CLOSES = CLAUSE_END + "）」』】》〉";
 /** A run of Chinese up to this long is kept whole: the clause first, its words only when longer. */
 export const WHOLE_RUN = 6;
+/** A run after a Latin name this long (「Ada's MacBook Air 上的任何一个」) opens its phrases once it is longer
+ *  than TAIL: the name keeps the run beside it, and the two whole are wider than a phone's line. */
+export const LONG_NAME = 12;
 /** A run before a clause's end (or the text's) keeps at least its last this many together. */
 export const TAIL = 4;
 /** One character that leans on the word before it (的 of 我的, 了 of 好了); any other leans on the next. */
@@ -125,13 +129,20 @@ export function runBreaks(s: string, prose = false): Set<number> {
       }
       let j = i;
       while (j < cps.length && han(cps[j])) j++;
-      if (j - i > (prose ? PROSE_RUN : WHOLE_RUN)) for (const k of inRun(cps, i, j, starts, prose ? PROSE_TAIL : TAIL)) out.add(k);
+      if (j - i > (prose ? PROSE_RUN : nameBefore(cps, i) >= LONG_NAME ? TAIL : WHOLE_RUN)) for (const k of inRun(cps, i, j, starts, prose ? PROSE_TAIL : TAIL)) out.add(k);
       i = j;
     }
   }
   if (cache.size > 4000) cache.clear();
   cache.set(key, out);
   return out;
+}
+
+/** How long the Latin right before the run at i is, back to the last Chinese character or punctuation. */
+function nameBefore(cps: string[], i: number): number {
+  let k = i;
+  while (k > 0 && !han(cps[k - 1]) && !CLOSES.includes(cps[k - 1]!)) k--;
+  return cps.slice(k, i).filter((c) => !INVISIBLE.test(c)).join("").trim().length;
 }
 
 /** The indexes strictly inside each KEEP_WHOLE name in cps. */

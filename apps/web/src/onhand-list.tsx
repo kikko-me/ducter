@@ -550,9 +550,9 @@ export function BulkBar(p: { rows: Task[]; pick?: BarPick; onPicked?: () => void
   const c = bulkCounts(p.rows);
   /** D360: 放进一个分组 / Put in a group: the name being typed. */
   const [group, setGroup] = useState<string | null>(null);
-  const merge = bulkOf(p.rows.map((x) => x.id)).merge; // D508
+  const { merge, pr } = bulkOf(p.rows.map((x) => x.id)); // D508
   const each = (action: "merge" | "open_pr") => {
-    for (const x of merge) A.taskAction(x.id, action);
+    for (const x of action === "merge" ? merge : pr) A.taskAction(x.id, action);
     p.onClear();
   };
   const make = () => {
@@ -601,7 +601,7 @@ export function BulkBar(p: { rows: Task[]; pick?: BarPick; onPicked?: () => void
       ) : (
         <>
           {merge.length > 0 && <Btn kind={actKind} size="sm" label={t("onhand.sel.merge", merge.length)} onClick={() => each("merge")} />}
-          {merge.length > 0 && <Btn kind={actKind} size="sm" label={t("onhand.sel.pr", merge.length)} onClick={() => each("open_pr")} />}
+          {pr.length > 0 && <Btn kind={actKind} size="sm" label={t("onhand.sel.pr", pr.length)} onClick={() => each("open_pr")} />}
           {(!p.phone || c.end > 0) && <Btn kind={actKind} size="sm" label={t("onhand.bulk.end")} disabled={!c.end} onClick={() => setAsk({ op: "end" })} />}
           {(!p.phone || c.pause > 0) && <Btn kind={actKind} size="sm" label={t("onhand.bulk.pause")} disabled={!c.pause} onClick={() => setAsk({ op: "pause" })} />}
           {(!p.phone || c.cont > 0) && <Btn kind={actKind} size="sm" label={t("onhand.bulk.continue")} disabled={!c.cont} onClick={() => setAsk({ op: "continue" })} />}

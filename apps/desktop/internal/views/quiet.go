@@ -270,6 +270,8 @@ func (a *App) mergeAction(c *ui.Context, task *store.Task) {
 			a.glyph(c, 14, drawCheck(t.Done.Ink))
 			uiText(c, a.L.T("result.merged", base)).FontSize(t.SM).FontWeight(700).TextColor(t.Done.Ink)
 		})
+	case stuckNow(task) != nil: // D1285: in the merge's place, the task settling it
+		a.stuckButton(c, task, stuckNow(task), btnSecondary, t.ControlSM)
 	default:
 		label, action := a.L.T("result.merge", base), "merge"
 		if hasPR(task) { // D1159: the PR is what is merged, on GitHub
@@ -298,7 +300,7 @@ func (a *App) resultDetails(c *ui.Context, task *store.Task, detail string) {
 	}
 	a.proofLine(c, task, evs, true)
 	merged := task.Acted != nil && task.Acted.OK && task.Acted.Action == "merge"
-	if task.CanIntegrate() && task.Acting == "" && !merged && !noRemote(task) && !hasPR(task) { // D508: a PR holds the branch
+	if task.CanIntegrate() && task.Acting == "" && !merged && canDraft(task) && !hasPR(task) { // D508: a PR holds the branch
 		if a.quietLink(c, "pr:"+task.ID, a.L.T("result.pr"), spoken(a.L, a.L.T("result.pr"), task.Title())) {
 			a.integrate(task.ID, "open_pr", "")
 		}

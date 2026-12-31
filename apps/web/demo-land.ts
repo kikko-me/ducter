@@ -40,6 +40,8 @@ async function thing(how: How, title: string, project = "", place: Place = none,
   if (how === "ask") {
     const text = more.ask ?? w("两种做法都行，用哪一种？", "Either way works. Which one?");
     report({ state: "needs_input", summary: text, questions: [{ id: "q1", text, blocking: true, default: more.or ?? w("用第一种。", "The first one."), reversible: true }] });
+    // The home recommends one that can be undone: its own words are the button, on the row and on the card.
+    log.append({ stream: `task:${id}`, origin: "partner", kind: "decision", body: { decisionId: `q_${id}`, taskId: id, question: text, goLabel: more.or ?? w("用第一种", "The first one"), defaultOption: "go", reversible: true } });
     seed.tasks.setState(id, "needs_you", "hot");
   } else if (how === "wait") {
     report({ state: "blocked", summary: more.wait ?? "" });
@@ -66,7 +68,7 @@ const lights: Place = { kind: "folder", device: "local", path: `/Users/me/${zh ?
 const TIT = w("山雀编辑器", "Titmouse editor"), LIGHT = w("灯塔文档", "Lighthouse docs"), RIVER = w("小河同步", "River sync");
 const ALL: [How, string, string?, Place?, Parameters<typeof thing>[4]?][] = [
   ["work", w("长文章打开时先显示第一屏", "Show the first screen first when a long article opens"), TIT, repo("titmouse"), { ago: 6 * MIN }],
-  ["ask", w("换掉旧的拼写检查", "Replace the old spell checker"), TIT, repo("titmouse"), { ago: 18 * MIN, ask: w("新词典要多占 14 MB，跟安装包一起发，还是第一次用时再下载？", "The new dictionary adds 14 MB. Ship it in the installer, or fetch it on first use?"), or: w("第一次用时再下载。", "Fetch it on first use.") }],
+  ["ask", w("换掉旧的拼写检查", "Replace the old spell checker"), TIT, repo("titmouse"), { ago: 18 * MIN, ask: w("新词典要多占 14 MB，跟安装包一起发，还是第一次用时再下载？", "The new dictionary adds 14 MB. Ship it in the installer, or fetch it on first use?"), or: w("第一次用时再下载", "Fetch it on first use") }],
   ["wait", w("合并撤销记录的改动", "Merge the undo history change"), TIT, repo("titmouse"), { wait: w("评审", "the review") }],
   ["work", w("修好深色下的选中颜色", "Fix the selection colour in the dark"), TIT, repo("titmouse"), {}],
   ["fail", w("把测试搬到新机器上", "Move the tests to the new machine"), TIT, repo("titmouse"), {}],
@@ -74,7 +76,7 @@ const ALL: [How, string, string?, Place?, Parameters<typeof thing>[4]?][] = [
   ["wait", w("翻译成日文", "Translate it into Japanese"), LIGHT, lights, { wait: w("译者回信", "the translator's reply") }],
   ["work", w("断网以后接着同步", "Go on syncing after a drop"), RIVER, repo("river"), {}],
   ["wait", w("看看新接口能不能用", "See whether the new API works"), RIVER, repo("river"), { wait: w("对方开通", "their sign-up") }],
-  ["ask", w("订周六晚上的家庭晚饭", "Book Saturday's family dinner"), "", none, { ago: 9 * MIN, ask: w("六点半满了，七点一刻还有一张靠窗的桌子，订吗？", "6:30 is full; there's a window table at 7:15. Book it?"), or: w("订。", "Yes.") }],
+  ["ask", w("订周六晚上的家庭晚饭", "Book Saturday's family dinner"), "", none, { ago: 9 * MIN, ask: w("六点半满了，七点一刻还有一张靠窗的桌子，订吗？", "6:30 is full; there's a window table at 7:15. Book it?"), or: w("订七点一刻", "Book the table") }],
   ["wait", w("续签证件照", "Renew the passport photo"), "", none, { wait: w("照相馆开门", "the studio to open") }],
   ["work", w("比较三款儿童自行车", "Compare three children's bikes"), "", none, {}],
   ["done", w("给老师回信", "Answer the teacher"), "", none, { ago: 60 * MIN }],

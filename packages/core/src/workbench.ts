@@ -35,7 +35,7 @@ export function saidSims(events: LogEvent[]): boolean {
   return false;
 }
 
-export function createWbFrames(o: { log: LogStore; runner: () => Runner | undefined; previews?: Previews; exclude: () => number[]; /** D1159: the worker a task works on. */ device?: (taskId: string) => { id: string; name: string } | undefined }): WbFrames {
+export function createWbFrames(o: { log: LogStore; /** D1285: its changes were asked for: what kept it from merging may be settled by now. */ looked?: (taskId: string) => void; runner: () => Runner | undefined; previews?: Previews; exclude: () => number[]; /** D1159: the worker a task works on. */ device?: (taskId: string) => { id: string; name: string } | undefined }): WbFrames {
   const said = (taskId: string) => saidPorts(o.log.read({ stream: `task:${taskId}`, limit: 600 }));
   const fail = (e: unknown) => {
     const code = (e as { code?: unknown })?.code;
@@ -73,6 +73,7 @@ export function createWbFrames(o: { log: LogStore; runner: () => Runner | undefi
           previews.point(taskId, port, on, { origin: req.origin, dark: req.dark, lang: req.lang });
           return { ok: true, answer: { op: "point", port, on } };
         }
+        if (req?.op === "changes") o.looked?.(taskId);
         const extra = req?.op === "ports" ? { said: said(taskId), exclude: o.exclude() } : req?.op === "sims" ? { simSaid: saidSims(o.log.read({ stream: `task:${taskId}`, limit: 600 })) } : {};
         return { ok: true, answer: await r.workbench(taskId, req, extra) };
       } catch (e) {

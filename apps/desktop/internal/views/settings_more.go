@@ -158,7 +158,7 @@ func (a *App) recordsRows(c *ui.Context) {
 		if v {
 			a.say("records", a.L.T("said.records.on"))
 		} else {
-			a.say("records", a.L.T("said.records.off"))
+			a.say("records", a.sentences(a.L.T("said.records.off"), a.backupForgot())) // D1212
 		}
 	}
 	if !looks {

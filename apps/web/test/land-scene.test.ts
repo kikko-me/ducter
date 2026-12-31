@@ -4,7 +4,8 @@
 import { expect, test } from "bun:test";
 import type { LandView, ThingState, ThingView } from "@ducter/protocol";
 import type { Pack } from "../src/land/pack.ts";
-import { camFor, panned, scene, type SceneIn } from "../src/land/scene.ts";
+import { blocks, NAMED, plan, type Plan } from "../src/land/plan.ts";
+import { camFor, NARROW_LAND, panned, scene, unitOf, type SceneIn } from "../src/land/scene.ts";
 
 const pack = (await Bun.file(`${import.meta.dir}/../static/land/index.json`).json()) as Pack;
 const thing = (id: string, state: ThingState = "working"): ThingView => ({ id, persona: "default", name: id, tasks: [id], state, asks: [], askedAt: "2027-01-01T00:00:00Z" }) as unknown as ThingView;
@@ -19,13 +20,18 @@ function board(places: number, alone: number, state?: ThingState): { land: LandV
   for (let a = 0; a < alone; a++) land.seats.push({ id: `a${a}`, at: [Math.floor(a / 3) % 3, from + Math.floor(a / 9)], i: a % 3, look: pack.things[a]! });
   return { land, things: new Map([...land.seats, ...land.garden].map((s) => [s.id, thing(s.id, s.id === "done" ? "done" : state)])) };
 }
-const at = (w: number, h: number, b: ReturnType<typeof board>, more: Partial<SceneIn> = {}) => scene({ ...b, pack, env: "day", w, h, asks: [], cause: false, text: 1, ...more });
+const planIn = (w: number, h: number, b: ReturnType<typeof board>, more: Partial<SceneIn> = {}) => ({ land: b.land, geo: pack.geo, w, h, narrow: w < NARROW_LAND, unit: unitOf(w), text: more.text ?? 1, asks: !!more.asks?.length, cause: !!more.cause });
+const at = (w: number, h: number, b: ReturnType<typeof board>, more: Partial<SceneIn> = {}, was?: Plan) => {
+  const p = plan(planIn(w, h, b, more), was);
+  return scene({ ...b, pack, env: "day", w, h, asks: [], cause: false, text: 1, ...(p ? { plan: p } : {}), ...more });
+};
 
 test("every thing and place can be reached, inside the page, at every width", () => {
   for (const [w, h] of [[320, 568], [390, 844], [744, 1133], [1000, 700], [1400, 900], [2560, 1300]] as const)
     for (const b of [board(0, 0), board(0, 1), board(3, 3), board(9, 12)])
       for (const env of ["day", "night"] as const) {
-        const s = at(w, h, b, { env, asks: b.land.seats[0] ? [b.land.seats[0].id] : [], cause: true });
+        const asks = b.land.seats[0] ? [b.land.seats[0].id] : [];
+        const s = at(w, h, b, { env, asks, cause: true });
         expect(s.spots.filter((x) => x.kind === "thing").length).toBe(b.land.seats.length + 1);
         expect(s.spots.filter((x) => x.kind === "place").length).toBe(b.land.places.length);
         for (const x of s.spots) {
@@ -56,6 +62,44 @@ test("the reading order is a place, its things, then the next; what stands alone
   expect(s.spots.slice(-4).map((x) => x.id)).toEqual(["a0", "a1", "k1", "done"]);
 });
 
+test("up to twenty things each has its name under it, at every width: no two names, and no name and thing, share ground", () => {
+  for (const [w, h] of [[320, 568], [390, 844], [744, 1133], [820, 1180], [1000, 700], [1110, 840], [1400, 900], [2560, 1300]] as const)
+    for (const b of [board(0, 1), board(0, 3), board(0, 12), board(1, 1), board(3, 3), board(2, 10)])
+      for (const text of [1, 1.4]) {
+        const s = at(w, h, b, { text, asks: [b.land.seats[0]!.id] }), named = s.spots.filter((x) => x.named);
+        expect([w, named.length]).toEqual([w, b.land.seats.length]);
+        for (const x of named) {
+          expect(x.room).toBeGreaterThan(w < 390 ? 80 : 90);
+          expect([w, x.x > -1, x.x + x.w <= w + 1]).toEqual([w, true, true]);
+        }
+        const all = s.spots.filter((x) => x.named || x.kind === "place");
+        for (const [i, a] of all.entries()) for (const o of all.slice(i + 1)) expect([w, a.id, o.id, Math.min(a.x + a.w, o.x + o.w) - Math.max(a.x, o.x) > 6 && Math.min(a.y + a.h, o.y + o.h) - Math.max(a.y, o.y) > 6]).toEqual([w, a.id, o.id, false]);
+        if (!s.card.pinned) for (const x of all) expect([w, x.id, x.y + x.h <= s.card.y + 8 || x.x + x.w <= s.card.x + 8]).toEqual([w, x.id, true]);
+      }
+});
+
+test("as large as fits: one thing stands large in the middle, eleven fill a window, sixty are the whole land", () => {
+  const one = at(1110, 840, board(0, 1)), t = one.spots.find((x) => x.named)!;
+  expect([one.S > 75, Math.abs(t.mid - 555) < 60, t.y > 250 && t.y < 550]).toEqual([true, true, true]);
+  const some = at(1110, 840, board(2, 3));
+  expect([some.S >= 38, some.height <= 841]).toEqual([true, true]);
+  const small = at(390, 844, board(0, 1)).spots.find((x) => x.named)!;
+  expect([small.w > 150, small.y > 200]).toEqual([true, true]);
+  expect(plan(planIn(1110, 840, board(9, NAMED)))).toBeUndefined();
+});
+
+test("while somebody looks nothing that stands is moved: a new one takes the open spot or stands beneath, one that goes leaves its own", () => {
+  const b = board(2, 3), i = planIn(1110, 840, b), p = plan(i)!;
+  const spot = (s: ReturnType<typeof at>, id: string) => ((x) => x && [Math.round(x.mid), Math.round(x.foot)])(s.spots.find((x) => x.id === id));
+  const was = at(1110, 840, b, {}, p);
+  const gone = { land: { ...b.land, seats: b.land.seats.filter((s) => s.id !== "p0t2" && s.id !== "a1") }, things: b.things };
+  const q = plan(planIn(1110, 840, gone), p)!, less = at(1110, 840, gone, {}, p);
+  for (const id of ["p0t1", "p0t3", "p0t5", "p1t1", "a0", "a2"]) expect(spot(less, id)).toEqual(spot(was, id));
+  const more = { land: { ...gone.land, seats: [...gone.land.seats, { id: "new", at: [0, 0] as [number, number], i: 0, look: pack.things[0]! }] }, things: new Map([...b.things, ["new", thing("new")]]) };
+  expect(spot(at(1110, 840, more, {}, q), "new")).toEqual(spot(was, "p0t2"));
+  expect(blocks(q, false).list.map((x) => [x.k, x.y])).toEqual(blocks(p, false).list.map((x) => [x.k, x.y]));
+});
+
 test("a place open on a phone shows only its own things, three across; an open one on a wide page fills it and keeps to its edges", () => {
   const b = board(3, 3);
   const s = at(390, 844, b, { near: "repo:p1" });
@@ -79,6 +123,6 @@ test("names this page has no pictures for get a plain house, some ground and som
 });
 
 test("the scale holds while a row is added", () => {
-  const a = at(1400, 900, board(3, 0), { rows: 7 }), b = at(1400, 900, board(9, 12), { rows: 7 });
+  const a = at(1400, 900, board(6, 0), { rows: 7 }), b = at(1400, 900, board(9, 12), { rows: 7 });
   expect(b.S).toBe(a.S);
 });

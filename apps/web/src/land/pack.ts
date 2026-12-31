@@ -18,10 +18,14 @@ export interface Geo {
 export interface Pack {
   v: 1;
   geo: Geo;
-  things: string[]; grounds: string[]; marks: string[];
+  things: string[]; /** Kinds of `things` that say nothing of what one is about: plain houses. */
+  plain?: string[];
+  grounds: string[]; marks: string[];
+  /** Groves, for where nothing stands. */
+  woods?: string[];
   sheets: { f: string; w: number; h: number }[];
   pieces: Record<string, Piece>;
-  ground: Record<string, { W: number; H: number; day: string; night: string }>;
+  ground: Record<string, { W: number; H: number; day: string; night: string; /** Of one drawn for another size: its px of a unit, and what is at its middle and top. */ S?: number; cx?: number; top?: number }>;
 }
 
 const AT = "app/land/";

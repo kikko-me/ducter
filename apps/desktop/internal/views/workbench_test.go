@@ -114,15 +114,13 @@ func TestWorkbench(t *testing.T) {
 			}
 		}
 		benchShot(t, tt, "mac-"+string(lang)+"-1-changes")
-		if err := tt.Click("main.ts"); err != nil {
-			t.Fatal(err)
-		}
+		// D1285: every file's change is there, one under the other, nothing to open first.
 		tt.Frame()
 		answerBench(app, sent, reply)
 		tt.Frame()
 		tt.Frame()
 		if all := texts(tt); !strings.Contains(all, "Oolong") {
-			t.Errorf("%s: the diff didn't open: %q", lang, all)
+			t.Errorf("%s: the diffs aren't there: %q", lang, all)
 		}
 		benchShot(t, tt, "mac-"+string(lang)+"-2-diff")
 		// Files: the tree, then a file in the editor; a save over a moved-on version asks.

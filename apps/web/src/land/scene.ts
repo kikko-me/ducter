@@ -1,10 +1,14 @@
 // D1288: what stands where on the page, worked out from the home's table (rows and seats) and the size of the window. Pure:
 // a test reads it without a page, land.tsx draws it. Nothing here chooses a spot: that is the home's (core/src/land-rule.ts).
 //
-// Wide, it is one land of three columns, as large as lets an ordinary one fit the window. Narrow, the same places are one column.
+// How large it is, and in how many columns, is plan.ts's: with a plan every thing has its name under it. Without one there is
+// too much for that: wide, the home's own three columns, as large as lets an ordinary land fit; narrow, one column.
 // Open ("near"), a wide one is gone nearer to by one move of the whole land; on a phone the place fills the page, three across.
 import type { LandPlace, LandSeat, LandView, ThingView } from "@ducter/protocol";
 import type { Entry, Env, Geo, Pack } from "./pack.ts";
+import { blocks, low, onGround, placeKey, type Block, type Plan } from "./plan.ts";
+
+export { placeKey };
 
 export interface Sprite {
   key: string;
@@ -33,9 +37,10 @@ export interface Spot extends Box {
   /** On the meadow, by itself. */
   lone?: boolean;
   done?: boolean;
+  /** Its name stands under it at once; "line": how it stands, too. */
+  named?: "name" | "line";
 }
 export interface Sign { place: string; left: number; right: number; mid: number; y: number; big?: boolean; /** Room for its second line. */ two: boolean }
-export interface Slab { id: string; x: number; y: number; size: number; /** The one the partner holds up. */ on?: "held" | "peek" }
 /** A question over a thing: where it points, and the largest it can be there. */
 export interface Bubble { id: string; x: number; y: number; size: number }
 export interface Scene {
@@ -47,12 +52,13 @@ export interface Scene {
   tiles: Tile[];
   spots: Spot[];
   signs: Sign[];
-  slabs: Slab[];
   bubbles: Bubble[];
   /** Where the question's card goes; pinned: in the corner of the window, there is no room beside the partner. */
   card: { x: number; y: number; w: number; pinned?: true };
   /** With a pinned card the partner looks over its edge: drawn from the card's own top left corner. */
   peek: Sprite[];
+  /** Nothing on hand: where the line and the way to start stand. */
+  empty?: number;
   /** Small signs: the land is far away. */
   tiny: boolean;
   autos?: { x: number; y: number };
@@ -61,14 +67,14 @@ export interface Scene {
   boxes: Map<string, Box>;
 }
 
-export const placeKey = (p: { kind: string; id: string }) => `${p.kind}:${p.id}`;
 export const NARROW_LAND = 700;
 /** px of a unit of the partner that looks over a pinned card. */
 const PEEK = 26;
 /** The room a place's name has under its landmark, at the usual text size. */
 const SIGN = 27;
-/** A narrow page: px of a unit at 390, a gap between places, and the card's own room. */
-const UNIT = 30, GAP = 1.3, CARD_Y = 262;
+/** A narrow page: px of a unit at 390, and a gap between places. */
+const UNIT = 30, GAP = 1.3;
+export const unitOf = (w: number) => UNIT * Math.min(1.3, w / 390);
 
 export interface SceneIn {
   land: LandView;
@@ -87,11 +93,17 @@ export interface SceneIn {
   rows?: number;
   /** The person's text size over the usual one. */
   text: number;
+  /** How it is laid out (plan.ts); none: more than have names at once. */
+  plan?: Plan | undefined;
+  /** The question is folded to a line at the edge: the partner rests. */
+  folded?: boolean;
+  /** px the question's card takes, as it was last drawn. */
+  cardH?: number;
 }
 
 /** A picture by its name, or a plain one in its stead: a home may know more names than this page has pictures. */
 export const thingPiece = (pack: Pack, look: string, lit = false) => {
-  const k = pack.pieces[`t/${look}`] ? look : (pack.things.find((x) => x.startsWith("hut-")) ?? pack.things[0]!);
+  const k = pack.pieces[`t/${look}`] ? look : (pack.things.find((x) => x.startsWith(`${pack.plain?.[0] ?? "hut"}-`)) ?? pack.things[0]!);
   return lit && pack.pieces[`t/${k}-lit`] ? `t/${k}-lit` : `t/${k}`;
 };
 const hash = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -112,23 +124,29 @@ export function scene(i: SceneIn): Scene {
   const tall = (n: number) => Math.max(foot(n - 1) + 58, foot(6) + 62); // the garden and the partner stand to there
   const need = tall(rows), fitted = tall(i.rows ?? rows);
   const s = Math.min(1.35, Math.max(Math.min(w / 1450, h / fitted), Math.min(g.floor / g.S, w / 1450), w / 2600));
-  const unit = UNIT * Math.min(1.3, w / 390);
-  const S = close ? w / 8 : narrow ? unit : g.S * s;
+  const unit = unitOf(w);
+  const plan = close ? undefined : i.plan;
+  const S = close ? w / 8 : plan ? plan.S : narrow ? unit : g.S * s;
   // A window taller than the land shows more sky, so that the words at the top stand clear of the first row.
   const crop = g.crop - Math.min(130, Math.max(0, h - fitted * s) / s / 2);
-  const top = narrow ? -8 : g.top + crop / (g.k * g.S);
-  const X = (x: number) => w / 2 + x * S;
+  const top = narrow ? -8 : plan ? g.z0 - plan.first / (g.k * S) : g.top + crop / (g.k * g.S);
+  /** What is in the middle of the window: with two columns, the two right of the river, and its bank. */
+  const cx = plan?.cols === 2 && !narrow ? 6.9 : 0;
+  const X = (x: number) => w / 2 + (x - cx) * S;
+  const Z = (y: number) => top + y / (g.k * S);
   const Y = (z: number) => (z - top) * g.k * S;
   const pitch = g.dz * g.k * S;
 
   // ---------- where a row is
   const meadow = [...new Map(land.seats.filter((x) => !placeOf(x)).map((x) => [x.at.join(), x.at])).values()];
   const order = new Map<string, number>(); // narrow: a place's or a meadow row's z
-  const asking = i.asks.length > 0;
-  const ask = Math.max(0, i.text - 1) * 150;
-  const say = Math.max(0, i.text - 1) * 80, cardY = CARD_Y + say; // larger words at the top take more of it
-  let z = top + (asking ? cardY + 298 + ask : 178 + say + S * 0.5) / (g.k * S);
-  if (narrow) {
+  const asks = i.asks.length > 0, asking = asks && !i.folded, cardH = i.cardH ?? 210;
+  const say = Math.max(0, i.text - 1) * 80; // larger words at the top take more of it
+  const laid = plan && blocks(plan, narrow), blockOf = new Map<string, Block>(laid?.list.map((b) => [b.k, b]));
+  const none = !land.seats.length && !asks;
+  let z = top + (178 + say + S * 0.5) / (g.k * S);
+  if (narrow && laid) z = Z(none ? h * 0.72 : laid.end[0] + 2.1 * S);
+  else if (narrow) {
     for (const p of places) order.set(placeKey(p), z), (z += p.rows * g.dz + GAP);
     for (const at of meadow) order.set(at.join(), z), (z += g.dz);
   }
@@ -138,7 +156,24 @@ export function scene(i: SceneIn): Scene {
   const rowAt = (c: number, r: number, p?: LandPlace) =>
     close ? { x: 0, z: near3 } : !narrow ? { x: g.colX[c]!, z: g.z0 + r * g.dz } : p ? { x: g.colX[1]!, z: order.get(placeKey(p))! + (r - p.at[1]) * g.dz } : { x: g.colX[1]!, z: order.get(`${c},${r}`)! };
   const isAuto = (p?: LandPlace) => p?.kind === "auto";
+  /** Where a planned block's spots are. */
+  const colX = (b: Block) => (narrow || plan?.cols === 1 ? -g.W / 2 : g.colX[1 + b.c]!);
+  const step3 = 3.85, step4 = 2.8;
+  const cellAt = (q: number) => (plan?.per === 3 ? 1.95 + q * step3 : 1.6 + q * step4);
+  const planned = (x: LandSeat, p?: LandPlace): { x: number; z: number; sc: number; room: number } | undefined => {
+    if (!plan) return undefined;
+    const k = p ? placeKey(p) : "~", at = plan.slots[k]?.indexOf(x.id) ?? -1;
+    if (at < 0) return undefined;
+    if (p) {
+      const b = blockOf.get(k)!;
+      return { x: colX(b) + cellAt((at + 1) % plan.per), z: Z(b.y + Math.floor((at + 1) / plan.per) * plan.pitch), sc: 1, room: (plan.per === 3 ? step3 : step4) * S - 6 };
+    }
+    const r = Math.floor(at / 3), b = blockOf.get(`~${r}`)!, many = Math.min(3, plan.slots["~"]!.length - r * 3);
+    return { x: colX(b) + (many === 1 ? [5.8] : many === 2 ? [3.3, 8.3] : [1.95, 5.8, 9.65])[at % 3]!, z: Z(b.y), sc: 1, room: (many === 1 ? 6 : many === 2 ? 4.9 : step3) * S - 8 };
+  };
   const seatAt = (x: LandSeat, p?: LandPlace) => {
+    const own = planned(x, p);
+    if (own) return own;
     if (close) {
       const n = inNear.indexOf(x);
       return { x: ((n % 3) - 1) * 2.66, z: near3 + 0.8 + (1 + Math.floor(n / 3)) * step - (step - g.dz), sc: 1 };
@@ -161,16 +196,17 @@ export function scene(i: SceneIn): Scene {
     draw(`${key}/shade`, p?.shade, layer === "ground" ? "ground" : "shade", x, zz, { ...o, ...(layer === "ground" ? { dz: (o.dz ?? 0) - 900 } : {}) });
     draw(`${key}/body`, p?.body, layer, x, zz, o);
   };
-  const plate = (p: LandPlace, x: number, zz: number, n: number) => {
+  /** Ground under n rows; `long`: how far down its last row is, when that isn't the pieces' own measure. */
+  const plate = (p: LandPlace, x: number, zz: number, n: number, long = (n - 1) * g.dz) => {
     const key = placeKey(p), name = `g/${pack.grounds.includes(p.ground) ? p.ground : pack.grounds[hash(key) % pack.grounds.length]}/`;
-    const one = (part: string, piece: string, at: number) => {
+    const one = (part: string, piece: string, at: number, rank: number) => { // the upper lies over the lower
       const e = pack.pieces[name + piece]?.[env];
       draw(`plot/${key}/${part}/shade`, e?.shade, "ground", x, at, { dz: -900, place: key });
-      draw(`plot/${key}/${part}/body`, e?.body, "ground", x, at, { dz: -2 * at - 60, place: key }); // the upper lies over the lower
+      draw(`plot/${key}/${part}/body`, e?.body, "ground", x, at, { dz: -zz - at - 60 - rank * 0.05, place: key });
     };
-    one("T", "T", zz);
-    for (let q = 0; q < n - 1; q++) one(`M${q}`, "M", zz + q * g.dz);
-    one("E", "E", zz + (n - 1) * g.dz);
+    one("T", "T", zz, 0);
+    for (let q = 0; q < n - 1; q++) one(`M${q}`, "M", zz + Math.min(q * g.dz, long - g.dz), q + 1);
+    one("E", "E", zz + long, n);
   };
   const markName = (p: LandPlace) => (isAuto(p) ? "mill/1" : `mark/${p.mark && pack.pieces[`mark/${p.mark}`] ? p.mark : pack.marks[hash(placeKey(p)) % pack.marks.length]}`);
   const signRoom = SIGN * Math.max(1, i.text);
@@ -182,49 +218,102 @@ export function scene(i: SceneIn): Scene {
   };
   const signY = (zz: number) => Y(zz) + 0.2 * S + 1;
   const signs: Sign[] = [];
-  const slabs: Slab[] = [];
-  /** The first word on a plain slab. */
-  const plaque = (id: string, x: number, zz: number, sc: number, up = 0, on?: Slab["on"]) => slabs.push({ id, x: X(x - 0.1 * sc), y: Y(zz + 0.18 * sc) - (sc + up) * g.C * S, size: 0.49 * S * sc, ...(on ? { on } : {}) });
   let peek: Sprite[] = [], pinned = false, room = 384;
   const boxes = new Map<string, Box>();
+
+  /** The partner, resting or with what asks in its hand; with no room beside its card it looks over the card's edge. */
+  const partner = (mx: number, mz: number, msc: number) => {
+    const from = sprites.length;
+    stand(asking ? "me" : "rest", asking ? "me" : "rest", mx, mz, { sc: msc });
+    const held = asking && i.asks[0] ? land.seats.find((x) => x.id === i.asks[0]) : undefined;
+    if (held) draw(`held/${held.id}`, pack.pieces[thingPiece(pack, held.look)]?.[env]?.body, "body", mx + 3.05 * msc, mz + 1.5 * msc, { up: 3.1 * msc, sc: 1.62 * msc });
+    if (!pinned) return;
+    const r = (h < 620 ? PEEK * 0.7 : narrow ? 18 : PEEK) / (S * msc), px = (x: number) => (x - X(mx)) * r + (narrow ? 62 : 78), py = (y: number) => (y - Y(mz)) * r + 14;
+    peek = sprites.splice(from).filter((x) => x.layer === "body").map((x) => ({ ...x, x: px(x.x), y: py(x.y), w: x.w * r, h: x.h * r }));
+  };
+  const woods = pack.woods?.length ? pack.woods : ["wood/1", "wood/2", "wood/3"];
+  let gardenAt: [x: number, y: number, sc: number] = narrow ? [0, end.garden, unit / S] : [g.garden[0]!, g.garden[1]!, 1], causeAt: [number, number, number] = narrow ? [0, end.isle, unit / S] : [g.isle[0]!, g.isle[1]! + 0.1, 1];
+  let bottom = 0, card0: { x: number; y: number; w: number } | undefined, empty: number | undefined;
 
   if (close) {
     const n = Math.ceil((Math.ceil(inNear.length / 3) * step + 1) / g.dz);
     plate(near, 0, near3, n + 1);
     mark(near, 0, near3, 108);
     signs.push({ place: placeKey(near), left: 12, right: w - 12, mid: w / 2, y: signY(near3), big: true, two: false });
+    if (asking) (pinned = true), partner(0, near3, 1);
   } else {
     for (const p of places) {
-      const a = rowAt(...p.at, p), key = placeKey(p);
+      const key = placeKey(p), b = blockOf.get(key);
+      if (plan && b) {
+        const x = colX(b), zz = Z(b.y), long = ((b.rows - 1) * plan.pitch) / (g.k * S), cell = (plan.per === 3 ? step3 : step4) * S, mid = X(x + cellAt(0));
+        plate(p, x + g.W / 2, zz, 1 + Math.ceil(long / g.dz - 0.01), long);
+        const e = pack.pieces[markName(p)]?.[env]?.body;
+        if (e) stand(`mark/${key}`, markName(p), x + cellAt(0), zz + (0.2 - (e.y + e.h) * 0.8) / g.k, { sc: 0.8, place: key });
+        signs.push({ place: key, left: Math.max(4, mid - cell / 2 - 4), right: mid + cell / 2 - 3, mid, y: signY(zz), two: true });
+        boxes.set(key, { x: X(x), y: b.y - 2.1 * S, w: g.W * S, h: b.end - b.y + 2.1 * S });
+        continue;
+      }
+      const a = rowAt(...p.at, p);
       plate(p, a.x + g.W / 2, a.z, p.rows);
       mark(p, a.x + (isAuto(p) ? 1.9 : 1.75), a.z);
       const under = p.rows > 1 && !land.seats.some((x) => onGround(p, x) && x.at[1] === p.at[1] + 1 && x.i === 0);
       signs.push({ place: key, left: Math.max(4, X(a.x - (narrow ? 0.55 : 2.1))), right: X(a.x + (isAuto(p) ? 3.75 : 3.5)), mid: X(a.x + 1.75), y: signY(a.z), two: under || isAuto(p) });
       boxes.set(key, { x: X(a.x), y: Y(a.z) - 2.1 * S, w: g.W * S, h: (p.rows - 1) * pitch + 3.35 * S });
     }
-    // The partner in front: resting, or with what asks in its hand.
-    const [mx, mz, msc] = narrow ? (asking ? [-2.6, top + (220 + say) / (g.k * S), (0.66 * 30) / S] : [-w / 2 / S + 52 / S, top + 84 / (g.k * S), 17 / S]) : g.me;
-    const right = X(mx! + 3.05 * msc! + 1.2 * 1.62 * msc!) + 10;
-    room = Math.floor(w - 24 - right);
-    pinned = !narrow && asking && room < 300;
-    const from = sprites.length;
-    stand(asking ? "me" : "rest", asking ? "me" : "rest", mx!, mz!, { sc: msc! });
-    const held = i.asks[0] ? land.seats.find((x) => x.id === i.asks[0]) : undefined;
-    if (held) draw(`held/${held.id}`, pack.pieces[thingPiece(pack, held.look)]?.[env]?.body, "body", mx! + 3.05 * msc!, mz! + 1.5 * msc!, { up: 3.1 * msc!, sc: 1.62 * msc! });
-    if (held && held.look.startsWith("slab")) plaque(held.id, mx! + 3.05 * msc!, mz! + 1.5 * msc!, 1.62 * msc!, 3.1 * msc!, pinned ? "peek" : "held");
-    if (pinned) {
-      const r = PEEK / (S * msc!), px = (x: number) => (x - X(mx!)) * r + 78, py = (y: number) => (y - Y(mz!)) * r + 14;
-      peek = sprites.splice(from).filter((x) => x.layer === "body").map((x) => ({ ...x, x: px(x.x), y: py(x.y), w: x.w * r, h: x.h * r }));
-      for (const x of slabs) if (x.on === "peek") Object.assign(x, { x: px(x.x), y: py(x.y), size: x.size * r });
+    if (none) {
+      const y = h * (narrow ? 0.5 : 0.54), scene = pack.pieces["scene/rest"]?.[env] ? "scene/rest" : "rest";
+      stand("rest", scene, cx, Z(y), { sc: (scene === "rest" ? Math.min(62, h / 9) : Math.min(62, h / 11)) / S });
+      empty = y + (scene === "rest" ? 44 : 64);
+      bottom = h;
     }
-    if (i.cause) stand("cause", "cause", narrow ? 0 : g.isle[0], narrow ? end.isle : g.isle[1] + 0.1);
-    if (!narrow)
+    if (narrow) {
+      if (asking) (pinned = true), partner(0, 0, 1);
+      else if (!none) partner(-w / 2 / S + 52 / S, top + 84 / (g.k * S), 17 / S);
+    } else if (plan && laid) {
+      // The lower edge: what is done today and what others wait for on the left, the partner with its question on the right.
+      const u = low(S), one = plan.cols === 1, left = one ? 24 : X(g.colX[1]!) , lane = one ? w - 48 : g.W * S;
+      let y = laid.end[0], under = 0;
+      const beds = Math.max(-1, ...land.garden.map((x) => x.i)), gw = beds < 3 ? 8.8 : beds < 5 ? 10.6 : 13.3;
+      if (i.cause) (causeAt = [(left + 2.3 * u - w / 2) / S + cx, Z(y + 3.4 * u), u / S]), (y += 4 * u);
+      if (beds >= 0) {
+        const beside = !one || !asks || w - 48 - 632 > gw * 24;
+        const gu = Math.min(u, (one && asks && beside ? w - 48 - 632 : lane) / gw, beside ? 40 : 30), gy = Math.max((beside ? y : Math.max(y + 4, h - cardH - 28 - 3.9 * gu) + cardH + 28) + 2 * gu, h - 1.9 * gu - 14); // no room beside the question: under it
+        gardenAt = [(left + (gw / 2) * gu - w / 2) / S + cx, Z(gy), gu / S];
+        y = gy + 1.9 * gu + 10;
+        if (!beside) under = 3.9 * gu + 10;
+      }
+      const right = plan.cols === 2 ? 1 : 0, cardTop = Math.max(laid.end[right] + 4, h - cardH - 28 - under);
+      if (asking) {
+        const mu = Math.min(28, u), mx = one ? Math.max(40, w - 24 - 384 - 5.3 * mu - 2.4 * mu) + 2.2 * mu : X(g.colX[2]!) + 1.9 * mu;
+        const my = cardTop + Math.min(cardH, 220) - 26, x = mx + 5.4 * mu + 8;
+        partner((mx - w / 2) / S + cx, Z(my), mu / S);
+        card0 = { x, y: cardTop, w: Math.min(384, w - 24 - x) };
+        y = Math.max(y, cardTop + cardH + 28 + under);
+      } else if (!none) {
+        const my = Math.max(laid.end[right] + 96, h - 40);
+        partner((w - 120 - w / 2) / S + cx, Z(my), 27 / S);
+        y = Math.max(y, my + 36);
+      }
+      bottom = Math.max(bottom, y);
+      // Trees where nothing stands, about half of it bare.
+      for (const c of [0, 1] as const) {
+        if (none || c >= plan.cols) continue;
+        const from = laid.end[c] + 1.6 * S, to = c === right ? (asking ? cardTop : h - 130) - S : i.cause || beds >= 0 ? Y(i.cause ? causeAt[1] : gardenAt[1]) - 4 * u : h;
+        for (let q = 0, yy = from; yy < to; q++, yy += 2.7 * S) if (q % 2 === 0) stand(`wood/${c},${q}`, woods[(c + q * 2) % woods.length]!, (one ? -g.W / 2 : g.colX[1 + c]!) + g.W / 2 + ((hash(`${c}${q}`) % 5) - 2) * 0.9, Z(yy), {}, "ground");
+      }
+    } else {
+      const [mx, mz, msc] = g.me, right = X(mx + 3.05 * msc + 1.2 * 1.62 * msc) + 10;
+      room = Math.floor(w - 24 - right);
+      pinned = asking && room < 300;
+      if (!none) partner(mx, mz, msc);
       for (let c = 0; c < 3; c++)
         for (let r = 0; r < Math.max(8, rows); r++) {
           const own = (c === 0 && r > 3 && r < 7) || (c === 1 && r === 6) || (c === 2 && r > 4 && r < 8 && asking);
           if (own || meadow.some((m) => m[0] === c && m[1] === r) || places.some((p) => p.at[0] === c && r >= p.at[1] && r < p.at[1] + p.rows)) continue;
-          stand(`wood/${c},${r}`, `wood/${1 + ((c + r * 2) % 3)}`, g.colX[c]! + g.W / 2, g.z0 + r * g.dz, {}, "ground");
+          if (hash(`${c}${r}`) % 2) stand(`wood/${c},${r}`, woods[(c + r * 2) % woods.length]!, g.colX[c]! + g.W / 2, g.z0 + r * g.dz, {}, "ground");
         }
+    }
+    if (i.cause) stand("cause", "cause", causeAt[0], causeAt[1], { sc: causeAt[2] });
   }
 
   const spots: Spot[] = [], bubbles: Bubble[] = [];
@@ -240,7 +329,7 @@ export function scene(i: SceneIn): Scene {
     if (!t) return;
     const a = seatAt(x, p), key = p && placeKey(p), o = { id: x.id, ...(key ? { place: key } : {}), sc: a.sc }, name = thingPiece(pack, x.look);
     const e = pack.pieces[name]?.[env]?.body;
-    const small = isAuto(p) && !close, lit = t.state === "working" || t.state === "needs_you";
+    const words = planned(x, p), small = isAuto(p) && !close && !words, lit = t.state === "working" || t.state === "needs_you";
     if (!p && !close) stand(`${x.id}/pad`, "pad/~", a.x, a.z, { ...o, dz: -50 }, "ground");
     stand(`${x.id}/t`, name, a.x, a.z, { ...o, kind: "thing" });
     if (lit) {
@@ -260,15 +349,22 @@ export function scene(i: SceneIn): Scene {
     }
     const u = S * a.sc, mx = X(a.x), my = Y(a.z);
     const footY = my + (e ? (e.y + e.h) * u : 0) + 2;
-    if (x.look.startsWith("slab")) plaque(x.id, a.x, a.z, a.sc);
     if (t.state === "needs_you" && !close) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u, size: 24 });
+    if (words) {
+      const foot = Math.max(footY, my + 0.3 * u);
+      spots.push({ kind: "thing", id: x.id, x: mx - words.room / 2, y: my - 1.75 * u, w: words.room, h: foot - my + 1.75 * u + plan!.words, foot, mid: mx, room: words.room, named: plan!.line ? "line" : "name", ...(key ? { place: key } : { lone: true }) });
+      return;
+    }
     spots.push({ kind: "thing", id: x.id, x: mx - 1.15 * u, y: my - 1.75 * u, w: 2.3 * u, h: 2.3 * u, foot: Math.max(footY, small ? 0 : my + 0.3 * u), mid: mx, room: (small ? 1.93 : p ? 2.6 : 3.9) * S - 6, ...(!p && !close ? free(x, a.x) : {}), ...(key ? { place: key } : { lone: true }) });
   };
   if (close) for (const x of inNear) thing(x, near);
   else {
     for (const p of places) {
-      const a = rowAt(...p.at, p), key = placeKey(p);
-      spots.push({ kind: "place", id: key, x: X(a.x), y: Y(a.z) - 2 * S, w: 3.4 * S, h: pitch - 4, foot: signY(a.z), mid: X(a.x + 1.75), room: 0, place: key });
+      const key = placeKey(p), b = blockOf.get(key);
+      const sign = b && signs.find((x) => x.place === key)!;
+      if (b && sign) spots.push({ kind: "place", id: key, x: sign.left, y: b.y - 2.1 * S, w: sign.right - sign.left, h: 2.1 * S + plan!.words, foot: sign.y, mid: sign.mid, room: 0, place: key });
+      const a = b ? { x: 0, z: 0 } : rowAt(...p.at, p);
+      if (!b) spots.push({ kind: "place", id: key, x: X(a.x), y: Y(a.z) - 2 * S, w: 3.4 * S, h: pitch - 4, foot: signY(a.z), mid: X(a.x + 1.75), room: 0, place: key });
       for (const x of land.seats) if (onGround(p, x)) thing(x, p);
     }
     for (const x of land.seats) if (!placeOf(x)) thing(x);
@@ -276,22 +372,24 @@ export function scene(i: SceneIn): Scene {
 
   let autos: Scene["autos"], cause: Scene["cause"];
   if (!close) {
+    // One column: at the right edge, clear of what is said at the top left.
+    const across = Math.max(4, Math.floor((w - 380) / (1.75 * S)));
+    const millX = (w / 2 - 44) / S - 1.75 * Math.min(across - 1, Math.max(0, ...land.slope.map((x) => x.i)));
     for (const x of land.slope) {
-      const [sx, sz] = narrow ? [0.6 + (x.i % 4) * 1.6, end.mill + Math.floor(x.i / 4) * 1.4] : g.slope[x.i % g.slope.length]!;
-      stand(`auto/${x.keep}`, `mill/${x.i % 4}`, sx!, sz!, { sc: 0.5, kind: "thing" });
+      const [sx, sz] = narrow ? [((0.6 + (x.i % 4) * 1.6) * unit) / S, end.mill + Math.floor(x.i / 4) * 1.4] : plan?.cols === 1 ? [millX + (x.i % across) * 1.75, -12.7 - Math.floor(x.i / across) * 1.2] : ((at, more) => [at[0] + more * 0.9, at[1] - more * 2.3])(g.slope[x.i % g.slope.length]!, Math.floor(x.i / g.slope.length));
+      stand(`auto/${x.keep}`, `mill/${x.i % 4}`, sx!, sz!, { sc: narrow ? (0.5 * unit) / S : 0.5, kind: "thing" });
       const u = Math.max(44, 1.4 * S);
       spots.push({ kind: "auto", id: x.keep, x: X(sx!) - u / 2, y: Y(sz!) - 0.4 * S - u / 2, w: u, h: u, foot: Y(sz!) + 6, mid: X(sx!), room: 240 });
     }
-    if (land.slope.length) autos = narrow ? { x: X(-0.35), y: Y(end.mill) - 0.6 * g.C * S } : { x: X(g.slope[0]![0] - 0.95), y: Y(g.slope[0]![1]) - 0.55 * g.C * S };
-    if (i.cause) cause = { x: X((narrow ? 0 : g.isle[0]) + 0.55), y: Y((narrow ? end.isle : g.isle[1] + 0.1) + 1.15) };
+    if (land.slope.length) autos = narrow ? { x: X((-0.35 * unit) / S), y: Y(end.mill) - 0.6 * g.C * S } : { x: X((plan?.cols === 1 ? millX : g.slope[0]![0]) - 0.95), y: Y(g.slope[0]![1]) - 0.55 * g.C * S };
+    if (i.cause) cause = plan && !narrow ? { x: X(causeAt[0]) + 1.6 * low(S) + 120, y: Y(causeAt[1]) - 34 } : { x: X(causeAt[0] + 0.55), y: Y(causeAt[1] + 1.15) };
     const last = Math.max(-1, ...land.garden.map((x) => x.i));
-    if (last >= 0) stand("garden", `garden/${last < 3 ? 3 : last < 5 ? 5 : 9}`, narrow ? 0 : g.garden[0], narrow ? end.garden : g.garden[1], {}, "ground");
+    if (last >= 0) stand("garden", `garden/${last < 3 ? 3 : last < 5 ? 5 : 9}`, gardenAt[0], gardenAt[1], { sc: gardenAt[2] }, "ground");
     for (const x of land.garden) {
       const [bx, bz] = g.bed[x.i % g.bed.length]!;
-      const [px, pz] = narrow ? [bx - g.garden[0], end.garden + bz - g.garden[1]] : [bx, bz];
-      stand(`${x.id}/t`, thingPiece(pack, x.look), px, pz, { id: x.id, sc: 0.84, kind: "thing" });
-      if (x.look.startsWith("slab")) plaque(x.id, px, pz, 0.84);
-      const u = 0.84 * S;
+      const f = gardenAt[2], px = gardenAt[0] + (bx - g.garden[0]) * f, pz = gardenAt[1] + (bz - g.garden[1]) * f;
+      stand(`${x.id}/t`, thingPiece(pack, x.look), px, pz, { id: x.id, sc: 0.84 * f, kind: "thing" });
+      const u = 0.84 * S * f;
       spots.push({ kind: "thing", id: x.id, done: true, x: X(px) - u, y: Y(pz) - 1.75 * u, w: 2 * u, h: 2.1 * u, foot: Y(pz) + 0.3 * u, mid: X(px), room: 200 });
     }
   }
@@ -305,26 +403,29 @@ export function scene(i: SceneIn): Scene {
     return size < 14 ? [] : [{ ...b, size }];
   });
 
-  const wide = narrow ? 0 : Math.max(0, (w - 40 * S) / 2 - 220);
-  const at4 = asking ? Y(g.me[1]) - 150 : 0;
-  const cw = narrow ? Math.min(366, w - 24) : pinned ? Math.min(384, w - 48) : Math.min(384, room);
-  const card = narrow ? { x: (w - cw) / 2, y: cardY, w: cw } : { x: w - cw - 24 - wide, y: at4, w: cw, ...(pinned ? { pinned: true as const } : {}) };
+  const wide = Math.max(0, (w - 40 * S) / 2 - 220);
+  const cw = narrow ? Math.min(460, w - 24) : pinned ? Math.min(384, w - 48) : Math.min(384, room);
+  const card = card0 ?? { x: w - cw - 24 - wide, y: asking && !pinned ? ((from, to) => from + Math.max(-8, (to - from - cardH) / 2))(Y(g.z0 + 4 * g.dz) + 1.4 * S + 6, Y(g.z0 + 8 * g.dz) - 1.9 * S) : 0, w: cw, ...(pinned ? { pinned: true as const } : {}) };
+  /** The land's end can be scrolled clear of a card at the edge; folded, that room stays. */
+  const clear = asks && (narrow || pinned) ? cardH + 60 : 0;
 
-  const height = Math.max(h, close ? Y(near3 + Math.ceil(inNear.length / 3) * step + 5.4) + 40 : narrow ? Y(end.bottom) : need * s + (g.crop - crop) * s + (asking && pinned ? 220 : 0));
+  const height = Math.max(h, close ? Y(near3 + Math.ceil(inNear.length / 3) * step + 5.4) + 40 + clear : narrow ? (none && !land.garden.length && !land.slope.length ? h : Y(land.garden.length ? end.bottom : i.cause ? end.garden : land.slope.length ? end.isle - 4 : z) + clear) : plan ? bottom : need * s + (g.crop - crop) * s + clear);
 
   // ---------- the ground: one picture, and meadow under it as often as the land is deep
   const base = narrow ? "phone" : "wide", more = narrow ? "phonemore" : "more", t0 = pack.ground[base]!, t1 = pack.ground[more]!;
-  const gs = narrow ? unit / UNIT : S / g.S, cut = narrow ? 0 : crop * gs, over = narrow ? 120 : 160;
+  const gs = narrow ? unit / UNIT : S / g.S, cut = narrow ? 0 : plan ? (top - g.top) * g.k * S : crop * gs, over = narrow ? 120 : 160;
   const tiles: Tile[] = [];
-  const tile = (t: Pack["ground"][string], y: number) => tiles.push({ f: t[env], x: (w - t.W * gs) / 2, y: y * gs - cut, w: t.W * gs, h: t.H * gs });
+  const tile = (t: Pack["ground"][string], y: number) => tiles.push({ f: t[env], x: (w - t.W * gs) / 2 - cx * S, y: y * gs - cut, w: t.W * gs, h: t.H * gs });
   tile(t0, 0);
   for (let y = t0.H - over; y * gs - cut < height; y += t1.H - over) tile(t1, y);
+  // Near, the same land drawn sharper lies over it.
+  const sharp = plan && !narrow && S > 45 ? pack.ground.near : undefined;
+  if (sharp?.S) tiles.push({ f: sharp[env], x: X(sharp.cx ?? 0) - (sharp.W * S) / sharp.S / 2, y: Y(sharp.top ?? g.top), w: (sharp.W * S) / sharp.S, h: (sharp.H * S) / sharp.S });
   if (narrow && !close && i.cause && pack.ground.river) tile(pack.ground.river, Y(end.isle) / gs - 8 * g.k * UNIT);
 
-  return { S, narrow, peek, tiny: !narrow && S < 24, height, sprites, tiles, spots, signs, slabs, bubbles: shown, card, ...(autos ? { autos } : {}), ...(cause ? { cause } : {}), boxes };
+  return { S, narrow, peek, tiny: !narrow && !plan && S < 24, height, sprites, tiles, spots, signs, bubbles: shown, card, ...(empty ? { empty } : {}), ...(autos ? { autos } : {}), ...(cause ? { cause } : {}), boxes };
 }
 
-const onGround = (p: LandPlace, s: LandSeat) => s.at[0] === p.at[0] && s.at[1] >= p.at[1] && s.at[1] < p.at[1] + p.rows;
 
 /** Going near, on a wide page: how the whole land is moved so that one place fills the window. */
 export interface Cam { x: number; y: number; k: number }

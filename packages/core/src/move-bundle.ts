@@ -37,24 +37,28 @@ import {
   readFileSync,
   readSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   statfsSync,
+  type Stats,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
-import { open } from "node:fs/promises";
+import { dirname, join, posix, resolve, sep } from "node:path";
+import { type FileHandle, open } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { addMove, renameInFiles } from "./home-moves.ts";
 import { addDevice, newPlace } from "./auth.ts";
 import { machineId } from "./machine.ts";
 import { thisComputer } from "./this-computer.ts";
-import { comingOf, incomingOf, isNewHome, isTransient, MOVE_FILES, MOVE_RECEIVED, moveStand, NOT_CARRIED, readAfter, syncDir, sweepComing, WORK, writeDurable, type MoveReceived } from "./move-state.ts";
+import { comingLock, comingOf, incomingOf, incomingStand, isNewHome, isTransient, MOVE_FILES, MOVE_RECEIVED, moveStand, NOT_CARRIED, readAfter, syncDir, sweepComing, WORK, writeDurable, type MoveReceived } from "./move-state.ts";
 import { HARNESS_IDS, harnessName } from "@ducter/protocol";
 import type { MoveRedo } from "@ducter/protocol/src/arrive.ts";
+import type { Some } from "@ducter/protocol/src/backup.ts";
 import { keySource } from "@ducter/protocol/src/lock-key.ts";
+import { type LeftFile, type LeftOut, readLeft, writeLeft } from "./left-out.ts";
 
 export const MAGIC = Buffer.from("DUCTERMOVE1\n", "utf8");
 const CIPHER = "aes-256-gcm";
@@ -63,7 +67,7 @@ const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
 const CHECK = "ducter-move-check-v1";
 const HEADER_MAX = 64 * 1024;
 /** An empty receiving home needs this much room besides the files themselves. */
-const RECEIVE_HEADROOM = 32 * 1024 * 1024;
+export const RECEIVE_HEADROOM = 32 * 1024 * 1024;
 
 /** The passphrase's alphabet: no I, L, O, U, 0 or 1, as pairing codes (D83). */
 export const PASSPHRASE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
@@ -124,6 +128,8 @@ export interface BundleManifest {
   notes: BundleNote[];
   /** What is deliberately not in the file, named plainly for the screen (D504 §2). */
   notCarried: string[];
+  /** What should have come and couldn't: a link inside a folder, something that can't be read. */
+  without?: string[];
 }
 
 export type BundleError =
@@ -190,7 +196,7 @@ export interface BundleReadInput {
 }
 
 export type BundleReadResult =
-  | { ok: true; manifest: BundleManifest; bytes: number; files: number; events: number; relocked: number; /** From a file, on another computer: its tasks' folders are on one that isn't connected. */ apart?: boolean }
+  | { ok: true; manifest: BundleManifest; bytes: number; files: number; events: number; relocked: number; /** From a file, on another computer: its tasks' folders are on one that isn't connected. */ apart?: boolean; /** Files that couldn't come along. */ without?: Some }
   | { ok: false; error: BundleError; detail?: string; need?: number; free?: number };
 
 interface SrcFile {
@@ -204,7 +210,7 @@ const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const sha256Text = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** Never written from a bundle: the old home's own locks, keys and transients. */
-const FORBIDDEN_IN_BUNDLE = new Set(["saved/key", ...MOVE_FILES]);
+export const FORBIDDEN_IN_BUNDLE = new Set(["saved/key", ...MOVE_FILES]);
 
 function hashBytes(b: Buffer): string {
   return sha256(b);
@@ -402,50 +408,170 @@ function decryptSaved(path: string, key: Buffer): Buffer {
   return Buffer.concat([d.update(Buffer.from(f.data, "base64")), d.final()]);
 }
 
-function encryptSaved(plain: Buffer, key: Buffer): string {
+export function encryptSaved(plain: Buffer, key: Buffer): string {
   const iv = randomBytes(12);
   const c = createCipheriv(CIPHER, key, iv);
   const data = Buffer.concat([c.update(plain), c.final()]);
   return JSON.stringify({ v: 1, iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") });
 }
 
-/** Every regular file under a folder, never a symlink or a socket. */
-function walk(root: string, rel = ""): SrcFile[] {
-  const out: SrcFile[] = [];
+type Unread = (path: string) => void;
+/** What the system says about a file that isn't: it went away, or it is there and can't be read. */
+const isGone = (e: unknown) => ["ENOENT", "ENOTDIR"].includes((e as { code?: string }).code ?? "");
+/** Not as a name here: another one has it already (a Mac's disk doesn't tell a.jpg from A.jpg), or this system has no such names. */
+export const noSuchName = (e: unknown) => ["EEXIST", "ENOTDIR", "EISDIR", "EINVAL", "EILSEQ", "ENAMETOOLONG"].includes((e as { code?: string }).code ?? "");
+export const someOf = (all: string[]): Some => ({ n: all.length, some: all.slice(0, 5) });
+const SIDES = ["-wal", "-shm", "-journal"];
+/** A name whose bytes aren't text (from an old archive, on Linux): what stands for it here opens nothing, so it is there and can't be read. */
+export const isGarbled = (name: string) => name.includes("\uFFFD");
+/** A database somebody has open: its newest rows are in a file beside it. */
+const inUse = (abs: string) => isDb(abs) && (lstatSync(`${abs}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0;
+/** One that can't be looked into is a file like any other: whoever reads it finds that out, and says so. */
+const isDb = (abs: string) => {
+  try {
+    return abs.endsWith(".db") && isSqlite(abs);
+  } catch {
+    return false;
+  }
+};
+
+/** A picture this Ducter was putting down when it was stopped. No other name is ours to leave out in somebody's folders. */
+const OURS = /^media[/\\](looks[/\\])?[0-9a-f]{64}\.\w+\.\d+\.tmp$/;
+/**
+ * Every regular file under a folder. A link in it isn't followed, and is named in `unread`. Left out without a word is only what nobody made:
+ * the Finder's own, a half-written file of ours, and the packages a package.json beside them brings back. `not`: folders to pass over.
+ */
+function* walk(root: string, rel: string, unread?: Unread, not = new Set<string>(), empty?: Unread): Generator<{ path: string; abs: string; db?: true }> {
+  if (not.has(rel)) return;
   let names: string[];
   try {
     names = readdirSync(join(root, rel)).sort();
-  } catch {
-    return out;
+  } catch (e) {
+    if (!isGone(e)) unread?.(`${rel}/`);
+    return;
   }
+  if (!names.some((n) => n !== ".DS_Store")) empty?.(rel);
+  const dbs = new Set(names.filter((n) => inUse(join(root, rel, n))));
   for (const name of names) {
-    const r = rel ? join(rel, name) : name;
-    const abs = join(root, r);
+    const path = join(rel, name);
+    const abs = join(root, path);
     let st;
     try {
       st = lstatSync(abs);
-    } catch {
+    } catch (e) {
+      if (!isGone(e) || isGarbled(name)) unread?.(path);
       continue;
     }
-    if (st.isSymbolicLink()) continue;
     if (st.isDirectory()) {
-      if (name === "node_modules" || name === ".git") continue;
-      out.push(...walk(root, r));
-      continue;
-    }
-    // In the person's work a build.log or a bun.lock is work.
-    if (!st.isFile() || (WORK.has(r.split(sep)[0]!) ? name === ".DS_Store" : isTransient(name))) continue;
-    out.push({ path: r, abs });
+      if (name !== "node_modules" || !names.includes("package.json")) yield* walk(root, path, unread, not, empty);
+    } else if (st.isSymbolicLink()) unread?.(path);
+    else if (st.isFile() && name !== ".DS_Store" && !OURS.test(path) && !SIDES.some((x) => name.endsWith(x) && dbs.has(name.slice(0, -x.length)))) yield { path, abs, ...(dbs.has(name) ? { db: true } : {}) };
   }
-  return out;
+}
+/** What a name in the folder itself is, through a link too: a person puts media on a larger disk and links it back. Undefined: gone, or it can't go along, and then it is said. */
+function topOf(dataDir: string, name: string, unread?: Unread): Stats | undefined {
+  const abs = join(dataDir, name);
+  const st = lstatSync(abs, { throwIfNoEntry: false });
+  if (!st && isGarbled(name)) unread?.(name);
+  if (!st?.isSymbolicLink()) return st;
+  try {
+    const to = realpathSync(abs);
+    // One that leads back to this folder, or to one it is in, has no end.
+    if (!(realpathSync(dataDir) + sep).startsWith(to.endsWith(sep) ? to : to + sep)) return statSync(to);
+  } catch {}
+  unread?.(name);
+  return undefined;
 }
 
-function collect(dataDir: string, o: { includeBrowser: boolean; stopped?: boolean; platform: NodeJS.Platform; env: Record<string, string | undefined> }, work: string): { files: SrcFile[]; snapshots: SrcFile[] } {
+type CarriedOpts = { includeBrowser: boolean; platform: NodeJS.Platform; env: Record<string, string | undefined>; /** What is there and can't be looked at ("folder/" for all of one). Without it, such a thing is passed over. */ unread?: Unread; /** Folders with nothing in them. */ empty?: Unread };
+export interface Carried {
+  /** As it is called there, with "/" between. */
+  path: string;
+  abs: string;
+  /** db: a SQLite file besides the two of its own way. saved: opened by `plain`, and locked again where it arrives. */
+  kind: "file" | "db" | "saved";
+  plain?: () => Buffer;
+}
+const real = (p: string) => {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return undefined;
+  }
+};
+/** Where this home's own backups are, left behind or about to be (backup-home.ts): not of the home, wherever a linked folder of it leads. */
+function backupsAt(dataDir: string): string[] {
+  const of = (f: string) => {
+    try {
+      return JSON.parse(readFileSync(join(dataDir, f), "utf8")) as { on?: { where?: { root?: unknown } }; left?: { where?: { root?: unknown } }; where?: { root?: unknown } };
+    } catch {
+      return {};
+    }
+  };
+  const [is, next] = [of("backup.json"), of("backup-next.json")];
+  return [is.on?.where?.root, is.left?.where?.root, next.where?.root].flatMap((p) => (typeof p === "string" ? (real(p) ?? []) : []));
+}
+/** As names below `name`, a folder of this home. */
+const notIn = (dataDir: string, name: string, apart: string[]) => ((at) => new Set(apart.flatMap((p) => (at && (p + sep).startsWith(at + sep) ? [name + p.slice(at.length)] : []))))(apart.length ? real(join(dataDir, name)) : undefined);
+/** Everything a move or a backup carries besides ducter.db and devices.db, one by one: this is the one list. */
+export function* carried(dataDir: string, o: CarriedOpts): Generator<Carried> {
+  const apart = backupsAt(dataDir);
+  // A folder that can't be listed is a failure: never an empty one.
+  for (const name of readdirSync(dataDir).sort()) {
+    if (isTransient(name) || (name !== "saved" && NOT_CARRIED.has(name)) || (name === "browser-profiles" && !o.includeBrowser)) continue;
+    const abs = join(dataDir, name);
+    const st = topOf(dataDir, name, o.unread);
+    if (!st) continue;
+    if (name === "saved") {
+      if (st.isDirectory()) yield* carriedSaved(dataDir, o);
+    } else if (st.isDirectory()) {
+      for (const f of walk(dataDir, name, o.unread, notIn(dataDir, name, apart), o.empty)) {
+        const path = f.path.split(sep).join("/");
+        // Sign-ins that came later lie there locked by this computer (left-out.ts): they go as the others do.
+        yield { path, abs: f.abs, ...(SAVED_LATE.test(path) ? { kind: "saved", plain: plainOf(dataDir, o)(f.abs) } : { kind: f.db ? "db" : "file" }) };
+      }
+    } else if (st.isFile()) yield { path: name, abs, kind: isDb(abs) ? "db" : "file" };
+  }
+}
+export const SAVED_LATE = /^From the backup\/saved\/[^/]+\.enc$/;
+/** Opened with this home's key, which is asked for once and only when it is needed. */
+function plainOf(dataDir: string, o: CarriedOpts): (p: string) => () => Buffer {
+  let old: Buffer | undefined;
+  return (p) => () => {
+    old ??= keySource({ dataDir, dir: join(dataDir, "saved"), platform: o.platform, env: o.env }).get(false);
+    if (!old) throw Object.assign(new Error("the Autofill key is missing"), { code: "no_autofill_key" });
+    try {
+      return decryptSaved(p, old);
+    } catch {
+      throw Object.assign(new Error("the saved Autofill file is damaged"), { code: "autofill_damaged" });
+    }
+  };
+}
+/** Autofill: opened with this home's key; the key itself (saved/key) never leaves, nor do the old encrypted bytes. */
+function* carriedSaved(dataDir: string, o: CarriedOpts): Generator<Carried> {
+  const dir = join(dataDir, "saved");
+  const plain = plainOf(dataDir, o);
+  let names: string[];
+  try {
+    names = readdirSync(dir).sort();
+  } catch (e) {
+    if (!o.unread) throw e;
+    if (!isGone(e)) o.unread("saved/");
+    return;
+  }
+  for (const f of names) {
+    const abs = join(dir, f);
+    if (f === "key") continue;
+    const st = lstatSync(abs, { throwIfNoEntry: false });
+    if (st?.isSymbolicLink()) o.unread?.(`saved/${f}`);
+    if (!st?.isFile()) continue;
+    yield { path: `saved/${f}`, abs, ...(f.endsWith(".enc") ? { kind: "saved", plain: plain(abs) } : { kind: "file" }) };
+  }
+}
+
+function collect(dataDir: string, o: CarriedOpts & { stopped?: boolean }, work: string): { files: SrcFile[]; snapshots: SrcFile[] } {
   const files: SrcFile[] = [];
   const snapshots: SrcFile[] = [];
-  const savedDir = join(dataDir, "saved");
-  const savedKind = existsSync(savedDir) && statSync(savedDir).isDirectory();
-
   // The two databases: a consistent snapshot through SQLite's own backup API.
   for (const db of ["ducter.db", "devices.db"]) {
     const src = join(dataDir, db);
@@ -460,79 +586,29 @@ function collect(dataDir: string, o: { includeBrowser: boolean; stopped?: boolea
     snapshotDb(src, dest);
     snapshots.push({ path: db, abs: dest });
   }
-
-  let names: string[] = [];
-  try {
-    names = readdirSync(dataDir).sort();
-  } catch {
-    return { files, snapshots };
-  }
-  for (const name of names) {
-    const abs = join(dataDir, name);
-    let st;
-    try {
-      st = lstatSync(abs);
-    } catch {
-      continue;
-    }
-    if (st.isSymbolicLink() || isTransient(name)) continue;
-    if (NOT_CARRIED.has(name)) {
-      if (name === "saved" && savedKind) {
-        // Autofill: the saved files are opened with this home's key and sealed inside the bundle;
-        // the key itself (saved/key) never leaves, nor do the old encrypted bytes.
-        const key = keySource({ dataDir, dir: savedDir, platform: o.platform, env: o.env });
-        let old: Buffer | undefined;
-        for (const f of readdirSync(savedDir).sort()) {
-          if (f === "key") continue;
-          const p = join(savedDir, f);
-          let fst;
-          try {
-            fst = lstatSync(p);
-          } catch {
-            continue;
-          }
-          if (!fst.isFile()) continue;
-          if (f.endsWith(".enc")) {
-            old ??= key.get(false);
-            if (!old) throw Object.assign(new Error("the Autofill key is missing"), { code: "no_autofill_key" });
-            let plain: Buffer;
-            try {
-              plain = decryptSaved(p, old);
-            } catch {
-              throw Object.assign(new Error("the saved Autofill file is damaged"), { code: "autofill_damaged" });
-            }
-            files.push({ path: `saved/${f}`, data: plain, relock: "autofill" });
-          } else {
-            files.push({ path: `saved/${f}`, abs: p });
-          }
-        }
+  for (const c of carried(dataDir, o)) {
+    const inside = c.path.includes("/");
+    if (c.plain) files.push({ path: c.path, data: c.plain(), relock: "autofill" });
+    else if (c.kind === "db")
+      try {
+        const to = join(work, c.path);
+        // Its newest rows can be in a -wal beside it. One in somebody's work isn't ours to fold.
+        if (o.stopped && !inside) foldWal(c.abs);
+        else mkdirSync(dirname(to), { recursive: true }), snapshotDb(c.abs, to);
+        files.push({ path: c.path, abs: o.stopped && !inside ? c.abs : to });
+      } catch (e) {
+        if (!inside) throw e;
+        for (const x of ["", ...SIDES]) if (existsSync(c.abs + x)) files.push({ path: c.path + x, abs: c.abs + x });
       }
-      continue;
-    }
-    if (st.isDirectory()) {
-      if (name === "browser-profiles" && !o.includeBrowser) continue;
-      files.push(...walk(dataDir, name));
-      continue;
-    }
-    if (!st.isFile()) continue;
-    if (name.endsWith(".db") && isSqlite(abs)) {
-      // Its newest rows can be in a -wal beside it.
-      if (o.stopped) foldWal(abs);
-      else {
-        snapshotDb(abs, join(work, name));
-        files.push({ path: name, abs: join(work, name) });
-        continue;
-      }
-    }
-    files.push({ path: name, abs });
+    else files.push({ path: c.path, abs: c.abs });
   }
   return { files, snapshots };
 }
 
-function isSafeRel(p: string): boolean {
-  if (!p || p.startsWith("/") || p.includes("\\") || p.includes("\0")) return false;
+export function isSafeRel(p: string, platform: string = process.platform): boolean {
+  if (!p || p.startsWith("/") || (platform === "win32" && p.includes("\\")) || p.includes("\0")) return false;
   const parts = p.split("/");
-  return parts.every((x) => x && x !== "." && x !== "..") && resolve("/", p).slice(1) === p;
+  return parts.every((x) => x && x !== "." && x !== "..") && posix.resolve("/", p).slice(1) === p;
 }
 
 /**
@@ -559,7 +635,8 @@ export async function writeBundle(i: BundleWriteInput): Promise<BundleWriteResul
   let written = false;
   try {
     mkdirSync(work, { mode: 0o700 });
-    const { files, snapshots } = collect(i.dataDir, { includeBrowser: i.includeBrowser, ...(i.stopped ? { stopped: true } : {}), platform: i.platform ?? process.platform, env: i.env ?? process.env }, work);
+    const left: string[] = [];
+    const { files, snapshots } = collect(i.dataDir, { unread: (p) => void left.push(p.split(sep).join("/")), includeBrowser: i.includeBrowser, ...(i.stopped ? { stopped: true } : {}), platform: i.platform ?? process.platform, env: i.env ?? process.env }, work);
     const all = [...snapshots, ...files];
     const manifestFiles: BundleFile[] = [];
     for (const f of all) {
@@ -579,6 +656,7 @@ export async function writeBundle(i: BundleWriteInput): Promise<BundleWriteResul
       redo: i.redo,
       stays: i.stays,
       notes: i.notes,
+      ...(left.length ? { without: left } : {}),
       notCarried: ["browser-profiles when not the same system", "saved/key", "move-frozen.json", "kept-keys", "task-keys", "key-grants.json", "phone", "handsets.json", "holders", "in-terminal.json", "own-phone.json", "bin", "browser", "checks", "doctor-data", "scratch", "worktrees", "the Ducter folder", "accounts", "tools", "updates", "web-look", "logs"],
     };
     const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf8");
@@ -664,13 +742,14 @@ export function readBundleInfo(file: string): { createdAt: string; bytes: number
 /** What a move carries from this folder, about: said to the new computer before anything stops. */
 export function carriedBytes(dataDir: string, includeBrowser: boolean): number {
   let n = 0;
+  const apart = backupsAt(dataDir);
   for (const name of readdirSync(dataDir)) {
     const db = /^(ducter|devices)\.db(-wal)?$/.test(name);
     if ((!db && name !== "saved" && (NOT_CARRIED.has(name) || isTransient(name))) || (name === "browser-profiles" && !includeBrowser)) continue;
     try {
-      const st = lstatSync(join(dataDir, name));
-      if (st.isDirectory()) for (const f of walk(dataDir, name)) n += statSync(f.abs!).size;
-      else if (st.isFile()) n += st.size;
+      const st = topOf(dataDir, name);
+      if (st?.isDirectory()) for (const f of walk(dataDir, name, undefined, notIn(dataDir, name, apart))) n += statSync(f.abs).size;
+      else if (st?.isFile()) n += st.size;
     } catch {
       /* gone meanwhile */
     }
@@ -747,12 +826,15 @@ const BROKE = "broke_off";
 export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> {
   const target = resolve(i.dataDir);
   if (existsSync(target) && !statSync(target).isDirectory()) return { ok: false, error: "not_empty" };
-  const taken = () => moveStand(target) === "held" || (moveStand(target) === "home" && !isNewHome(target)) || i.still?.() === false;
+  const taken = () => moveStand(target) === "held" || (moveStand(target) === "home" && !isNewHome(target)) || incomingStand(target) === "arrived" || i.still?.() === false;
   if (taken()) return { ok: false, error: "not_empty" };
   const wire = typeof i.file !== "string";
   const src = new Reader(typeof i.file === "string" ? (createReadStream(resolve(i.file)) as AsyncIterable<Uint8Array>) : i.file);
   const staging = comingOf(target);
   let broke = false;
+  let unlock: (() => void) | undefined;
+  /** Saved sign-ins and cards: never on the disk open, not for a moment and not after a kill. */
+  const opened = new Map<string, Uint8Array>();
   /** The source's own end, told apart from what is wrong inside it. */
   const read = async <T>(p: Promise<T>): Promise<T> => p.catch((e) => ((broke = wire), Promise.reject(e)));
   try {
@@ -778,6 +860,8 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
     if (!key || !sameCheck(checkOf(key), header.check)) return { ok: false, error: "wrong_passphrase" };
 
     // What a killed one left goes first: it can be the size of the whole Ducter.
+    unlock = comingLock(target);
+    if (!unlock) return { ok: false, error: "write" };
     sweepComing(target);
     mkdirSync(staging, { recursive: true, mode: 0o700 });
     chmodSync(staging, 0o700);
@@ -801,6 +885,7 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
     }
     const reader = new Reader(plain());
     let manifest: BundleManifest;
+    const without: string[] = [];
     try {
       const len = (await reader.exact(4)).readUInt32BE(0);
       if (len < 2 || len > 64 * 1024 * 1024) return { ok: false, error: "tampered" };
@@ -825,7 +910,7 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
         return { ok: false, error: "tampered" };
       const seen = new Set<string>();
       for (const f of manifest.files) {
-        if (!isSafeRel(f.path) || seen.has(f.path) || !Number.isSafeInteger(f.size) || f.size < 0 || (f.relock === "autofill" && !f.path.startsWith("saved/"))) return { ok: false, error: "tampered" };
+        if (!isSafeRel(f.path) || seen.has(f.path) || !Number.isSafeInteger(f.size) || f.size < 0 || (f.relock === "autofill" && !f.path.startsWith("saved/") && !SAVED_LATE.test(f.path))) return { ok: false, error: "tampered" };
         if (FORBIDDEN_IN_BUNDLE.has(f.path) || f.path.startsWith("kept-keys/") || f.path.startsWith("task-keys/")) return { ok: false, error: "tampered" };
         seen.add(f.path);
       }
@@ -833,27 +918,37 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
       const need = manifest.files.reduce((n, f) => n + f.size, 0) + RECEIVE_HEADROOM;
       const free = i.freeBytes ?? freeBytes(dirname(staging));
       if (free !== undefined && free < need) return { ok: false, error: "no_space", need, free };
-      // Write each file under the staging folder while the ciphertext is still being authenticated.
+      // Write each file under the staging folder (saved sign-ins and cards only once they are locked again) while the ciphertext is still being authenticated.
       for (const f of manifest.files) {
         const dest = join(staging, f.path);
-        mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
         const hh = createHash("sha256");
-        const out = await open(dest, "wx", 0o600);
+        let out: FileHandle | undefined;
+        const held: Buffer[] | undefined = f.relock === "autofill" ? [] : undefined;
+        try {
+          if (!held) mkdirSync(dirname(dest), { recursive: true, mode: 0o700 }), (out = await open(dest, "wx", 0o600));
+        } catch (e) {
+          // One name that can't be here doesn't keep the rest from arriving: it is read past, and said.
+          if (!noSuchName(e)) throw Object.assign(e as object, { disk: true });
+          without.push(f.path);
+        }
         try {
           for (let left = f.size; left > 0; ) {
             const b = await reader.exact(Math.min(1024 * 1024, left));
             left -= b.length;
             hh.update(b);
-            for (let at = 0; at < b.length; ) at += (await disk(out.write(b, at))).bytesWritten;
+            held?.push(Buffer.from(b));
+            for (let at = 0; out && at < b.length; ) at += (await disk(out.write(b, at))).bytesWritten;
           }
           // On the disk, not only handed to it: the old one lets go on this side's word.
-          await disk(out.sync());
+          if (out) await disk(out.sync());
         } finally {
-          await out.close();
+          await out?.close();
         }
         if (hh.digest("hex") !== f.sha256) return { ok: false, error: "tampered" };
+        if (held) opened.set(f.path, Buffer.concat(held));
       }
       await reader.end();
+      if (Array.isArray(manifest.without)) without.push(...manifest.without.filter((x) => typeof x === "string"));
     } catch (e) {
       if ((e as { disk?: boolean }).disk) return { ok: false, error: (e as { code?: string }).code === "ENOSPC" ? "no_space" : "write", detail: (e as Error).message };
       // A wrong tag, a short file and a changed manifest all land here. The passphrase's check has
@@ -865,57 +960,97 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
     const log = logFacts(join(staging, "ducter.db"));
     if (log.events !== manifest.log.events || log.last.seq !== manifest.log.last.seq || log.last.hash !== manifest.log.last.hash) return { ok: false, error: "tampered" };
 
-    // Autofill: locked again under this computer's own key (the keychain on a Mac, a key file
-    // elsewhere), never under the old home's key.
-    const relock = manifest.files.filter((f) => f.relock === "autofill");
-    if (relock.length) {
-      try {
-        const savedDir = join(staging, "saved");
-        mkdirSync(savedDir, { recursive: true, mode: 0o700 });
-        const key = keySource({ dataDir: target, dir: savedDir, platform: i.platform ?? process.platform, env: i.env ?? process.env }).get(true);
-        if (!key) return { ok: false, error: "autofill_key" };
-        for (const f of relock) {
-          const plain = readFileSync(join(staging, f.path));
-          writeFileSync(join(staging, f.path), encryptSaved(plain, key), { mode: 0o600 });
-          chmodSync(join(staging, f.path), 0o600);
-        }
-      } catch {
-        return { ok: false, error: "autofill_key" };
-      }
-    }
-
-    // The computer it left, by its name here, in everything that said "local" there. A backup file's isn't one of
-    // this Ducter's yet: it gets a place in the list, away, so a task whose folder is on it says so. Back on the
-    // same computer the folders are here.
-    const mine = i.machine ?? machineId();
-    const here = manifest.left?.machine ? manifest.left.machine === mine : !mine && thisComputer() === manifest.from.computer;
-    let from = manifest.left?.device;
-    if (!from && manifest.left && !here) {
-      const p = newPlace();
-      addDevice(staging, p, { name: manifest.from.computer, kind: "worker", platform: manifest.from.os, computer: manifest.from.computer });
-      from = p.id;
-    }
-    if (from && manifest.left) {
-      const to = moveStand(target) === "gone" ? readAfter(target)?.worker.id : undefined;
-      const m = { from, dir: manifest.left.dir, ...(to ? { to } : {}), ...(manifest.left.device ? {} : { copy: true }) };
-      addMove(join(staging, "ducter.db"), m);
-      renameInFiles(staging, m, writeDurable);
-    }
-
-    if (taken()) return { ok: false, error: "not_empty" };
-    // Received, and nobody's home until it is let in (move-state.ts).
-    writeDurable(join(staging, MOVE_RECEIVED), { v: 1, from: { computer: manifest.from.computer, partner: manifest.from.partner }, at: manifest.createdAt, log: manifest.log, redo: redoOf(manifest.redo), ...i.move } satisfies MoveReceived);
-    const incoming = incomingOf(target);
-    rmSync(incoming, { recursive: true, force: true });
-    renameSync(staging, incoming);
-    syncDir(dirname(incoming));
-    return { ok: true, manifest, bytes: manifest.files.reduce((n, f) => n + f.size, 0), files: manifest.files.length, events: log.events, relocked: relock.length, ...(from && !manifest.left?.device ? { apart: true } : {}) };
+    const fin = finishReceived({ target, staging, about: manifest, saved: manifest.files.filter((f) => f.relock === "autofill" && !without.includes(f.path)).map((f) => f.path), open: opened, without, taken, ...(i.move ? { move: i.move } : {}), ...(i.platform ? { platform: i.platform } : {}), ...(i.env ? { env: i.env } : {}), ...(i.machine ? { machine: i.machine } : {}) });
+    if (!fin.ok) return fin;
+    return { ...fin, manifest, ...(without.length ? { without: someOf(without) } : {}), bytes: manifest.files.reduce((n, f) => n + f.size, 0), files: manifest.files.length, events: log.events };
   } catch (e) {
     return { ok: false, error: "write", detail: (e as Error).message };
   } finally {
     await src.stop();
-    rmSync(staging, { recursive: true, force: true });
+    if (unlock) rmSync(staging, { recursive: true, force: true }), unlock();
   }
+}
+
+/**
+ * The last steps of everything that arrives, a bundle's or a backup's: all of it is in `staging`, checked. Nothing
+ * counts until the rename at the end.
+ */
+export function finishReceived(o: {
+  target: string;
+  staging: string;
+  about: Pick<BundleManifest, "createdAt" | "from" | "left" | "log" | "redo">;
+  /** Saved sign-ins, still open: locked again here. */
+  saved: string[];
+  /** Their bytes: they are never written down open. */
+  open: Map<string, Uint8Array>;
+  /** Files that couldn't come along. From a backup, a sign-in that can't be locked here joins them: the one it is of is gone, and nothing is ever kept open. A move stops instead, and can be done again. */
+  without?: string[];
+  /** Its record as it begins here; absent: the one that came along. `isn`: a file that couldn't be put, as an entry in it. */
+  left?: LeftOut;
+  isn?: (path: string) => LeftFile;
+  backup?: true;
+  taken(): boolean;
+  move?: BundleReadInput["move"];
+  platform?: NodeJS.Platform;
+  env?: Record<string, string | undefined>;
+  machine?: string;
+}): { ok: true; relocked: number; apart?: boolean } | { ok: false; error: BundleError } {
+  const { target, staging, about, without = [] } = o;
+  const isn = o.isn ?? ((path: string): LeftFile => ({ path }));
+  const left = o.left ?? readLeft(staging) ?? { v: 1, files: [] };
+  // Autofill: locked again under this computer's own key (the keychain on a Mac, a key file
+  // elsewhere), never under the old home's key.
+  let relocked = 0;
+  if (o.saved.length) {
+    let key: Buffer | undefined;
+    try {
+      const savedDir = join(staging, "saved");
+      mkdirSync(savedDir, { recursive: true, mode: 0o700 });
+      key = keySource({ dataDir: target, dir: savedDir, platform: o.platform ?? process.platform, env: o.env ?? process.env }).get(true);
+    } catch {} // a keychain that is locked, or whose person said no
+    for (const f of o.saved)
+      try {
+        const plain = o.open.get(f);
+        if (!key || !plain) throw new Error(key ? "no bytes" : "no key");
+        mkdirSync(dirname(join(staging, f)), { recursive: true, mode: 0o700 });
+        writeFileSync(join(staging, f), encryptSaved(Buffer.from(plain), key), { mode: 0o600 });
+        chmodSync(join(staging, f), 0o600);
+        relocked++;
+      } catch (e) {
+        if (!o.backup && !noSuchName(e)) return { ok: false, error: "autofill_key" };
+        if (!noSuchName(e)) rmSync(join(staging, f), { force: true });
+        without.push(f);
+      }
+  }
+
+  // The computer it left, by its name here, in everything that said "local" there. A backup file's isn't one of
+  // this Ducter's yet: it gets a place in the list, away, so a task whose folder is on it says so. Back on the
+  // same computer the folders are here.
+  const mine = o.machine ?? machineId();
+  const here = about.left?.machine ? about.left.machine === mine : !mine && thisComputer() === about.from.computer;
+  let from = about.left?.device;
+  if (!from && about.left && !here) {
+    const p = newPlace();
+    addDevice(staging, p, { name: about.from.computer, kind: "worker", platform: about.from.os, computer: about.from.computer });
+    from = p.id;
+  }
+  if (from && about.left) {
+    const to = moveStand(target) === "gone" ? readAfter(target)?.worker.id : undefined;
+    const m = { from, dir: about.left.dir, ...(to ? { to } : {}), ...(about.left.device ? {} : { copy: true }) };
+    addMove(join(staging, "ducter.db"), m);
+    renameInFiles(staging, m, writeDurable);
+  }
+
+  // One that was let in is somebody's Ducter already, also before its first start.
+  if (o.taken() || incomingStand(target) === "arrived") return { ok: false, error: "not_empty" };
+  // Received, and nobody's home until it is let in (move-state.ts).
+  writeDurable(join(staging, MOVE_RECEIVED), { v: 1, from: { computer: about.from.computer, partner: about.from.partner }, at: about.createdAt, log: about.log, redo: redoOf(about.redo), ...o.move } satisfies MoveReceived);
+  writeLeft(staging, { ...left, files: [...left.files, ...without.map(isn)] });
+  const incoming = incomingOf(target);
+  rmSync(incoming, { recursive: true, force: true });
+  renameSync(staging, incoming);
+  syncDir(dirname(incoming));
+  return { ok: true, relocked, ...(from && !about.left?.device ? { apart: true } : {}) };
 }
 /** A failed write is the disk's, never the bundle's. */
 const disk = <T>(p: Promise<T>): Promise<T> => p.catch((e) => Promise.reject(Object.assign(e as object, { disk: true })));

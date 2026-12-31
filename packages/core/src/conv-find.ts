@@ -127,7 +127,8 @@ function currentLiving(log: Pick<LogStore, "read">, e: LogEvent): LogEvent {
   return cur;
 }
 
-function foundOf(log: Pick<LogStore, "read">, e: LogEvent): Found | undefined {
+/** What one entry of a conversation says there, and who said it. */
+export function foundOf(log: Pick<LogStore, "read">, e: LogEvent): Found | undefined {
   const body = e.body as Record<string, unknown>;
   switch (e.kind) {
     case "user_msg":

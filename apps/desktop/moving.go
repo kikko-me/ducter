@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/backup"
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/local"
 	"github.com/wey-gu/ducter/apps/desktop/internal/move"
@@ -69,6 +70,13 @@ func (m *moveLink) start(ctx context.Context) {
 		go m.here.Run(ctx)
 	}
 	go m.home.Run(ctx)
+	// D1212: the window's home, here or elsewhere, by the same address and token.
+	b := backup.New(func() (string, string) {
+		u, tok := m.c.Target()
+		return remote.BaseOf(u), tok
+	}, func() { m.win.Update(m.app.BackupTick) })
+	m.app.Backup = b
+	go b.Run(ctx)
 }
 
 // follow keeps the window on the best way to its home (D293), from the first time it is on one elsewhere.

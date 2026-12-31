@@ -103,6 +103,8 @@ func TestNoCourtVocabulary(t *testing.T) {
 			v = strings.ReplaceAll(v, "批量", "")
 			// 准备 (getting ready) is 准备好了吗 / Ready check (D890), not 准奏.
 			v = strings.ReplaceAll(v, "准备", "")
+			// 时间不准 / 调准 (a computer's clock that is off, D1212) is a clock's own word.
+			v = strings.NewReplacer("时间不准", "", "时间调准", "").Replace(v)
 			for _, b := range banned {
 				if strings.Contains(strings.ToLower(v), b) {
 					t.Errorf("%q = %q uses %q", k, v, b)

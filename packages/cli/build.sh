@@ -25,6 +25,7 @@ mkdir -p "$(dirname "$OUT")"
 # shellcheck disable=SC2086
 $BUN build --compile src/main.ts --outfile "$OUT" \
   --define "DUCTER_COMMIT=\"$COMMIT\"" \
+  --define "DUCTER_BUILT=\"$(date -u +%F)\"" \
   ${DUCTER_TARGET:+--target=$DUCTER_TARGET} \
   ${DUCTER_BUILD_FLAGS:-}
 

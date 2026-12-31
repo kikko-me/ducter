@@ -9,12 +9,16 @@ import { A } from "../app.ts";
 import { BackGlyph, Btn, IconBtn } from "../controls.tsx";
 import { spoken, when } from "../format.ts";
 import { K, openKeep } from "../keep.tsx";
+import { answersInRow } from "../ask-row.ts";
 import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
+import { needsStops } from "../sidebar.tsx";
+import type { DecisionState } from "../store.ts";
 import { rootScale } from "../text-scale.ts";
 import { currentMode } from "../theme.ts";
-import { Avatar } from "../views.tsx";
+import { Avatar, DecideRow } from "../views.tsx";
 import { fileOf, getFile, getPack, hasFile, packNow, type Env, type Pack } from "./pack.ts";
-import { camFor, panned, placeKey, scene, type Cam, type Scene, type Sprite } from "./scene.ts";
+import { holds, plan as planOf, type Plan, type PlanIn } from "./plan.ts";
+import { camFor, NARROW_LAND, panned, placeKey, scene, unitOf, type Cam, type Scene, type Sprite } from "./scene.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -61,8 +65,14 @@ interface Ask {
   key: string;
   name: string;
   ask: string;
+  /** Its card, when this device holds it. */
+  d?: DecisionState;
   open: () => void;
 }
+/** How it was laid out when it was last seen, by window: shown so again while it fits. */
+const kept = new Map<string, Plan>();
+/** Just touched, the page is somebody's: a question that comes then is only the line at the edge. */
+const BUSY = 1500;
 const taskOf = (x: ThingView) => x.asks?.find((a) => a.taskId)?.taskId ?? x.main ?? x.tasks[0];
 
 function useSize(ref: { current: HTMLElement | null }): [number, number] {
@@ -151,15 +161,26 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     };
   }, [A.status === "connected"]);
 
-  const things = useMemo(() => new Map((list ?? []).map((x) => [x.id, x])), [list]);
+  // What needs the person is what the list and the way to the next count, in their order: a thing the home joins to a question
+  // they don't count waits.
+  const stops = needsStops();
+  const stopKeys = stops.map((s) => s.key).join("\n");
+  const things = useMemo(() => {
+    const asked = (x: ThingView) => stops.some((s) => (!!s.taskId && x.tasks.includes(s.taskId)) || (!!s.keepId && x.auto === s.keepId));
+    return new Map((list ?? []).map((x) => [x.id, x.state === "needs_you" && !asked(x) ? { ...x, state: "waiting" as const } : x]));
+  }, [list, stopKeys]);
   const asks: Ask[] = [];
   const autosAsk = new Set<string>();
-  for (const x of [...things.values()].filter((x) => x.state === "needs_you").sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {
+  for (const x of [...things.values()].filter((x) => x.state === "needs_you")) {
     if (x.auto) autosAsk.add(x.auto);
     const a = x.asks?.[0], d = a?.decisionId ? A.S.decisions.get(a.decisionId) : undefined, task = taskOf(x);
-    asks.push({ id: x.auto ? "" : x.id, key: x.id, name: x.name, ask: a?.short || d?.said || d?.question || thingSays(x), open: () => open(x, task) });
+    if (d?.pending || d?.resolved) continue; // answered here, though the home has yet to say so
+    asks.push({ id: x.auto ? "" : x.id, key: x.id, name: x.name, ask: d?.question || a?.short || d?.said || thingSays(x), ...(d ? { d } : {}), open: () => open(x, task) });
   }
-  for (const a of askedOfNoThing(autosAsk)) asks.push({ id: "", ...a });
+  for (const a of askedOfNoThing(autosAsk)) ((d) => d?.pending || asks.push({ id: "", ...a, ...(d ? { d } : {}) }))(A.S.decisions.get(a.key));
+  const turn = (a: Ask) => stops.findIndex((s) => s.key === a.key || (!!s.decisionId && (s.decisionId === a.d?.decisionId || s.decisionId === a.key)) || ((x) => !!x && ((!!s.taskId && x.tasks.includes(s.taskId)) || (!!s.keepId && x.auto === s.keepId)))(things.get(a.key)));
+  const turns = new Map(asks.map((a) => [a, (turn(a) + 1 || Infinity) as number]));
+  asks.sort((a, b) => (turns.get(a)! === turns.get(b)! ? 0 : turns.get(a)! - turns.get(b)!));
   const cause = (A.S.onHand?.truth?.causes ?? []).filter((c) => c.kind !== "limit").sort((a, b) => b.tasks.length - a.tasks.length)[0];
 
   function open(x: ThingView, task?: string) {
@@ -168,15 +189,37 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   }
 
   const text = Math.min(2, rootScale());
-  // The scale is chosen when the page opens and when the window changes, never while someone looks.
+  // The scale and the columns are chosen when the page opens and when the window changes, never while someone looks.
   const rows = land ? 1 + Math.max(0, ...land.seats.map((s) => s.at[1])) : 0;
-  const fitted = useRef<{ w: number; h: number; rows: number }>();
-  if (land && (fitted.current?.w !== w || fitted.current.h !== h)) fitted.current = { w, h, rows };
+  const fitted = useRef<{ w: number; h: number; rows: number; plan?: Plan; ids?: string }>();
   const askIds = asks.map((a) => a.id).join("\n");
-  const now = useMemo(
-    () => (pack && land && w && h ? scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), cause: !!cause, text, rows: fitted.current?.rows }) : undefined),
-    [pack, land, things, env, w, h, near, askIds, !!cause, text],
-  );
+  const [cardH, setCardH] = useState(210);
+  // Swiped down, near a place, or come while the page is in somebody's hands: the question is a line at the edge.
+  const [down, setDown] = useState(false);
+  const touched = useRef(-BUSY);
+  const firstKey = asks[0]?.key;
+  const shownKey = useRef<string>();
+  if (firstKey !== shownKey.current) {
+    if (shownKey.current !== undefined || firstKey === undefined) if (down !== (performance.now() - touched.current < BUSY && !!firstKey)) setDown(!down);
+    shownKey.current = firstKey;
+  }
+  const edgeCard = w < NARROW_LAND;
+  const folded = edgeCard && (down || !!near);
+  const now = useMemo(() => {
+    if (!pack || !land || !w || !h) return undefined;
+    const narrow = w < NARROW_LAND, key = `${w}/${h}/${text}`;
+    const i: PlanIn = { land, geo: pack.geo, w, h, narrow, unit: unitOf(w), text, asks: asks.length > 0, cause: !!cause };
+    const f = fitted.current, same = f?.w === w && f.h === h;
+    let p: Plan | undefined;
+    if (same) p = f.plan && planOf(i, f.plan);
+    else {
+      const best = planOf(i), was = kept.get(key), again = was && best && planOf(i, was);
+      p = again && holds(again, i) && best.S < again.S * 1.35 ? again : best;
+    }
+    fitted.current = { w, h, rows: same ? f.rows : rows, plan: p };
+    if (p) kept.set(key, p);
+    return scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), cause: !!cause, text, rows: fitted.current.rows, folded, cardH, ...(p ? { plan: p } : {}) });
+  }, [pack, land, things, env, w, h, near, askIds, !!cause, text, folded, cardH]);
   // The place that was open has nothing left: back to the whole land.
   useEffect(() => {
     if (near && land && !land.places.some((p) => placeKey(p) === near)) home();
@@ -281,17 +324,18 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   // ---------- the words
   const names = new Map((land?.places ?? []).map((p) => [placeKey(p), (p.kind === "auto" && A.S.onHand?.keeps?.find((k) => k.id === p.id)?.title) || p.name]));
   const inPlace = (key: string) => [...things.values()].filter((x) => !x.auto && x.place && placeKey(x.place) === key && x.state !== "done");
-  const counts = A.S.onHand?.things?.counts;
+  const held = (list ?? []).filter((x) => x.state === "needs_you" && things.get(x.id)?.state === "waiting").length;
+  const counts = ((c) => c && { ...c, waiting: c.waiting + held })(A.S.onHand?.things?.counts);
   const say = !counts ? "" : asks.length ? t("land.say.needs", asks.length) : list?.length || land?.slope.length ? t("land.say.none") : t("land.say.empty");
   // The link is down: what stands here is the last that was known, and says so in the list's own words.
   const cut = ["back", "restarting", "lost"].includes(A.link()) ? A.summary() : "";
   const at = (x: number, y: number) => ({ left: css(cam.x + x * cam.k), top: css(cam.y + y * cam.k) });
   const first = asks[0];
-  const pinned = !!now?.card.pinned;
+  const pinned = !!now?.card.pinned && !!first && !(near && !edgeCard);
 
   // What asks out of sight is said at the edge, by name; a press goes there.
   const edges = { up: [] as [Ask, number][], down: [] as [Ask, number][] };
-  if (now && !near) {
+  if (now && !near && !edgeCard) {
     const cardSeen = pinned || (now.card.y < top + h - 80 && now.card.y + 200 > top);
     for (const a of asks) {
       if (a === first && cardSeen) continue;
@@ -302,32 +346,54 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     }
   }
 
-  const card = first && now && pack && !near && (
-    <div class={`land-card${pinned ? " pinned" : ""}`} style={pinned ? { width: css(now.card.w) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
-      {pinned && (
+  // The question can be answered on its card: today's own answers, where the list offers them; else only the way to it.
+  const cardBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const n = cardBox.current?.offsetHeight;
+    if (n && Math.abs(n - cardH) > 2) setCardH(n);
+  });
+  const pull = useRef<number>();
+  const answer = first?.d && answersInRow(first.d) ? first.d : undefined;
+  const card = first && now && pack && (pinned || (!near && !edgeCard)) && (
+    <div ref={cardBox} key={`${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}`} style={pinned ? { width: css(now.card.w) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
+      {pinned && cardH < h - 110 && (
         <div class="land-peek" aria-hidden="true">
           {now.peek.map((s) => (
             <Pic key={s.key} s={s} pack={pack} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={false} far={false} fresh={false} />
           ))}
-          {now.slabs.map((s) => s.on === "peek" && <span class="land-slab" style={{ left: css(s.x), top: css(s.y), fontSize: css(s.size * wordSize(firstWord(first.name))) }}>{firstWord(first.name)}</span>)}
         </div>
       )}
-      <p class="lc-who">
-        <span class="lc-name">{first.name}</span>
-        {asks.length > 1 && <span class="lc-more">{t("land.more", asks.length - 1)}</span>}
-      </p>
-      <p class="lc-ask">{first.ask}</p>
-      <Btn kind="primary" label={t("land.open")} about={first.name} onClick={first.open} />
+      {edgeCard && (
+        <button
+          type="button"
+          class="land-grip"
+          aria-label={t("land.fold")}
+          onClick={() => setDown(true)}
+          onPointerDown={(e) => ((pull.current = e.clientY), e.currentTarget.setPointerCapture(e.pointerId))}
+          onPointerMove={(e) => pull.current !== undefined && e.clientY - pull.current > 30 && ((pull.current = undefined), setDown(true))}
+          onPointerUp={() => (pull.current = undefined)}
+        />
+      )}
+      <div class="lc-in" style={pinned ? { maxHeight: css(h < 430 ? h - 60 : h * 0.66) } : undefined}>
+        <p class="lc-who">
+          <span class="lc-name">{first.name}</span>
+          {asks.length > 1 && <span class="lc-more">{t("land.more", asks.length - 1)}</span>}
+        </p>
+        <p class="lc-ask">{first.ask}</p>
+        {answer ? <DecideRow d={answer} about={first.name} sm /> : <Btn kind="primary" size="sm" label={t("land.open")} about={first.name} onClick={first.open} />}
+      </div>
     </div>
   );
 
   return (
-    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && !asks.length ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}`} data-sky={env} aria-label={t("land.name")}>
+    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}`} data-sky={env} aria-label={t("land.name")}>
       <div
         class="land-roll"
+        onPointerDownCapture={() => (touched.current = performance.now())}
+        onTouchMove={() => (touched.current = performance.now())}
         ref={roll}
         onScroll={(e) => setTop(e.currentTarget.scrollTop)}
-        onWheel={(e) => near && pan(-e.deltaX, -e.deltaY)}
+        onWheel={(e) => ((touched.current = performance.now()), near) && pan(-e.deltaX, -e.deltaY)}
         onPointerDown={(e) => near && !now?.narrow && e.isPrimary && (drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId })}
         onPointerMove={(e) => {
           const d = drag.current;
@@ -367,10 +433,10 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                   if (keep) return openKeep(keep.id);
                   if (s.kind === "place") return go(s.id, s.id);
                   // Near, alone on the meadow, or by a key or a reader: straight to it. Else its place first.
-                  if (near || s.lone || s.done || !e.detail) return open(x!, taskOf(x!));
+                  if (near || s.named || s.lone || s.done || !e.detail) return open(x!, taskOf(x!));
                   go(s.place!, key);
                 };
-                const tell = () => !near && s.kind !== "place" && setTip(key);
+                const tell = () => !near && s.kind !== "place" && !(s.named === "line" && s.room > 200) && setTip(key);
                 return (
                   <li key={key} class={x && s.place ? "of-place" : ""}>
                     <button
@@ -391,8 +457,14 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
             </ul>
             {!pinned && card}
             {/* How things are, in the sky: it goes with the land, and never lies over what is read further down. */}
-            {!near && <div class="land-veil" aria-hidden="true" />}
-            {!near && (
+            {!near && !now.empty && <div class="land-veil" aria-hidden="true" />}
+            {!near && !!now.empty && (
+              <div class="land-none" style={{ top: css(now.empty) }}>
+                <p>{cut || t("onhand.empty", A.S.personaName)}</p>
+                <Btn kind="primary" label={t("land.start")} onClick={() => A.openNewTask()} />
+              </div>
+            )}
+            {!near && !now.empty && (
               <header class="land-head">
                 <p class="land-say" aria-live="polite">
                   <b>{say}</b>
@@ -421,6 +493,12 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
         </div>
       )}
       {pinned && card}
+      {folded && first && (
+        <button type="button" class="land-edge down" onClick={() => (near && home(), setDown(false))}>
+          {t("land.asks", "\n").split("\n").flatMap((x, n) => [...(n ? [<b>{first.name}</b>] : []), <span>{x}</span>])}
+          {asks.length > 1 && <span class="le-more">{t("land.more", asks.length - 1)}</span>}
+        </button>
+      )}
       {(["up", "down"] as const).map((d) => {
         const l = edges[d];
         return l.length ? (
@@ -451,6 +529,38 @@ interface WordsIn {
   cause?: { words: string; n: number };
 }
 
+/** A name's words, so that a line, and the name itself, ends with a whole one: Chinese has no spaces to say where. */
+const pieces = (name: string): string[] => {
+  const by = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(A.L.lang === "zh" ? "zh" : "en", { granularity: "word" }) : undefined;
+  if (!by) return name.split(/(?<= )/);
+  const out: string[] = [];
+  // Punctuation stays with the word before it.
+  for (const x of by.segment(name)) if (out.length && !x.isWordLike && !/^[（(「“《]/.test(x.segment)) out[out.length - 1] += x.segment; else if (/[（(「“《]$/.test(out.at(-1) ?? "")) out[out.length - 1] += x.segment; else out.push(x.segment);
+  // A number keeps its sign.
+  for (let n = 0; n + 1 < out.length; n++) if (/^[#@$¥]$/.test(out[n]!) || (/[#@$¥]$/.test(out[n]!) && /^\w/.test(out[n + 1]!) && ((out[n + 1] = out[n]!.slice(-1) + out[n + 1]!), (out[n] = out[n]!.slice(0, -1)), false))) out.splice(n, 2, out[n]! + out[n + 1]!);
+  // Two words of one character are most often one of two (选中): kept on one line.
+  for (let n = 0; n + 1 < out.length; n++) if (/^\p{Script=Han}$/u.test(out[n]!) && /^\p{Script=Han}$/u.test(out[n + 1]!) && !/[的了在和是把再也都就]/.test(out[n]! + out[n + 1]!)) out.splice(n, 2, out[n]! + out[n + 1]!);
+  // Nor does one character stand alone on the last line.
+  if (out.length > 1 && /^\p{Script=Han}[^\w\p{Script=Han}]?$/u.test(out.at(-1)!)) out.splice(-2, 2, out.at(-2)! + out.at(-1)!);
+  return out;
+};
+const cuts = new Map<string, string>();
+/** Two lines at most, cut at a word's end. */
+function cutToFit(el: HTMLElement, name: string) {
+  const key = `${el.parentElement!.style.maxWidth}|${getComputedStyle(el).fontSize}|${name}`;
+  let said = cuts.get(key);
+  if (said === undefined) {
+    const p = pieces(name), over = () => el.scrollHeight > el.clientHeight + 2;
+    for (let n = p.length; n > 0; n--) {
+      el.textContent = said = p.slice(0, n).join("\u200b").trimEnd() + (n < p.length ? "…" : "");
+      if (!over()) break;
+    }
+    if (cuts.size > 500) cuts.clear();
+    if (document.fonts?.status !== "loading") cuts.set(key, said ?? name);
+  }
+  if (said !== undefined && el.textContent !== said) el.textContent = said;
+}
+
 /** What is written on the land: at its own size, never scaled. The list over it says the same to a reader. */
 function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, cause }: WordsIn) {
   const ref = useRef<HTMLDivElement>(null);
@@ -463,6 +573,8 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, cause 
       const [l, m, r] = [s.dataset.l, s.dataset.mid, s.dataset.r].map(Number) as [number, number, number], w = s.offsetWidth;
       s.style.left = css(Math.max(l, Math.min(m - w / 2, r - w)));
     }
+    for (const b of el.querySelectorAll<HTMLElement>(".land-sign:not(.big) b")) b.classList.remove("long"), b.classList.toggle("long", b.scrollWidth > b.clientWidth);
+    for (const n of el.querySelectorAll<HTMLElement>(".two [data-cut]")) cutToFit(n, n.dataset.cut!);
     const words = [...el.querySelectorAll(".land-sign,.land-tag:not(.tip)"), ...(el.parentElement?.querySelectorAll(".land-card") ?? [])].map((x) => x.getBoundingClientRect());
     for (const b of el.querySelectorAll<HTMLElement>(".land-q")) {
       const q = b.getBoundingClientRect();
@@ -471,7 +583,7 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, cause 
   });
   const tag = (key: string, x: number, y: number, room: number, name: string, says: string, cls = "") => (
     <div key={key} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
-      <span class="lt-n">{name}</span>
+      <span class="lt-n" data-cut={name}>{name}</span>
       {says && <span class="lt-s">{says}</span>}
     </div>
   );
@@ -480,11 +592,6 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, cause 
   const next = autos.flatMap((a) => (a.nextAt && a.life === "on" ? [a.nextAt] : [])).sort()[0];
   return (
     <div class="land-words" ref={ref} aria-hidden="true">
-      {now.slabs.map((s) => (
-        s.on === "peek" ? null : <span key={`w/${s.id}/${s.on ?? ""}`} class="land-slab" style={{ ...at(s.x, s.y), fontSize: css(s.size * k * wordSize(firstWord(things.get(s.id)?.name ?? ""))) }}>
-          {firstWord(things.get(s.id)?.name ?? "")}
-        </span>
-      ))}
       {now.signs.map((s) => {
         if (near && !s.big) return null;
         const l = inPlace(s.place), asks = l.some((x) => x.state === "needs_you") || autosAsk.has(s.place.slice(5));
@@ -506,6 +613,7 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, cause 
         if (!x) return null;
         const cls = x.state === "needs_you" ? "asks" : "";
         if (near) return s.place === near ? tag(s.id, s.mid, s.foot, s.room * k, x.name, thingSays(x), `two ${cls}`) : null;
+        if (s.named) return tag(s.id, s.mid, s.foot, s.room, x.name, s.named === "line" ? thingSays(x) : "", `two ${cls}`);
         return s.lone ? <div key={s.id} class={`land-tag ${cls}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n">{x.name}</span></div> : null;
       })}
       {!near && now.autos && (
@@ -524,7 +632,3 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, cause 
     </div>
   );
 }
-
-/** What a slab has room for: two characters, or a short first word, its letters smaller the more there are. */
-const firstWord = (name: string) => ((w) => (/[\u2e80-\u9fff]/.test(w) ? [...w].slice(0, 2).join("") : w.length > 8 ? w.slice(0, 1).toUpperCase() : w))(name.trim().split(/\s+/)[0] ?? "");
-const wordSize = (w: string) => (/[\u2e80-\u9fff]/.test(w) ? 1 : Math.min(1, 3.4 / w.length));

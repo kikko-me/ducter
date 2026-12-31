@@ -5,10 +5,10 @@
 //
 // A thing that isn't on hand for a moment keeps its seat until the next morning: nothing comes back somewhere else.
 // A file that is gone or can't be read, and one of a rule that is no more, is a land laid out afresh, never an error.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LandPlace, LandView, ThingPlace, ThingView } from "@ducter/protocol";
-import { NAMES, pictureFor } from "./land-looks.ts";
+import { isPicture, NAMES, pictureFor } from "./land-looks.ts";
 import { isLandTable, LandRule, NOPLACE, SLOPE, type LandMove, type LandTable } from "./land-rule.ts";
 
 export const LAND_FILE = "land.json";
@@ -82,6 +82,8 @@ export function createLand(o: { dataDir: string }): Land {
   const save = () => {
     const text = JSON.stringify(s);
     if (text === written) return;
+    // Nothing stands anywhere and nothing ever did: no file.
+    if (!written && !existsSync(file) && !Object.keys(s!.table.seat).length && !Object.keys(s!.table.place).length && !s!.table.garden.some(Boolean)) return;
     written = text; // one that can't be written is said once, not at every drawing
     try {
       mkdirSync(o.dataDir, { recursive: true });
@@ -123,6 +125,8 @@ export function createLand(o: { dataDir: string }): Land {
       if (rule.of(id).length) rule.gone(id);
       else if (!seated.has(id)) rule.arrive(id, SLOPE);
     }
+    // A clock that went back (another computer, another time zone) is no new morning.
+    if (day < land.day) land.day = day;
     const tidied = open && land.day !== day;
     if (tidied) {
       const here = new Set([...mine.map((x) => x.id), ...[...keeps].map((k) => `auto:${k}`)]);
@@ -136,10 +140,12 @@ export function createLand(o: { dataDir: string }): Land {
 
     const names = new Map(mine.map((x) => [x.id, x.name]));
     const standing = [...Object.values(t.seat).filter((x) => x.p !== SLOPE), ...t.garden.flatMap((g) => g ?? [])].map((x) => x.id);
-    const worn = new Set(standing.flatMap((id) => land.looks[id] ?? []));
+    const looksOf = (ids: string[]) => ids.flatMap((id) => (land.looks[id] && isPicture(land.looks[id]!) ? [land.looks[id]!] : []));
+    const inPlace = new Map(Object.values(t.seat).map((x) => [x.id, x.p]));
     for (const id of standing) {
-      if (land.looks[id]) continue;
-      worn.add((land.looks[id] = pictureFor(names.get(id) ?? "", worn)));
+      if (land.looks[id] && isPicture(land.looks[id]!)) continue;
+      const p = inPlace.get(id);
+      land.looks[id] = pictureFor(names.get(id) ?? "", looksOf(standing), looksOf(standing.filter((o) => inPlace.get(o) === p)));
     }
     const all = Object.keys(land.looks);
     if (all.length > LOOKS_MAX) {

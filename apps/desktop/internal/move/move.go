@@ -15,10 +15,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
 
 // Path is the door.
@@ -37,8 +38,8 @@ type Copy struct {
 	At    string `json:"at"`
 }
 
-// Arriving is the new computer: choose, waiting, connected, receiving,
-// checking, received, starting, arrived.
+// Arriving is the new computer: choose, looking, found, waiting, connected,
+// receiving, checking, received, starting, arrived.
 type Arriving struct {
 	At      string `json:"at"`
 	Fresh   bool   `json:"fresh"`
@@ -53,6 +54,26 @@ type Arriving struct {
 	Entries int64  `json:"entries"`
 	Copy    bool   `json:"copy"`
 	Redo    []Redo `json:"redo"`
+	// From a backup (D1212): the places one may be in, the one being looked through (Asks: this Mac may be
+	// showing its own question about it), and what was found there, the newest first.
+	Places  []protocol.PlaceOffer `json:"places,omitempty"`
+	Place   *protocol.BackupPlace `json:"place,omitempty"`
+	Asks    bool                  `json:"asks,omitempty"`
+	Backups []protocol.BackupDay  `json:"backups,omitempty"`
+	// More: other folders in that place which the same passphrase opens.
+	More []protocol.FoundBackups `json:"more,omitempty"`
+	// Unread: a newer one is there and can't be read, about when. Without: what couldn't be brought back.
+	Unread  string          `json:"unread,omitempty"`
+	Without *protocol.Some  `json:"without,omitempty"`
+	Older   *protocol.Older `json:"older,omitempty"`
+	// Missing: the stretches of entries that couldn't be.
+	Missing []protocol.Missing `json:"missing,omitempty"`
+	// Came lies in "From the backup". Aside: what this computer had before, kept. Damaged: nobody knows what is missing.
+	Came    *protocol.Came `json:"came,omitempty"`
+	Aside   *Aside         `json:"aside,omitempty"`
+	Damaged bool           `json:"damaged,omitempty"`
+	// Whole: the home's own record says that nothing is. No page says so without it.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // Leaving is the old computer: idle, finishing, packing, sending, checking,
@@ -79,6 +100,8 @@ type Broke struct {
 	Version string   `json:"version"`
 	Address string   `json:"address"`
 	Tasks   []string `json:"tasks"`
+	// Place: from a backup, the place it is about.
+	Place *protocol.BackupPlace `json:"place,omitempty"`
 }
 
 // View is the door's answer; exactly one of Arriving and Leaving.
@@ -95,6 +118,9 @@ type Verb struct {
 	Code       string `json:"code,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
+	// From a backup: look in Place, then bring one of what was found.
+	Place *protocol.PlacePick `json:"place,omitempty"`
+	ID    string              `json:"id,omitempty"`
 }
 
 // Arrive and Leave are the state's name on each side, "" for the other side.
@@ -115,7 +141,7 @@ func (v View) Leave() string {
 // UnderWay: something moves by itself, or is about to: the door is asked often.
 func (v View) UnderWay() bool {
 	switch v.Arrive() {
-	case "waiting", "connected", "receiving", "checking", "received", "starting":
+	case "looking", "waiting", "connected", "receiving", "checking", "received", "starting":
 		return true
 	}
 	switch v.Leave() {
@@ -234,7 +260,7 @@ func Every(st State, watch bool, fails int) time.Duration {
 		return time.Second
 	case st.View.UnderWay():
 		return 600 * time.Millisecond
-	case watch, st.View.Leave() == "held", st.View.Leave() == "gone", st.View.Arrive() == "choose", st.View.Arrive() == "arrived":
+	case watch, st.View.Leave() == "held", st.View.Leave() == "gone", st.View.Arrive() == "choose", st.View.Arrive() == "found", st.View.Arrive() == "arrived":
 		return 4 * time.Second
 	}
 	return 0
@@ -454,18 +480,8 @@ func Has(list []Item, id string) bool {
 	return false
 }
 
-// Copies are the backup files in a Ducter folder with no Ducter to ask yet, the newest first. The Ducter that
-// starts there reads them properly (packages/core/src/move-door.ts).
-func Copies(dataDir string) []Copy {
-	files, _ := os.ReadDir(dataDir)
-	var out []Copy
-	for _, f := range files {
-		if n := f.Name(); f.Type().IsRegular() && strings.HasSuffix(n, ".ducter") && !strings.HasPrefix(n, ".") {
-			if i, err := f.Info(); err == nil {
-				out = append(out, Copy{Name: n, Bytes: i.Size(), At: i.ModTime().UTC().Format(time.RFC3339)})
-			}
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At > out[j].At })
-	return out
+// Aside is what the new computer had already, kept as it was in the folder At. What: "talk", "saved", "files", "settings".
+type Aside struct {
+	At   string   `json:"at"`
+	What []string `json:"what"`
 }
