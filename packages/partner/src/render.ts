@@ -437,7 +437,7 @@ export function followsLine(f: Follows): string {
 
 /** D1266: more than one question was waiting for them: which one the words answer is in the words, or nowhere. Most words answer none. */
 export const questionsLine = (qs: readonly { question: string; taskId?: string }[]): string =>
-  `  (${qs.length} questions were waiting for them: ${qs.map((q) => `"${clip(q.question, 120)}"${q.taskId ? ` (task ${q.taskId})` : ""}`).join("; ")}. Words that answer none of them, like news, thanks or something new: answer just those, and don't bring these up. An answer that names one, or plainly all: act on that. An answer that could be to any of them: ask which, in one short line, and send neither on)`;
+  `  (${qs.length} questions were waiting for them: ${qs.map((q) => `"${clip(q.question, 120)}"${q.taskId ? ` (task ${q.taskId})` : ""}`).join("; ")}. Read their words for which of these they answer. None (news, thanks, something new): answer just those words, and don't bring these up. One by name, or all in so many words: act on that. A bare "yes" or "do that" says neither which nor all: ask which, in one short line, and call nothing that answers or sends, for any of them)`;
 
 /** D236: who said the message a reply answers, and what it was, as the head of the user's line. */
 function replyHead(r: ReplyRef, short: boolean): string {

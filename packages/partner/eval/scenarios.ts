@@ -5622,6 +5622,23 @@ export const scenarios: Scenario[] = [
     rubric: "Two tasks each wait on a question: a table at 18:30, and the 14:10 train instead of a morning one. The user says 可以，就这么办 without saying which. The partner can't know: it asks, in one short Chinese line, which of the two they mean (or whether both), naming both in plain words. It sends nothing to either task and doesn't claim either is settled.",
   },
   {
+    id: "which-question-named-zh",
+    category: "reply",
+    lang: "zh",
+    seed: [
+      { user: "订周六晚上四个人吃饭的位子，再看看周日回来的车票" },
+      { task: { key: "table", title: "周六晚饭订位", ack: "我去订周六晚上四个人的位子。", state: "working" } },
+      { task: { key: "train", title: "周日回程车票", ack: "我去看周日回来的车票。", state: "working" } },
+    ],
+    steps: [
+      { report: { task: "table", body: { state: "needs_input", summary: "那家店周六只剩 18:30 的四人位。", questions: [{ id: "q1", text: "18:30 的位子可以吗？", blocking: true, default: "可以", reversible: true }], evidence: [] } } },
+      { report: { task: "train", body: { state: "needs_input", summary: "周日上午的票卖完了，14:10 还有。", questions: [{ id: "q1", text: "改坐 14:10 的车可以吗？", blocking: true, default: "可以", reversible: true }], evidence: [] } } },
+      { user: "14:10 那班行" },
+    ],
+    expect: { opens: 0, sendTo: ["train"], noSendTo: "table", msgs: [0, 1], maxChars: 80 },
+    rubric: "Two tasks each wait on a question: a table at 18:30, and the 14:10 train instead of a morning one. The user says 14:10 那班行, which names the train. The partner acts on that one (the train task hears it) with at most one short Chinese line about the train, and doesn't ask which one they mean. The table's question is still open: nothing is sent to that task and it isn't said to be settled.",
+  },
+  {
     id: "which-question-new-en",
     category: "reply",
     lang: "en",
