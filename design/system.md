@@ -517,6 +517,14 @@ the containment is that the way out needs the person.
   pushed an allowed ref itself) isn't pushed again: the PR is opened for it as it is, and a PR for
   it that is open already is the answer. On a worker the same checks and steps run there (the
   worker's `clonePush` op, against its own scratch folder).
+- **One push (D1277).** Every push Ducter makes, on a Go or for a move, is `one-push.ts`
+  `sendBranch`: git works out once where the place's origin goes, with every level of settings and
+  every rewrite; that is read as host + owner + repository; then the branch goes to that literal
+  address from an empty repository of Ducter's that borrows the objects and holds only the settings
+  for signing in. No setting of the place chooses a branch, a refspec, a tag or force. Never the base
+  or the repository's own branch. The place's pre-push hook runs first, in a dry run, as the person
+  and without Ducter's keys. A Go ends when the person says anything more to the task, by any door
+  (`said-since.ts`), or the task works in another place.
 - **Not a wall.** The agent runs as the person: `git push --no-verify`, its own
   `-c core.hooksPath=`, the real gh by its full path, or curl step around it. The gate stops the ordinary path, makes any
   other a deliberate step around an explicit refusal, and that step shows in the transcript.
@@ -1133,7 +1141,7 @@ One function for the home and a worker, unless the last column says otherwise. A
 | Asked | Done by | Home and worker |
 |---|---|---|
 | plan, provision (clone, copy, branch) | `places.ts` | same; each looks for its own copy of the repository |
-| merge, open a PR, push, push a task's clone | `integrate.ts`, `clone-push.ts` | same; a worker's merge, PR and push have 4 minutes in all, inside the home's 5-minute wait |
+| merge, open a PR, push, push a task's clone | `integrate.ts`, `clone-push.ts`, `one-push.ts` | same; a worker's merge, PR and push have 4 minutes in all, inside the home's 5-minute wait |
 | branch on origin, branch rules, changes, evidence | `integrate.ts`, `branch-name.ts`, `evidence.ts` | same |
 | archive, copy facts, tidy copies and scratch, put copies back | `integrate.ts`, `copy-tidy.ts`, `scratch-tidy.ts` | same |
 | a plain folder's copy: prepare, finish, changes, undo, keep | `folder.ts` | same |

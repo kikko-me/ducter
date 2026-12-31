@@ -19,6 +19,7 @@ import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { alwaysForward } from "./always.ts";
 import { codeExpired, deviceNewCodeText, deviceSaidInText, deviceSignedInText } from "@ducter/protocol/src/device-signin.ts";
 import { computeBackstory } from "./backstory.ts";
+import { saidSince } from "./said-since.ts";
 import { GATED_STEPS, type GatedStep } from "@ducter/protocol/src/untrusted.ts";
 
 /** The Go of a task's question that names none, in the task's language (the card reads "好，继续", never "好，Continue"). */
@@ -352,6 +353,7 @@ export function createDecisions(opts: {
   // D481: each question's own events (its decision, later/back/seen, its resolution) by seq, and its resolution.
   const seqs = new Map<string, number[]>();
   const answers = new Map<string, Bodies["decision_resolved"]>();
+  const answeredAt = new Map<string, number>(); // D1277: where in the Log each answer is
   const note = (id: string, seq: number) => {
     const l = seqs.get(id);
     if (!l) return void seqs.set(id, [seq]);
@@ -650,16 +652,28 @@ export function createDecisions(opts: {
     }
     // D780: the person's own Go on a marked task's push: Ducter pushes (and opens the PR), then tells the task.
     const step = d.untrusted?.step;
+    if (step && r.option === "go" && r.by === "user") goAt.set(r.decisionId, placeOf(taskId));
     if (step && r.option === "go" && r.by === "user") take(taskId, step, d.untrusted?.at, r, false);
     // D1004: the person's own Go on a card that said it covers later pushes to this branch.
     if (step === "branch_push" && d.untrusted?.laterPushes && r.option === "go" && r.by === "user") covered.set(taskId, { branch: d.untrusted.laterPushes, ...(d.untrusted.at ? { dir: d.untrusted.at.dir } : {}), r });
   };
 
+  /** D1277: where the task worked when they said Go. */
+  const goAt = new Map<string, string>();
+  const placeOf = (taskId: string): string => {
+    const p = tasks.get(taskId)?.place;
+    return JSON.stringify(p && [p.kind, ("device" in p && p.device) || "local", ...(p.kind === "repo" ? [p.repoPath, p.clone ?? "", p.branch ?? ""] : [])]);
+  };
+  /** D1277: a Go stands for what it was said to: not after they said anything more to the task, and not once it works elsewhere. */
+  const stillTheirs = (taskId: string, r: Bodies["decision_resolved"]): boolean => {
+    const seq = answeredAt.get(r.decisionId);
+    return seq !== undefined && goAt.get(r.decisionId) === placeOf(taskId) && !saidSince(log, taskId, seq, { cards: all.values(), answer: (id) => answers.get(id), answeredAt: (id) => answeredAt.get(id) });
+  };
   /** D1004: per task, the branch a Go covers later pushes to (its own branch, or the clone it named), and that Go. */
   const covered = new Map<string, { branch: string; dir?: string; r: Bodies["decision_resolved"] }>();
   const onCoveredPush = (taskId: string, at: { dir: string; branch: string } | undefined): boolean => {
     const c = opts.asksFirst?.(taskId) ? undefined : covered.get(taskId);
-    if (!c) return false;
+    if (!c || !stillTheirs(taskId, c.r)) return false;
     const p = tasks.get(taskId)?.place;
     const branch = at?.branch ?? (p?.kind === "repo" ? p.branch : undefined);
     if (!branch || branch !== c.branch || (at?.dir ?? undefined) !== c.dir) return false;
@@ -692,7 +706,7 @@ export function createDecisions(opts: {
   /** The task asks a step its person already said Go to and that didn't go: taken on that Go (true), never a second card. */
   const onEarlierGo = (taskId: string, step: string, at: { dir: string; branch: string } | undefined, words: string): boolean => {
     const o = opts.asksFirst?.(taskId) ? undefined : owed.get(taskId);
-    if (!o || o.step !== step || clock.now() - o.ts > OWED_MS) return false;
+    if (!o || o.step !== step || clock.now() - o.ts > OWED_MS || !stillTheirs(taskId, o.r)) return false;
     // D1118: a Go for one PR never stands for another the task asks about next.
     if (step === "pr_ready" && prNumbersIn(words).some((n) => !prNumbersIn(cardWords(o.r)).includes(n))) return false;
     const p = tasks.get(taskId)?.place;
@@ -791,7 +805,7 @@ export function createDecisions(opts: {
       continue;
     }
     note((e.body as { decisionId: string }).decisionId, e.seq);
-    if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]);
+    if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]), answeredAt.set((e.body as Bodies["decision_resolved"]).decisionId, e.seq);
     if (e.kind === "decision_seen") {
       const b = e.body as Bodies["decision_seen"];
       unseen.delete(b.decisionId);
@@ -863,7 +877,7 @@ export function createDecisions(opts: {
   const unsubscribe = log.subscribe((e) => {
     if (e.kind === "ask_read") return asksRead.note(e);
     if (e.kind === "decision" || e.kind === "decision_resolved" || e.kind === "decision_later" || e.kind === "decision_back" || e.kind === "decision_seen") note((e.body as { decisionId: string }).decisionId, e.seq);
-    if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]);
+    if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]), answeredAt.set((e.body as Bodies["decision_resolved"]).decisionId, e.seq);
     if (e.kind === "task_state" && ENDS.has((e.body as Bodies["task_state"]).attention)) {
       const taskId = (e.body as Bodies["task_state"]).taskId;
       queueMicrotask(() => {

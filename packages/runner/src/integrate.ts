@@ -13,6 +13,7 @@ import { isInside } from "@ducter/protocol/src/os-env.ts";
 import { worktreesRootOf } from "@ducter/protocol/src/ducter-folder.ts";
 import { forkPoint } from "./fork-point.ts";
 import { ghWithin as run, gitWithin, homeLimit, TooLong, type Limit } from "./long-git.ts";
+import { addressOf, nameOf, sendBranch, type Sent } from "./one-push.ts";
 import { expandHome, git } from "./places.ts";
 
 // Kept where callers have always found it (integrate's own stats and branchChanges); the one
@@ -27,6 +28,10 @@ export interface ActionResult {
   ref?: string; // merge commit or PR URL
   /** A push: the commit the remote holds for the branch now, read back from it (ls-remote), never assumed. */
   sha?: string;
+  /** D1277: a push: the repository it went to (owner/repo on GitHub, else host/path). */
+  to?: string;
+  /** D1277: it would have gone to another repository, or it can't be told to which: nothing was pushed. */
+  elsewhere?: true;
   /**
    * #371: a push for a move that didn't go: what the computer holding the branch said of it, so the
    * move can tell whether origin already has all of it. head: the branch's commit there;
@@ -450,7 +455,7 @@ async function mergeUnseen(repo: string, m: { base: string; branch: string; on: 
  * D157 (E3): before a repo task moves to another computer, its branch goes to origin. Only
  * committed work moves; uncommitted changes stop the move (the task commits first).
  */
-export async function pushForMove(place: Place, o: { open?: boolean; limit?: Limit } = {}): Promise<ActionResult> {
+export async function pushForMove(place: Place, o: { open?: boolean; limit?: Limit; /** Only to this repository. */ to?: string } = {}): Promise<ActionResult> {
   const p = repoOf(place);
   if (!p) return refuse("no_branch");
   const remote = await git(p.repoPath, ["remote", "get-url", "origin"]);
@@ -461,22 +466,19 @@ export async function pushForMove(place: Place, o: { open?: boolean; limit?: Lim
   const pending = await git(p.worktree!, ["status", "--porcelain", "--untracked-files=no"]);
   // D1146: with `open`, what isn't committed goes along by itself (carry-work.ts).
   if (pending.out && !o.open) return { ok: false, message: `The task has uncommitted changes on ${p.branch}. Ask it to commit first, then move it.`, branch: { ...at, uncommitted: true }, origin };
-  const pushed = await gitWithin(p.worktree!, ["push", "-u", "origin", p.branch!], o.limit ?? homeLimit()).catch((err: Error) => ({ ok: false, out: "", err: err.message }));
-  if (!pushed.ok) return { ok: false, message: `Pushing ${p.branch} failed: ${pushed.err.split("\n")[0]}`, branch: at, origin };
+  const sent: Sent = await sendBranch({ cwd: p.worktree!, branch: p.branch!, ...(p.baseBranch ? { base: p.baseBranch } : {}), ...(o.to ? { to: o.to } : {}), hooks: true, track: true, limit: o.limit ?? homeLimit() }).catch((err: Error) => ({ ok: false, why: "git", err: err.message }));
   const host = /github\.com/i.test(remote.out) ? "GitHub" : /gitlab/i.test(remote.out) ? "GitLab" : "origin";
-  // Pushed means the remote holds the task's commit now, read back from it (D973).
-  const sha = await remoteSha(p.worktree!, "origin", p.branch!);
-  if (!sha || (at.head && sha !== at.head)) return { ok: false, message: `${p.branch} went to ${host}, but ${host} doesn't show it at the task's commit${sha ? ` (it has ${sha.slice(0, 7)})` : ""}.`, branch: at, origin };
-  return { ok: true, message: `Pushed ${p.branch} to ${host}.`, ref: p.branch, sha, origin };
+  if (!sent.ok) {
+    if (sent.why === "elsewhere") return { ...notSent(p.branch!, sent.err), branch: at, origin };
+    if (sent.why === "own") return { ...refuse("own_branch", { branch: p.branch! }), branch: at, origin };
+    if (sent.why === "unseen") return { ok: false, message: `${p.branch} went to ${host}, but ${host} doesn't show it at the task's commit${sent.err ? ` (${sent.err})` : ""}.`, branch: at, origin };
+    return { ok: false, message: `Pushing ${p.branch} failed: ${/^ ! \[.*$/m.exec(sent.err)?.[0].trim() ?? whyLine(sent.err)}`, branch: at, origin };
+  }
+  return { ok: true, message: `Pushed ${p.branch} to ${host}.`, ref: p.branch, sha: sent.sha, to: sent.to, origin };
 }
 
-/** The commit a remote holds for a branch, read from the remote itself (ls-remote); undefined when it can't be read or has none. */
-export async function remoteSha(cwd: string, remote: string, branch: string): Promise<string | undefined> {
-  const ref = `refs/heads/${branch}`;
-  const r = await git(cwd, ["ls-remote", remote, ref]);
-  if (!r.ok) return undefined;
-  return r.out.split("\n").map((l) => l.trim().split(/\s+/)).find((x) => x[1] === ref)?.[0];
-}
+/** D1277: where a push would go isn't where it may go. */
+export const notSent = (branch: string, why: string): ActionResult => ({ ok: false, elsewhere: true, message: `Ducter didn't push ${branch}: ${why}. Nothing was pushed.` });
 
 /**
  * #371: where a branch stands on origin, read from the computer a task moves to (its copy's origin,
@@ -512,7 +514,7 @@ export interface PrOptions {
 }
 
 /** owner/repo of a github.com remote, else the remote's own address. */
-const repoName = (remote: string) => /github\.com[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(remote)?.[1] ?? remote.replace(/\/\/[^/@]*@/, "//");
+const repoName = (remote: string) => ((a) => (a && nameOf(a)) ?? remote.replace(/\/\/[^/@]*@/, "//"))(addressOf(remote));
 
 /** Why a push didn't go, from git's words. */
 function pushRefusal(err: string, remote: string): ReturnType<typeof refuse> {
@@ -531,7 +533,10 @@ async function pushBranch(p: RepoPlace, remote: string, join: boolean, limit: Li
   // A copy tidied away left its branch in the repository.
   const wt = existsSync(p.worktree!) ? p.worktree! : p.repoPath;
   // A submodule at a commit nobody else can get is never pushed for others to find missing.
-  const push = () => gitWithin(wt, ["push", "--recurse-submodules=check", "-u", "origin", p.branch!], limit);
+  const push = async (): Promise<{ ok: boolean; err: string; why?: string }> => {
+    const sent = await sendBranch({ cwd: wt, branch: p.branch!, ...(p.baseBranch ? { base: p.baseBranch } : {}), hooks: true, track: true, limit });
+    return sent.ok ? { ok: true, err: "" } : sent;
+  };
   // Never --force: a push the remote refuses stays refused, and the message says why.
   let pushed = await push();
   if (!pushed.ok && join && BEHIND.test(pushed.err)) {
@@ -552,6 +557,8 @@ async function pushBranch(p: RepoPlace, remote: string, join: boolean, limit: Li
     }
     pushed = await push();
   }
+  if (pushed.why === "own") return refuse("own_branch", { branch: p.branch! });
+  if (pushed.why === "elsewhere") return refuse("failed", { said: notSent(p.branch!, pushed.err).message });
   return pushed.ok ? undefined : BEHIND.test(pushed.err) ? refuse("push_conflict", { branch: p.branch! }, [ASK]) : pushRefusal(pushed.err, remote);
 }
 
