@@ -38,6 +38,9 @@ const LINK_WORDS = /^the look can't run: (.+ (is not connected|can't be reached|
 const SLOW_LOOKS = 6;
 const SLOW_MS = 60 * 60_000;
 
+/** D1270: how long GitHub must keep us waiting before a person is told. */
+const REST_SAID_MS = 10 * 60_000;
+
 const FINISHED: Attention[] = ["done", "failed", "dropped", "superseded"];
 const MAX_DELAY = 2 ** 31 - 1;
 const JUDGE_MIN_MS = 10 * 60_000;
@@ -119,10 +122,13 @@ export interface WaiterDeps {
   log: LogStore;
   clock?: Clock;
   /** Runs a check where it belongs (the task's device and place); default: refuses. */
-  check?: (spec: CheckSpec, w: { taskId?: string }) => Promise<CheckResult>;
+  /** `fresh` (D1270): a person asked to look now. */
+  check?: (spec: CheckSpec, w: { taskId?: string; fresh?: boolean }) => Promise<CheckResult>;
+  /** A time as the person reads it. */
+  clockSaid?: (ms: number) => string;
   readEvent?: (spec: EventSpec, checkpoint: unknown) => Promise<TriggerRead>;
   /** D245: one look of a change watch (files, a command, a URL, an app's reading tool). */
-  fetchWatch?: (spec: WatchSpec, w: { taskId?: string }) => Promise<{ ok: true; data: unknown } | { ok: false; error: string }>;
+  fetchWatch?: (spec: WatchSpec, w: { taskId?: string; fresh?: boolean }) => Promise<{ ok: true; data: unknown } | { ok: false; error: string; limited?: string }>;
   judge?: Judge;
   minEveryMs?: number; // tests lower the 60 s floor
   judgeMinMs?: number;
@@ -153,6 +159,7 @@ interface Entry {
   lastOk?: boolean;
   lastSummary?: string;
   lastReadable?: string; // D483: what the last look that could be evaluated saw
+  rests?: { since: number; until: number }; // D1270: GitHub gives no answer until then
   slow?: { n: number; since: number }; // D1268: looks in a row that got no answer in time
   lastKey?: string; // ok|met|summary of the last logged look
   keyAt?: number; // D1253: since when a look sees that
@@ -273,11 +280,11 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   };
 
   /** Fetch what the condition is about: a check's result, or new items from an event. */
-  async function fetchOnce(w: Pick<Bodies["waiter"], "check" | "event" | "taskId">, checkpoint: unknown): Promise<{ ok: boolean; met: boolean; failed?: boolean; summary: string; data: string; checkpoint?: unknown; error?: string; unreadable?: string; away?: true; slow?: true }> {
+  async function fetchOnce(w: Pick<Bodies["waiter"], "check" | "event" | "taskId">, checkpoint: unknown, fresh = false): Promise<{ ok: boolean; met: boolean; failed?: boolean; summary: string; data: string; checkpoint?: unknown; error?: string; unreadable?: string; away?: true; slow?: true; limited?: string }> {
     if (w.check) {
       if (!opts.check) return { ok: false, met: false, summary: "checks can't run here", data: "", error: "no check runner" };
-      const r = await opts.check(w.check, { taskId: w.taskId });
-      return { ok: r.ok, met: r.met, ...(r.failed ? { failed: true } : {}), summary: r.summary, data: r.output ?? r.summary, ...(r.error ? { error: r.error } : {}), ...(r.away ? { away: true } : {}), ...(r.slow ? { slow: true } : {}), ...(r.unreadable ? { unreadable: r.unreadable } : {}) };
+      const r = await opts.check(w.check, { taskId: w.taskId, ...(fresh ? { fresh } : {}) });
+      return { ok: r.ok, met: r.met, ...(r.failed ? { failed: true } : {}), summary: r.summary, data: r.output ?? r.summary, ...(r.error ? { error: r.error } : {}), ...(r.away ? { away: true } : {}), ...(r.slow ? { slow: true } : {}), ...(r.limited ? { limited: r.limited } : {}), ...(r.unreadable ? { unreadable: r.unreadable } : {}) };
     }
     if (w.event) {
       if (!opts.readEvent) return { ok: false, met: false, summary: "no connections to watch", data: "", error: "no event source" };
@@ -297,8 +304,10 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     // D954: outside its hours it doesn't look (Look now still does): what comes meanwhile
     // is new at the first look after they open.
     if (w.window && !asked && windowOpensIn(w.window, clock.now()) > 0) return scheduleLook(a, 0);
-    const got = opts.fetchWatch ? await opts.fetchWatch(w.watch!, { taskId: w.taskId }) : ({ ok: false, error: "watches can't run here" } as const);
+    const got = opts.fetchWatch ? await opts.fetchWatch(w.watch!, { taskId: w.taskId, ...(asked ? { fresh: true } : {}) }) : ({ ok: false, error: "watches can't run here" } as const);
     if (!armed.has(w.waiterId)) return;
+    if (!got.ok && "limited" in got && got.limited) return rest(a, got.limited);
+    a.rests = undefined;
     a.looks++;
     a.lastLookAt = clock.now();
     if (!got.ok) {
@@ -369,6 +378,13 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     close(w.waiterId, "cancelled", a.lastReadable ?? a.lastSummary, { cantTell: why, ...(!w.taskId ? { unmet: w.unmetSays ?? words(CANT_TELL, langOfText(w.reason)).unmet } : {}) });
   }
 
+  /** D1270: GitHub gives no answer until then: not looked, nothing seen, still waited for. Not all at the same second after it. */
+  function rest(a: Entry, until: string) {
+    const at = Math.max(Date.parse(until) || 0, clock.now() + 5_000);
+    a.rests = { since: a.rests?.since ?? clock.now(), until: at };
+    scheduleLook(a, at - clock.now() + (parseInt(hashOf(a.w.waiterId), 36) % 30_000));
+  }
+
   async function lookOnce(a: Entry, asked = false): Promise<void> {
     if (a.busy || stopped) return;
     a.busy = true;
@@ -387,8 +403,10 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       return;
     }
     try {
-      const got = await fetchOnce(w, a.checkpoint);
+      const got = await fetchOnce(w, a.checkpoint, asked);
       if (!armed.has(w.waiterId)) return; // cancelled while it looked
+      if (got.limited) return rest(a, got.limited);
+      a.rests = undefined;
       a.looks++;
       a.lastLookAt = clock.now();
       a.lastOk = got.ok;
@@ -684,6 +702,8 @@ export function createWaiters(opts: WaiterDeps): Waiters {
         if (a.lastLookAt !== undefined) v.lastLookAt = new Date(a.lastLookAt).toISOString();
         if (a.lastOk !== undefined) v.lastOk = a.lastOk;
         if (a.lastSummary) v.lastSummary = a.lastSummary;
+        // A short rest is nobody's business; a long one is said, with when it ends.
+        if (a.rests && a.rests.until - a.rests.since >= REST_SAID_MS) v.github = { at: new Date(a.rests.until).toISOString(), ...(opts.clockSaid ? { said: opts.clockSaid(a.rests.until) } : {}) };
         if (a.looks) v.looks = a.looks;
         if (a.changes) v.changes = a.changes;
         if (a.nextLookAt !== undefined && a.timer !== undefined) v.nextLookAt = new Date(a.nextLookAt).toISOString();
