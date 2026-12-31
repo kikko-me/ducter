@@ -31922,11 +31922,18 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   text-overflow: ellipsis;
   font-size: var(--body);
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.2;
 }
-.land-sign b.long {
-  font-size: var(--sm);
-  line-height: 1.45;
+.land-sign:not(.mid) {
+  width: max-content;
+}
+.land-sign b[data-name] {
+  display: -webkit-box;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .land-sign small {
   display: flex;
@@ -32072,10 +32079,24 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
-.land-card:not(.pinned) .lc-in {
-  overflow: visible;
+/* The task's own card, on the ground of this one, which says whose it is. */
+.land-card .decision {
+  margin-top: var(--s1);
+  padding: 0 0 4px;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.land-card .decision .q {
+  font-size: var(--body);
+}
+.land-card .keep-ask {
+  display: none;
 }
 /* A phone: up from the lower edge; its buttons answer once it stands. */
+.land.narrow .land-in {
+  transition: height 320ms var(--ease); /* folding the card at the land's end settles the land, never jumps it */
+}
 .land.narrow .land-card.pinned {
   right: 50%;
   bottom: calc(12px + var(--safe-bottom));
@@ -32162,6 +32183,22 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   color: var(--ink-muted);
   font-size: var(--sm);
   font-weight: 600;
+}
+button.lc-name {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin: -10px 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button.lc-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .lc-name {
   min-width: 0;

@@ -268,7 +268,7 @@ export function scene(i: SceneIn): Scene {
         const e = pack.pieces[markName(p)]?.[env]?.body;
         const at = zz + (0.2 - ((e?.y ?? 0) + (e?.h ?? 0)) * 0.8) / g.k;
         if (e) isAuto(p) ? auto(`mark/${key}`, p.id, markName(p), x + cellAt(0), at, 0.8, { place: key }) : stand(`mark/${key}`, markName(p), x + cellAt(0), at, { sc: 0.8, place: key });
-        signs.push({ place: key, left: Math.max(4, mid - cell / 2 - 4), right: mid + cell / 2 - 3, mid, y: signY(zz), two: true });
+        signs.push({ place: key, left: Math.max(4, mid - cell * 0.62 - 4), right: mid + cell * 0.8, mid, y: signY(zz), two: true });
         boxes.set(key, { x: X(x), y: b.y - 2.1 * S, w: g.W * S, h: b.end - b.y + 2.1 * S });
         continue;
       }
@@ -302,8 +302,10 @@ export function scene(i: SceneIn): Scene {
         if (!beside) under = 3.9 * gu + 10;
       }
       const right = plan.cols === 2 ? 1 : 0, cardTop = Math.max(laid.end[right] + 4, h - cardH - 28 - under);
-      if (asking) {
-        const mu = Math.min(28, u), mx = one ? Math.max(40, w - 24 - 384 - 5.3 * mu - 2.4 * mu) + 2.2 * mu : X(g.colX[2]!) + 1.9 * mu;
+      // A question taller than the open ground stands over the land's edge, as on a page that scrolls.
+      if (asking && cardTop + cardH + 14 > h && laid.end[right] < h) (pinned = true), partner(0, 0, 1), (y = Math.max(y, laid.end[right] + cardH + 40)); // what it covers scrolls clear of it
+      else if (asking) {
+        const mu = Math.min(28, u), mx = one ? Math.max(40, w - 24 - 384 - 5.3 * mu - 2.4 * mu) + 2.2 * mu : Math.min(X(g.colX[2]!) + 1.9 * mu, Math.max(X(g.colX[2]!) - 1.6 * mu, w - 24 - 384 - 8 - 5.4 * mu));
         const my = cardTop + Math.min(cardH, 220) - 26, x = mx + 5.4 * mu + 8;
         partner((mx - w / 2) / S + cx, Z(my), mu / S);
         card0 = { x, y: cardTop, w: Math.min(384, w - 24 - x) };
@@ -372,7 +374,8 @@ export function scene(i: SceneIn): Scene {
     }
     const u = S * a.sc, mx = X(a.x), my = Y(a.z);
     const footY = my + (e ? (e.y + e.h) * u : 0) + 2;
-    if (t.state === "needs_you" && !close) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u, size: 28 });
+    // A name of its own already says it, in the colour of what asks.
+    if (t.state === "needs_you" && !close && !words && p) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u, size: 28 });
     if (words) {
       const foot = Math.max(footY, my + 0.3 * u);
       spots.push({ kind: "thing", id: x.id, x: mx - words.room / 2, y: my - 1.75 * u, w: words.room, h: foot - my + 1.75 * u + plan!.words, foot, mid: mx, room: words.room, named: plan!.line ? "line" : "name", ...(key ? { place: key } : { lone: true }) });
@@ -385,7 +388,8 @@ export function scene(i: SceneIn): Scene {
     for (const p of places) {
       const key = placeKey(p), b = blockOf.get(key);
       const sign = b && signs.find((x) => x.place === key)!;
-      if (b && sign) spots.push({ kind: "place", id: key, x: sign.left, y: b.y - 2.1 * S, w: sign.right - sign.left, h: 2.1 * S + plan!.words, foot: sign.y, mid: sign.mid, room: 0, place: key });
+      const cell = (plan?.per === 3 ? step3 : step4) * S, left = Math.max(4, (sign?.mid ?? 0) - cell / 2 - 4); // its sign may be wider than what a finger takes for it
+      if (b && sign) spots.push({ kind: "place", id: key, x: left, y: b.y - 2.1 * S, w: sign.mid + cell / 2 - 3 - left, h: 2.1 * S + plan!.words, foot: sign.y, mid: sign.mid, room: 0, place: key });
       const a = b ? { x: 0, z: 0 } : rowAt(...p.at, p);
       if (!b) spots.push({ kind: "place", id: key, x: X(a.x), y: Y(a.z) - 2 * S, w: 3.4 * S, h: pitch - 4, foot: signY(a.z), mid: X(a.x + 1.75), room: 0, place: key });
       for (const x of land.seats) if (onGround(p, x)) thing(x, p);
@@ -432,10 +436,10 @@ export function scene(i: SceneIn): Scene {
   const wide = Math.max(0, (w - 40 * S) / 2 - 220);
   const cw = narrow ? Math.min(460, w - 24) : pinned ? Math.min(384, w - 48) : Math.min(384, room);
   const card = card0 ?? { x: w - cw - 24 - wide, y: asking && !pinned ? ((from, to) => from + Math.max(-8, (to - from - cardH) / 2))(Y(g.z0 + 4 * g.dz) + 1.4 * S + 6, Y(g.z0 + 8 * g.dz) - 1.9 * S) : 0, w: cw, ...(pinned ? { pinned: true as const } : {}) };
-  /** The land's end can be scrolled clear of a card at the edge; folded, that room stays. */
-  const clear = asks && (narrow || pinned) ? cardH + 60 : 0;
+  /** The land's end can be scrolled clear of a card at the edge; folded, of the question's one line. */
+  const clear = asks && (narrow || pinned) ? (i.folded ? 68 : cardH + 60) : 0;
 
-  const height = Math.max(h, close ? Y(near3 + Math.ceil(inNear.length / 3) * step + 5.4) + 40 + clear : narrow ? (none && !land.garden.length && !land.slope.length ? h : Y(land.garden.length ? end.bottom : i.cause ? end.garden : land.slope.length ? end.isle - 4 : z) + clear) : plan ? bottom : need * s + (g.crop - crop) * s + clear);
+  const height = Math.max(h, close ? Y(near3 + Math.ceil(inNear.length / 3) * step + 5.4) + 40 + clear : narrow ? (none && !land.garden.length && !land.slope.length ? h : Y(land.garden.length ? end.bottom : i.cause ? end.garden : land.slope.length ? end.mill + 1.6 : z) + clear + (asks ? 0 : 24)) : plan ? bottom : need * s + (g.crop - crop) * s + clear);
 
   // ---------- the ground: one picture, and meadow under it as often as the land is deep
   const base = narrow ? "phone" : "wide", more = narrow ? "phonemore" : "more", t0 = pack.ground[base]!, t1 = pack.ground[more]!;

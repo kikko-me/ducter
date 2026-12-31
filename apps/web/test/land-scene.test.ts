@@ -147,3 +147,19 @@ test("at a glance: what waits is shut and shaded, what works or asks is lit, all
     expect(s.spots.some((x) => x.kind === "autos")).toBe(mills === 4); // the others are behind the sign
   }
 });
+
+test("the pin is for what has no name of its own; the land ends soon after its last thing; a question taller than the open ground stands at the edge", () => {
+  const few = board(1, 2, "needs_you"), full = board(9, 6, "needs_you"), asks = ["p0t1"];
+  few.land.garden = [];
+  expect(at(1400, 900, few, { asks }).bubbles).toEqual([]);
+  expect(at(1400, 900, few, { asks, autos: new Map([["k1", "needs_you"]]) }).bubbles.map((b) => b.id)).toEqual(["auto:k1"]);
+  expect(at(1400, 900, full, { asks }).bubbles.length).toBeGreaterThan(0);
+  const long = board(3, 3, "waiting");
+  long.land.garden = [];
+  for (const [folded, room] of [[true, 170], [false, 390]] as const) {
+    const s = at(390, 844, long, { asks: ["a0"], folded, cardH: 250 });
+    expect(s.height - Math.max(...s.spots.map((x) => x.foot))).toBeLessThan(room);
+  }
+  const tall = at(1400, 900, few, { asks, cardH: 700 });
+  expect([tall.card.pinned, at(1400, 900, few, { asks, cardH: 210 }).card.pinned]).toEqual([true, undefined]);
+});

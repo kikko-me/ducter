@@ -6,17 +6,16 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { ThingView } from "@ducter/protocol";
 import { A } from "../app.ts";
-import { BackGlyph, Btn, IconBtn } from "../controls.tsx";
+import { BackGlyph, Btn, Chev, IconBtn } from "../controls.tsx";
 import { spoken, when } from "../format.ts";
 import { K, openKeep } from "../keep.tsx";
-import { answersInRow } from "../ask-row.ts";
 import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
 import { openPast } from "../past.tsx";
 import { needsStops } from "../sidebar.tsx";
 import type { DecisionState } from "../store.ts";
 import { rootScale } from "../text-scale.ts";
 import { currentMode } from "../theme.ts";
-import { Avatar, DecideRow } from "../views.tsx";
+import { Avatar, DecisionBody } from "../views.tsx";
 import { fileOf, getFile, getPack, hasFile, packNow, type Env, type Pack } from "./pack.ts";
 import { holds, plan as planOf, type Plan, type PlanIn } from "./plan.ts";
 import { camFor, NARROW_LAND, panned, placeKey, scene, unitOf, type Cam, type Scene, type Sprite } from "./scene.ts";
@@ -371,7 +370,6 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     if (n && Math.abs(n - cardH) > 2) setCardH(n);
   });
   const pull = useRef<number>();
-  const answer = first?.d && answersInRow(first.d) ? first.d : undefined;
   const card = first && now && pack && (pinned || (!near && !edgeCard)) && (
     <div ref={cardBox} key={`${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}`} style={pinned ? { width: css(now.card.w) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
       {pinned && cardH < h - 110 && (
@@ -392,15 +390,23 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
           onPointerUp={() => (pull.current = undefined)}
         />
       )}
-      <div class="lc-in" style={pinned ? { maxHeight: css(h < 430 ? h - 60 : h * 0.66) } : undefined}>
+      <div class="lc-in" style={{ maxHeight: css(h < 430 ? h - 60 : h * 0.66) }}>
         <p class="lc-who">
-          <span class="lc-name">{first.name}</span>
+          {first.d ? (
+            <button type="button" class="lc-name" onClick={first.open}>
+              <span>{first.name}</span>
+              <Chev />
+            </button>
+          ) : (
+            <span class="lc-name">{first.name}</span>
+          )}
           {asks.length > 1 && (
             <span class="lc-more"><Btn kind="text" size="sm" label={t("land.more", asks.length - 1)} onClick={() => ((turned.current = true), setSkip(asks[1]!.key))} /></span>
           )}
         </p>
-        <p class="lc-ask">{first.ask}</p>
-        {answer ? <DecideRow d={answer} about={first.name} sm /> : <Btn kind="primary" size="sm" label={t("land.open")} about={first.name} onClick={first.open} />}
+        {/* The task's own card, whole: what it asks and every way to answer it, a field for a key included. */}
+        {first.d ? <div class="decision"><DecisionBody d={first.d} taskId={first.d.taskId} sm /></div> : <p class="lc-ask">{first.ask}</p>}
+        {!first.d && <Btn kind="primary" size="sm" label={t("land.open")} about={first.name} onClick={first.open} />}
       </div>
     </div>
   );
@@ -593,12 +599,21 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    for (const n of el.querySelectorAll<HTMLElement>(".two [data-cut]")) cutToFit(n, n.dataset.cut!);
+    // A place's name is the widest on the land and takes two lines: up to the words that stand beside it.
+    const tags = [...el.querySelectorAll(".land-tag:not(.tip)")].map((x) => x.getBoundingClientRect()), edge = el.getBoundingClientRect().left;
     for (const s of el.querySelectorAll<HTMLElement>("[data-mid]")) {
-      const [l, m, r] = [s.dataset.l, s.dataset.mid, s.dataset.r].map(Number) as [number, number, number], w = s.offsetWidth;
+      const [l, m, r0] = [s.dataset.l, s.dataset.mid, s.dataset.r].map(Number) as [number, number, number], name = s.querySelector<HTMLElement>("b[data-name]");
+      let r = r0;
+      if (name) {
+        const y = s.getBoundingClientRect().top;
+        for (const x of tags) if (x.left - edge > m && x.top < y + 44 && x.bottom > y) r = Math.min(r, x.left - edge - 6);
+        s.style.maxWidth = css(r - l);
+        cutToFit(name, name.dataset.name!);
+      }
+      const w = s.offsetWidth;
       s.style.left = css(Math.max(l, Math.min(m - w / 2, r - w)));
     }
-    for (const b of el.querySelectorAll<HTMLElement>(".land-sign:not(.big) b")) b.classList.remove("long"), b.classList.toggle("long", b.scrollWidth > b.clientWidth);
-    for (const n of el.querySelectorAll<HTMLElement>(".two [data-cut]")) cutToFit(n, n.dataset.cut!);
     // A line cut short says nothing: then only how it stands.
     for (const n of el.querySelectorAll<HTMLElement>(".lt-s[data-state]:not([data-state=''])")) ((n.textContent = n.dataset.says!), (n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 1) && (n.textContent = n.dataset.state!));
     const words = [...el.querySelectorAll(".land-sign,.land-tag:not(.tip)"), ...(el.parentElement?.querySelectorAll(".land-card") ?? [])].map((x) => x.getBoundingClientRect());
@@ -620,10 +635,10 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
     <div class="land-words" ref={ref} aria-hidden="true">
       {now.signs.map((s) => {
         if (near && !s.big) return null;
-        const l = inPlace(s.place), asks = l.some((x) => x.state === "needs_you") || autosAsk.has(s.place.slice(5));
+        const l = inPlace(s.place), name = names.get(s.place) ?? "", asks = l.some((x) => x.state === "needs_you") || autosAsk.has(s.place.slice(5));
         return (
           <div key={s.place} class={`land-sign${s.big ? " big" : ""}${asks && !near ? " asks" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.y), maxWidth: css(s.right - s.left) }}>
-            <b>{names.get(s.place)}</b>
+            <b data-name={s.big ? undefined : name}>{name}</b>
             {s.two && (
               <small>
                 {placeSays(l).map((x) => (

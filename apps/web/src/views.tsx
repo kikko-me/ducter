@@ -837,7 +837,7 @@ function AskFiles({ d, inTask }: { d: DecisionState; inTask?: boolean }) {
   );
 }
 
-export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?: string; inTask?: boolean }) {
+export function DecisionBody({ d, taskId, inTask, sm }: { d: DecisionState; taskId?: string; inTask?: boolean; sm?: boolean }) {
   useTick(1000);
   const open = !d.resolved && !d.pending;
   const about = (() => {
@@ -920,10 +920,10 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
       {/* D1077: a task's few settings at once: the fields, then its Send as the card's lead. */}
       {d.form && <TaskFormFields d={d} locked={!open} />}
       {open && d.form ? (
-        <DecideRow d={d} about={about} dflt={false} lead={<Btn kind="primary" two label={d.goLabel} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
+        <DecideRow d={d} about={about} sm={sm} dflt={false} lead={<Btn kind="primary" size={sm ? "sm" : undefined} two label={d.goLabel} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
       ) : open ? (
         // D482: the one grammar: the action first, the other ways as quiet text, the default once.
-        <DecideRow d={d} about={about} dflt={!wa && !d.cal} />
+        <DecideRow d={d} about={about} sm={sm} dflt={!wa && !d.cal} />
       ) : d.cal ? (
         <CalSettle d={d} />
       ) : (
