@@ -1,8 +1,8 @@
 // The scripted model (DUCTER_SCRIPTED_MODEL=1) against a stub Ducter MCP server.
 import { afterAll, expect, test } from "bun:test";
 import * as runnerMod from "@ducter/runner";
-import { scriptedHarness } from "../src/scripted.ts";
-import { parseSoakTask } from "../src/scripted-soak.ts";
+import { lastTrigger, scriptedHarness } from "../src/scripted.ts";
+import { lettered, parseSoakTask } from "../src/scripted-soak.ts";
 
 const calls: { name: string; args: any }[] = [];
 const server = Bun.serve({
@@ -45,4 +45,11 @@ test("only a user line opens a task; a resolution that mentions a task does not 
 test("soak task directives parse", () => {
   expect(parseSoakTask("#soak task t1 commit ask slow=3 dev=w /r")).toMatchObject({ tok: "t1", commit: true, ask: true, slow: 3, dev: "w", fail: false });
   expect(parseSoakTask("hello")).toBeUndefined();
+});
+
+test("D1266: in a turn of several things each line is its own letter's; in any other turn there is none", () => {
+  const turn = "[A] [user] #soak task t1\n  (a note)\n[B] [task x \"soak t0\" report: done] fine\n[matters] This turn holds 2 separate things, A, B.\n[time] now";
+  expect(lettered(turn).map((l) => [l.of, l.text.slice(0, 12)])).toEqual([["A", "[user] #soak"], ["A", "(a note)"], ["B", "[task x \"soa"], [undefined, "[matters] Th"], [undefined, "[time] now"]]);
+  expect(lettered("[A] [user] hi")).toEqual([{ text: "[A] [user] hi" }]);
+  expect(lastTrigger(turn)).toMatchObject({ kind: "report" });
 });

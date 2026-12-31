@@ -34,7 +34,7 @@ function world() {
   const fr = fakeRunner(async (input: string, s: FakeSession) => {
     ran.push(s.spec.harness);
     const asked = [...input.matchAll(/\[user\] ([^\n]+)/g)].map((m) => m[1]!);
-    s.say(`答：${asked.join(" / ")}`);
+    s.say(asked.length > 1 ? `[[A B]] 答：${asked.join(" / ")}` : `答：${asked.join(" / ")}`);
     s.end();
   });
   // A fresh Mac: Claude Code isn't signed in; pi is there once the pasted key makes it so.

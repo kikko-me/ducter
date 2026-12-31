@@ -22,6 +22,12 @@ const ok: Script = (_i, s) => {
   s.end();
 };
 
+/** D1266: these tasks came from one message of theirs, by their record. */
+const oneAsk = (fc: ReturnType<typeof fakeCore>, ...ids: string[]) => {
+  const m = fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "both, please" } } as never) as { seq: number };
+  for (const taskId of ids) fc.core.log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title: taskId, brief: "b", cause: { said: [m.seq] } } } as never);
+};
+
 describe("live-run regressions", () => {
   test("every message names its language (D292): English, Chinese, and Korean is never English", async () => {
     const { fr, partner, user } = setup(ok);
@@ -494,7 +500,7 @@ describe("live-run regressions", () => {
       let n = 0;
       const h = setup((i, s) => {
         inputs.push(i);
-        s.say("The page is done.");
+        s.say(n ? "[[A B]] The page is done." : "The page is done.");
         if (!n++) h.user("is the page done?"), h.partner.onTrigger(report(h.fc)); // both wait, and share the next turn
         s.end();
       });
@@ -817,6 +823,7 @@ describe("partner eval regressions", () => {
 
   test("two tasks finishing together settle into one turn", async () => {
     const { fc, fr, partner } = setup(ok, { settleMs: 30 });
+    oneAsk(fc, "t1", "t2");
     partner.onTrigger(report(fc, "t1", "values() added"));
     await Bun.sleep(5);
     partner.onTrigger(report(fc, "t2", "keys() added"));
@@ -1031,6 +1038,7 @@ describe("combined results", () => {
     }, { settleMs: 30 });
     const done = (taskId: string) =>
       partner.onTrigger(fc.core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "done", summary: "added", questions: [], evidence: [] } }));
+    oneAsk(fc, "t1", "t2");
     done("t1");
     done("t2");
     await partner.idle();

@@ -38,7 +38,8 @@ function world(o: { home: HarnessId[]; dir?: string }) {
     }
     const asked = /\[user\] ([^\n]+)/g;
     const lines = [...input.matchAll(asked)].map((m) => m[1]!);
-    s.say(`(${s.spec.harness}) 答：${lines.at(-1) ?? ""}`);
+    if (lines.length > 1) for (const [i, l] of lines.entries()) s.say(`[[${"ABCDE"[i]}]] (${s.spec.harness}) 答：${l}`);
+    else s.say(`(${s.spec.harness}) 答：${lines.at(-1) ?? ""}`);
     s.end();
   });
   const homeNow = () => o.home.map((h) => ({ harness: h, loggedIn: true }));
@@ -123,8 +124,7 @@ test("nobody else can answer: said once with the reset, the messages wait and ar
   w.clock.advance(61_000);
   await settle(partner);
   const answers = partnerSaid(w.fc.events).slice(1);
-  expect(answers).toHaveLength(1);
-  expect(answers[0]!.replyTo).toBe(m2.seq);
+  expect(answers.map((a) => a.replyTo)).toEqual([m1.seq, m2.seq]); // D1266: each under its own message
   const input = w.fr.sessions.at(-1)!.inputs.at(-1)!;
   expect(input.indexOf("What's on this afternoon?")).toBeGreaterThan(-1);
   expect(input.indexOf("What's on this afternoon?")).toBeLessThan(input.indexOf("And tomorrow?"));

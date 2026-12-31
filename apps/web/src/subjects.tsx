@@ -10,35 +10,20 @@ import { AskMark } from "./asks.tsx";
 import { duration } from "./format.ts";
 import { HoverReply, replyKey, replyOfCard } from "./reply.tsx";
 import { RowMark } from "./row.tsx";
+import { cardSays } from "./card-state.ts";
 import { mendBrowser } from "./set-land.ts";
 import { browserHeldOn, deviceWait, replacesReason } from "./where.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
-/** The state as the mark the rest of the app uses, and its one word. */
-function stateOf(c: SubjectCard): { mark: "working" | "done" | "needs_you" | "failed" | "left"; word: string } {
-  switch (c.state) {
-    case "waiting":
-      return { mark: "needs_you", word: t("subject.waiting") };
-    case "left":
-      return { mark: "left", word: t("subject.left") }; // D1164
-    case "done":
-      return { mark: "done", word: t("subject.done") };
-    case "failed":
-      return { mark: "failed", word: t("subject.failed") };
-    default:
-      return { mark: "working", word: t("subject.working") };
-  }
-}
-
 export function SubjectCards({ cards, msgSeq }: { cards: SubjectCard[]; msgSeq?: number }) {
   if (!cards.length) return null;
   return (
-    <section class="subjects" aria-label={t("subject.label")}>
+    <section class="subjects" data-cards={msgSeq} aria-label={t("subject.label")}>
       {cards.map((c) => {
-        const s = stateOf(c);
+        const s = cardSays(c);
         const held = s.mark === "needs_you" ? browserHeldOn(c.line) : undefined;
-        const rk = replyKey(replyOfCard(msgSeq ?? c.msgSeq, c));
+        const rk = replyKey(replyOfCard(msgSeq === undefined || A.cardsStay.has(msgSeq) ? c.msgSeq : msgSeq, c));
         return (
           <div class={`subject-card s-${s.mark}`} key={c.key} data-subject={c.key} data-reply={rk}>
             <button
@@ -48,7 +33,7 @@ export function SubjectCards({ cards, msgSeq }: { cards: SubjectCard[]; msgSeq?:
               aria-label={`${c.title}: ${s.word}`}
               onClick={() => (held ? mendBrowser(held) : c.taskId && A.openTaskPage(c.taskId))}
             >
-              {s.mark === "left" ? <RowMark k="stopped" /> : <AskMark state={s.mark} />}
+              {s.mark === "stopped" || s.mark === "waiting" || s.mark === "rounds" ? <RowMark k={s.mark} /> : <AskMark state={s.mark} />}
               <span class="subject-text">
                 <span class="subject-head">
                   <span class="subject-title" dir="auto">

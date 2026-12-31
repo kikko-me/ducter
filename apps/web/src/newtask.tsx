@@ -217,11 +217,17 @@ export function NewTaskSheet() {
     if (!nt.started) return;
     if (!coarse()) ref.current?.focus();
   }, [nt.started]);
+  // D1266: a pause in typing: which folder the words are about, shown on the pill before they start.
+  useEffect(() => {
+    const id = setTimeout(() => A.readPlaceOfWords(), 700);
+    return () => clearTimeout(id);
+  }, [nt.words, nt.placeKey, nt.computer, nt.item?.ref, A.status, A.newTaskOptions]);
   const toggle = (name: string) => ((nt.list = nt.list === name ? "" : name), (nt.branchOpen = nt.computerOpen = false), A.changed());
   const opts = A.newTaskOptions;
   const places = A.newTaskPlaces();
   const chosen = A.chosenPlace(places);
   const placeName = (p = chosen) => (p.place.kind === "repo" || p.place.kind === "folder" ? p.name || (p.place.kind === "repo" ? p.place.repoPath : p.place.path).split("/").pop() : t("newtask.nowhere"));
+  const often = A.ntOften(places);
   const branch = chosen.place.kind === "repo" ? nt.branch || chosen.defaultBranch || "" : "";
   const { c: who, picked } = A.chosenCandidate();
   // #295: where the / list reads in New task: the chosen agent, its computer (the chosen place's
@@ -327,9 +333,11 @@ export function NewTaskSheet() {
       <div class="nt-steps">
       <div class="nt-pills">
         <Pill label={placeName() ?? ""} about={t("newtask.where")} open={nt.list === "place"} onClick={() => A.togglePlaces()}>
-          <Folder />
+          {/* The glyph's own place turns while the words are read: nothing in the row moves. */}
+          {!nt.placeKey && nt.read?.ask ? <span class="nt-glyph nt-reading" aria-hidden="true"><span class="spin sm" /></span> : <Folder />}
           <b>{placeName()}</b>
         </Pill>
+        {often && <Btn kind="text" size="sm" class="nt-often" label={t("newtask.often", placeName(often))} about={t("newtask.often.about", placeName(often))} onClick={() => A.pickPlace(often)} />}
         {branch && (
           <Pill label={branch} about={t("newtask.branch.title")} open={!!nt.branchOpen} onClick={() => ((nt.list = ""), (nt.computerOpen = false), (nt.branchOpen = !nt.branchOpen), A.changed())}>
             <Branch />

@@ -129,7 +129,7 @@ test("back to the default the same way: its name leads, and the thread is the de
   await rig.linked("telegram");
   tg.says(PERSON, "我想和多比聊");
   await waitFor(() => rig!.userMsgs().length);
-  const p = log.append({ stream: "channel:dobby", origin: "user", kind: "user_msg", persona: "dobby", body: { text: "我想和多比聊", passed: { from: "default" } } });
+  const p = log.append({ stream: "channel:dobby", origin: "user", kind: "user_msg", persona: "dobby", body: { text: "我想和多比聊", passed: { from: "default", via: "telegram", seq: log.read({ stream: "channel", kinds: ["user_msg"], limit: 1 })[0]!.seq } } });
   log.append({ stream: "channel:dobby", origin: "partner", kind: "ai_msg", body: { text: "在。", replyTo: p.seq } });
   await waitFor(() => tg.sent("sendMessage").some((m) => String(m.text).startsWith("多比：在。")));
   // 「回到 Ducter」 is 多比's words now; 多比's model switches back (D649).
@@ -191,7 +191,7 @@ test("Feishu / Lark: the same rules (a switch passes the words, the answer leads
   await rig.linked("feishu");
   fs.says("ou_wey", "我想和多比聊");
   await waitFor(() => rig!.userMsgs().length);
-  const p = log.append({ stream: "channel:dobby", origin: "user", kind: "user_msg", persona: "dobby", body: { text: "我想和多比聊", passed: { from: "default" } } });
+  const p = log.append({ stream: "channel:dobby", origin: "user", kind: "user_msg", persona: "dobby", body: { text: "我想和多比聊", passed: { from: "default", via: "feishu", seq: log.read({ stream: "channel", kinds: ["user_msg"], limit: 1 })[0]!.seq } } });
   log.append({ stream: "channel:dobby", origin: "partner", kind: "ai_msg", body: { text: "在，想聊什么？", replyTo: p.seq } });
   await waitFor(() => fs.sends().some((b) => String(b.content).includes("多比：在，想聊什么？")));
   expect(fs.sends().some((b) => String(b.content).includes("这里能跟 Ducter、小家、多比 聊"))).toBe(true);
@@ -203,7 +203,7 @@ test("DingTalk: the same rules (a switch passes the words, the answer leads with
   await rig.linked("dingtalk");
   dt.says("st_wey", "我想和多比聊");
   await waitFor(() => rig!.userMsgs().length);
-  const p = log.append({ stream: "channel:dobby", origin: "user", kind: "user_msg", persona: "dobby", body: { text: "我想和多比聊", passed: { from: "default" } } });
+  const p = log.append({ stream: "channel:dobby", origin: "user", kind: "user_msg", persona: "dobby", body: { text: "我想和多比聊", passed: { from: "default", via: "dingtalk", seq: log.read({ stream: "channel", kinds: ["user_msg"], limit: 1 })[0]!.seq } } });
   log.append({ stream: "channel:dobby", origin: "partner", kind: "ai_msg", body: { text: "在，想聊什么？", replyTo: p.seq } });
   const words = () => dt.sends().map((b) => String((JSON.parse(String(b.msgParam)) as { content?: string }).content ?? ""));
   await waitFor(() => words().some((t) => t.includes("多比：在，想聊什么？")));
@@ -216,7 +216,7 @@ test("WeCom: the same rules (a switch passes the words, the answer leads with th
   await rig.linked("wecom");
   wc.says("u_wey", "我想和多比聊");
   await waitFor(() => rig!.userMsgs().length);
-  const p = log.append({ stream: "channel:dobby", origin: "user", kind: "user_msg", persona: "dobby", body: { text: "我想和多比聊", passed: { from: "default" } } });
+  const p = log.append({ stream: "channel:dobby", origin: "user", kind: "user_msg", persona: "dobby", body: { text: "我想和多比聊", passed: { from: "default", via: "wecom", seq: log.read({ stream: "channel", kinds: ["user_msg"], limit: 1 })[0]!.seq } } });
   log.append({ stream: "channel:dobby", origin: "partner", kind: "ai_msg", body: { text: "在，想聊什么？", replyTo: p.seq } });
   const words = () => wc.sends().map((s) => String(s.body.markdown?.content ?? ""));
   await waitFor(() => words().some((t) => t.includes("多比：在，想聊什么？")));

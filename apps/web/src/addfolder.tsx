@@ -10,6 +10,7 @@ import { useEffect } from "preact/hooks";
 import type { DeviceView } from "@ducter/protocol";
 import { A } from "./app.ts";
 import { Btn, Seg } from "./controls.tsx";
+import { leftIn } from "./transcript.tsx";
 import { CloneField, FolderBrowser, NewFolderField } from "./newtask.tsx";
 import { SheetFrame } from "./sheet-frame.tsx";
 import { useSheetMotion } from "./sheetmotion.ts";
@@ -56,11 +57,13 @@ export function AddFolderSheet() {
   const d = A.addf.device;
   // D472: opened from a task that couldn't start: the folder chosen here is where it starts.
   const forTask = A.addf.forTask ? A.S.tasks.get(A.addf.forTask) : undefined;
+  // D1266: one that works already starts over there; what it changed is never lost, nor carried along.
+  const left = forTask ? leftIn(forTask) : "";
   const head = forTask ? t("cant.pick.title") : t("addfolder.title");
   return (
     <SheetFrame label={head} class="newtask addfolder" frame={sheet} body={body} scrim={scrim} onScrim={close}>
       <h2>{head}</h2>
-      {forTask && <p class="adf-for">{t("cant.pick.sub", forTask.card?.title ?? "")}</p>}
+      {forTask && <p class="adf-for">{left ? t("cant.pick.over", forTask.card?.title ?? "", left) : t("cant.pick.sub", forTask.card?.title ?? "")}</p>}
       {ok.length + old.length > 1 && (
         <div class="adf-computers">
           <small class="adf-h">{t("addfolder.computer")}</small>
@@ -83,8 +86,12 @@ export function AddFolderSheet() {
         {nt.list === "gh" && nt.ghPanel ? <GhSignIn which="nt" /> : nt.list === "newfolder" && nt.newFolder ? <NewFolderField /> : nt.list === "clone" && nt.clone ? <CloneField /> : nt.browse ? <FolderBrowser /> : null}
         {nt.err && <div class="nt-err" role="status">{nt.err}</div>}
       </div>
-      {/* D1016: every sheet has a way out a finger can see (an iPad has no Escape, its scrim is a margin). */}
-      <Btn kind="secondary" class="sheet-close" label={t("sheet.close")} onClick={close} />
+      {/* D1016: every sheet has a way out a finger can see (an iPad has no Escape, its scrim is a margin).
+          D1266: a folder that came from their words may be none at all. */}
+      <div class="af-foot">
+        {forTask && !!(forTask.card?.placeBy || forTask.card?.placing) && <Btn kind="text" label={t("newtask.nowhere")} about={head} onClick={() => A.afPlaced({ place: { kind: "none" }, name: "" })} />}
+        <Btn kind="secondary" class="sheet-close" label={t("sheet.close")} onClick={close} />
+      </div>
     </SheetFrame>
   );
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -751,6 +752,15 @@ type Store struct {
 	// cardsWaiting holds cards that came before their message was loaded
 	// (history paging), kept until it is.
 	cardsWaiting map[int64][]protocol.SubjectCard
+	// cardsGone holds cards that left a message not loaded yet (D1266: a row
+	// stands in one place): its older page must not bring them back.
+	cardsGone map[int64][]protocol.SubjectCard
+	// CardsWithdrawn holds the keys of cards taken back for good (their work
+	// never started), not of ones that moved to other words (D1266).
+	CardsWithdrawn map[string]bool
+	// WentOn holds the tasks whose card left a message for newer words, by the
+	// message: its own menu still opens them (D1266).
+	WentOn map[int64][]string
 	// asksAsked, asksWanted (D481): the questions asked for (asks_get) on
 	// this socket, and those to ask for now.
 	asksAsked  map[string]bool
@@ -1296,7 +1306,7 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 	case "task_new_options":
 		fc := f
 		s.NewTaskOptions = &fc
-	case "task_new_result", "project_add_result", "project_clone_result", "project_new_result", "git_login_state":
+	case "task_new_place", "task_new_result", "project_add_result", "project_clone_result", "project_new_result", "git_login_state":
 		s.NewTaskResults = append(s.NewTaskResults, f)
 	case "folder_browse_result":
 		fc := f
@@ -1869,6 +1879,17 @@ func (s *Store) ApplyEvent(ev protocol.LogEvent) {
 		// D653: the latest card per subject, on its message; no row of its own.
 		s.bySeq[ev.Seq] = nil
 		if b.Removed {
+			if b.To == 0 {
+				if s.CardsWithdrawn == nil {
+					s.CardsWithdrawn = map[string]bool{}
+				}
+				s.CardsWithdrawn[b.Card.Key] = true
+			} else if b.Card.TaskID != "" {
+				if s.WentOn == nil {
+					s.WentOn = map[int64][]string{}
+				}
+				s.WentOn[b.Card.MsgSeq] = append(without(s.WentOn[b.Card.MsgSeq], b.Card.TaskID), b.Card.TaskID)
+			}
 			if at := s.bySeq[b.Card.MsgSeq]; at != nil && at.Cards != nil {
 				at.Cards = subjectCardsDrop(at.Cards, b.Card)
 				at.Revision++
@@ -1876,7 +1897,17 @@ func (s *Store) ApplyEvent(ev protocol.LogEvent) {
 			if s.cardsWaiting != nil {
 				s.cardsWaiting[b.Card.MsgSeq] = subjectCardsDrop(s.cardsWaiting[b.Card.MsgSeq], b.Card)
 			}
+			if s.bySeq[b.Card.MsgSeq] == nil {
+				if s.cardsGone == nil {
+					s.cardsGone = map[int64][]protocol.SubjectCard{}
+				}
+				s.cardsGone[b.Card.MsgSeq] = subjectCardsPut(s.cardsGone[b.Card.MsgSeq], b.Card)
+			}
 			return
+		}
+		delete(s.CardsWithdrawn, b.Card.Key)
+		if ids := s.WentOn[b.Card.MsgSeq]; ids != nil {
+			s.WentOn[b.Card.MsgSeq] = without(ids, b.Card.TaskID)
 		}
 		if at := s.bySeq[b.Card.MsgSeq]; at != nil && (at.User != nil || at.AI != nil || at.Job != nil) {
 			at.Cards = subjectCardsPut(at.Cards, b.Card)
@@ -2972,6 +3003,34 @@ func subjectCardsDrop(list []protocol.SubjectCard, c protocol.SubjectCard) []pro
 		out = append(out, x)
 	}
 	return out
+}
+
+// CardNow is the card keyed key, or that task's, as it is now, wherever it
+// stands (its message may be on an older page); nil when it isn't here.
+func (s *Store) CardNow(key, taskID string) *protocol.SubjectCard {
+	find := func(cs []protocol.SubjectCard) *protocol.SubjectCard {
+		for i := range cs {
+			if (key != "" && cs[i].Key == key) || (taskID != "" && cs[i].TaskID == taskID) {
+				return &cs[i]
+			}
+		}
+		return nil
+	}
+	for i := len(s.Channel) - 1; i >= 0; i-- {
+		if c := find(s.Channel[i].Cards); c != nil {
+			return c
+		}
+	}
+	for _, cs := range s.cardsWaiting {
+		if c := find(cs); c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
+func without(ids []string, id string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(x string) bool { return x == id })
 }
 
 func subjectCardsPut(list []protocol.SubjectCard, c protocol.SubjectCard) []protocol.SubjectCard {

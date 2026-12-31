@@ -51,6 +51,8 @@ export interface SubjectCardBody {
   card: SubjectCard;
   /** #304: this card is withdrawn (an early open that never started): clients remove it. */
   removed?: true;
+  /** D1266: it isn't gone, it stands under this message now (its own event follows). */
+  to?: number;
 }
 
 /** A report state as a card's state (a blocked task waits for the person too). */
