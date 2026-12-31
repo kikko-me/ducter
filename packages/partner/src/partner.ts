@@ -128,6 +128,7 @@ import { createStatusGate, type StatusBlock, type StatusPass } from "./status-bl
 import { createSpine, type Spine } from "./spine/spine.ts";
 import { createToMem, type ToMem } from "./spine/to-mem.ts";
 import { earlierUserWords, fillTrimmed, YOUR_WORDS_CAP } from "./your-words.ts";
+import { mayCut, RATIO_FIRST, ratioOf, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
 import { createKnown, KNOWN_WAIT_MS, renderKnown, type KnownItem } from "./known.ts";
 import { createHarnessWriter, type DigestWriter } from "./spine/writer.ts";
 
@@ -1357,6 +1358,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // running estimate of what went in and came out. Kept in state.json, so a resumed session keeps
   // its size; zero when a session starts fresh.
   let contextTokens = 0;
+  /** D1262: how many real tokens one of ours is, by agent and model, from the last start each reported. */
+  const ratios = new Map<string, number>();
+  /** D1262: how long this session has lasted, and whether the last ones were cut too soon. */
+  let cutState: CutState = { turns: Infinity, soon: 0 };
+  let startShrink = 1;
+  let estimated = 0; // everything that went into this session's first turn, by our own count
   let rebuildPending = false; // D733: the fresh session's first turn reports the rebuild's size
   /** D1224: messages and wakes whose turn already did something once and is run again: it was the last by itself (kept over a hold and a restart). */
   const ranOnce = new Set<number>();
@@ -1371,7 +1378,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   if (persist) {
     try {
-      const s = JSON.parse(readFileSync(stateFile, "utf8")) as { sessionId?: string; lastActivity?: number; handledSeq?: number; promptHash?: string; inflight?: Flight; cut?: Flight; late?: number[]; ranOnce?: number[]; toldWaiting?: number[]; groupOwed?: string[]; groupTold?: string[]; heldBack?: { text: string; replyTo?: number }[]; contextTokens?: number; promises?: OpenPromise[]; recent?: { text: string; subject: string; at: number }[] };
+      const s = JSON.parse(readFileSync(stateFile, "utf8")) as { sessionId?: string; lastActivity?: number; handledSeq?: number; promptHash?: string; inflight?: Flight; cut?: Flight; late?: number[]; ranOnce?: number[]; toldWaiting?: number[]; groupOwed?: string[]; groupTold?: string[]; heldBack?: { text: string; replyTo?: number }[]; contextTokens?: number; ratios?: Record<string, number>; cutState?: Partial<CutState>; promises?: OpenPromise[]; recent?: { text: string; subject: string; at: number }[] };
       inflight = s.inflight;
       cutBefore = s.cut;
       if (Array.isArray(s.late)) lateSeqs = s.late.filter((n) => Number.isInteger(n) && n > 0);
@@ -1387,6 +1394,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       lastActivity = s.lastActivity ?? 0;
       handledSeq = s.handledSeq;
       if (typeof s.contextTokens === "number" && s.contextTokens >= 0) contextTokens = s.contextTokens;
+      for (const [k, v] of Object.entries(s.ratios ?? {})) if (typeof v === "number" && v > 0) ratios.set(k, v);
+      if (Number.isFinite(s.cutState?.turns)) cutState = { turns: s.cutState!.turns!, soon: Number(s.cutState!.soon) || 0 };
     } catch {
       /* first run */
     }
@@ -1406,7 +1415,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const late = [...new Set([...deferred, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
     try {
       // Whole or not at all: a kill in the middle of it, or a backup reading it, never meets half a file.
-      writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
+      writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(ratios.size ? { ratios: Object.fromEntries(ratios) } : {}), ...(Number.isFinite(cutState.turns) ? { cutState } : {}), ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
       renameSync(`${stateFile}.tmp`, stateFile);
     } catch (err) {
       onError(err);
@@ -1624,6 +1633,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     stagedResult: (decisionId) => core.connections?.stagedResult?.(decisionId, { persona: core.persona.id }),
   };
 
+  /** A line the person pinned, or one Ducter kept a rule from: it never yields (D733, D1262). */
+  const ruleLine = (seq: number) => (core.pins?.list() ?? []).some((p) => p.seq === seq) || !!core.said?.keptFrom?.(seq)?.length;
+
   // ---------- long-conversation memory (spine) ----------
   // Digests are written in the background after turns and on a slow timer (a quiet channel
   // closes its last part); the projection reads them at the next cut. Nothing here is on the
@@ -1642,6 +1654,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ...(opts.spine?.epochSize ? { epochSize: opts.spine.epochSize } : {}),
           // D1024: the digests take at most a fifth of the re-cut, so a rebuilt session is well under it.
           earlierCap: () => Math.round(recutTokens / 5),
+          tasks: core.tasks, // D1262: what a task ended is closed, though its result was never said in the conversation
+          rule: ruleLine,
           onError,
         })
       : null;
@@ -1668,6 +1682,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const recutTokens = opts.recutTokens ?? win.recutAt;
   const contextWindow = Math.min(WINDOW_MAX, Math.max(WINDOW_MIN, opts.contextWindow ?? Math.max(win.window, opts.recutTokens ? Math.round(recutTokens * 1.5) : 0)));
   const harnessCompactAt = Math.min(contextWindow, Math.max(recutTokens, opts.harnessCompactAt ?? (opts.recutTokens ? Math.max(win.compactAt, Math.round(recutTokens * 1.5)) : win.compactAt)));
+  /** The tests' and the evals' own limits, under any a person may set, ask for a cut at every turn. */
+  const cutAlways = opts.recutTokens !== undefined && opts.recutTokens < 20_000;
   let recutting = false; // the fresh session being seeded is a re-cut
   /** D733: the fresh seed carries the person's own words, up to this many tokens (0: off; DUCTER_YOUR_WORDS=off measures without it). */
   const yourWordsCap = opts.yourWords === false ? 0 : typeof opts.yourWords === "number" ? opts.yourWords : process.env.DUCTER_YOUR_WORDS === "off" ? 0 : (win.yourWords ?? YOUR_WORDS_CAP);
@@ -2352,8 +2368,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   // ---------- harness events ----------
   const onHarnessEvent = (ev: HarnessEvent) => {
-    if (ev.role === "assistant" && ev.text) contextTokens += estTokens(ev.text);
-    if (ev.tool?.output) contextTokens += estTokens(ev.tool.output.slice(0, 40_000));
+    const grew = (ev.role === "assistant" && ev.text ? estTokens(ev.text) : 0) + (ev.tool?.output ? estTokens(ev.tool.output.slice(0, 40_000)) : 0);
+    contextTokens += grew;
+    if (rebuildPending) estimated += grew;
     // The harness's own count replaces the estimate: it has the system prompt, tool schemas,
     // tool inputs and thinking the estimate cannot see.
     if (ev.usage?.contextTokens) contextTokens = ev.usage.contextTokens;
@@ -2364,6 +2381,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // formula can be fitted offline.
     if (ev.turnEnd && ev.usage?.turn && (ev.usage.turn.input > 0 || ev.usage.turn.output > 0)) {
       const rebuildTokens = rebuildPending ? (ev.usage.contextTokens ?? contextTokens) : undefined;
+      // D1262: what our count comes to on this model. One its harness compacted meanwhile was at least that large.
+      const real = rebuildPending ? (harnessCompacted ? Math.max(harnessCompactAt, ev.usage.contextTokens ?? 0) : ev.usage.contextTokens) : undefined;
+      const ratio = real ? ratioOf(real, estimated) : undefined;
+      if (ratio) ratios.set(sizeKey(), ratio);
       // D766: and what the context holds after it (C, for an offline replay), and each status block's size this turn.
       const st = statusNow;
       statusNow = undefined;
@@ -2676,7 +2697,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     iter = null;
     harnessCompacted = false;
     // A resumed session keeps the size it had (state.json); a fresh one starts empty.
-    if (!resumeSessionId) contextTokens = 0;
+    if (!resumeSessionId) (contextTokens = 0), (cutState = { turns: 0, soon: cutState.soon });
     rebuildPending = !resumeSessionId;
     lastPromptHash = promptHash();
     liveModel = run.model;
@@ -2715,6 +2736,24 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
   }
   /** Drop the live session and start a fresh one from the projection, logged before it applies. */
+  /** The agent and model the live session runs on, as the sizes are kept by. */
+  const sizeKey = () => ((run) => `${liveHarness ?? run.harness}:${liveHarness ? (liveModel ?? "") : (run.model ?? "")}`)(partnerRun());
+  /** What stands in front of every start and isn't the conversation: the persona and the tools, by our count. */
+  const baseTokens = () => estTokens(buildSystemPrompt(core.persona)) + estTokens(core.mcp.described?.("partner") ?? "");
+  /**
+   * D1262: the live session is over its limit (or its harness summed it up itself), and a new one would
+   * be better off. One made a turn or two ago isn't cut the same way again: that was a loop.
+   */
+  function dueForCut(): boolean {
+    if (!(contextTokens > recutTokens || harnessCompacted)) return false;
+    if (cutAlways) return true;
+    const d = mayCut(cutState);
+    if (d.line) console.log(`[partner] ${d.line} (${Math.round(contextTokens / 1000)}k tokens, limit ${Math.round(recutTokens / 1000)}k)`);
+    cutState = d.next;
+    if (d.cut) startShrink = d.shrink;
+    else harnessCompacted = false; // its harness's own summary stands
+    return d.cut;
+  }
   async function recut(): Promise<void> {
     logSession({ event: "recut", harness: partnerRun().harness, ...(lastSessionId ? { sessionId: lastSessionId } : {}), contextTokens, digested: !!spine?.digests().length });
     await dropSession();
@@ -2766,15 +2805,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // yet (digests off, the writer behind or failing) it re-cuts all the same, onto the verbatim
     // window and pointers to the rest: an unbounded session would reach the harness's compactor.
     // A session the harness compacted itself is re-cut too, so its summary does not stand.
-    const tooBig = contextTokens > recutTokens || harnessCompacted;
-    if (session && warm && tooBig) {
+    if (session && warm && dueForCut()) {
       await recut();
       return true;
     }
     if (session && warm) return false;
     if (session && !warm) await dropSession();
     // Resuming a session past the re-cut size would only re-cut on the next turn.
-    if (!session && warm && canResume() && tooBig) {
+    if (!session && warm && canResume() && dueForCut()) {
       await recut();
       return true;
     }
@@ -2833,7 +2871,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const pinned = new Set((core.pins?.list() ?? []).map((p) => p.seq));
     return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: (t) => redactSecrets(t), protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length });
   }
-  /** D733: a user line a frozen digest quoted as an anchor never yields, however old. */
+  /** D733, D1262: a user line a frozen digest quoted as an anchor yields only after every other. */
   function anchoredSeqs(): Set<number> {
     const out = new Set<number>();
     // Every frozen digest, including segments an epoch later covered: an anchor never yields.
@@ -2842,10 +2880,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     return out;
   }
   /** D733: the stable `<your_words>` block for this fresh seed, or undefined when empty. */
-  function yourWordsBlock(beforeSeq: number, skip?: ReadonlySet<number>): string | undefined {
-    if (yourWordsCap <= 0) return undefined;
+  function yourWordsBlock(beforeSeq: number, skip?: ReadonlySet<number>, room = Infinity): string | undefined {
+    const cap = Math.min(yourWordsCap, room);
+    if (cap <= 0) return undefined;
     const got = earlierWords(beforeSeq, skip);
-    return renderYourWords(got.lines, new Set([...got.protect, ...anchoredSeqs()]), yourWordsCap) || undefined;
+    return renderYourWords(got.lines, got.protect, cap, undefined, anchoredSeqs()) || undefined;
   }
 
   function buildInput(batch: LogEvent[], fresh: boolean, note?: string): string {
@@ -2933,7 +2972,21 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       deltas.push(`[results] ${done} tasks finished together: one message, one short line per task saying what now works, in the user's terms. Under it the app already shows each one's tests and their counts, commits, branches and Merge: your words carry none of them.`);
     // The spine as of this cut (fresh sessions only), and gated recall outside what the model
     // already has in front of it. Recall is an L4 delta: the next re-cut leaves it out (folded).
-    const view = spine && (fresh || recallOn) ? spine.view() : undefined;
+    // D1262: one room for all of it, from what the limit leaves after the persona and the tools.
+    const room = fresh ? startRoom({ cutAt: cutAlways ? contextWindow : recutTokens, window: contextWindow, base: baseTokens(), ratio: ratios.get(sizeKey()) ?? RATIO_FIRST, shrink: startShrink }) : 0;
+    const share = shares(room, { windowMax: Infinity, wordsMax: yourWordsCap, earlierMax: Math.round(recutTokens / 5) });
+    // What comes with every start whatever its size: this turn, the tasks under way, the status blocks.
+    const always = fresh ? estTokens(deltas.join("\n")) + estTokens(renderProjection([], myTasks(), ctx)) + STATUS_ROOM : 0;
+    let wordsRoom = share.rest(0, always).words;
+    const lineTokens = (es: readonly LogEvent[]) => es.reduce((n, e) => n + estTokens(renderHistoryLine(e, ctx) ?? ""), 0);
+    const view = !spine || !(fresh || recallOn) ? undefined : !fresh ? spine.view() : spine.view(undefined, {
+      window: share.window,
+      rest: (window, must) => {
+        const s = share.rest(lineTokens(window), must + always);
+        wordsRoom = s.words;
+        return { ledger: s.ledger - always, earlier: s.earlier };
+      },
+    });
     if (recallOn && spine && lastUser && view) {
       const text = (lastUser.body as Bodies["user_msg"]).text;
       const from = view.window[0]?.seq ?? lastUser.seq;
@@ -3044,7 +3097,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const shown = trimReplies ? fillTrimmed(core.log, view.window, (e) => renderHistoryLine(e, ctx)) : view.window;
       const window = shown.filter((e) => !batchSeqs.has(e.seq));
       const gapNow = view.gap && shown[0] && view.gap.from < shown[0].seq ? { from: view.gap.from, to: Math.min(view.gap.to, shown[0].seq - 1) } : trimReplies ? undefined : view.gap;
-      const yourWords = yourWordsBlock(shown[0]?.seq ?? core.log.head() + 1, batchSeqs);
+      const yourWords = yourWordsBlock(shown[0]?.seq ?? core.log.head() + 1, batchSeqs, wordsRoom);
       const background = renderProjection(window, myTasks(), ctx, { earlier: view.earlier, ledger: view.ledger, ...(gapNow ? { gap: gapNow } : {}), ...(yourWords ? { yourWords } : {}), ...(trimReplies ? { trim: true } : {}) });
       return background ? `${background}\n\n${deltas.join("\n")}` : deltas.join("\n");
     }
@@ -3061,7 +3114,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // the partner knows to look them up rather than take the window for the whole conversation.
     const first = isRecut && history.length ? core.log.read({ stream: "channel", fromSeq: 1, limit: 1, kinds })[0] : undefined;
     const gap = first && first.seq < history[0]!.seq ? { from: first.seq, to: history[0]!.seq - 1 } : undefined;
-    const yourWords = yourWordsBlock(history[0]?.seq ?? core.log.head() + 1, batchSeqs);
+    const yourWords = yourWordsBlock(history[0]?.seq ?? core.log.head() + 1, batchSeqs, wordsRoom);
     const background = renderProjection(history, myTasks(), ctx, { earlier: "", ledger: "", ...(gap ? { gap } : {}), ...(yourWords ? { yourWords } : {}), ...(trimReplies ? { trim: true } : {}) });
     return background ? `${background}\n\n${deltas.join("\n")}` : deltas.join("\n");
   }
@@ -3322,6 +3375,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     for (const e of userEvents) await core.takenBackSettled?.(e.seq).catch(() => {});
     const input = buildInput(batch, fresh, [redo?.note, dueNote(batch), waitingNote(behind)].filter(Boolean).join("\n"));
     contextTokens += estTokens(input);
+    if (fresh) (estimated = baseTokens() + estTokens(input)), (startShrink = 1);
     // A turn woken only by task questions: its words become each question's words (D129), and
     // anything more is dropped (eval: a second line restated it in 4 of 4 runs).
     const quiet = batch.length > 0 && batch.every((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "needs_input");
@@ -3547,6 +3601,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!end && !left) inflight = undefined; // heldTurn settles the others
       lastActivity = now();
       stats.contextTokens = contextTokens;
+      cutState = turnEnded(cutState, contextTokens > recutTokens);
       saveState();
       // Close and digest what is due, in the background (never awaited by a turn).
       void pokeSpine();
@@ -9410,7 +9465,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         await opts.ready?.catch(() => {});
         await agentsRead();
         const warm = lastActivity > 0 && now() - lastActivity <= idleColdMs();
-        if (warm && canResume() && contextTokens > recutTokens) {
+        if (warm && canResume() && dueForCut()) {
           await recut();
           unseeded = true;
           return;
@@ -9524,6 +9579,8 @@ export function parseNeeds(raw: unknown): TaskNeeds | undefined {
   return Object.keys(n).length ? n : undefined;
 }
 
+/** D1262: what the status blocks of a first turn take at most (2,800 on the largest home measured). */
+const STATUS_ROOM = 4_000;
 export const DEVICES_MAX = 12;
 
 /**

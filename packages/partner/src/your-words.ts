@@ -80,9 +80,11 @@ export function wordLine(l: WordLine, maxChars = YOUR_WORDS_LINE_CHARS, tailChar
  * cap: the yielded set is a function of the lines alone, so between steps the block only grows at
  * its end (the seed's head stays the same bytes from one cut to the next), except once every long
  * line has yielded, when a new long line takes the place of a short one. A protected line never
- * yields, even when the protected lines alone pass the cap.
+ * yields, even when the protected lines alone pass the cap. `last` (D1262): lines a digest quoted.
+ * They yield too, after every other, oldest first: a digest quotes up to six, so over the weeks
+ * they alone passed any cap.
  */
-export function keptWords(lines: WordLine[], protectedSeqs: ReadonlySet<number>, capTokens = YOUR_WORDS_CAP, maxChars = YOUR_WORDS_LINE_CHARS): WordLine[] {
+export function keptWords(lines: WordLine[], protectedSeqs: ReadonlySet<number>, capTokens = YOUR_WORDS_CAP, maxChars = YOUR_WORDS_LINE_CHARS, last: ReadonlySet<number> = new Set()): WordLine[] {
   const size = (l: WordLine) => estTokens(wordLine(l, maxChars)) + 1;
   const total = lines.reduce((n, l) => n + size(l), 0);
   if (total <= capTokens) return lines;
@@ -91,7 +93,8 @@ export function keptWords(lines: WordLine[], protectedSeqs: ReadonlySet<number>,
   const gone = new Set<number>();
   let freed = 0;
   const long = (l: WordLine) => [...l.text].length > YOUR_WORDS_SHORT_CHARS;
-  const order = [...lines.filter(long), ...lines.filter((l) => !long(l))];
+  const free = lines.filter((l) => !last.has(l.seq));
+  const order = [...free.filter(long), ...free.filter((l) => !long(l)), ...lines.filter((l) => last.has(l.seq))];
   for (const l of order) {
     if (freed >= due) break;
     if (protectedSeqs.has(l.seq)) continue;
@@ -102,12 +105,13 @@ export function keptWords(lines: WordLine[], protectedSeqs: ReadonlySet<number>,
 }
 
 /** The `<your_words>` block, or "" when no line is left. */
-export function renderYourWords(lines: WordLine[], protectedSeqs: ReadonlySet<number>, capTokens = YOUR_WORDS_CAP, maxChars = YOUR_WORDS_LINE_CHARS): string {
+export function renderYourWords(lines: WordLine[], protectedSeqs: ReadonlySet<number>, capTokens = YOUR_WORDS_CAP, maxChars = YOUR_WORDS_LINE_CHARS, last?: ReadonlySet<number>): string {
   if (!lines.length || capTokens <= 0) return "";
-  const kept = keptWords(lines, protectedSeqs, capTokens, maxChars);
+  const kept = keptWords(lines, protectedSeqs, capTokens, maxChars, last);
+  const left = lines.length - kept.length;
   if (!kept.length) return "";
   const safe = (t: string) => t.replace(/<\/your_words/gi, "‹/your_words").replace(/<your_words/gi, "‹your_words");
-  return `<your_words>\nThe person's own words from earlier in this conversation, copied exactly, oldest first; a very long one keeps its start and end and is cut where it says so. #n names a line of the conversation: log_read (stream "channel", fromSeq n) shows it whole, log_search finds anything else.\n\n${kept.map((l) => safe(wordLine(l, maxChars))).join("\n")}\n</your_words>`;
+  return `<your_words>\nThe person's own words from earlier in this conversation, copied exactly, oldest first; a very long one keeps its start and end and is cut where it says so. #n names a line of the conversation: log_read (stream "channel", fromSeq n) shows it whole, log_search finds anything else.${left ? ` ${left} of their earlier lines are not here: asked about something they said that isn't, look before you answer.` : ""}\n\n${kept.map((l) => safe(wordLine(l, maxChars))).join("\n")}\n</your_words>`;
 }
 
 // ---------- the trimmed window (D762, an experiment behind a setting) ----------
