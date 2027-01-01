@@ -72,6 +72,8 @@ const title = w("跑一遍 LoCoMo 评测，按题记账", "Run the LoCoMo eval w
 await at(-95 * MIN);
 log.append({ stream: `task:${id}`, origin: "you", kind: "task_open", body: { taskId: id, title, project: "mem", place, harness: "claude-code", model: "opus", brief: title, origin: "you" } });
 seed.tasks.setState(id, "working", "hot");
+// The name it was given, which its house on the map has (D1226).
+log.append({ stream: `task:${id}`, origin: "system", kind: "task_named", body: { taskId: id, name: w("LoCoMo 评测", "LoCoMo eval"), by: "ducter" } } as never);
 ev({ role: "system", from: "runner", text: "session started", raw: { sessionId: SID, harness: "claude-code" } });
 ev({ role: "assistant", text: w("库在后台建，我先把账本的格式定下来。", "The store builds in the background; I'm settling the ledger's shape first.") });
 await at(-60 * MIN);

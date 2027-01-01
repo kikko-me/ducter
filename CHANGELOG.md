@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.398 - 2027-01-01
+
+<!-- whats-new
+zh: 在地图上点开一个任务，地图还在，关上就回到原处
+en: Open a task on the map and the map stays; close it and you are where you were
+-->
+
+**A task opens over the map**
+
+- Press a house and its task opens in a panel over the map. On a phone it comes up as a sheet.
+- Every way back leads to the same spot: Esc, Back, the map itself, or the button at the top. On a phone, pull the sheet down.
+- Press another house and the panel changes to that task.
+- The whole page is one press away, with what you were typing kept. Its way back leads to the map again.
+- The panel has the same name as its house, and opens the part of the work the house is talking about.
+
 ## 0.1.396 - 2027-01-01
 
 <!-- whats-new
