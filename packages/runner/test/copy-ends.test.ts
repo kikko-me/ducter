@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CopiesTidied, copiesBack, copiesNote, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
 import { buildFolders } from "../src/folder-save.ts";
+import { lockWaits } from "../src/saved-lock.ts";
 
 const HOUR = 3600_000;
 const DAY = 24;
@@ -232,7 +233,7 @@ posix("put back once, and deleted by the task since: not put back again; a save 
   writeFileSync(join(dir, first, "folder.json"), "");
   put(clone("t1", "app"), "b.txt");
   await go(20 * DAY);
-  expect([existsSync(at), existsSync(join(dir, first, "folder.tgz")), readdirSync(dir).filter((n) => n.startsWith("t1-")).length]).toEqual([false, true, 2]);
+  expect([existsSync(at), existsSync(join(dir, first, "tree-0.tgz")), readdirSync(dir).filter((n) => n.startsWith("t1-")).length]).toEqual([false, true, 2]);
 });
 
 posix("a Ducter from before keeps each save as long as this one does, and sees no folder it can't put back", async () => {
@@ -242,7 +243,7 @@ posix("a Ducter from before keeps each save as long as this one does, and sees n
   await tidyCopies(data, { now: now + 216 * HOUR, used: async () => [] });
   await tidyCopies(data, { now: now + 217 * HOUR, used: async () => [] });
   const dir = join(data, "saved-work");
-  const jsons = readdirSync(dir).filter((n) => n.startsWith("t1-")).flatMap((n) => readdirSync(join(dir, n)).filter((x) => x.endsWith(".json")).map((x) => [x, JSON.parse(read(join(dir, n), x))] as const));
+  const jsons = readdirSync(dir).filter((n) => n.startsWith("t1-")).flatMap((n) => readdirSync(join(dir, n)).filter((x) => x === "copy.json" || x === "folder.json").map((x) => [x, JSON.parse(read(join(dir, n), x))] as const));
   expect(jsons.map(([n]) => n).sort()).toEqual(["copy.json", "folder.json"]);
   // It lets go 30 days after `at`: that is the 90th day.
   for (const [, j] of jsons) expect(Date.parse(j.at) + 30 * DAY * HOUR - Date.parse(j.savedAt)).toBe(90 * DAY * HOUR);
@@ -389,8 +390,8 @@ posix("a partial clone and the worktrees that hang on it go as one save and come
   expect(readdirSync(join(data, "scratch/.going"))).toEqual([]);
   const saves = await savedCopies(data, "t1");
   expect(saves.length).toBe(1);
-  const size = readdirSync(join(data, "saved-work", saves[0]!.id)).filter((f) => f.startsWith("folder")).map((f) => statSync(join(data, "saved-work", saves[0]!.id, f)).size);
-  expect([size.length, size.reduce((a, b) => a + b) < 3 * 1024 ** 2]).toEqual([4, true]); // the 2 MB once, in the history; folder.json is the fourth
+  const size = readdirSync(join(data, "saved-work", saves[0]!.id)).filter((f) => f.endsWith(".tgz")).map((f) => statSync(join(data, "saved-work", saves[0]!.id, f)).size);
+  expect([size.length, size.reduce((a, b) => a + b) < 1024 ** 2]).toEqual([3, true]); // the 2 MB once, in the pool
   const back = await restoreCopies(data, "t1");
   expect([back.failed, paths(back.back)]).toEqual([[], all]);
   expect(state()).toEqual(was);
@@ -458,6 +459,12 @@ posix("stopped while they moved back in, and the task never went on: the next pa
   const dir = join(data, "saved-work", s!.id);
   const order = [at, ...s!.with!.map((w) => w.path)];
   mkdirSync(join(`${wt}.ducter-back`, ".git"), { recursive: true }); // stopped before the mark
+  const pack = join(dir, readdirSync(dir).find((n) => n.endsWith(".tgz"))!);
+  const whole = readFileSync(pack);
+  writeFileSync(pack, whole.subarray(0, 100));
+  await go(19 * DAY);
+  expect(existsSync(`${wt}.ducter-back`)).toBe(true); // its save can't be read: this may be the last of it
+  writeFileSync(pack, whole);
   expect((await go(20 * DAY)).looked).toBe(0);
   expect(existsSync(`${wt}.ducter-back`)).toBe(false);
   expect(await buildFolders(dir, order.map((p) => `${p}.ducter-back`))).toBe(true);
@@ -483,6 +490,11 @@ posix("a file git has in other words (line ends), a read-only one and one whose 
   expect([read(at, "w.txt"), read(at, "-dash 'q' ü.md"), statSync(join(at, "ro/x.md")).mode & 0o777]).toEqual(["one\r\ntwo\r\n", "odd name\n", 0o444]);
   chmodSync(join(at, "ro"), 0o755);
   const gone = g(at, "rev-parse", "HEAD:-dash 'q' ü.md");
+  // Its history came back in a pack.
+  const packs = join(at, ".git/objects/pack");
+  const held = readdirSync(packs).filter((n) => n.endsWith(".pack")).map((n) => readFileSync(join(packs, n)));
+  rmSync(packs, { recursive: true }), mkdirSync(packs);
+  for (const b of held) Bun.spawnSync(["git", "-C", at, "unpack-objects", "-q"], { stdin: b });
   rmSync(join(at, ".git/objects", gone.slice(0, 2), gone.slice(2)));
   await ends(at, 9 * DAY);
   expect(read(at, "-dash 'q' ü.md")).toBe("odd name\n");
@@ -640,3 +652,58 @@ posix("stopped between the move and the removal: the next pass goes on from ther
   expect(existsSync(at)).toBe(false);
   expect(readdirSync(join(data, "saved-work")).filter((n) => n.startsWith("t1-")).length).toBe(2);
 });
+
+// Two processes, the first stopped between two of its moves: with a lock for it the second waits, and on a disk that gives none neither removes what the other put in place.
+for (const locks of [true, false])
+  posix(`two Ducters give a task its copies back at once, ${locks ? "one after the other" : "on a disk without locks"}: what the task does in them stays`, async () => {
+    if (!locks && !process.getuid?.()) return;
+    const { at, wt, state, all } = together();
+    const was = state();
+    await twice(8 * DAY);
+    expect(existsSync(at)).toBe(false);
+    if (!locks) for (const n of [...readdirSync(join(data, "saved-work/locks")), ""]) chmodSync(join(data, "saved-work/locks", n), n ? 0o444 : 0o500);
+    const mark = join(d, "hold");
+    const src = (n: string) => JSON.stringify(join(import.meta.dir, "../src", n));
+    const code = `const { mock } = await import("bun:test"); const real = { ...(await import("node:fs/promises")) }; const { existsSync, writeFileSync } = await import("node:fs");
+      let moved = 0; mock.module("node:fs/promises", () => ({ ...real, rename: async (a, b) => { if (String(a).endsWith(".ducter-back") && ++moved === 2) { writeFileSync(${JSON.stringify(mark)}, ""); while (!existsSync(${JSON.stringify(`${mark}.go`)})) await Bun.sleep(10); } return real.rename(a, b); } }));
+      const r = await (await import(${src("copy-tidy.ts")})).copiesBack(${JSON.stringify(data)}, "t1"); console.log(r.back.length, r.failed.length);`;
+    const p = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "inherit" });
+    const waits = { ...lockWaits };
+    try {
+      while (!existsSync(mark) && p.exitCode === null) await Bun.sleep(10);
+      expect([existsSync(mark), existsSync(at), existsSync(wt)]).toEqual([true, true, false]);
+      lockWaits.back = 100;
+      const r = await copiesBack(data, "t1");
+      expect(paths(r!.failed).includes(wt)).toBe(locks); // not now, and its work is safe
+      expect(r!.failed.every((s) => !s.bad)).toBe(true);
+      writeFileSync(join(at, "next.txt"), "what the task did next");
+      writeFileSync(`${mark}.go`, "");
+      const said = (await new Response(p.stdout).text()).trim();
+      if (locks) expect(said).toBe(`${all.length} 0`);
+      lockWaits.back = waits.back;
+      await copiesBack(data, "t1"), await copiesBack(data, "t1");
+      expect(readFileSync(join(at, "next.txt"), "utf8")).toBe("what the task did next");
+      rmSync(join(at, "next.txt"));
+      expect(state()).toEqual(was);
+    } finally {
+      Object.assign(lockWaits, waits);
+      p.kill("SIGKILL");
+      if (!locks) chmodSync(join(data, "saved-work/locks"), 0o700);
+    }
+  }, 60_000);
+
+posix("put back halfway, and something else stands in one place since: that and what came back stay as they are", async () => {
+  const { at, wt, all } = together();
+  await twice(8 * DAY);
+  const [s] = await savedCopies(data, "t1");
+  const dir = join(data, "saved-work", s!.id);
+  const order = [at, ...s!.with!.map((w) => w.path)];
+  expect(await buildFolders(dir, order.map((p) => `${p}.ducter-back`))).toBe(true);
+  writeFileSync(join(dir, "putting"), "");
+  renameSync(`${at}.ducter-back`, at);
+  writeFileSync(join(at, "next.txt"), "next");
+  put(wt, "new.txt", "another");
+  const r = await copiesBack(data, "t1");
+  expect([paths(r!.failed), paths(r!.back)]).toEqual([[wt], all.filter((p) => p !== wt)]);
+  expect([readFileSync(join(at, "next.txt"), "utf8"), readdirSync(wt), existsSync(`${wt}.ducter-back`), (await savedCopies(data, "t1"))[0]!.back !== undefined]).toEqual(["next", ["new.txt"], false, true]);
+}, 60_000);

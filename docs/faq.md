@@ -330,6 +330,9 @@ A week after a task finished, files over 50 MB it left outside its copies are de
 anything else in the same folder, were mentioned to you or anywhere in your conversations. So are containers the task started with `docker run`
 or `docker create`, once they have been stopped for a day. Keep a task pinned, and its files stay.
 
+After you put a backup back, and after some moves to another computer, Ducter can't know what was said of those tasks
+in the meantime. So the big files and containers of tasks from before stay, and all saved work stays at least 30 more days.
+
 Ducter keeps about a tenth of each computer's disk free, 10 GB at least on all but very small disks. When one runs low it clears sooner, and gives
 new tasks to another computer that can do them. If that still isn't enough, your partner tells you once,
 with how much is left and how much of it is from tasks. This can happen on a computer that has run many tasks:

@@ -100,6 +100,10 @@ export async function scratchSizes(dataDir: string, min: number, now = Date.now(
   return out.sort((a, b) => b.bytes - a.bytes);
 }
 
+/** The note below, where it stands in the Log among other words: on one line, from its first words to its last. */
+const NOTE = /\[Ducter\] Your scratch folder on (?:(?!\[Ducter\]|\\n|\n)[^])*? Delete what this work no longer needs \((?:(?!\[Ducter\]|\\n|\n)[^])*?This needs no reply and no mention to the user\./g;
+/** Words without what Ducter itself said there: its list of a task's big files names every one of them to nobody. */
+export const withoutNote = (words: string) => (words.includes("[Ducter] Your scratch folder on ") ? words.replace(NOTE, "") : words);
 const gb = (n: number) => `${(n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 1 : 0)} GB`;
 /** What a task hears before its next words, when its scratch has grown big: it alone knows what it still needs. */
 export function scratchNote(s: ScratchSize, on: string, free?: number): string {

@@ -981,7 +981,7 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
     sayProgress(dataDir, undefined);
     await c.step?.("gone");
     let taken = false;
-    for (const until = Date.now() + (c.offerMs ?? 15_000); !(taken = await giveRelease(dataDir, proves(dataDir))) && Date.now() < until; ) await Bun.sleep(500);
+    for (const until = Date.now() + (c.offerMs ?? 15_000); !(taken = await giveRelease(dataDir, proves(dataDir), true)) && Date.now() < until; ) await Bun.sleep(500);
     const away = Boolean(await awayAt(c));
     if (c.json) print(JSON.stringify({ ok: true, address, taken, ...(taken ? {} : { code }), ways, files: sent.files, events: sent.events, relocked: sent.relocked, from: p.from, redo: p.redo, stays: p.stays }, null, 2));
     else print([formatSentResult(p, { ...sent, ways }, address, t, { taken, code, away }), ...(w.ok && w.manifest.without?.length ? [withoutLine(someOf(w.manifest.without), t)] : [])].join("\n"));

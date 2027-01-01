@@ -4559,18 +4559,20 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     // D1303: what was saved out of a task's copies stays until the task is long over and nothing holds it.
     // Of a Log that came back from a copy nobody knows which went on since: all of it stays 30 more days.
-    const upTo = core.lettersBefore?.() ?? 0;
+    const upTo = core.lostUpTo?.() ?? 0;
     const back = upTo ? core.log.read({ fromSeq: upTo + 1, limit: 1 })[0]?.ts : undefined;
     const unsure = upTo > 0 && !(back && now().getTime() - Date.parse(back) >= SAVED_LEAST_MS);
     const open = [...tasks.keys()].filter((t) => unsure || !leftBehind(t));
     for (const [id, { ops, busy }] of at) {
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
-      const r = await ops.copiesTidy({ busy, open, known: [...tasks.keys()], plan: on !== "on", ...(need ? { need: Math.round(need) } : {}) }).catch(() => undefined);
+      const r = await ops.copiesTidy({ busy, open, known: [...tasks.keys()], plan: on !== "on", ...(need ? { need: Math.round(need) } : {}) }).catch((e) => void (!isOffline(e) && console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: the pass over tasks' copies gave no answer: ${String((e as Error)?.message ?? e).split("\n")[0]}`)));
       if (!r) continue;
       copiesSeen.set(id, r);
       // D1303: what stayed for good before is written down first, and goes with a later sweep.
       for (const c of r.planned ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${c.path} would go (${tidySize(c.bytes)}${c.commits || c.files ? ", its work saved first" : ""}${c.words ? `; ${c.words}` : ""}); it goes with a later sweep if nothing changes`);
+      for (const s of r.stopped ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${s.path} ${s.why}; ${s.n ? `${s.n} copies it may lean on stay for it (${tidySize(s.bytes)})` : "no copy was looked at"}`);
+      for (const s of r.savedStuck ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: the saved history of one project stays whole: ${s.why}. No saved work of it goes before its 90 days (all saved histories there: ${tidySize(s.bytes)})`);
       for (const s of r.savedWould ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: work saved on ${s.at.slice(0, 10)} from ${s.path} would go (${tidySize(s.bytes)})${on === "on" ? `: on ${s.goes.slice(0, 10)}, sooner if room is short there` : ""}`);
       const by = (kept: Record<string, number>) => Object.entries(kept).map(([k, n]) => `${k} ${n}`).join(", ");
       const b = r.trees;
@@ -4658,7 +4660,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     ended: (device) => [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device && leftBehind(t.id)).map((t) => t.id),
     going: (id) => ((c) => !!c && !ENDED.includes(c.attention))(core.tasks.get(id)),
     endedAt: (id) => ((c) => (c ? Date.parse(c.updatedAt) : undefined))(core.tasks.get(id)),
-    lostUpTo: () => core.lettersBefore?.() ?? 0,
+    lostUpTo: () => core.lostUpTo?.() ?? 0,
     went(g, computer) {
       const t = tasks.get(g.task);
       if (!t) return;
@@ -4714,11 +4716,12 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         const t = s.taskId ? tasks.get(s.taskId) : undefined;
         const c = t && core.tasks.get(t.id);
         if (!t || !c || ENDED.includes(c.attention) || (t.ops.device?.id ?? "local") !== id) return false;
+        if (s.stops !== undefined) return t.prefix.push(`[note from Ducter] ${s.path} on ${name ?? "this computer"} ${s.why}, since ${s.since.slice(0, 10)}. Please make it readable for Ducter's user, or put what matters where it lasts and remove the folder yourself if nothing in it is needed.`), true;
         t.prefix.push(`[note from Ducter] ${s.path} on ${name ?? "this computer"} takes ${tidySize(s.bytes)} and has stayed since ${s.since.slice(0, 10)}, because Ducter can't tell that what is in it is saved (${s.why ?? s.keep}). If you still need it, leave it. If not, put what matters where it lasts (a commit on your branch, a file handed over) and remove the folder yourself.`);
         return true;
       });
       if (!rest.length) continue;
-      const items = rest.slice(0, 12).map((s) => ({ path: s.path, bytes: s.bytes, why: s.why ?? KEPT_WHY[s.keep] ?? s.keep, since: s.since, ...(s.taskId ? { taskId: s.taskId } : {}), ...((t) => (t ? { title: t.title } : {}))(s.taskId ? core.tasks.get(s.taskId) : undefined) }));
+      const items = rest.slice(0, 12).map((s) => ({ path: s.path, bytes: s.bytes, why: s.why ?? KEPT_WHY[s.keep] ?? s.keep, since: s.since, ...(s.stops !== undefined ? { stops: s.stops } : {}), ...(s.taskId ? { taskId: s.taskId } : {}), ...((t) => (t ? { title: t.title } : {}))(s.taskId ? core.tasks.get(s.taskId) : undefined) }));
       core.log.append({ stream: "channel", origin: "system", kind: "disk_kept", body: { device: id, computer: name ?? "this computer", bytes: rest.reduce((n, s) => n + s.bytes, 0), items, ...(rest.length > 12 ? { more: rest.length - 12 } : {}) } });
     }
     return out;

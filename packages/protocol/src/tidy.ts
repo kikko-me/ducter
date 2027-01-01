@@ -259,6 +259,8 @@ export interface DiskStay {
   taskId?: string;
   /** It waits only for another one in this list. */
   follows?: true;
+  /** It keeps this many others here from going (their bytes, not its own). */
+  stops?: number;
   /** Another user's folders in it (a container's) are what stops Ducter; whom they would have to belong to. */
   giveTo?: string;
 }

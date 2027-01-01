@@ -5,7 +5,7 @@ import { constants } from "node:fs";
 import { userInfo } from "node:os";
 import { access, chmod, lstat, readdir, readFile, realpath, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { each, sh, within } from "./run-git.ts";
+import { each, none, sh, within } from "./run-git.ts";
 
 /** What is mounted at or under this folder; undefined: the computer doesn't say, so nothing there may be removed. */
 export async function mountsIn(path: string, read: () => Promise<string | undefined> = table, platform: string = process.platform): Promise<string[] | undefined> {
@@ -26,7 +26,7 @@ async function table(): Promise<string | undefined> {
 
 /** Removes a folder whole, a read-only one too. Never follows a link, never enters another disk. False: some or all of it is still there. */
 export async function removeTree(path: string): Promise<boolean> {
-  const top = await lstat(path).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? undefined : null));
+  const top = await lstat(path).catch((e) => (none(e) ? undefined : null));
   if (top === undefined) return true;
   if (!top) return false;
   if (!top.isDirectory()) return unlink(path).then(() => true, () => false);

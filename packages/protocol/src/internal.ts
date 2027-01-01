@@ -213,6 +213,8 @@ export interface CoreApi {
   letterGoing?: (opId: string, seq: number) => void;
   /** D1265: letters under way at this event or before it may have gone since: this home was moved or put back from a copy. */
   lettersBefore?: () => number | undefined;
+  /** D1303: up to this event the Log came back from an older copy: what was said of its tasks since is lost. 0: nothing was. */
+  lostUpTo?: () => number;
   /** D1057: every client hears the home is stopping on purpose (a restart or an update). */
   goingAway?(): void;
   log: LogStore;

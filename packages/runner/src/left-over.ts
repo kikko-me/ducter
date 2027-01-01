@@ -7,6 +7,7 @@
 import type { TaskCard } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { LEFT_OVER_MS } from "./left-tidy.ts";
+import { withoutNote } from "./scratch-size.ts";
 
 export const ENDED = ["done", "done_claimed", "failed", "superseded", "dropped"];
 
@@ -127,7 +128,7 @@ export async function readNames(log: LogStore, things: Asked[], visits: Visits, 
       for (const { t, says, id } of open) {
         if (t.named || e.seq < t.upto) continue;
         if (performance.now() - since > TURN_MS) await turn();
-        w ??= plain(e.text);
+        w ??= plain(of === undefined ? e.text : withoutNote(e.text));
         // Another task was sent to this folder.
         if ((of !== undefined && of !== t.task && w.includes(`scratch/${id}`)) || says(w, of === t.task || of === undefined || w.includes(id))) t.named = true;
       }

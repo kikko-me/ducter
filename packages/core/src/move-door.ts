@@ -21,7 +21,7 @@ import { homeIdentity } from "./home-key.ts";
 import { PERSON_MS } from "./updater.ts";
 import { readBundle, readBundleInfo, roomFor, type BundleReadResult } from "./move-bundle.ts";
 import { isLoopback, isLoopbackHost, jsonWithin, maySend, normalizeBase, ownAddresses } from "./move-net.ts";
-import { arrive, canSwap, dropAfter, dropReceived, incomingOf, incomingStand, isCopy, MOVE_AFTER, MOVE_ARRIVED, MOVE_FRESH, MOVE_NOW, MOVE_PROGRESS, moveStand, outgoingOf, readArrived, readOut, readProgress, readReceived, sayProgress, sending, sweepLeftComing, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveReceived } from "./move-state.ts";
+import { arrive, canSwap, dropAfter, dropReceived, incomingOf, incomingStand, isCopy, MOVE_AFTER, MOVE_ARRIVED, MOVE_FRESH, MOVE_NOW, MOVE_PROGRESS, moveStand, outgoingOf, readArrived, readOut, readProgress, readReceived, sayProgress, sending, sendLock, sweepLeftComing, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveReceived } from "./move-state.ts";
 import { createReceiver, HELLO_PATH, isMoveCode, MOVE_CODE_TTL_MS, newMoveCode, SEND_PATH, type MoveSendError, type Receiver } from "./move-wire.ts";
 import { readWays } from "./reach-book.ts";
 
@@ -287,7 +287,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (locked(who)) return json({ error: "too_many" }, 429);
     const b = ((await jsonWithin(req, 4096)) ?? {}) as { id?: unknown; code?: unknown };
     if (typeof b.id !== "string" || typeof b.code !== "string") return json({ error: "refused" }, 403);
-    const got = takeRelease(dataDir, b.code, b.id);
+    const got = takeRelease(dataDir, b.code, b.id, "old home");
     if (got !== "ok") {
       if (got === "wrong") wrong(who);
       return json({ error: "refused" }, 403);
@@ -519,11 +519,17 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     const stand = moveStand(dataDir);
     const received = incomingStand(dataDir) === "received";
     if ((stand !== "gone" && !received) || sending(dataDir)) return;
-    const up = await otherRuns(dataDir, received);
-    if (up) return void (broke = { why: "other_runs", address: up });
-    if (received ? arrive(dataDir) : takeOver(dataDir)) {
-      forget();
-      after(o.changed);
+    const unlock = sendLock(dataDir); // the release isn't given out meanwhile
+    if (!unlock) return;
+    try {
+      const up = await otherRuns(dataDir, received);
+      if (up) return void (broke = { why: "other_runs", address: up });
+      if (received ? arrive(dataDir) : takeOver(dataDir)) {
+        forget();
+        after(o.changed);
+      }
+    } finally {
+      unlock();
     }
   }
 

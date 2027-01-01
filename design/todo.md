@@ -343,6 +343,8 @@ What the partner can still only answer with "open it and press". Each needs a do
   author's call; the loose files stay either way. Trigger: their yes.
 - [ ] **A copy a task keeps in its scratch on another computer (D1306)** is saved and cleared there after days untouched, as any, and the task is told beforehand that it will be, but not when it happens; what was saved is put back only on the computer the task runs on. Trigger: a task that made one again while it lay saved.
 - [ ] **Scratch of tasks this home no longer knows (D1303):** their builds and copies go, their loose files stay. Trigger: over a gigabyte on any computer.
+- [ ] **The app's button that takes an old home back over (D1303)** does nothing and says nothing while the release is being offered to a new computer that accepts the connection and never answers (up to ten seconds, again and again); the command line says a move is under way. Trigger: somebody presses it twice.
+- [ ] **A project whose saved history has something to win and no room to be rewritten (D1303)** wins little on a short disk until all its saves are over 30 days and gone: a rewrite wants twice its room. Trigger: a disk under its line with such a project.
 - [ ] **Containers, the rest (D1303).** Named volumes (`docker volume create`, or made by `-v name:` on the way) and images carry no
   proof of whose they are: another program may use a volume by its name, and an image may be the person's own. Compose, Testcontainers and
   kind make theirs through docker's socket, where a `docker` on the PATH sees nothing; a proxy for the socket could label them, and would
@@ -356,12 +358,10 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [x] **A clone and the worktrees hanging on it, saved as one folder (D1303).** Built (`tidy.md`, A task's own copies).
 - [ ] **A worktree with submodules that hangs on the person's own repository (D1303)** stays: its submodules' history is in that repository's record of it. 2 with 2.6 GB on a worker on 2027-01-01, 1 on the home, all a
   day old or less. The save would hold the worktree and that record, and putting back would write into the person's repository. Trigger: over 10 GB on one computer.
-- [ ] **Refs of commits no branch had (D1303),** `refs/ducter/left/…` in the person's repository, never end, and `git log --all` shows them; every rebase in a worktree leaves a line. Trigger: over 200 in one repository, or somebody asks what they are.
+- [ ] **Refs of commits no branch had (D1303),** `refs/ducter/left/…` in the person's repository, never end, and `git log --all` shows them; every rebase in a worktree leaves a line. Git can say that a commit's change is on the branch already, but it leaves spaces out of that comparison, so a change of indentation alone would pass for there: not certain, so they stay. Trigger: over 200 in one repository, or somebody asks what they are.
 - [ ] **A clone and its worktrees stopped on their way out, with something newer at one of their places (D1303):** the others go back, that one stays in `scratch/.going/….part` and nothing names it to anybody. Trigger: one seen on a real computer.
 - [ ] **A clock that creeps ahead** by under 36 hours at a time, again and again, makes saved work look older than it is (D1303): each step alone looks like a day that passed. Trigger: one seen on a real computer.
-- [ ] **A shallow clone's save carries a history of its own (D1304, D1303)**, about 140 MB each and some 35 a day on a worker, and so does every folder save, some 7 GB a day, where the shared repository had taken them
-  for nearly nothing. Not by leaving out what the remote gives when asked: that was built and taken out, since a commit served by its number is held by no branch and may be gone
-  the day after the copy. What may work: shallow saves of one project cut at the same commit share one repository. Trigger: due, with the above.
+- [x] **A shallow clone's save carries a history of its own (D1304, D1303).** Kept once per project now, with the folder saves' (`object-pool.ts`, `tidy.md`).
 - [ ] **What is still kept and only said (D1303, D1304)** (`only there:` in the home's log, by reason and size): git data outside the copy, and folders over a
   hundredth of the disk. Trigger: a week of it on both servers.
 - [ ] **What git ignores in a worktree Ducter made** (an `.env`, a local database) still goes with it (D514). Trigger: the next change to `archiveWorktree`.

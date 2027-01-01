@@ -199,6 +199,27 @@ test("a Log that came back from an older copy: what a task left that may have go
   expect(await asked([file("old.bin", DAY)], { lostUpTo: () => 1 })).toEqual([0, 0]); // nothing newer, and still nobody knows
 });
 
+test("one folder that keeps a whole computer from clearing comes up after a day, however small, to its task or to the partner, and then once a week", async () => {
+  let clock = DAY - 1;
+  const stop = { path: "/s/t1/bad", task: "t1", why: "can't be read: EACCES", n: 103, bytes: 9 * GB, since: new Date(0).toISOString() };
+  const b = () => books({ now: () => clock, dataDir: dir });
+  const round = async (task = false) => {
+    const a = await b().account({ device: "w", name: "box", sizes: [], copies: { looked: 104, gone: [], kept: {}, bytes: 0, stopped: [stop], stays: [copy("/lender", { keep: "depended_on", follows: true })] } as never, rows: [] });
+    return b().news(a, () => task).map((s) => [s.path, s.stops, s.why]);
+  };
+  expect(await round()).toEqual([]);
+  clock = DAY;
+  expect(await round()).toEqual([["/s/t1/bad", 103, expect.stringContaining("EACCES; until then 103 copies here stay")]]);
+  clock = 7 * DAY;
+  expect(await round()).toEqual([]);
+  clock = 8 * DAY;
+  expect(await round(true)).toEqual([]); // its task heard it
+  clock = 14 * DAY;
+  expect(await round()).toEqual([]);
+  clock = 15 * DAY;
+  expect((await round()).length).toBe(1);
+});
+
 test("folders a container left as another user: the person hears it once, after a week, with the one line that hands them back", async () => {
   let clock = 6 * DAY;
   const paths = (o: object[]) => books({ now: () => clock, dataDir: dir }).account({ device: "w", name: "box", sizes: [], copies: { looked: 1, gone: [], kept: {}, bytes: 0, stays: o } as never, rows: [] });
