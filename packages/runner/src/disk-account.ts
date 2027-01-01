@@ -12,6 +12,7 @@ import { type Asked, endsAtFolder, readNames, type Visits } from "./left-over.ts
 import { LEFT_OVER_MS, type LeftBox, type LeftFile, type LeftTidied } from "./left-tidy.ts";
 import type { PlaceOps } from "./remote.ts";
 import type { ScratchSize } from "./scratch-size.ts";
+import type { TaskFolder } from "./work-elsewhere.ts";
 import { PLAN_MS, type Went } from "./tidy-book.ts";
 
 const GB = 1024 ** 3;
@@ -135,7 +136,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
 
   const sum = (xs: { bytes: number }[]) => xs.reduce((n, x) => n + x.bytes, 0);
   /** Adds up one computer from what the last sweeps read there. */
-  async function account(o: { device: string; name?: string; free?: number; total?: number; sizes?: ScratchSize[]; copies?: CopiesTidied; left?: LeftTidied; rows: (TidyRow & { finishedAt?: number })[] }): Promise<DiskAccount> {
+  async function account(o: { device: string; name?: string; free?: number; total?: number; sizes?: ScratchSize[]; copies?: CopiesTidied; left?: LeftTidied; outside?: TaskFolder[]; rows: (TidyRow & { finishedAt?: number })[] }): Promise<DiskAccount> {
     const now = d.now();
     const trees = (o.sizes ?? []).reduce((n, s) => n + (s.outside ?? 0), 0);
     const scratch = sum(o.sizes ?? []) - trees;
@@ -166,6 +167,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
       trees,
       saved: o.copies?.savedBytes ?? 0,
       worktrees: o.rows.reduce((n, r) => n + (r.bytes ?? 0), 0),
+      ...(o.outside?.length ? { outside: o.outside.map(({ task, ...x }) => ({ taskId: task, ...x })) } : {}),
       ...(o.device === "local" && d.dataDir ? await homeBytes(d.dataDir) : {}),
       goes,
       stays,
@@ -185,7 +187,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
     for (const s of a.stays) by.set(s.keep, ((x) => ({ n: x.n + 1, bytes: x.bytes + s.bytes }))(by.get(s.keep) ?? { n: 0, bytes: 0 }));
     const held = [...by].map(([k, v]) => `${k} ${v.n} (${size(v.bytes)})`).join(", ");
     console.warn(
-      `[disk] ${a.computer ?? "this computer"}: ${a.free !== undefined ? `${size(a.free)} free of ${size(a.total ?? 0)}; ` : ""}tasks' scratch ${size(a.scratch)} (copies ${size(a.copies)}, builds ${size(a.builds)}, loose files ${size(a.loose)}), worktrees ${size(a.worktrees)}, Bazel ${size(a.trees)}, saved work ${size(a.saved)}${a.log !== undefined ? `, Log ${size(a.log)}, media ${size(a.media ?? 0)}` : ""}; goes by itself: ${a.goes.map((g) => `${g.n} ${g.what === "saved" ? "saves of work" : g.what} (${size(g.bytes)}${g.what === "saved" ? `, the first on ${g.from.slice(0, 10)}, sooner if room is short` : ""})`).join(", ") || "what each task leaves, as it ends"}; stays: ${held || "nothing"}${a.stays[0] ? `, the longest since ${a.stays.map((s) => s.since).sort()[0]!.slice(0, 10)}` : ""}${a.link ? "; its scratch folder is a link to somewhere else, so nothing in it is tidied" : ""}`,
+      `[disk] ${a.computer ?? "this computer"}: ${a.free !== undefined ? `${size(a.free)} free of ${size(a.total ?? 0)}; ` : ""}tasks' scratch ${size(a.scratch)} (copies ${size(a.copies)}, builds ${size(a.builds)}, loose files ${size(a.loose)}), worktrees ${size(a.worktrees)}, Bazel ${size(a.trees)}, saved work ${size(a.saved)}${a.outside ? `, ${a.outside.length} of tasks' own folders outside scratch ${size(sum(a.outside))} (only counted)` : ""}${a.log !== undefined ? `, Log ${size(a.log)}, media ${size(a.media ?? 0)}` : ""}; goes by itself: ${a.goes.map((g) => `${g.n} ${g.what === "saved" ? "saves of work" : g.what} (${size(g.bytes)}${g.what === "saved" ? `, the first on ${g.from.slice(0, 10)}, sooner if room is short` : ""})`).join(", ") || "what each task leaves, as it ends"}; stays: ${held || "nothing"}${a.stays[0] ? `, the longest since ${a.stays.map((s) => s.since).sort()[0]!.slice(0, 10)}` : ""}${a.link ? "; its scratch folder is a link to somewhere else, so nothing in it is tidied" : ""}`,
     );
   }
   /** What has stayed over a week, when it is worth a look and this computer's week is over. Those whose task goes on go to it (`tell`). */

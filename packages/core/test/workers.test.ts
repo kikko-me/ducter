@@ -119,7 +119,7 @@ test("WorkerLink over the real socket: requests, session frames, offline end on 
         s.ws!.send(JSON.stringify({ t: "ev", key: f.args.key, ev: { role: "assistant", text: "hi" }, busy: true, sessionId: "s1" }));
       }
     };
-    s.ws!.send(JSON.stringify({ t: "hello", name: "vps-2", harnesses: [{ id: "claude-code", installed: true, loggedIn: true }] }));
+    s.ws!.send(JSON.stringify({ t: "hello", name: "vps-2", host: "box-2.local", scratch: "/d/scratch", harnesses: [{ id: "claude-code", installed: true, loggedIn: true }] }));
     return s;
   };
   const link = core.workers.link("vps-2")!;
@@ -128,7 +128,7 @@ test("WorkerLink over the real socket: requests, session frames, offline end on 
 
   let s = await connect();
   await until(() => link.online());
-  expect(core.workers.list()).toEqual([{ id: w.device.id, name: "vps-2", online: true, harnesses: [{ id: "claude-code", installed: true, loggedIn: true }] }]);
+  expect(core.workers.list()).toEqual([{ id: w.device.id, name: "vps-2", online: true, host: "box-2.local", scratch: "/d/scratch", harnesses: [{ id: "claude-code", installed: true, loggedIn: true }] }]);
   const frames: any[] = [];
   link.onSession("k1", (f) => frames.push(f));
   expect(await link.call("start", { key: "k1" })).toEqual({ echo: "start", key: "k1" });
