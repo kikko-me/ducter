@@ -896,6 +896,8 @@ export function createChannels(deps: ChannelDeps): Channels {
   type Route = { kind: ChannelKind; mode: "turn" | "own"; chat?: string; thread?: string };
   /** D531: the person's @-mentions in a shared channel this run (their seq → the channel and the thread to answer in). */
   const mentionOf = new Map<number, { chat: string; thread: string }>();
+  /** D1298: the words in a thread that already have an answer there; what comes late after it is news, for the person's own place. */
+  const answeredThere = new Set<number>();
   const placeNow = (): ChannelKind | undefined => {
     const r = store.lastRoute();
     return r !== "app" && reach(r) ? r : undefined;
@@ -1282,7 +1284,12 @@ export function createChannels(deps: ChannelDeps): Channels {
           if (!b.text.trim() && !b.media?.length) return;
           dropUnstartedJobs(b.replyTo);
           if (b.replyTo !== undefined) guestsGone(b.replyTo);
-          const r = routeOf(b.replyTo);
+          // D1298: the first answer to words said in a thread lands there however late: it was promised there, and
+          // whoever reads the thread waits for it.
+          const u = b.replyTo !== undefined && b.text.trim() && !answeredThere.has(b.replyTo) ? userAt(b.replyTo) : undefined;
+          const first = u?.via && reach(u.via) ? mentionOf.get(u.seq) : undefined;
+          if (first) answeredThere.add(b.replyTo!), keepFew(answeredThere);
+          const r: Route | undefined = first ? { kind: u!.via!, mode: "turn", chat: first.chat, thread: first.thread } : routeOf(b.replyTo);
           if (!r) return;
           // A late answer quotes the message it answers, so it never reads as about the last one.
           const quoted = r.mode === "own" && b.replyTo !== undefined ? svcOf.get(b.replyTo) : undefined;

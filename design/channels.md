@@ -76,7 +76,8 @@ The model never chooses a channel.
    (15 minutes, `TURN_MS`). A turn started in an app is not mirrored.
 2. **What Ducter starts itself goes to the one place the person last spoke from**, once: a note
    of finds, a late result (an answer to a turn that is no longer now), a question that comes
-   later. "The place" is where the person's last words or last answer came from; an app's
+   later. The first answer to words said in a channel's thread is the exception (D1298): it lands
+   there however late, as the first words promised. "The place" is where the person's last words or last answer came from; an app's
    message or an answer given in an app moves it back to the app. A read in the app does not
    move it (an open window marks things read on its own).
 3. **The same gate as push.** Quiet hours hold what Ducter starts itself until they end (a

@@ -588,6 +588,20 @@ test("D1298: a thread hears the answer, never a line about the work; a task that
   expect(there.filter((x) => x.includes("签名") || x.startsWith("还在做") || x.startsWith("做完了"))).toEqual([]);
 });
 
+test("D1298: the first answer lands in the thread however late; what comes after it, late, goes to the person's own place", async () => {
+  rig = channelRig({ slackScopes: SCOPES });
+  const { sl } = rig;
+  await rig.linked("slack");
+  const t = sl.mentions("UWEY", "C0FEED", "把三个报价都核对一遍");
+  const asked = await waitFor(() => rig!.userMsgs().at(-1));
+  await rig.later(40 * 60_000);
+  rig.say("核对完了，第二个多算了运费。", asked.seq);
+  expect(await waitFor(() => sl.sent("chat.postMessage").find((m) => String(m.text).includes("多算了运费")))).toMatchObject({ channel: "C0FEED", thread_ts: t });
+  rig.say("另外，月底的账单也到了。", asked.seq);
+  const news = await waitFor(() => sl.sent("chat.postMessage").find((m) => String(m.text).includes("月底的账单")));
+  expect(news.channel).not.toBe("C0FEED");
+});
+
 // D1298: live on hel, 「@colleague 会去写 PR」 in a thread the partner answers in was answered by the partner.
 test("D1298: a reply in its thread that opens by naming someone else isn't for it; it reads it with the next words that are", async () => {
   rig = channelRig({ slackScopes: SCOPES });
