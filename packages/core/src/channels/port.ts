@@ -97,6 +97,8 @@ export interface InMessage {
    * person's mention is taken; its answer goes in a thread under it, never in the DM.
    */
   mention?: boolean;
+  /** D1298, Slack: words in a channel that open by @-mentioning someone else, and not the bot: they are for them. */
+  toOthers?: boolean;
   text: string;
   /**
    * The service's id of the message this one replies to. D571, Slack: in a channel (not direct, no

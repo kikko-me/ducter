@@ -368,6 +368,7 @@ export function createSlack(o: SlackOpts): Channel {
       from: { id: ev.user, name: names.get(ev.user) ?? ev.user },
       direct: !mention && ev.channel_type === "im",
       ...(mention ? { mention: true } : {}),
+      ...(shared && /^\s*<@[UW]/.test(ev.text ?? "") ? { toOthers: true } : {}),
       ...(ev.thread_ts && ev.thread_ts !== ev.ts ? { replyTo: ev.thread_ts } : {}),
     };
     // The person's own words first, then each message they shared from someone else, as outside data.

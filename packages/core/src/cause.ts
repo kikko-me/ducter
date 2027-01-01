@@ -94,6 +94,9 @@ export function mayStandUnder(log: LogStore, taskId: string, seq: number): boole
 /** The messages the partner's own lines about a task answered, or that were passed on to it: where its card may stand, oldest first. */
 export const answeredOn = (log: LogStore, taskId: string): number[] => ((j) => [...(j.jobs.get(taskId) ?? []).flatMap((id) => j.replyTo.get(id) ?? []), ...(j.sent.get(taskId) ?? [])].sort((a, b) => a - b))(jobs(log)).filter((s) => mayStandUnder(log, taskId, s));
 
+/** Whether a task was already there when this message was said: it took the words on beside its own work. No opening in the Log: not known, so false. */
+export const wasThereBefore = (log: LogStore, taskId: string, seq: number): boolean => ((o) => !!o && o.seq < seq)(openOf(log, taskId));
+
 /** Whether the Log holds this task's opening. */
 export const hasOpened = (log: LogStore, taskId: string): boolean => !!openOf(log, taskId);
 

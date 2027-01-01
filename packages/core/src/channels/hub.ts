@@ -33,8 +33,10 @@ import { fill, THREAD_CHARS, THREAD_MESSAGES, words as wordsIn } from "@ducter/p
 import { formPlain } from "@ducter/protocol/src/form.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { redact } from "@ducter/protocol/src/redact.ts";
+import { cutAtWord } from "@ducter/protocol/src/names.ts";
 import { memoryLineLink, notedLine, recallLineWords } from "@ducter/protocol/src/memory-line.ts";
 import { DEFAULT_PARTNER, channelOf, partnerOfStream } from "@ducter/protocol/src/partners.ts";
+import { wasThereBefore } from "../cause.ts";
 import { realClock, type Clock } from "../clock.ts";
 import type { MediaStore } from "../media.ts";
 import { defaultLine, inQuiet, quietEndsAt, type Quiet } from "../push.ts";
@@ -404,6 +406,12 @@ export function createChannels(deps: ChannelDeps): Channels {
   /** D1076: the chat (and thread) of the person's message that started a task, from its job;
    *  only that task's questions go there, never another task's or an Auto's that asks meanwhile. */
   const taskTurn = new Map<string, Route>();
+  /** D1298: a task that was there before the words it now answers → those words. It asks where they were said
+   *  only until they are answered; its own work asks in the person's own place, before and after. */
+  const guests = new Map<string, number>();
+  const guestsGone = (seq: number) => {
+    for (const [taskId, words] of guests) if (words === seq) guests.delete(taskId), taskTurn.delete(taskId);
+  };
   let fromChat = 0; // >0 while the hub itself logs a message or a decision (synchronous appends)
   let paused = false;
   let binding: ChannelBinding | undefined; // D856
@@ -1177,6 +1185,8 @@ export function createChannels(deps: ChannelDeps): Channels {
     else run();
     const job: Job = { kind: r.kind, who, chat: r.chat ?? acc.chat, ...(r.thread ? { thread: r.thread } : {}), title: b.text, replyTo: b.replyTo };
     jobs.set(b.jobId, job);
+    // D1298: a shared thread hears the answer, never a line about the work: 👀 on their message says it is under way.
+    if (r.thread) return;
     // An app that can't edit gets no status line: one more message there, never brought up to date.
     if (!live.get(r.kind)?.ch.caps.edit) return void jobs.set(b.jobId, job);
     job.timer = clock.setTimeout(() => {
@@ -1196,19 +1206,30 @@ export function createChannels(deps: ChannelDeps): Channels {
       jobs.delete(id);
     }
   };
+  /** What they said, short enough for a line about it. */
+  const theirWords = (seq: number): string | undefined => {
+    const e = log.read({ fromSeq: seq, limit: 1 })[0];
+    const text = e?.seq === seq && e.kind === "user_msg" ? String((e.body as Bodies["user_msg"]).text ?? "").replace(/\s+/g, " ").trim() : "";
+    return text ? cutAtWord(text, 40) : undefined;
+  };
   const onJob = (b: Bodies["job_status"]) => {
     const job = jobs.get(b.jobId);
     if (!job) return;
-    if (b.taskId && !taskTurn.has(b.taskId)) {
+    // D1298: a task that was there before these words has its own work, its own name and its own questions.
+    const guest = !!b.taskId && job.replyTo !== undefined && wasThereBefore(log, b.taskId, job.replyTo);
+    if (b.taskId && guest && b.state === "running" && !taskTurn.has(b.taskId)) guests.set(b.taskId, job.replyTo!);
+    if (b.taskId && !taskTurn.has(b.taskId) && (!guest || b.state === "running")) {
       taskTurn.set(b.taskId, { kind: job.kind, mode: "turn", chat: job.chat, ...(job.thread ? { thread: job.thread } : {}) });
       if (taskTurn.size > 500) taskTurn.delete(taskTurn.keys().next().value!);
     }
-    if (b.text) job.title = b.text;
+    if (guest) job.title = theirWords(job.replyTo!) ?? job.title;
+    else if (b.text) job.title = b.text;
     if (b.state === "running") {
       job.started = true;
       if (job.statusId) void edit(job.kind, job.chat, job.statusId, W.still(job.title));
       return;
     }
+    if (job.replyTo !== undefined) guestsGone(job.replyTo);
     job.done = true;
     job.finalLine = b.state === "done" ? W.done(job.title) : W.failed(job.title);
     if (job.timer) clock.clearTimeout(job.timer);
@@ -1260,6 +1281,7 @@ export function createChannels(deps: ChannelDeps): Channels {
           if (b.decisionId) return void words.get(b.decisionId)?.send(b.text);
           if (!b.text.trim() && !b.media?.length) return;
           dropUnstartedJobs(b.replyTo);
+          if (b.replyTo !== undefined) guestsGone(b.replyTo);
           const r = routeOf(b.replyTo);
           if (!r) return;
           // A late answer quotes the message it answers, so it never reads as about the last one.
@@ -1375,6 +1397,8 @@ export function createChannels(deps: ChannelDeps): Channels {
     // in a Slack channel it was added to is, for the linked person only. D571: so is a reply in a
     // thread a partner answers in, without an @ (a teammate's there: silence, no stranger line).
     const thread = !m.direct && !m.mention && m.replyTo ? threadOf(kind, m.chat, m.replyTo) : undefined;
+    // D1298: a reply that opens by naming someone else is for them; the thread notes it missed it (D580).
+    if (thread && m.toOthers) return missedIn(kind, m.chat, thread.ts, m.id), note(kind, "ignored: a thread reply to someone else");
     if (!m.direct && !m.mention && !thread) return note(kind, m.replyTo && !m.direct ? "ignored: a thread it doesn't answer in" : "ignored: not a direct message");
     const acc = rec.linked;
     // D580: dropped unread; the thread notes it missed something, so the person's next words there bring it.

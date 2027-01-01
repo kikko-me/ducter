@@ -558,6 +558,54 @@ test("D1076: only the task asked for in a thread asks there; another task's or a
   expect(fix).toMatchObject({ channel: "C0FEED", thread_ts: t });
 });
 
+// D1298: live on hel (2027-01-01), a question @-mentioned in a colleague's thread went to a task that was
+// already there for other work. A minute later the thread read 「还在做：{that other work}…」, then 「做完了：…」.
+test("D1298: a thread hears the answer, never a line about the work; a task that was there before asks there only until it answers", async () => {
+  rig = channelRig({ slackScopes: SCOPES });
+  const { sl, log, clock } = rig;
+  await rig.linked("slack");
+  log.append({ stream: "task:t_old", origin: "partner", kind: "task_open", body: { taskId: "t_old", title: "复查安装包的签名", harness: "claude-code", machine: "here", brief: "", place: { kind: "scratch", path: "/tmp/t_old" }, residency: "hot" } } as never);
+  const t = sl.mentions("UWEY", "C0FEED", "查一下 1 3 4 现在的情况");
+  const asked = await waitFor(() => rig!.userMsgs().at(-1));
+  log.append({ stream: "channel", origin: "partner", kind: "ack", body: { jobId: "job_q", text: "我去查这三项。", replyTo: asked.seq } });
+  const job = (state: "running" | "done") => log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId: "job_q", text: "复查安装包的签名", state, taskId: "t_old" } });
+  job("running");
+  await rig.later(61_000);
+  // While it answers, what it needs for that is asked there.
+  rig.ask({ taskId: "t_old", question: "第 3 项要看合同吗？", goLabel: "看", reversible: true });
+  clock.advance(25_000);
+  expect(await waitFor(() => sl.sent("chat.postMessage").find((m) => String(m.text).includes("第 3 项")))).toMatchObject({ channel: "C0FEED", thread_ts: t });
+  job("done");
+  rig.say("三项都查完了。", asked.seq);
+  expect(await waitFor(() => sl.sent("chat.postMessage").find((m) => m.text === "三项都查完了。"))).toMatchObject({ channel: "C0FEED", thread_ts: t });
+  // Its own work asks in the person's own place again.
+  rig.ask({ taskId: "t_old", question: "重新签一次安装包吗？", goLabel: "签", reversible: true });
+  clock.advance(25_000);
+  const own = await waitFor(() => sl.sent("chat.postMessage").find((m) => String(m.text).includes("重新签一次")));
+  expect(own.channel).not.toBe("C0FEED");
+  await rig.hub.idle();
+  const there = [...sl.sent("chat.postMessage"), ...sl.sent("chat.update")].filter((m) => m.channel === "C0FEED").map((m) => String(m.text));
+  expect(there.filter((x) => x.includes("签名") || x.startsWith("还在做") || x.startsWith("做完了"))).toEqual([]);
+});
+
+// D1298: live on hel, 「@colleague 会去写 PR」 in a thread the partner answers in was answered by the partner.
+test("D1298: a reply in its thread that opens by naming someone else isn't for it; it reads it with the next words that are", async () => {
+  rig = channelRig({ slackScopes: SCOPES });
+  const { sl } = rig;
+  await rig.linked("slack");
+  const t = sl.mentions("UWEY", "C0TIME", "在吗");
+  const u = await waitFor(() => rig!.userMsgs()[0]);
+  rig.say("在。", u.seq);
+  await waitFor(() => sl.sent("chat.postMessage").find((m) => m.text === "在。"));
+  await rig.hub.idle();
+  sl.inChannel("UWEY", "<@UMATE> 这个你来写吧", { thread_ts: t }, "C0TIME");
+  sl.inChannel("UWEY", "那我们先看别的，<@UMATE> 也知道了", { thread_ts: t }, "C0TIME");
+  await waitFor(() => rig!.userMsgs().length > 1);
+  await rig.hub.idle();
+  expect(rig.userMsgs().length).toBe(2);
+  expect(rig.userMsgs()[1]!.text).toStartWith("那我们先看别的");
+});
+
 // D1266: the partner's own question, asked in a turn a report woke, took the latest thread for its own.
 test("D1266: the partner's question from a turn nothing of theirs woke goes to their own place, never the latest thread", async () => {
   rig = channelRig({ slackScopes: SCOPES });
