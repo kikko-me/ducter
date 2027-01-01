@@ -8,15 +8,19 @@
 //
 // What stays, whatever its age: a copy a process or a container uses, one another copy depends on
 // (its objects borrowed, a worktree hanging on it), one git is busy in, one with files too big to save,
-// and one git, or this computer, can't tell about. Nothing is deleted that wasn't saved or isn't elsewhere.
+// one git, or this computer, can't tell about, and (D1304) one that holds anything the save below doesn't carry (only-here.ts).
+// Nothing is deleted that wasn't saved and compared, or isn't elsewhere.
 //
 // Saved work is one bare repository per computer (`<data>/saved-work/copies.git`, so ten copies of one
 // project cost one) with refs/keep/<id>/…, and `<data>/saved-work/<id>/`: copy.json, changes.diff, deleted.txt, files.tgz.
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
+import { borrowsFrom, compared, madeAgain, modulesIn, type OnlyHere, ownHook, strays, survey } from "./only-here.ts";
+import { mountsIn, removeTree } from "./remove-tree.ts";
+import { each, git, inTime, sh, within, zs } from "./run-git.ts";
 import type { TreesTidied } from "./tree-tidy.ts";
 
 const HOUR = 3600_000;
@@ -29,7 +33,7 @@ export const SAVED_KEEP_MS = 30 * 24 * HOUR;
 const SAVE_MAX = 200 * 1024 * 1024;
 const DEPTH = 5;
 
-export type CopyKeep = "in_use" | "depended_on" | "mid_operation" | "too_big" | "cant_tell" | "recent" | "not_saved";
+export type CopyKeep = "in_use" | "depended_on" | "mid_operation" | "too_big" | "cant_tell" | "recent" | "not_saved" | "only_here";
 export interface CopyLook {
   task: string;
   path: string;
@@ -39,12 +43,17 @@ export interface CopyLook {
   commits: number;
   files: number;
   keep?: CopyKeep;
+  /** D1304: what it holds that the save wouldn't (`only_here`), or how the save failed. */
+  why?: OnlyHere;
 }
 export interface CopiesTidied {
   looked: number;
   /** What went, or on a plan would go. */
   gone: CopyLook[];
   kept: Partial<Record<CopyKeep, number>>;
+  /** D1304: of these, how many for what only they hold, so that what the rule costs is seen. */
+  why?: Partial<Record<OnlyHere, number>>;
+  whyBytes?: number;
   bytes: number;
   /** D1248: the build trees Bazel keeps elsewhere for copies here (tree-tidy.ts); an older worker says none. */
   trees?: TreesTidied;
@@ -52,33 +61,7 @@ export interface CopiesTidied {
   unknown?: true;
 }
 
-type Ran = { ok: boolean; out: string; err: string };
-export async function sh(cmd: string[], o: { ms?: number; input?: string; cwd?: string } = {}): Promise<Ran> {
-  try {
-    const p = Bun.spawn(cmd, { cwd: o.cwd, stdin: o.input === undefined ? "ignore" : new Blob([o.input]), stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" } });
-    const timer = setTimeout(() => p.kill(), o.ms ?? 60_000);
-    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-    clearTimeout(timer);
-    return { ok: code === 0, out, err };
-  } catch (e) {
-    return { ok: false, out: "", err: String(e) };
-  }
-}
-const git = (dir: string, args: string[], ms?: number, input?: string) => sh(["git", "-C", dir, ...args], { ms, input });
-
-export async function each<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let i = 0;
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (i < items.length) {
-      const k = i++;
-      out[k] = await f(items[k]!);
-    }
-  }));
-  return out;
-}
-
-export const within = (p: string, dir: string) => p === dir || p.startsWith(dir + sep);
+export { each, sh, within } from "./run-git.ts";
 
 export interface InUse {
   /** Every folder and open file a program here holds. */
@@ -197,12 +180,14 @@ async function plainSubmodule(copy: string, at: string, common: string): Promise
   const byGit = within(dirs.own, join(common, "modules"));
   const top = (await git(at, ["rev-parse", "--show-superproject-working-tree"])).out.trim();
   if (!top || (!byGit && dirs.own !== dirs.common)) return false;
-  const [st, link, stash, remotes, tip] = await Promise.all([
+  const [st, link, stash, remotes, tip, hid, flags] = await Promise.all([
     git(at, ["status", "--porcelain", "-z", "--untracked-files=all"]),
     git(top, ["ls-files", "-s", "--", at]),
     git(at, ["rev-parse", "-q", "--verify", "refs/stash"]),
     git(at, ["remote", "-v"]),
     git(at, ["rev-parse", "-q", "--verify", "HEAD"]),
+    git(at, ["ls-files", "-o", "-i", "--exclude-standard", "-z"]),
+    git(at, ["ls-files", "-v"]),
   ]);
   const named = /^160000 ([0-9a-f]{40,64}) /.exec(link.out)?.[1];
   const head = tip.out.trim();
@@ -213,6 +198,11 @@ async function plainSubmodule(copy: string, at: string, common: string): Promise
     return n.ok && n.out.trim() === "0";
   };
   if (!(await own("--branches", "--not", "--remotes", head))) return false;
+  // D1304: nothing of a submodule is saved, so a file it ignores, a hidden change, a tag or a commit only its reflog names keeps the copy.
+  const made = madeAgain(at);
+  for (const f of zs(hid.out)) if (!(await made(f))) return false;
+  if (!hid.ok || hid.err || !flags.ok || flags.out.split("\n").some((l) => /^([a-z]|S) /.test(l))) return false;
+  if (await strays(dirs.common, { saved: false, has: [head], elsewhere: elsewhere(remotes.out) })) return false;
   if (elsewhere(remotes.out) && (await own(head, "--not", "--remotes"))) return true;
   if (head !== named) return false;
   const path = relative(await realpath(top).catch(() => top), await realpath(at).catch(() => at)).split(sep).join("/");
@@ -250,6 +240,12 @@ interface Facts extends CopyLook {
   linked: boolean;
   /** Files git doesn't have: untracked, and small ignored ones outside build folders (an `.env`). */
   loose: string[];
+  /** Every file there is changed or git doesn't have, and when the last was written. */
+  changed: string[];
+  touched: number;
+  inner: string[];
+  /** D1304: a file the save would leave out, or what was staged and isn't on disk any more. */
+  left?: OnlyHere;
 }
 
 /** A folder a tool makes again: never worth saving out of a copy. */
@@ -263,10 +259,11 @@ async function sameFile(a: string, b: string, size: number): Promise<boolean> {
 }
 
 async function look(task: string, copy: string, now: number): Promise<Facts> {
-  const base: Facts = { task, path: copy, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [] };
+  const base: Facts = { task, path: copy, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [] };
   const dirs = await gitDirs(copy);
   if (!dirs) return { ...base, keep: "cant_tell" };
   Object.assign(base, dirs, { linked: dirs.own !== dirs.common });
+  base.inner = await innerRepos(copy);
   const [st, un, ig, flags, remotes, du] = await Promise.all([
     git(copy, ["status", "--porcelain", "-z", "--untracked-files=no", "--no-renames"]),
     git(copy, ["ls-files", "-o", "--exclude-standard", "-z"]),
@@ -275,17 +272,24 @@ async function look(task: string, copy: string, now: number): Promise<Facts> {
     git(copy, ["remote", "-v"]),
     sh(["du", "-sk", copy], { ms: 120_000 }),
   ]);
-  if (!st.ok || !un.ok || !ig.ok || !flags.ok || !remotes.ok) return { ...base, keep: "cant_tell" };
+  // A folder git can't open is a warning to git, and no failure.
+  if (!st.ok || !un.ok || !ig.ok || !flags.ok || !remotes.ok || un.err || ig.err) return { ...base, keep: "cant_tell" };
   base.bytes = (Number(du.out.split(/\s/)[0]) || 0) * 1024;
   const changed = st.out.split("\0").filter(Boolean).map((l) => l.slice(3));
-  const untracked = un.out.split("\0").filter((f) => f && !MADE.test(f));
-  base.idleMs = now - (await touchedAt(copy, dirs.own, [...changed, ...untracked].slice(0, 5000)));
+  const untracked = zs(un.out);
+  base.touched = await touchedAt(copy, dirs.own, [...changed, ...untracked].slice(0, 5000));
+  base.idleMs = now - base.touched;
+  // Saved is what is on disk: what was staged and then changed or deleted there again is only in the index.
+  if (zs(st.out).some((l) => /^[^ ?][^ ]|U/.test(l.slice(0, 2)))) base.left = "staged";
+  // A folder named like a build's isn't one because of its name, when git would take what is in it.
+  if (untracked.some((f) => MADE.test(f))) base.left ??= "build_like";
+  if ([...untracked, ...zs(ig.out)].some((f) => f.endsWith("/"))) base.left ??= "inner_repo"; // as git lists a repository that isn't a submodule
   // Halfway through a rebase, a merge or a bisect, or locked: its progress lives only there.
-  for (const s of ["rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "index.lock"]) if (await stat(join(dirs.own, s)).catch(() => undefined)) return { ...base, keep: "mid_operation" };
+  for (const s of ["rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "sequencer", "index.lock", "HEAD.lock", "packed-refs.lock"]) if (await stat(join(dirs.own, s)).catch(() => undefined)) return { ...base, keep: "mid_operation" };
   // Marked so status hides its changes, or a repository of its own inside: not ours to judge.
   const sparse = (await git(copy, ["config", "--bool", "core.sparseCheckout"])).out.trim() === "true";
   if (flags.out.split("\n").some((l) => /^[a-z] /.test(l) || (!sparse && l.startsWith("S ")))) return { ...base, keep: "cant_tell" };
-  for (const at of await innerRepos(copy)) if (!(await plainSubmodule(copy, at, dirs.common))) return { ...base, keep: "cant_tell" };
+  for (const at of base.inner) if (!(await plainSubmodule(copy, at, dirs.common))) return { ...base, keep: "cant_tell" };
   const has = async (ref: string) => (await git(copy, ["rev-parse", "-q", "--verify", ref])).ok;
   const born = await has("HEAD");
   const stash = !base.linked && (await has("refs/stash"));
@@ -298,18 +302,62 @@ async function look(task: string, copy: string, now: number): Promise<Facts> {
   if (base.linked && base.commits && (await git(copy, ["symbolic-ref", "-q", "HEAD"])).ok) base.commits = 0;
   let size = 0;
   const small: string[] = [];
-  for (const f of ig.out.split("\0")) {
-    if (!f || MADE.test(f)) continue;
+  const made = madeAgain(copy);
+  for (const f of zs(ig.out)) {
+    if (await made(f)) continue;
     const s = await lstat(join(copy, f)).catch(() => undefined);
     // D1148: the same file, byte for byte, in the checkout it was copied from is kept there already.
-    if (s?.isFile() && s.size <= 256 * 1024 && small.length < 200 && !(base.linked && (await sameFile(join(copy, f), join(dirname(dirs.common), f), s.size)))) small.push(f);
+    if (s && !s.isFile()) continue; // a link, as Bazel's into its output: it holds nothing itself
+    if (s && base.linked && s.size <= 16 * 1024 * 1024 && (await sameFile(join(copy, f), join(dirname(dirs.common), f), s.size))) continue;
+    if (s && s.size <= 256 * 1024 && small.length < 200) small.push(f);
+    else base.left ??= "ignored";
   }
   for (const f of untracked) size += (await lstat(join(copy, f)).catch(() => undefined))?.size ?? 0;
   base.loose = [...untracked, ...small];
+  base.changed = [...changed, ...untracked].sort();
   base.files = changed.length + untracked.length;
   if (size > SAVE_MAX) return { ...base, keep: "too_big" };
   return base;
 }
+
+/** D1304: why this copy has to stay, whatever its age: what today's save wouldn't carry, or a question without an answer. */
+async function onlyHere(c: Facts): Promise<OnlyHere | undefined> {
+  const mounts = await mountsIn(c.path);
+  if (!mounts) return "unreadable";
+  if (mounts.length) return "mount";
+  if (c.left) return c.left;
+  const all = await survey(c.path);
+  if (all.why) return all.why;
+  // One that lies too deep for the search above was never asked about.
+  if (all.repos.some((r) => !c.inner.includes(r))) return "inner_repo";
+  if (c.linked && (await stat(join(c.own, "locked")).catch(() => undefined))) return "locked";
+  const has = async (ref: string) => (await git(c.path, ["rev-parse", "-q", "--verify", ref])).ok;
+  const heads = await git(c.path, ["for-each-ref", "--count=1", "refs/heads", "refs/stash"]);
+  if (!heads.ok) return "no_answer";
+  if (!c.linked && heads.out && !(await has("HEAD"))) return "unborn";
+  const links = await git(c.path, ["ls-files", "-s", "-z"]);
+  if (!links.ok) return "no_answer";
+  for (const l of zs(links.out)) {
+    if (!l.startsWith("160000 ")) continue;
+    const at = join(c.path, l.slice(l.indexOf("\t") + 1));
+    // Never checked out, and yet something in its place, which git doesn't mention.
+    if (!all.repos.includes(at) && (await readdir(at).catch(() => [])).length) return "submodule";
+  }
+  const out = elsewhere((await git(c.path, ["remote", "-v"])).out);
+  const why = await strays(c.common, { saved: true, elsewhere: out, ...(c.linked ? { linked: c.own } : {}) });
+  if (why) return why;
+  // Submodules checked out now were looked at where they are; one that isn't any more keeps its work in the copy's git folder.
+  const open = new Set((await each(c.inner, 4, gitDirs)).flatMap((x) => (x ? [x.own] : [])));
+  for (const m of await modulesIn(c.linked ? c.own : c.common)) {
+    if (open.has(await realpath(m).catch(() => m))) continue;
+    if (await strays(m, { saved: false, elsewhere: elsewhere((await git(m, ["remote", "-v"])).out) })) return "submodule";
+  }
+  if (c.linked) return undefined;
+  if (c.commits && (await readdir(join(c.common, "lfs/objects")).catch(() => [])).length) return "lfs";
+  return (await ownHook(c.common)) ? "own_hook" : undefined;
+}
+/** The same copy, with nothing in it changed meanwhile. */
+const print = (c: Facts) => JSON.stringify([c.path, c.touched, c.commits, c.changed, c.loose, c.keep, c.left]);
 
 /** Which copies others lean on: a repository elsewhere borrows its objects, or a worktree elsewhere hangs on it. */
 async function dependedOn(copies: Facts[], others: string[]): Promise<Map<string, Set<string>>> {
@@ -319,12 +367,13 @@ async function dependedOn(copies: Facts[], others: string[]): Promise<Map<string
   const lean = (from: string, on: string) => {
     for (const c of copies) if (c.path !== from && within(on, real.get(c.path)!)) by.set(c.path, (by.get(c.path) ?? new Set()).add(from));
   };
-  const commons = [...copies.filter((c) => c.common).map((c) => [c.path, c.common] as const), ...(await each(others, 8, async (o) => [o, (await gitDirs(o))?.common ?? ""] as const))];
+  /** Its own git folder, and those of the repositories inside it. */
+  const gits = async (at: string, inner: string[]) => (await each([at, ...inner], 4, gitDirs)).flatMap((x) => (x ? [[at, x.common] as const] : []));
+  const commons = [...(await each(copies, 4, (c) => gits(c.path, c.inner))).flat(), ...(await each(others, 8, async (o) => gits(o, await innerRepos(o)))).flat()];
   for (const [path, common] of commons) {
     if (!common) continue;
     lean(path, common);
-    const alt = await readFile(join(common, "objects/info/alternates"), "utf8").catch(() => "");
-    for (const l of alt.split("\n")) if (l) lean(path, resolve(common, "objects", l));
+    for (const l of await borrowsFrom(common)) lean(path, await realpath(l).catch(() => l));
   }
   // The other way round: a repository's own list of its worktrees, wherever they are.
   for (const c of copies) {
@@ -365,6 +414,15 @@ async function savePartial(c: Facts, revs: string[], to: string): Promise<boolea
   return (await git(c.path, ["bundle", "create", "-q", file, ...revs, "--stdin"], 10 * 60_000, not)).ok && (await git(c.path, ["bundle", "verify", "-q", file], 5 * 60_000)).ok;
 }
 
+/** HEAD, every branch and the stash are in the shared repository as they are in the copy. */
+async function refsSaved(c: Facts, bare: string, id: string, tip: string): Promise<boolean> {
+  const theirs = await sh(["git", "--git-dir", bare, "for-each-ref", "--format=%(objectname) %(refname)", `refs/keep/${id}/`]);
+  const mine = c.linked ? undefined : await git(c.path, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/stash"]);
+  if (!theirs.ok || (mine && !mine.ok)) return false;
+  const have = new Set(theirs.out.split("\n"));
+  return [`${tip} refs/HEAD`, ...(mine?.out.split("\n").filter(Boolean) ?? [])].every((l) => have.has(l.replace(" refs/", ` refs/keep/${id}/`)));
+}
+
 async function save(dataDir: string, c: Facts, now: number): Promise<boolean> {
   const dir = savedDir(dataDir);
   const bare = join(dir, "copies.git");
@@ -391,10 +449,10 @@ async function save(dataDir: string, c: Facts, now: number): Promise<boolean> {
   }
   // D1174: a deleted file is kept by its name. As a patch each one is its whole text again: a copy emptied of its
   // 35,000 files (six on haswell) would take more room saved than it gave back.
-  const gone = tip ? await sh(["git", "-C", c.path, "diff", "HEAD", "--name-only", "--no-renames", "--diff-filter=D", "-z"], { ms: 5 * 60_000 }) : undefined;
+  const gone = tip ? await git(c.path, ["diff", "HEAD", "--name-only", "--no-renames", "--diff-filter=D", "-z"], 5 * 60_000) : undefined;
   if (gone && !gone.ok) return false;
   if (gone?.out) await writeFile(join(tmp, "deleted.txt"), gone.out);
-  const diff = await sh(["git", "-C", c.path, "diff", ...(tip ? ["HEAD", "--no-renames", "--diff-filter=d"] : ["--cached"]), "--binary", "--no-ext-diff", "--no-textconv", `--output=${join(tmp, "changes.diff")}`], { ms: 5 * 60_000 });
+  const diff = await git(c.path, ["diff", ...(tip ? ["HEAD", "--no-renames", "--diff-filter=d"] : ["--cached"]), "--binary", "--no-ext-diff", "--no-textconv", `--output=${join(tmp, "changes.diff")}`], 5 * 60_000);
   if (!diff.ok) return false;
   if (!((await stat(join(tmp, "changes.diff")).catch(() => undefined))?.size)) await rm(join(tmp, "changes.diff"), { force: true });
   if (c.loose.length) {
@@ -403,27 +461,16 @@ async function save(dataDir: string, c: Facts, now: number): Promise<boolean> {
   }
   const heads = partial && !c.linked ? Object.fromEntries((await git(c.path, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"])).out.split("\n").filter(Boolean).map((l) => l.split(" ") as [string, string])) : undefined;
   await writeFile(join(tmp, "copy.json"), JSON.stringify({ ...(partial ? { partial, heads, ...(stash ? { stash: (await git(c.path, ["rev-parse", "refs/stash"])).out.trim() } : {}) } : {}), task: c.task, path: c.path, at: new Date(now).toISOString(), ...(url ? { url: url.replace(/^(https?:\/\/)[^/@]*@/, "$1") } : {}), ...(branch ? { branch } : {}), ...(tip ? { tip } : {}), commits: c.commits, files: c.files }));
+  // D1304: a count says nothing about what is in there: the save is put together again and compared before the copy may go.
+  if (tip && !partial && !(await refsSaved(c, bare, id, tip))) return false;
+  if (!(await compared(c.path, c.own, c.common, tmp, c.loose, tip, (cmd, ms) => sh(cmd, { ms })))) return false;
   await rm(at, { recursive: true, force: true });
   await rename(tmp, at);
   return true;
 }
 
-/** Removes one copy: a linked worktree by git, so its record goes too; a clone whole. */
-const remove = async (c: Facts): Promise<boolean> => (c.linked ? (await git(c.path, ["worktree", "remove", "--force", c.path], 5 * 60_000)).ok : removeTree(c.path));
-/** Removes a folder whole, a read-only one too. Never follows a link. */
-export async function removeTree(path: string): Promise<boolean> {
-  const loosen = async (d: string): Promise<void> => {
-    await chmod(d, 0o755).catch(() => {});
-    for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) await loosen(join(d, e.name));
-  };
-  try {
-    await rm(path, { recursive: true, force: true });
-  } catch {
-    await loosen(path); // Bazel leaves its trees read-only
-    await rm(path, { recursive: true, force: true }).catch(() => {});
-  }
-  return !(await stat(path).catch(() => undefined));
-}
+/** Removes one copy; a linked worktree's own record in its repository after it, as `git worktree remove` does. */
+const remove = async (c: Facts): Promise<boolean> => (await removeTree(c.path)) && (!c.linked || !within(c.own, join(c.common, "worktrees")) || (await removeTree(c.own)));
 
 /** Saved work past its month goes; the shared repository then sheds what nothing names. */
 async function sweepSaved(dataDir: string, now: number) {
@@ -433,7 +480,7 @@ async function sweepSaved(dataDir: string, now: number) {
     // A save that didn't finish: its copy is still there.
     if (id.endsWith(".new")) await rm(join(dir, id), { recursive: true, force: true });
     const j = JSON.parse(await readFile(join(dir, id, "copy.json"), "utf8").catch(() => "null")) as { at?: string } | null;
-    if (!j?.at || now - Date.parse(j.at) < SAVED_KEEP_MS) continue;
+    if (!j?.at || !(now - Date.parse(j.at) >= SAVED_KEEP_MS)) continue; // nor one whose date can't be read
     const bare = join(dir, "copies.git");
     const refs = await sh(["git", "--git-dir", bare, "for-each-ref", "--format=delete %(refname)", `refs/keep/${id}/`]);
     if (refs.out.trim()) await sh(["git", "--git-dir", bare, "update-ref", "--stdin"], { input: refs.out });
@@ -457,6 +504,12 @@ export interface TidyCopiesOpts {
   others?: string[];
 }
 
+/** One that doesn't answer (a share that went away under it) stays, and the others have their turn. */
+const lookAt = (task: string, path: string, now: number): Promise<Facts> => {
+  const no: Facts = { task, path, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [], keep: "cant_tell" };
+  return inTime(look(task, path, now).catch(() => no), 15 * 60_000, no);
+};
+
 /** One pass over every task's copies on this computer. */
 export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promise<CopiesTidied> {
   const now = o.now ?? Date.now();
@@ -470,7 +523,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   if (!found.length) return res;
   const used = await usedNow();
   if (!used) return { ...res, looked: found.length, unknown: true };
-  const copies = await each(found, 6, (f) => look(f.task, f.path, now));
+  const copies = await each(found, 6, (f) => lookAt(f.task, f.path, now));
   const others = (await each(o.others ?? [], 2, (d) => findCopies(d))).flat();
   const leans = await dependedOn(copies, others);
   const holds = async (c: Facts, paths: string[]) => {
@@ -481,12 +534,18 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
     res.looked++;
     if (!c.keep && (await holds(c, used))) c.keep = "in_use";
   }
+  /** Why it has to stay, asked only of one whose time has come. */
+  const proven = async (c: Facts) => {
+    const why = await inTime(onlyHere(c).catch((): OnlyHere => "unreadable"), 15 * 60_000, "no_answer");
+    if (why) (c.keep = "only_here"), (c.why = why);
+    return !why;
+  };
   const gone = new Set<string>();
   const order = copies.filter((c) => !c.keep).sort((a, b) => b.idleMs - a.idleMs);
   // A worktree goes before the clone it hangs on, so a second look finds the clone free.
   for (let round = 0; round < 2; round++)
     for (const c of order) {
-      if (gone.has(c.path) || c.keep === "not_saved") continue;
+      if (gone.has(c.path) || c.keep === "not_saved" || c.keep === "only_here") continue;
       const worth = c.commits > 0 || c.files > 0;
       const due = c.idleMs >= (worth ? COPY_SAVED_MS : COPY_CLEAN_MS) || (c.idleMs >= COPY_TIGHT_MS && res.bytes < (o.need ?? 0));
       if (!due) {
@@ -500,23 +559,38 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
       delete c.keep;
       if (!o.plan) {
         // Looking and saving took time: it is read again right before it goes.
-        const again = await look(c.task, c.path, o.now ?? Date.now());
-        const inUse = await usedNow();
-        if (!inUse || again.keep || again.idleMs < c.idleMs || (await holds(c, inUse))) {
+        const again = await lookAt(c.task, c.path, now);
+        if (again.keep || again.touched > c.touched) {
           c.keep = "in_use";
           continue;
         }
-        if (!(await save(dataDir, again, now).catch(() => false)) || !(await remove(again))) {
+        if (!(await proven(again))) {
+          (c.keep = again.keep), (c.why = again.why);
+          continue;
+        }
+        if (!(await save(dataDir, again, now).catch(() => false))) {
+          (c.keep = "not_saved"), (c.why = "not_compared");
+          continue;
+        }
+        // Saving took its time too: the copy is still the one that was saved, nobody uses it, and no disk was put in it.
+        const last = await lookAt(c.task, c.path, now);
+        const inUse = await usedNow();
+        if (!inUse || print(last) !== print(again) || (await holds(c, inUse)) || (await mountsIn(c.path))?.length !== 0) {
+          c.keep = "in_use";
+          continue;
+        }
+        if (!(await remove(again))) {
           c.keep = "not_saved";
           continue;
         }
-      }
+      } else if (!(await proven(c))) continue;
       gone.add(c.path);
       res.bytes += c.bytes;
     }
   for (const c of copies) {
     if (gone.has(c.path)) res.gone.push({ task: c.task, path: c.path, idleMs: c.idleMs, bytes: c.bytes, commits: c.commits, files: c.files });
     else if (c.keep) res.kept[c.keep] = (res.kept[c.keep] ?? 0) + 1;
+    if (!gone.has(c.path) && c.keep === "only_here") ((res.why ??= {})[c.why!] = (res.why[c.why!] ?? 0) + 1), (res.whyBytes = (res.whyBytes ?? 0) + c.bytes);
   }
   return res;
 }
@@ -573,7 +647,8 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
   const bare = join(savedDir(dataDir), "copies.git");
   for (const s of await savedCopies(dataDir, task)) {
     if (await stat(s.path).catch(() => undefined)) continue; // made again since
-    if (!s.commits && !s.files) {
+    // D1304: a clean one that had an ignored file of its own (an `.env`) has it in the save: it comes back with it.
+    if (!s.commits && !s.files && !(await stat(join(savedDir(dataDir), savedId(s), "files.tgz")).catch(() => undefined))) {
       res.clean.push(s);
       continue;
     }
