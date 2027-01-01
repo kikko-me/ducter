@@ -616,7 +616,8 @@ async function unsave(dataDir: string, id: string) {
   await forget(dataDir, id);
 }
 /** An address as it may be said: a key in it stays in the save's own copy of the settings. */
-const plainUrl = (url: string) => url.replace(/^([a-z+]+:\/\/)[^/@]*@/i, (_, p: string) => (/^ssh/i.test(p) ? _ : p)).replace(/^(ssh:\/\/[^/@:]*):[^/@]*@/i, "$1@");
+export const plainUrl = (url: string) =>
+  /^[a-z][a-z+]*:\/\//i.test(url) ? url.replace(/[?#].*$/s, "").replace(/^([a-z+]+:\/\/)[^/]*@/i, (_, p: string) => (/^ssh/i.test(p) ? _ : p)).replace(/^(ssh:\/\/[^/@:]*):[^/]*@/i, "$1@") : url;
 /** Of a copy whose every commit is at some remote: where HEAD's is, when that isn't origin, and every address one of them needs. */
 async function whereItIs(c: Facts): Promise<{ on?: string; also?: string[] }> {
   const revs = ["HEAD", ...(c.linked ? [] : ["--branches"])];

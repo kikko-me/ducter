@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.404 - 2027-01-01
+
+<!-- whats-new
+zh: 清理任务的工作副本前，先确认里面的东西都留好了
+en: Before a finished working copy is cleared, everything in it is proven kept
+-->
+
+**Clearing up after tasks loses nothing**
+
+- Before a working copy a task made is removed, Ducter now saves every stash, your own tags and notes, staged changes, commits on no branch, and files git ignores that no build makes. It compares the save with the copy first, and puts it all back if the task goes on, its remotes and git settings too.
+- A full copy saved after a shallow clone now keeps its whole history.
+- Whatever it can't save or can't check stays where it is.
+- A disk or folder mounted inside a working copy is never touched.
+- A project server that doesn't answer no longer holds up the clearing.
+
 ## 0.1.403 - 2027-01-01
 
 <!-- whats-new
@@ -15,21 +30,6 @@ en: A new version that doesn't run there is undone by itself
 - If a new version doesn't run there, the one before it comes back by itself, and the card says so.
 - If yours is from before this, run this one more time where your compose.yaml is: docker compose pull && docker compose up -d --force-recreate
 - Security: in a container, nothing a task leaves in your folder can run as root any more.
-
-## 0.1.402 - 2027-01-01
-
-<!-- whats-new
-zh: 清理任务的工作副本前，先确认里面的东西都留好了
-en: Before a finished working copy is cleared, everything in it is proven kept
--->
-
-**Clearing up after tasks loses nothing**
-
-- Before a working copy a task made is removed, Ducter now saves every stash, your own tags and notes, staged changes, commits on no branch, and files git ignores that no build makes. It compares the save with the copy first, and puts it all back if the task goes on, its remotes and git settings too.
-- A full copy saved after a shallow clone now keeps its whole history.
-- Whatever it can't save or can't check stays where it is.
-- A disk or folder mounted inside a working copy is never touched.
-- A project server that doesn't answer no longer holds up the clearing.
 
 ## 0.1.401 - 2027-01-01
 
