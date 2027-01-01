@@ -32059,7 +32059,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land-world i:is([data-k^="me/"], [data-k^="rest/"], [data-k^="held/"]) {
   transition: opacity 160ms var(--ease);
 }
-.land.tasked .land-world i:is([data-k^="me/"], [data-k^="rest/"], [data-k^="held/"]) {
+.land.hushed .land-world i:is([data-k^="me/"], [data-k^="rest/"], [data-k^="held/"]) {
   opacity: 0;
 }
 .land-sign.mid {
@@ -32461,6 +32461,15 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: 0 4px 0 var(--needs-ledge), var(--floating);
+}
+/* Back after a task: in its place at once, a phone's tray too. */
+.land .land-card.comes.comes.comes {
+  animation: land-card-comes 160ms var(--ease);
+}
+@keyframes land-card-comes {
+  from {
+    opacity: 0;
+  }
 }
 /* The partner looks over the card's edge, with what asks held up. */
 .land-peek {
