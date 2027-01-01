@@ -450,6 +450,25 @@ posix("stopped while they were moved aside, or moved back: nothing is half there
   expect([back.failed, paths(back.back), state()]).toEqual([[], all, was]);
 }, 60_000);
 
+posix("stopped while they moved back in, and the task never went on: the next pass puts all in their places, and what was half built goes", async () => {
+  const { at, wt, state, all } = together();
+  const was = state();
+  await twice(8 * DAY);
+  const [s] = await savedCopies(data, "t1");
+  const dir = join(data, "saved-work", s!.id);
+  const order = [at, ...s!.with!.map((w) => w.path)];
+  mkdirSync(join(`${wt}.ducter-back`, ".git"), { recursive: true }); // stopped before the mark
+  expect((await go(20 * DAY)).looked).toBe(0);
+  expect(existsSync(`${wt}.ducter-back`)).toBe(false);
+  expect(await buildFolders(dir, order.map((p) => `${p}.ducter-back`))).toBe(true);
+  writeFileSync(join(dir, "putting"), "");
+  renameSync(`${at}.ducter-back`, at);
+  await twice(21 * DAY);
+  expect(readdirSync(join(data, "scratch/t1")).filter((n) => n.endsWith(".ducter-back"))).toEqual([]);
+  const back = await restoreCopies(data, "t1");
+  expect([back.failed, paths(back.back), state()]).toEqual([[], all, was]);
+}, 60_000);
+
 posix("a file git has in other words (line ends), a read-only one and one whose text the history lost: each is packed as it is", async () => {
   const at = midway(clone("t1", "app"));
   put(at, ".gitattributes", "*.txt text eol=crlf\n");
