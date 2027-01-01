@@ -301,7 +301,8 @@ test("the follow-up names the waits that keep seeing the same", async () => {
   await runner.dispose();
 });
 
-test("a restart in the middle: the next home goes on counting, and asks no second time", async () => {
+/** The home's rows of the sessions it has open, as they outlast it. */
+function keepsLinks() {
   const rows = new Map<string, any>();
   (core.log as { sessionLinks?: SessionLinks }).sessionLinks = {
     get: (id: string) => rows.get(id),
@@ -314,18 +315,24 @@ test("a restart in the middle: the next home goes on counting, and asks no secon
     drop: (id: string, key: string) => void (rows.get(id)?.key === key && rows.delete(id)),
     list: () => [...rows.values()],
   } as unknown as SessionLinks;
-  class Lasting extends Port {
-    n = 0;
-    override async start(spec: SessionSpec) {
-      const s = await super.start(spec);
-      return (s.linkKey = "k1"), s;
-    }
-    async attach() {
-      const s = new Session("s1");
-      s.linkKey = "k1";
-      return this.sessions.push(s), { session: s, more: false };
-    }
+  return rows;
+}
+/** A computer whose sessions outlast the home. */
+class Lasting extends Port {
+  n = 0;
+  override async start(spec: SessionSpec) {
+    const s = await super.start(spec);
+    return (s.linkKey = "k1"), s;
   }
+  async attach() {
+    const s = new Session("s1");
+    s.linkKey = "k1";
+    return this.sessions.push(s), { session: s, more: false };
+  }
+}
+
+test("a restart in the middle: the next home goes on counting, and asks no second time", async () => {
+  const rows = keepsLinks();
   const at = (n: number, e: HarnessEvent): HarnessEvent => ({ ...e, at: n });
   const { runner, s } = await open({ port: new Lasting() });
   s.emit(at(1, job("a3", "started")));
@@ -362,6 +369,38 @@ test("a restart in the middle: the next home goes on counting, and asks no secon
   expect(three.s.sent.filter((x) => x.includes(QUIET))).toEqual([]);
   expect(stands()).toBe("blocked/warm");
   expect(rows.get(ID).state.bg[0][1].quiet).toBe(true);
+  await three.r.dispose();
+});
+
+test("D1309: a finished task's agent is closed after the quiet wait, also by a home that only took it up again; one at work is left alone", async () => {
+  const rows = keepsLinks();
+  const { runner, s } = await open({ port: new Lasting() });
+  await report("done");
+  s.emit({ ...turnEnd, at: 1 });
+  await settle();
+  jest.useRealTimers();
+  await runner.dispose();
+  expect([s.closed, rows.has(ID)]).toEqual([false, true]);
+  const next = async (isBusy: boolean) => {
+    const port = new Lasting();
+    const attach = port.attach.bind(port);
+    port.attach = async () => {
+      const got = await attach();
+      return (got.session.isBusy = isBusy), got;
+    };
+    const r = createRunner(core, { harness: port as unknown as HarnessPort, newId: () => "x", parkIdleMs: 40 });
+    await waitFor(() => port.sessions.length === 1, "taken up");
+    await r.whenStarted(ID);
+    return { r, s: port.sessions[0]! };
+  };
+  const two = await next(true);
+  await Bun.sleep(150);
+  expect(two.s.closed).toBe(false);
+  await two.r.dispose();
+  const three = await next(false);
+  await waitFor(() => three.s.closed, "closed");
+  await waitFor(() => !rows.has(ID), "its row gone");
+  expect([card().residency, three.s.sent]).toEqual(["parked", []]);
   await three.r.dispose();
 });
 

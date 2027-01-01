@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.408 - 2027-01-02
+
+<!-- whats-new
+zh: Ducter 重启后，做完的任务不再占着内存
+en: After a restart, finished tasks no longer hold on to memory
+-->
+
+**Finished tasks let go of memory after a restart**
+
+- A task that had just finished when Ducter restarted could keep its AI agent running for days. It now closes after 15 quiet minutes, like any other, and picks up where it was when you write to it.
+
+**`ducter update` waits for a busy Ducter**
+
+- When Ducter was too busy to answer, `ducter update` could put the new version in place and leave the old one running. It now waits for an answer, and if none comes it says so and changes nothing.
+
 ## 0.1.407 - 2027-01-02
 
 <!-- whats-new
