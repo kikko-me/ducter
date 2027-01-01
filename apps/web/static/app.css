@@ -31929,9 +31929,9 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
 /* The one that is open. */
-.land-spot[aria-current] {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--surface-raised) 88%, transparent);
-  border-radius: var(--r-md);
+.land .land-in .land-tag.open {
+  z-index: 3;
+  box-shadow: 0 0 0 2px var(--ink), var(--floating);
 }
 .land-task > .desk-col {
   height: 100%;

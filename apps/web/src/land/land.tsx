@@ -779,7 +779,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 </div>
               ))}
             </div>
-            <Words yields={!!lean && !!now.autos && now.autos.x + lean < 360} now={now} at={at} k={cam.k} near={near} names={names} things={things} inPlace={inPlace} autosAsk={autosAsk} tip={over && house && !house.named && !house.lone ? `thing/${house.id}` : tip} states={autos} cause={cause && { words: causeWords(cause), n: cause.tasks.length }} />
+            <Words open={over && house?.id} yields={!!lean && !!now.autos && now.autos.x + lean < 360} now={now} at={at} k={cam.k} near={near} names={names} things={things} inPlace={inPlace} autosAsk={autosAsk} tip={over && house && !house.named && !house.lone ? `thing/${house.id}` : tip} states={autos} cause={cause && { words: causeWords(cause), n: cause.tasks.length }} />
             <ul class="land-list" role="list">
               {now.spots.map((s) => {
                 const key = `${s.kind}/${s.id}`;
@@ -908,6 +908,8 @@ const placeSays = (l: ThingView[]) => {
 interface WordsIn {
   /** The window's own words stand where the Auto's plate came to lie. */
   yields: boolean;
+  /** The thing whose task stands open. */
+  open?: string;
   now: Scene;
   at: (x: number, y: number) => { left: string; top: string };
   k: number;
@@ -954,7 +956,7 @@ function cutToFit(el: HTMLElement, name: string) {
 }
 
 /** What is written on the land: at its own size, never scaled. The list over it says the same to a reader. */
-function Words({ yields, now, at, k, near, names, things, inPlace, autosAsk, tip, states, cause }: WordsIn) {
+function Words({ yields, open, now, at, k, near, names, things, inPlace, autosAsk, tip, states, cause }: WordsIn) {
   const ref = useRef<HTMLDivElement>(null);
   const autos = A.S.onHand?.keeps ?? [];
   // A sign stands at its landmark and keeps to its own ground; a question that would lie over other words isn't drawn: the sign says it.
@@ -994,7 +996,7 @@ function Words({ yields, now, at, k, near, names, things, inPlace, autosAsk, tip
     }
   });
   const tag = (key: string, x: number, y: number, room: number, name: string, says: string, cls = "", state = "") => (
-    <div key={key} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
+    <div key={key} class={`land-tag ${cls}${key === open ? " open" : ""}`} style={{ ...at(x, y), maxWidth: css(room) }}>
       <span class="lt-n" data-cut={name}>{name}</span>
       {says && <span class="lt-s" data-says={says} data-state={state}>{says}</span>}
     </div>
@@ -1026,7 +1028,7 @@ function Words({ yields, now, at, k, near, names, things, inPlace, autosAsk, tip
         const cls = x.state === "needs_you" ? "asks" : x.state === "working" ? "works" : x.state === "failed" ? "" : "rests", state = stateWord(x);
         if (near) return s.place === near ? tag(s.id, s.mid, s.foot, s.room * k, nameOf(x), thingSays(x), `two ${cls}`, state) : null;
         if (s.named) return tag(s.id, s.mid, s.foot, s.room, nameOf(x), s.named === "line" ? thingSays(x) : "", `two ${cls}`, state);
-        return s.lone ? <div key={s.id} class={`land-tag ${cls}${s.two ? " two" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n" data-cut={s.two ? nameOf(x) : undefined}>{nameOf(x)}</span></div> : null;
+        return s.lone ? <div key={s.id} class={`land-tag ${cls}${s.id === open ? " open" : ""}${s.two ? " two" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n" data-cut={s.two ? nameOf(x) : undefined}>{nameOf(x)}</span></div> : null;
       })}
       {!near && now.autos && (
         <div class={`land-sign mid${yields ? " yields" : ""}`} style={{ ...at(now.autos.x, now.autos.y), maxWidth: css(now.autos.x - 6) }}>
@@ -1041,7 +1043,7 @@ function Words({ yields, now, at, k, near, names, things, inPlace, autosAsk, tip
           <span>{((n) => (n > 1 ? n : "?"))(things.get(b.id)?.asks?.length ?? 1)}</span>
         </span>
       ))}
-      {of && about && !near && <div class={`land-tag two tip${about.asks ? " asks" : ""}`} data-l={6} data-mid={of.mid} data-r={(ref.current?.clientWidth ?? 9999) - 6} style={{ top: css(of.foot) }}><span class="lt-n">{about.name}</span><span class="lt-s">{about.says}</span></div>}
+      {of && about && !near && <div class={`land-tag two tip${open && of.id === open ? " open" : ""}${about.asks ? " asks" : ""}`} data-l={6} data-mid={of.mid} data-r={(ref.current?.clientWidth ?? 9999) - 6} style={{ top: css(of.foot) }}><span class="lt-n">{about.name}</span><span class="lt-s">{about.says}</span></div>}
     </div>
   );
 }
