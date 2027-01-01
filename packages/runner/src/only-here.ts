@@ -1,23 +1,22 @@
 // D1304: what is only in a working copy, before it is removed. The rule: everything in a copy is made again by a build, or its
 // remote has it, or the save has it and was compared with the copy, byte for byte. Anything else keeps the copy, and so does
-// every question git or the disk didn't answer. This file finds the "anything else"; it saves nothing itself.
+// every question git or the disk didn't answer. This file finds what is beside the branches and the files, and says what keeps it.
 //
-// What the save (copy-tidy.ts) holds: HEAD, every branch, the last stash; the files that differ from HEAD as they are on disk; and
-// the files git doesn't have, small ignored ones too. So what it can't hold is: older stashes, tags, notes and commits only a
-// reflog still names; what was staged and is no longer on disk; a submodule's own work; and big ignored files.
+// What the save (copy-tidy.ts) holds: HEAD, every branch, every stash, tags and notes its remote doesn't have, commits only a
+// reflog names, what is staged; the files that differ from HEAD as they are on disk, and the ones git doesn't have, ignored ones
+// too, as long as they aren't made by a build and take 200 MB at most.
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, readlink, rm, stat, copyFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { rebuildable } from "./scratch-tidy.ts";
-import { git, gitAt, type Ran, zs } from "./run-git.ts";
+import { git, gitAt, isThere, must, names, type Ran, told, Unsure, words, zs } from "./run-git.ts";
 
 /** Why a copy stays: a word for the count in the home's log. */
 export type OnlyHere =
   | "mount" | "unreadable" | "no_answer" // its remote, or git
-  | "older_stash" | "tag_or_note" | "left_commit" // a commit only a reflog names
-  | "unborn" | "staged" | "submodule" | "inner_repo" | "lfs" | "locked" | "own_hook"
-  | "build_like" // a file git would take, in a folder named like a build's
-  | "ignored" // a file git leaves out, which no build is known to make and the save doesn't hold
+  | "partial" // a partial clone with more than its branches: it can't be fetched out of
+  | "unborn" | "submodule" | "inner_repo" | "big_files" | "locked"
+  | "older_stash" | "tag_or_note" | "left_commit" // in a submodule
   | "not_compared"; // the save isn't the same as the copy
 
 const there = (p: string) => stat(p).then(() => true, () => false);
@@ -56,14 +55,15 @@ export async function modulesIn(gitDir: string): Promise<string[]> {
 }
 
 /** Every commit the reflogs under this folder name, both ends of each line. Remote branches' own are left out: what was fetched was there. */
-async function logged(logs: string, own = false): Promise<Set<string>> {
+export async function logged(logs: string, own = false): Promise<Set<string>> {
   const out = new Set<string>();
   const read = async (p: string): Promise<void> => {
     for (const l of (await readFile(p, "utf8")).split("\n")) for (const id of l.slice(0, 129).split(" ", 2)) if (/^[0-9a-f]{40,64}$/.test(id) && !/^0+$/.test(id)) out.add(id);
   };
   const walk = async (d: string): Promise<void> => {
     for (const e of await readdir(d, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? [] : Promise.reject(e)))) {
-      if (e.isDirectory()) e.name !== "remotes" && (await walk(join(d, e.name)));
+      // A branch of one's own may be called remotes/…, too.
+      if (e.isDirectory()) join(d, e.name) !== join(logs, "refs/remotes") && (await walk(join(d, e.name)));
       else await read(join(d, e.name));
     }
   };
@@ -74,7 +74,7 @@ async function logged(logs: string, own = false): Promise<Set<string>> {
 
 const answers = new Map<string, { at: number; said: Promise<Map<string, string> | undefined> }>();
 /** What an address says it has now, by name; undefined: no answer. Asked once in ten minutes, however many copies are of it. */
-function advertised(url: string, ask: (args: string[], ms: number) => Promise<Ran>): Promise<Map<string, string> | undefined> {
+export function advertised(url: string, ask: (args: string[], ms: number) => Promise<Ran>): Promise<Map<string, string> | undefined> {
   const was = answers.get(url);
   if (was && Date.now() - was.at < 10 * 60_000) return was.said;
   const said = ask(["ls-remote", "--", url], 60_000).then((r) => (r.ok ? new Map(r.out.split("\n").filter(Boolean).map((l) => l.split("\t") as [string, string]).map(([id, name]) => [name, id])) : undefined));
@@ -141,28 +141,75 @@ export async function strays(gitDir: string, o: { saved: boolean; linked?: strin
   return left === undefined ? "no_answer" : left ? "left_commit" : undefined;
 }
 
-/** What tools write into a hooks folder by themselves, and write again. */
-const TOOL_HOOK = /git[- ]lfs|husky|lefthook|pre-commit|simple-git-hooks|yorkie|overcommit/i;
-/** A hook somebody wrote: it lives only in this copy. */
-export async function ownHook(common: string): Promise<boolean> {
-  for (const n of await readdir(join(common, "hooks")).catch(() => [] as string[])) if (!n.endsWith(".sample") && !TOOL_HOOK.test(await readFile(join(common, "hooks", n), "utf8").catch(() => ""))) return true;
-  return false;
+/** What tools begin their own hooks with, and write again. Its very line: the name alone may stand in anybody's hook. */
+const TOOL_HOOK = [/^command -v git-lfs >\/dev\/null/, /^# husky$/i, /^# Hook created by Husky/, /^\. "\$\(dirname (-- )?"\$0"\)\/(_\/)?(husky\.sh|h)"$/, /^if \[ "\$LEFTHOOK(_VERBOSE)?" = /, /^# File generated by pre-commit: https:\/\/pre-commit\.com/, /^if \[ "\$SKIP_SIMPLE_GIT_HOOKS" = /, /^# ?yorkie/, /^# Entrypoint for Overcommit hook integration/];
+/** Hooks somebody wrote, from the repository's own folder: they live only in this copy. */
+export async function ownHooks(common: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const n of await names(join(common, "hooks"))) if (!n.endsWith(".sample") && !(await words(join(common, "hooks", n)).catch(() => "")).split("\n").slice(0, 6).some((l) => TOOL_HOOK.some((t) => t.test(l)))) out.push(`hooks/${n}`);
+  return out;
 }
 
-/** Whether a tool is known to make a file again: some folder it is in, inside the copy, carries the mark of the tool that made it. */
-export function madeAgain(copy: string): (file: string) => Promise<boolean> {
+/** What a copy has beside HEAD, its branches, its last stash and its files. */
+export interface Extras {
+  /** Older stashes, the oldest first, and the newest one's own words. */
+  stashes: { id: string; words: string }[];
+  last?: string;
+  refs: { id: string; name: string }[];
+  /** Commits nothing names but a reflog: the last of each line of them. */
+  left: string[];
+}
+/**
+ * Finds them. `linked`: a worktree's own git folder: its repository stays, with all but this HEAD and what its reflog names.
+ * Throws where git or the disk doesn't answer.
+ */
+export async function extras(copy: string, common: string, o: { linked?: string; elsewhere: boolean }): Promise<Extras> {
+  if (await isThere(join(common, "reftable"))) throw new Unsure("its reflogs aren't files");
+  const refs = (await must(copy, ["for-each-ref", "--format=%(objectname) %(refname)"])).split("\n").filter(Boolean).map((l) => ({ id: l.slice(0, l.indexOf(" ")), name: l.slice(l.indexOf(" ") + 1) }));
+  const plain = /^refs\/(heads|remotes)\/|^refs\/stash$/;
+  // What a worktree alone has. Everything else is in the repository that stays.
+  let more = refs.filter((r) => (o.linked ? /^refs\/(worktree|bisect|rewritten)\// : { test: (n: string) => !plain.test(n) }).test(r.name));
+  // What Ducter itself named while it put a copy back stands for nothing new; a commit only it names is one that was left.
+  const ours = /^refs\/ducter\/(?!left\/)/;
+  const named = more.filter((r) => ours.test(r.name)).map((r) => r.id);
+  more = more.filter((r) => !ours.test(r.name));
+  if (!o.linked && o.elsewhere && more.length) {
+    // The remote is asked, never remembered: a tag that came with the clone is there; one made here isn't. No answer: all are saved.
+    const urls = [...new Set([...(await must(copy, ["remote", "-v"])).matchAll(/^\S+\t(.*) \(fetch\)$/gm)].map((m) => m[1]!).filter((u) => !u.startsWith("-")))].slice(0, 5);
+    const said = (await Promise.all(urls.map((u) => advertised(u, (a, ms) => git(copy, a, ms))))).filter((m) => m !== undefined);
+    more = more.filter((r) => !said.some((m) => m.get(r.name) === r.id));
+  }
+  const stashes = o.linked ? [] : (await words(join(common, "logs/refs/stash"))).split("\n").filter(Boolean).map((l) => ({ id: l.split(" ")[1]!, words: l.slice(l.indexOf("\t") + 1) }));
+  const head = await told(copy, ["rev-parse", "-q", "--verify", "HEAD"]);
+  const not = [...refs.filter((r) => (r.name.startsWith("refs/remotes/") ? o.elsewhere || !!o.linked : plain.test(r.name))), ...more, ...stashes].map((r) => r.id).concat(head ? [head] : []);
+  const ids = [...(await logged(join(o.linked ?? common, "logs"), !!o.linked)), ...named];
+  // A worktree whose folder somebody deleted: what its HEAD was on is still here.
+  if (!o.linked) for (const w of await names(join(common, "worktrees"))) ids.push(...(await logged(join(common, "worktrees", w, "logs"), true)));
+  const asked = [...new Set(ids)].filter((x) => !not.includes(x));
+  if (!asked.length) return { stashes, refs: more, left: [] };
+  // One its reflog names and git has long thrown away is nowhere, here or elsewhere.
+  const have = (await must(copy, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], 60_000, `${asked.join("\n")}\n`)).split("\n").filter((l) => l.endsWith(" commit")).map((l) => l.split(" ")[0]!);
+  if (!have.length) return { stashes, refs: more, left: [] };
+  const only = (await must(copy, ["rev-list", "--parents", "--stdin"], 2 * 60_000, `${[...have, ...new Set(not.map((x) => `^${x}`))].join("\n")}\n`)).split("\n").filter(Boolean).map((l) => l.split(" "));
+  const before = new Set(only.flatMap((l) => l.slice(1)));
+  return { stashes, refs: more, left: only.map((l) => l[0]!).filter((x) => !before.has(x)) };
+}
+
+/** Whether a tool is known to make a file again: some folder it is in, inside the copy, carries the mark of the tool that made it. `untracked`: git would take it, so only an install's or Python's own count. */
+export function madeAgain(copy: string): (file: string, untracked?: boolean) => Promise<boolean> {
   const seen = new Map<string, Promise<boolean>>();
-  const made = async (dir: string): Promise<boolean> => {
+  const made = async (dir: string, untracked: boolean): Promise<boolean> => {
     const name = dir.slice(dir.lastIndexOf("/") + 1);
-    return (await rebuildable(join(copy, dir), name)) || there(join(copy, dir, "pyvenv.cfg"));
+    return ((name === "node_modules" || !untracked) && (await rebuildable(join(copy, dir), name))) || there(join(copy, dir, "pyvenv.cfg"));
   };
-  return async (file) => {
+  return async (file, untracked = false) => {
     const parts = file.split("/");
     if (parts.at(-2) === "__pycache__" && file.endsWith(".pyc")) return true;
     for (let i = 1; i < parts.length; i++) {
       const dir = parts.slice(0, i).join("/");
-      if (!seen.has(dir)) seen.set(dir, made(dir));
-      if (await seen.get(dir)) return true;
+      const key = `${dir}|${untracked}`;
+      if (!seen.has(key)) seen.set(key, made(dir, untracked));
+      if (await seen.get(key)) return true;
     }
     return false;
   };
@@ -190,10 +237,10 @@ export async function compared(copy: string, own: string, common: string, at: st
       await copyFile(join(own, "index"), env.GIT_INDEX_FILE).catch(() => {}); // what it knows of each file's time saves reading them all
       if (!(await run(["read-tree", "--reset", tip])).ok) return false;
     }
-    const names = await readFile(join(at, "deleted.txt"), "utf8").catch(() => "");
-    if (names && !(await run(["update-index", "-z", "--force-remove", "--stdin"], names)).ok) return false;
+    const gone = await words(join(at, "deleted.txt"));
+    if (gone && !(await run(["update-index", "-z", "--force-remove", "--stdin"], gone)).ok) return false;
     const diff = join(at, "changes.diff");
-    if ((await there(diff)) && !(await run(["apply", "--cached", "--binary", "--whitespace=nowarn", diff])).ok) return false;
+    if ((await isThere(diff)) && !(await run(["apply", "--cached", "--binary", "--whitespace=nowarn", diff])).ok) return false;
     await run(["update-index", "-q", "--refresh"]);
     const off = await run(["diff-files", "--name-only", "-z", "--ignore-submodules=dirty"]);
     if (!off.ok || off.out) return false;
@@ -219,11 +266,23 @@ export async function compared(copy: string, own: string, common: string, at: st
     await rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
 }
-/** Objects one repository here borrows from others: itself, the submodules kept in it, and those its worktrees have. */
+/** Objects one repository here borrows from others: itself, the submodules kept in it, and those its worktrees have. Throws where that can't be read. */
 export async function borrowsFrom(common: string): Promise<string[]> {
   const out: string[] = [];
-  const trees = (await readdir(join(common, "worktrees")).catch(() => [] as string[])).map((w) => join(common, "worktrees", w));
-  const mods = (await Promise.all([common, ...trees].map((d) => modulesIn(d).catch(() => [] as string[])))).flat();
-  for (const d of [common, ...mods]) for (const l of (await readFile(join(d, "objects/info/alternates"), "utf8").catch(() => "")).split("\n")) if (l && !l.startsWith("#")) out.push(l.startsWith("/") ? l : join(d, "objects", l));
+  const trees = (await names(join(common, "worktrees"))).map((w) => join(common, "worktrees", w));
+  const mods: string[] = [];
+  for (const d of [common, ...trees]) mods.push(...(await modulesIn(d)));
+  for (const d of [common, ...mods]) for (const l of (await words(join(d, "objects/info/alternates"))).split("\n")) if (l && !l.startsWith("#")) out.push(l.startsWith("/") ? l : join(d, "objects", l));
   return out;
+}
+/** The git folder a copy shares with its worktrees, read by hand where git won't say. Undefined: there is none any more. */
+export async function commonByHand(copy: string): Promise<string | undefined> {
+  const at = join(copy, ".git");
+  const s = await lstat(at).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
+  if (!s) return undefined;
+  const own = s.isFile() ? /^gitdir: (.+)$/m.exec(await words(at))?.[1]?.trim() : at;
+  if (!own) return undefined;
+  const dir = resolve(copy, own);
+  const up = (await words(join(dir, "commondir"))).trim();
+  return up ? resolve(dir, up) : dir;
 }

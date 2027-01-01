@@ -476,16 +476,16 @@ const CASES: Record<string, Case> = {
   async scratchTidy(s) {
     const t = join(s.data, "scratch", "t1", "app");
     put(t, "package.json", "{}");
-    put(t, "node_modules/x/index.js", "x");
+    for (const f of ["x/index.js", ".package-lock.json"]) put(t, `node_modules/${f}`, "x");
     const built = () => existsSync(join(t, "node_modules"));
     age(t, 3); // past the hour, not past the longer wait
     const long = await s.ops.scratchTidy("t1", undefined, 6 * 3600_000);
     expect([long!.removed, built()]).toEqual([[], true]);
-    put(join(s.data, "scratch"), "t2/app/node_modules/x/index.js", "x");
+    for (const f of ["x/index.js", ".package-lock.json"]) put(join(s.data, "scratch"), `t2/app/node_modules/${f}`, "x");
     const r = await s.ops.scratchTidy("t1");
     expect([r!.removed.length, built(), existsSync(join(s.data, "scratch", "t2", "app", "node_modules"))]).toEqual([1, false, true]);
     // Tidied once: looked at again only for a task that changed since.
-    put(t, "node_modules/x/index.js", "x");
+    for (const f of ["x/index.js", ".package-lock.json"]) put(t, `node_modules/${f}`, "x");
     age(t, 3);
     const same = await s.ops.scratchTidy("t1", new Date(Date.now() - 3600_000).toISOString());
     expect([same!.removed, built()]).toEqual([[], true]);
@@ -829,7 +829,7 @@ const WIRE: Record<string, string> = {
 function plain(x: unknown, s: Side): unknown {
   const seen = new Map<string, string>();
   const text = (t: string) =>
-    t.replaceAll(s.dir, "$").replaceAll(s.dir.toLowerCase(), "$").replace(/ducter-carry-\w+/g, "<tmp>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(/\b[0-9a-f]{40}\b/g, (h) => (seen.has(h) || seen.set(h, `<sha ${seen.size + 1}>`), seen.get(h)!));
+    t.replaceAll(s.dir, "$").replaceAll(s.dir.toLowerCase(), "$").replace(/ducter-carry-\w+/g, "<tmp>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(/\bt9-[0-9a-f]{10}\b/g, "<saved>").replace(/\b[0-9a-f]{40}\b/g, (h) => (seen.has(h) || seen.set(h, `<sha ${seen.size + 1}>`), seen.get(h)!));
   const walk = (v: unknown): unknown =>
     typeof v === "string" ? text(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k, y]) => y !== undefined && k !== "device").map(([k, y]) => [text(k), walk(y)])) : v;
   return walk(x);

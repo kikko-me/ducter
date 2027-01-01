@@ -8,13 +8,18 @@ import { startProblem } from "../src/places.ts";
 import { createSessionHost } from "../src/session-host.ts";
 import { holdingScratch, takeScratch, tidyScratch } from "../src/scratch-tidy.ts";
 
+/** What an install leaves in its node_modules: one without it is somebody's own (D1304). */
+const installed = (dir: string) => {
+  const at = /^.*\/node_modules(?=\/|$)/.exec(dir)?.[0];
+  if (at && !existsSync(join(at, ".package-lock.json"))) writeFileSync(join(at, ".package-lock.json"), "{}");
+};
 /** The fixtures were just written: a build is over an hour later (D1107). */
 const LATER = () => Date.now() + 2 * 3600_000;
 
 test("Cargo's target and node_modules go; sources, an untagged target, git data and links stay; once only", async () => {
   const data = mkdtempSync(join(tmpdir(), "ducter-scratch-"));
   const t = join(data, "scratch", "dvi3a8f4");
-  const mk = (p: string, file = "x") => (mkdirSync(join(t, p), { recursive: true }), writeFileSync(join(t, p, file), "1234"));
+  const mk = (p: string, file = "x") => (mkdirSync(join(t, p), { recursive: true }), writeFileSync(join(t, p, file), "1234"), installed(join(t, p)));
   mk("mem/nmem-rs/target/debug");
   writeFileSync(join(t, "mem/nmem-rs/target/CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55");
   mk("mem/nowledge-graph/node_modules/react");
@@ -41,7 +46,7 @@ test("Cargo's target and node_modules go; sources, an untagged target, git data 
 test("D1078: Bazel's output base and disk cache go, read-only trees too; a task that built again is looked at again", async () => {
   const data = mkdtempSync(join(tmpdir(), "ducter-scratch-"));
   const t = join(data, "scratch", "p6cx87um");
-  const mk = (p: string, file = "x") => (mkdirSync(join(t, p), { recursive: true }), writeFileSync(join(t, p, file), "1234"));
+  const mk = (p: string, file = "x") => (mkdirSync(join(t, p), { recursive: true }), writeFileSync(join(t, p, file), "1234"), installed(join(t, p)));
   mk("bazel-work/execroot/_main");
   writeFileSync(join(t, "bazel-work/DO_NOT_BUILD_HERE"), "/src");
   mk("mem/.cache/bazel-disk/cas/ab");
@@ -111,7 +116,7 @@ test("D1111: a build folder's own age decides, down where Cargo writes; Bazel's 
 
 const folder = () => {
   const data = mkdtempSync(join(tmpdir(), "ducter-scratch-"));
-  const put = (path: string, text = "x") => (mkdirSync(dirname(join(data, path)), { recursive: true }), writeFileSync(join(data, path), text));
+  const put = (path: string, text = "x") => (mkdirSync(dirname(join(data, path)), { recursive: true }), writeFileSync(join(data, path), text), installed(dirname(join(data, path))));
   return { data, put, end: () => rmSync(data, { recursive: true, force: true }) };
 };
 

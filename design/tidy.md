@@ -188,32 +188,33 @@ its own.**
 
 **What stays, whatever its age:** a task with a turn or a job under way; a copy a program holds open or works in, or a
 container mounts; one another copy leans on (borrowed objects, a worktree hanging on it), until that one is gone; one git
-is halfway through something in; one with over 200 MB of files git doesn't have; one with files marked so status hides
+is halfway through something in; one with over 200 MB of files git doesn't have and no build is known to make; one with files marked so status hides
 them; one with a repository inside that isn't a plain submodule (its files and commit as the copy's own history
 names them, nothing more, cloned by git or by hand, and that commit on its remote or given by the address in `.gitmodules`, D1196); one git can't read;
 and one that holds anything not accounted for (below). A computer that can't say what is in use (Windows) keeps all of them.
 Everything is read again right before a copy goes, and a save that can't be checked keeps it. Where `<data>/scratch` is a link out of
 the data folder, none goes (D1248): what is there may be the person's.
 
-**Accounted for** (D1304, `only-here.ts`, asked only of a copy whose time has come): each thing in a copy is made again by a build (proven by the mark its tool
-leaves, not by the folder's name), or at its remote, or in the save and compared. Anything else keeps it, counted in the home's log by its word:
+**Accounted for** (D1304, asked only of a copy whose time has come): each thing in a copy is made again by a build (proven by the mark its tool leaves, not
+by the folder's name), or at its remote, or in the save and compared. Anything else keeps it, counted in the home's log by its word:
 
-| In the log | What is only there |
+| In the log | What is only there, and not saved |
 |---|---|
-| `older_stash`, `tag_or_note`, `left_commit` | a stash before the last; a tag or note the remote doesn't have; a commit only a reflog names |
-| `unborn`, `staged` | branches beside one begun from nothing; what was staged and is other, or gone, on disk |
-| `submodule`, `inner_repo` | work in a submodule's git folder after it was put away; a repository too deep for the search |
-| `build_like`, `ignored` | a file git would take, in a folder named like a build's; an ignored file no build is known to make, over 256 KB or past the two hundredth |
-| `own_hook`, `lfs`, `locked` | a hook somebody wrote; Git LFS files beside commits of its own; a locked worktree |
+| `submodule`, `inner_repo` | work in a submodule's git folder after it was put away; a repository that is no submodule, or too deep for the search |
+| `partial` | a partial clone with stashes, tags, staged files or commits beside its branches |
+| `unborn` | branches beside one begun from nothing |
+| `big_files`, `locked` | Git LFS files beside commits of its own, git-annex's; a locked worktree |
 | `mount` | a disk, a share or another folder mounted inside. Checked again right before removing, which never enters another device; so too for build folders, Bazel's output and D514's worktrees |
 | `no_answer`, `unreadable`, `not_compared` | git or a remote that didn't say; a folder that can't be read; a save that isn't the same as the copy |
 
-The save is put together again beside the copy and compared byte for byte; then the copy is read once more and must be as it was. Every program asked
-is ended, with all it started, at its time, so a silent remote costs one copy its turn and no other.
+An error is never a no: only git's own "there is none" counts as one. The save is put together again beside the copy and compared byte for byte; then what is
+in use is asked, and the copy is read once more and must be as it was. It is moved aside in one step, then removed: a removal that is cut off never leaves half
+a copy where its task looks. Every program asked is ended, with all it started, at its time, so a silent remote costs one copy its turn and no other.
 
 **Saved work** is `<data>/saved-work`: one bare repository per computer, so ten copies of a project cost one, with
-`refs/keep/<id>/HEAD`, `/heads/*` and `/stash`; and beside it per copy the uncommitted changes, the untracked files and the small
-ignored ones (an `.env`), readable by its owner only. Kept **30 days**. A remote that is a folder on the same disk
+`refs/keep/<id>/HEAD`, `/heads/*`, `/stash`, and since D1304 `/stashes/*`, `/left/*` (commits only a reflog named), `/staged` and the refs its remote doesn't
+have; and beside it per copy the uncommitted changes, the untracked files and the
+ignored ones no build makes (an `.env`), readable by its owner only. One save never takes another's place, and each is put back once. Kept **30 days**. A remote that is a folder on the same disk
 doesn't count as elsewhere: its commits are saved.
 
 **A partial clone** (`--filter`, D1177) never had everything, so nothing can be fetched whole out of it. Its remote is
