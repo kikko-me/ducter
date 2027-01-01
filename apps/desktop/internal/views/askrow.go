@@ -5,7 +5,6 @@ package views
 // the ask is nothing but its question. Everything else is read first, so the row offers only 打开看看.
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -34,22 +33,14 @@ func (a *App) answersInRow(d *store.DecisionState) bool {
 		a.askGo(d) != "" && a.standInReady(d.DecisionID) == nil
 }
 
-// askGo is the choice in its own words: the card's Go; where those are too long for the card's button,
-// the words themselves cut at a word; "" for a sentence, which no button holds (D127).
+// askGo is the choice in its own words, whole: "" when the button can't hold them, or when they only agree and the row's question
+// may be cut (D1292). The row opens it then.
 func (a *App) askGo(d *store.DecisionState) string {
-	label := strings.TrimSpace(d.GoLabel)
 	words := a.goLabel(d)
-	if label == "" || words != a.L.T("decision.go") {
-		return words
-	}
-	if strings.ContainsAny(label, "。，；：！？,;:!?") || strings.HasSuffix(label, ".") {
+	if onlyAgrees(d.GoLabel) || words == a.L.T("decision.go") {
 		return ""
 	}
-	room := 28 // shortVerb's own measure: 28 letters, or half as many Chinese characters
-	if strings.ContainsFunc(label, isHan) {
-		room = 14
-	}
-	return clipQuote(label, room)
+	return words
 }
 
 // askDo is what a row that asks offers, and its buttons' words (the quiet one first, the one to press

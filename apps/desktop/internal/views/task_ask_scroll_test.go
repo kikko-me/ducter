@@ -328,7 +328,7 @@ func TestTaskDetailShortAskCardStaysCompact(t *testing.T) {
 	if !ok {
 		t.Fatalf("composer not found")
 	}
-	goRect, ok := tt.Find("好")
+	goRect, ok := tt.Find("好，合并")
 	if !ok {
 		t.Fatalf("Go button not found in %q", tt.Texts())
 	}
@@ -337,7 +337,7 @@ func TestTaskDetailShortAskCardStaysCompact(t *testing.T) {
 		t.Fatalf("short ask card stretched unnecessarily above composer: goY=%.1f composerY=%.1f (gap=%.1f, want <= 180)", goRect.Y, comp.Bounds.Y, gap)
 	}
 	n := len(*sent)
-	if err := tt.Click("好"); err != nil {
+	if err := tt.Click("好，合并"); err != nil {
 		t.Fatalf("click Go: %v", err)
 	}
 	tt.Frame()

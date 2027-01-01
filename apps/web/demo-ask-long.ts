@@ -1,5 +1,5 @@
 // D1292 (2): a question on a phone, at the lengths real ones have: DEMO_CASE short, long, full (with what another AI found,
-// where it came from and two pictures), goes (exact words that go out), huge, shut (a Go that fills the view), unnamed (a Go nothing names), ends (no sentence that asks); pay, key, signin, form: the cards of their own. Made-up words; a stub runner: no git, no model.
+// where it came from and two pictures), goes (exact words that go out), huge, shut (a Go that fills the view), unnamed (a Go nothing names), ends (no sentence that asks), fit (a short question with a long Go); pay, key, signin, form: the cards of their own. Made-up words; a stub runner: no git, no model.
 // DEMO_GIST=1: the home has read its asking sentences.
 //   DUCTER_PORT=7996 DEMO_LANG=zh DEMO_CASE=full bun apps/web/demo-ask-long.ts
 import { join } from "node:path";
@@ -58,7 +58,7 @@ log.append({
   stream: "channel", origin: "system", kind: "decision",
   body: {
     decisionId: "d_page", ...(own ? {} : { taskId: id }), direct: true, defaultOption: "hold", reversible: false, goLabel: kase === "goes" ? w("发出去", "Send it") : kase === "shut" ? STEPS : kase === "unnamed" ? w("好", "Go") : GO,
-    question: kase === "short" ? SHORT : kase === "ends" ? LONG.replace(/[？?]/g, w("，你定。", ", your call.")) : kase === "huge" ? HUGE : kase === "goes" ? w("现在把这封信发给林老师吗？", "Send this letter to Lin now?") : LONG,
+    question: kase === "short" || kase === "fit" ? SHORT : kase === "ends" ? LONG.replace(/[？?]/g, w("，你定。", ", your call.")) : kase === "huge" ? HUGE : kase === "goes" ? w("现在把这封信发给林老师吗？", "Send this letter to Lin now?") : LONG,
     ...(kase === "goes" ? { media } : {}),
     ...(kase === "full" ? { media, look: { by: "claude-code", left: [w("旧链接带参数的 3 种写法没有跳转，海报上的一种就在里面", "3 forms of the old link with parameters don't redirect, one of them is on the posters"), w("切换后 214 封确认信的发件人会变成新域名，可能进垃圾箱", "After the switch the 214 letters come from the new domain and may land in spam")] }, untrusted: { from: ["account"] } } : {}),
     ...(kase === "pay" ? { pay: { site: "hotel.example", amount: "128.00", currency: "USD", what: w("一晚，11 月 20 日", "1 night, Nov 20"), handle: "card:visa-4242", card: "Visa ••4242", last4: "4242", needsCvc: true, firstHere: true } } : {}),

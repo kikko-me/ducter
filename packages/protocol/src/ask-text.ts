@@ -84,7 +84,7 @@ export function lastQuestion(s: string): string {
     if (run === "." && SHORTENED.test(s.slice(from, e.index!))) continue;
     if (/^[!?]+$/.test(run) && /^[A-Za-z0-9=&/]/.test(s.slice(to))) continue; // inside a name or an address
     to += /^[”」』)）*_"'’]*/.exec(s.slice(to))![0].length;
-    if (/[?？]/.test(run)) found = s.slice(from, to).replace(/^[\s#]*(?:[-*•][ \t]+|\d+[.)][ \t]+)?/, "").trim();
+    if (/[?？]/.test(run)) found = s.slice(from, to).replace(/^[\s#]*(?:[-*\u2022][ \t]+|\d+[.)][ \t]+)?/, "").trim();
     from = to;
   }
   let w = 0;
@@ -94,3 +94,12 @@ export function lastQuestion(s: string): string {
 
 /** A Go's label that only agrees: it doesn't say what the press does, so the question has to (D1292). asktext.go's onlyAgrees. */
 export const onlyAgrees = (label: string | undefined) => /^(?:go|go ahead|ok|okay|yes|yep|sure|do it|confirm|proceed|continue|approve|好|好的|好了|可以|行|是|是的|对|嗯|确认|同意|继续|没问题)?$/i.test((label ?? "").trim().replace(/[\s.。!！~]+$/, ""));
+
+/** Whether a Go's label is short enough to be read whole on any button: at most 6 Chinese characters, or 5 English words in 28
+ *  letters (D493: "30 分钟后再试" is "Try again in 30 minutes"), and no sentence in it. */
+export function shortVerb(l: string): boolean {
+  if (/[，,；;：:。]/.test(l)) return false;
+  const words = l.split(/\s+/).filter(Boolean).length;
+  const han = [...l].filter((c) => c.codePointAt(0)! >= 0x2e80).length;
+  return han > 0 ? han <= 6 && words <= 2 : words <= 5 && l.length <= 28;
+}

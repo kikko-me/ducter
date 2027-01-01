@@ -530,7 +530,7 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 		return
 	}
 	var f askFold // D1292 (2)
-	if genericAsk(d) && d.Cal == nil {
+	if genericAsk(d) && d.Cal == nil && d.Stalled == nil {
 		f = a.askFoldOf(d, words, t.PartnerSize, min(a.colWidth()*0.84, t.BubbleMeasure)-2*(t.S4-2)-24)
 	}
 	col := ui.Column(c.Key("ask:" + d.DecisionID)).Gap(t.S2)

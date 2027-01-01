@@ -431,7 +431,7 @@ var (
 	asciiMarks   = regexp.MustCompile(`^[!?]+$`)
 	inName       = regexp.MustCompile(`^[A-Za-z0-9=&/]`)
 	endMarks     = regexp.MustCompile(`^[”」』)）*_"'’]*`)
-	listMark     = regexp.MustCompile(`^[\s#]*(?:[-*•][ \t]+|\d+[.)][ \t]+)?`)
+	listMark     = regexp.MustCompile(`^[\s#]*(?:[-*\x{2022}][ \t]+|\d+[.)][ \t]+)?`)
 	someWords    = regexp.MustCompile(`(?s)\p{L}.*\p{L}`)
 	questionMark = "?？"
 )

@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
@@ -57,29 +56,31 @@ func (a *App) askAction(d *store.DecisionState) string {
 	return ""
 }
 
-// goOffered is what a folded card offers for its Go: the button's words, the action on a line of its own when the button hasn't the
-// room for it (never cut), and whether there is a Go at all. None until the card is opened when that line would fill the view, or
-// when nothing but the question says what it does and not all of that is there. The web's goOffered.
+// goOffered is what any card offers for its Go, folded, opened or never folded: the button's words, the action on a line of its own
+// when the button hasn't the room for it (never cut, never left out), and whether there is a Go at all. None until the card is opened
+// when that line would fill the view, or when nothing but the question says what it does and not all of that is there. Every card's
+// Go goes through it (decideRowIn). The web's goOffered.
 func (a *App) goOffered(d *store.DecisionState, f askFold) (label, does string, ok bool) {
 	t := a.T
 	plain, action := a.L.T("decision.go"), a.askAction(d)
-	if !f.fold {
-		return a.goLabel(d), "", true
-	}
-	if f.width <= 0 && action == a.goLabel(d) { // a card of Tasks: its own short label stands
-		return action, "", true
-	}
 	if action == "" {
 		return plain, "", !(f.now && (f.head > 0 || f.words != "" && !d.Reversible))
 	}
-	if f.width > 0 && wordLines(action, t.MD, f.width-2*t.S5) <= 1 {
+	width := f.width
+	if width <= 0 {
+		if width = min(a.colWidth()*0.84, t.BubbleMeasure) - 2*(t.S4-2); width <= 0 {
+			width = 320
+		}
+	}
+	if wordLines(action, t.MD, width-2*t.S5) <= 1 {
 		return action, "", true
 	}
 	h := a.winH
 	if h <= 0 {
 		h = 760
 	}
-	if f.now && float32(wordLines(a.L.T("ask.rest.does", action), t.SM, max(f.width, 200)))*t.SM*1.45 > h-ChromeH-130-120 {
+	shut := f.now || !f.fold && !a.open["ask-whole:"+d.DecisionID]
+	if shut && float32(wordLines(a.L.T("ask.rest.does", action), t.SM, width))*t.SM*1.45 > h-ChromeH-130-120 {
 		return plain, "", false
 	}
 	return plain, action, true
@@ -165,6 +166,9 @@ func (a *App) askFoldOf(d *store.DecisionState, words string, size, width float3
 			extras = true
 			height += float32(len(g.Facts))*20 + 44 + text(g.Text, t.SM, 1.6)
 		}
+		if action := a.askAction(d); wordLines(action, t.MD, width-2*t.S5) > 1 {
+			height += text(a.L.T("ask.rest.does", action), t.SM, 1.45)
+		}
 		if a.open == nil {
 			a.open = map[string]bool{}
 		}
@@ -248,11 +252,7 @@ func (a *App) askRestRow(c *ui.Context, d *store.DecisionState, f askFold, scope
 			}
 		}
 		if len(names) > 0 {
-			sep := ", "
-			if a.L.Lang == i18n.ZH {
-				sep = "、"
-			}
-			facts = append(facts, fact{strings.Join(names, sep), false})
+			facts = append(facts, fact{strings.Join(names, a.L.T("list.sep")), false})
 		}
 	} else if f.short() && len(files) > 0 {
 		words := files[0].Name // which file, not only how many

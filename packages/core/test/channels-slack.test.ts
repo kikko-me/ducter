@@ -48,6 +48,21 @@ test("a DM is a user message via slack; the answer is mrkdwn with the words esca
   expect(r.reply?.seq).toBe(a.seq);
 });
 
+test("D1292: a Go too long for a button is said whole over it; a short one isn't said twice", async () => {
+  rig = channelRig();
+  const { sl } = rig;
+  await rig.linked("slack");
+  sl.says("UWEY", "上线吧");
+  await waitFor(() => rig!.userMsgs().length);
+  const does = "先把 214 封确认信寄完，再在今晚 11 点把新报名页切上线";
+  rig.ask({ question: "这样可以吗？", goLabel: does });
+  const long = await waitFor(() => sl.sent("chat.postMessage").find((m) => String(m.text).startsWith("这样可以吗")));
+  expect(long.blocks[0].text.text).toContain(`按「好」就是：${does}`);
+  rig.ask({ question: "换成短的？", goLabel: "换" });
+  const short = await waitFor(() => sl.sent("chat.postMessage").find((m) => String(m.text).startsWith("换成短的")));
+  expect(short.text).not.toContain("就是：");
+});
+
 test("a reversible card is Block Kit buttons; a tap decides it and chat.update shows its end state", async () => {
   rig = channelRig();
   const { sl, decisions } = rig;

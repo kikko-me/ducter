@@ -582,7 +582,7 @@ function AskActs({ d, about, onOpen }: { d?: DecisionState; about: string; onOpe
   const go = askGo(d);
   return (
     <>
-      <Btn answers={d} kind="secondary" size="sm" label={go} about={go.endsWith("…") ? spoken(A.L, d.goLabel, about) : about} onClick={() => A.decide(d.decisionId, "go")} />
+      <Btn answers={d} kind="secondary" size="sm" label={go} about={about} onClick={() => A.decide(d.decisionId, "go")} />
       <Btn answers={d} kind="text" size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />
     </>
   );

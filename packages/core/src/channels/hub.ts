@@ -26,6 +26,7 @@
 //    like an @: the model still judges the rest and passes on, D486), else the one the thread is
 //    with (chosen, and kept until they change it), else the default. Asking for one switches
 //    (the partner tool, D649); every partner's asks and results reach the one place.
+import { onlyAgrees, shortVerb } from "@ducter/protocol/src/ask-text.ts";
 import { CHANNEL_KINDS } from "@ducter/protocol";
 import type { Bodies, ChannelKind, ChannelView, ChatThread, LangTag, LogEvent, ReplyWant, ServerFrame } from "@ducter/protocol";
 import { fill, THREAD_CHARS, THREAD_MESSAGES, words as wordsIn } from "@ducter/protocol";
@@ -86,6 +87,7 @@ const HUB_WORDS = {
     already: "这个已经定了",
     hold: "先等等",
     go: "好，{label}",
+    does: "按「好」就是：{label}",
     goPlain: "就这样",
     said: "你说：{s}",
     byDefault: "你没回，我照原计划做了",
@@ -116,6 +118,7 @@ const HUB_WORDS = {
     already: "Already decided",
     hold: "Hold",
     go: "Go: {label}",
+    does: "Go means: {label}",
     goPlain: "OK",
     said: "You said: {s}",
     byDefault: "No answer, so I went ahead",
@@ -413,6 +416,7 @@ export function createChannels(deps: ChannelDeps): Channels {
     already: () => w().already,
     hold: () => w().hold,
     go: (label: string) => fill(w().go, { label: label || w().goPlain }),
+    does: (label: string) => fill(w().does, { label }),
     said: (s: string) => fill(w().said, { s }),
     byDefault: () => w().byDefault,
     still: (t: string) => fill(w().still, { t }),
@@ -1087,7 +1091,9 @@ export function createChannels(deps: ChannelDeps): Channels {
       card.words = labelled(kind, who, said);
       // D601 (GQ4): the offer leads the card, in one line, when this kind was said go to twice.
       if (d.always?.often) card.words = `${W.often()}\n\n${card.words}`;
-      text = `${card.words}\n\n_${defaultLine(d, deps.lang(), clock.now(), buttoned && d.goLabel ? W.go(d.goLabel) : undefined)}_`;
+      // D1292: a chat app cuts a long button, so what the Go does is said whole over it.
+      const does = buttoned && !onlyAgrees(d.goLabel) && !shortVerb(d.goLabel.trim()) ? `\n\n${W.does(d.goLabel.trim())}` : "";
+      text = `${card.words}${does}\n\n_${defaultLine(d, deps.lang(), clock.now(), buttoned && d.goLabel ? W.go(d.goLabel) : undefined)}_`;
       // No buttons there (WeChat): say which words answer it; the hub reads them (GO_WORDS).
       if (!buttoned) text += `\n\n${W.reply(d.goLabel)}`;
       // D837: a teammate's ask also offers 以后 {name} 交来的都接 / Always take from {name}

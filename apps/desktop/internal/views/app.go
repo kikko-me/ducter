@@ -380,6 +380,7 @@ type App struct {
 		id   string
 		f    askFold
 		open func()
+		go_  string // what the Go being drawn says, for a card whose own press sends it (a form)
 	}
 	// naming is the opened task whose name is being typed under its head (D1276).
 	naming, nameDraft string

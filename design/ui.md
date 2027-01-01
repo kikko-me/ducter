@@ -83,6 +83,8 @@ brows when something needs you. Other themes render the same states in their own
   **看全文 / Read it all** at its end, over the Go. An action too long for two lines of button stands whole over a plain Go
   (`.dk-does`, 13/600); where that has no room either, 看全文 / Read it all is the main button and a line says why. The web's `useAskFold`, `AskSaid`, `AskRest` and `goOffered` (`ask-fold.tsx`), the Mac's `askFoldOf`,
   `askEnds`, `askRestRow` and `goOffered` (`askfold.go`).
+  Every card's Go goes through `goOffered`, folded or not: all it does is in view, or there is no Go. A row, a menu and a
+  notification that can't show it whole open the question instead (`askGo`, `tray.go`, `goReads`).
   A holder of its own (a tray on the map) says the height it may take: `DecisionBody most={px}`.
 
 ## Components and tokens (canonical; polish pass 2026-11-09)

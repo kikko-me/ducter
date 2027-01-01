@@ -1097,21 +1097,33 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 			a.laterToggle(c, d, about, height, bg)
 		})
 	} else {
-		first := !offered && lead == nil && d.Key == nil && opens != nil
+		named := (lead == nil || d.Form != nil) && d.Key == nil // its Go's own words, not another way in
+		first := !offered && named
+		if opens == nil {
+			opens = func() {
+				if a.open == nil {
+					a.open = map[string]bool{}
+				}
+				a.open["ask-whole:"+id] = true
+				a.asksAt.turned, a.asksAt.turnedAt = id, a.Now()
+				c.Invalidate()
+			}
+		}
+		a.foldNow.go_ = goWords
 		if first { // D1292 (2): why there is no Go yet
 			uiText(c.Key("ask-first"), autospace(a.L.T("ask.rest.first"))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
 		}
-		if does != "" && lead == nil && d.Key == nil { // D1292 (2): more than the button holds, whole
+		if does != "" && named { // D1292 (2): more than the button holds, whole
 			uiText(c.Key("ask-does"), autospace(a.L.T("ask.rest.does", does))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
 		}
 		ui.Row(c.Key("decide:" + id)).Gap(t.S1).Wrap().AlignItems(ui.Center).Children(func() {
-			if lead != nil {
-				lead()
-				ui.Box(c).Width(t.S2).Shrink(0)
-			} else if first {
+			if first {
 				if a.buttonFor(c, a.L.T("ask.rest.open"), about, btnPrimary, height, bg) {
 					opens()
 				}
+				ui.Box(c).Width(t.S2).Shrink(0)
+			} else if lead != nil {
+				lead()
 				ui.Box(c).Width(t.S2).Shrink(0)
 			} else if d.Key == nil && offered {
 				// D233: a key card's Go is its own, carrying the key; a plain Go
@@ -1358,6 +1370,9 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	}
 	if d.Phone != nil && d.Phone.Kind == "user" && d.Phone.On != nil {
 		return a.L.T("handset.user.done") // D238: their own step on their own phone: 好了 / Done
+	}
+	if d.Form != nil && d.GoLabel != "" {
+		return d.GoLabel // D1077: its send, as the card named it
 	}
 	return a.shortGo(d.GoLabel)
 }
