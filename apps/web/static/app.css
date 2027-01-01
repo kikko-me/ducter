@@ -126,10 +126,7 @@
   --land-dawn: linear-gradient(#f6cfa0, #c9b48e);
   --land-sun: radial-gradient(ellipse 75% 80% at 26% 18%, rgb(255 226 150 / 0.34), rgb(255 226 150 / 0.1) 55%, transparent 80%), radial-gradient(ellipse 85% 90% at 50% 52%, transparent 55%, rgb(74 58 30 / 0.2));
   --land-night: #191925;
-  --land-first: linear-gradient(#f3eee3, #b0ce99 14%); /* the ground and its light, before any picture */
-  --land-first-night: linear-gradient(#262b3e, #406473 14%);
-  /* D1295: the air over the first hills, seen when the map is pulled down. */
-  /* The light a name is written in, by the ground it stands on. */
+  /* D1295: the light a name is written in, by the ground it stands on. */
   --name-meadow: #e9f2d3;
   --name-sand: #fff4d6;
   --name-lawn: #e6f2c6;
@@ -138,6 +135,8 @@
   --name-stone: #f5f1e8;
   --land-air: #dbe7c3;
   --land-air-night: #2b3857;
+  --land-first: linear-gradient(#f3eee3, #b0ce99 14%); /* the ground and its light, before any picture */
+  --land-first-night: linear-gradient(#262b3e, #406473 14%);
   --land-lamp: radial-gradient(ellipse 62% 60% at 50% 54%, rgb(255 176 84 / 0.13), transparent 85%), radial-gradient(ellipse 80% 85% at 50% 52%, transparent 45%, rgb(8 14 34 / 0.46));
 
   --font: "Bricolage Grotesque", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -32459,13 +32458,31 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   inset: 0 auto auto 0;
   clip-path: inset(-200px -400px 0 -100px);
 }
-.land-card .land-peek {
-  transition: translate var(--t-land) var(--land-ease);
+/* On a tray it goes down behind the edge while a name or what asks is under it. */
+.land-peek .lp {
+  position: absolute;
+  top: 0;
 }
-/* Down, it ducks: only its eyes are over the edge, and the names behind it are read. */
-.land-card.folded .land-peek {
-  translate: 0 30px;
-  clip-path: inset(-200px -400px 30px -100px);
+.land.narrow .land-peek .lp {
+  translate: 0 130px;
+  transition: translate 220ms var(--land-ease);
+}
+.land.narrow .land-peek .lp.up {
+  translate: 0 0;
+}
+/* Its first line goes on where it can't be seen. */
+.lc-dots {
+  position: absolute;
+  z-index: 2;
+  background: var(--surface);
+  color: var(--ink);
+  font-style: normal;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+.folded > .lc-dots {
+  opacity: 1;
 }
 .land-peek i {
   position: absolute;
@@ -32660,10 +32677,11 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   position: absolute;
   inset: -8px 0; /* a finger's room */
 }
-.land-grip::after {
+.land-grip::after,
+.land-raise::after {
   content: "";
   position: absolute;
-  left: 30px;
+  left: calc(50% - 18px);
   top: 8px;
   width: 36px;
   height: 4px;
@@ -32780,10 +32798,11 @@ button.lc-name span {
   align-items: center;
   pointer-events: none;
 }
+/* It comes when the page's first words, which stood here, are gone. */
 .land > .land-head {
   z-index: 5;
   top: calc(var(--s2) + var(--bar));
-  animation: fade 220ms var(--land-ease) both;
+  animation: fade 200ms 130ms var(--land-ease) both;
 }
 .land.narrow .land-head {
   left: var(--s4);

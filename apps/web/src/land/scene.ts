@@ -184,8 +184,9 @@ export function scene(i: SceneIn): Scene {
   const lower = (c: number, r: number) => under(c, r) + (c === 2 && r > 7 ? push / (g.k * S) : 0);
   const step = g.dz * 1.25 + Math.max(0, i.text - 1) * 1.5; // names have two lines there
   const inNear = near ? land.seats.filter((x) => onGround(near, x)) : [];
-  // A small place stands nearer to the middle of the page, never under a lone strip at its top.
-  const near3 = top + (214 + Math.min(130, Math.max(0, h - 354 - Math.ceil((inNear.length + 1) / 3) * step * g.k * S) * 0.36)) / (g.k * S);
+  // It stands in the middle of what is free: under the way back, over the question's first line.
+  const rows3 = Math.ceil((inNear.length + 1) / 3), tall3 = 2.1 * S + (rows3 - 1) * step * g.k * S + 0.35 * S + 56 * Math.max(1, i.text), free3 = h - 70 - (asks ? 92 : 20);
+  const near3 = top + (70 + Math.max(45, (free3 - tall3) * 0.48) + 2.1 * S) / (g.k * S);
   const rowAt = (c: number, r: number, p?: LandPlace) =>
     close ? { x: 0, z: near3 } : !narrow ? { x: g.colX[c]!, z: g.z0 + r * g.dz + lower(c, r) } : p ? { x: g.colX[1]!, z: order.get(placeKey(p))! + (r - p.at[1]) * g.dz } : { x: g.colX[1]!, z: order.get(`${c},${r}`)! };
   const isAuto = (p?: LandPlace) => p?.kind === "auto";
