@@ -11,9 +11,10 @@ import { lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { asksNow, type InUse, inUse, sh, wentOn, within } from "./copy-tidy.ts";
 import { homeMark } from "./docker-mark.ts";
-import { BIG_FILE, type BigFile, store } from "./scratch-size.ts";
+import { BIG_FILE, type BigFile, newestOf, store } from "./scratch-size.ts";
+import { isThere, none } from "./run-git.ts";
 import { GOING, goingName, scratchInHand } from "./scratch-tidy.ts";
-import { type Went, book, planned, withBook } from "./tidy-book.ts";
+import { type Went, book, mayGo, readClock, withBook } from "./tidy-book.ts";
 import { ownScratch } from "./tree-tidy.ts";
 
 const HOUR = 3600_000;
@@ -30,6 +31,8 @@ export interface LeftBox {
   name: string;
   task: string;
   bytes: number;
+  /** When it was made, for the home to hold against the task's own life. */
+  created: string;
 }
 export type LeftKeep = "changed" | "recent" | "linked" | "repository" | "in_use" | "not_removed";
 export interface LeftTidied {
@@ -66,10 +69,11 @@ export async function tidyLeft(dataDir: string, ask: LeftAsk, d: LeftDeps = {}):
   const res: LeftTidied = { would: [], gone: [], kept: {}, boxes: [] };
   const keep = (k: LeftKeep) => void (res.kept[k] = (res.kept[k] ?? 0) + 1);
   if (ask.plan) {
-    if (ask.ended?.length) await boxes(dataDir, { ...ask, boxes: [] }, res, now, d);
+    if (ask.ended?.length) await boxes(dataDir, { ...ask, boxes: [] }, res, now, d, atWork);
     return res;
   }
   const scratch = await ownScratch(dataDir);
+  await book(dataDir, (b) => readClock(b, now));
   if (scratch) await finish(dataDir, scratch);
   const files = scratch ? ask.files.filter(sane) : [];
   /** As it was told, and nothing in the way of it: else why it stays. */
@@ -86,7 +90,7 @@ export async function tidyLeft(dataDir: string, ask: LeftAsk, d: LeftDeps = {}):
     const s = await lstat(p).catch(() => undefined);
     if (!s?.isFile()) return "changed";
     if (s.ino !== f.ino || s.size !== f.size || s.mtimeMs !== f.mtimeMs || Math.min(s.size, s.blocks * 512) < BIG_FILE) return "changed";
-    if (now - s.mtimeMs < LEFT_OVER_MS) return "recent";
+    if (now - newestOf(s) < LEFT_OVER_MS) return "recent"; // copied in yesterday with its old date, too
     // Another name for it that isn't among these: removing this one frees nothing, and whose the other is can't be told.
     if (s.nlink > files.filter((x) => x.task === f.task && x.ino === f.ino).length) return "linked";
     // A mount counts when it is in the tasks' scratch; one of the whole disk (a monitor's) says nothing about this file.
@@ -98,7 +102,7 @@ export async function tidyLeft(dataDir: string, ask: LeftAsk, d: LeftDeps = {}):
   for (const f of files) {
     const why = await same(f, first);
     if (why) keep(why);
-    else if (await book(dataDir, (b) => planned(b, key(f), sigOf(f), now))) due.push(f);
+    else if (await book(dataDir, (b) => mayGo(b, key(f), sigOf(f), now))) due.push(f);
     else res.would.push(f);
   }
   for (const f of due) {
@@ -129,27 +133,38 @@ export async function tidyLeft(dataDir: string, ask: LeftAsk, d: LeftDeps = {}):
     });
   }
   res.gone = await book(dataDir, (b) => b.gone.filter((x) => !x.halfway));
-  if (ask.ended?.length) await boxes(dataDir, ask, res, now, d);
+  if (ask.ended?.length) await boxes(dataDir, ask, res, now, d, atWork);
   return res;
 }
 
-/** A pass that was stopped between its note and the end: what was moved aside goes, what never moved is forgotten. */
+/** A pass that was stopped between its note and the end: what was moved aside goes, what never moved is forgotten, and another file that had taken its place in that very moment goes back. */
 async function finish(dataDir: string, scratch: string) {
   const open = await book(dataDir, (b) => b.gone.filter((x) => x.halfway));
   for (const x of open) {
     const aside = join(scratch, GOING, x.id);
-    const s = await lstat(aside).catch(() => undefined);
-    // Another file had taken its place in that very moment: it goes back.
-    if (s && (!s.isFile() || sigOf(s) !== x.sig)) await rename(aside, join(scratch, x.task, `${x.path}.ducter-kept`)).catch(() => {});
-    else await rm(aside, { force: true }).catch(() => {});
-    const there = await lstat(join(scratch, x.task, x.path)).catch(() => undefined);
-    await book(dataDir, (b) => (there ? (b.gone = b.gone.filter((y) => y.id !== x.id)) : b.gone.forEach((y) => y.id === x.id && (delete y.sig, delete y.halfway))));
+    const at = join(scratch, x.task, x.path);
+    const s = await lstat(aside).catch((e) => (none(e) ? undefined : null));
+    const forget = () => book(dataDir, (b) => (b.gone = b.gone.filter((y) => y.id !== x.id)));
+    if (s === null) continue; // it can't be told now
+    if (s && (!s.isFile() || sigOf(s) !== x.sig)) {
+      // Its folder may have gone since. Where it can't go back it stays aside, and is tried again.
+      await mkdir(dirname(at), { recursive: true }).catch(() => {});
+      if (await rename(aside, (await isThere(at).catch(() => true)) ? `${at}.ducter-kept` : at).then(() => true, () => false)) await forget();
+      continue;
+    }
+    if (!s && (await isThere(at).catch(() => true))) {
+      await forget();
+      continue;
+    }
+    if (s && !(await rm(aside).then(() => true, () => false))) continue;
+    await book(dataDir, (b) => b.gone.forEach((y) => y.id === x.id && (delete y.sig, delete y.halfway)));
   }
 }
 
 interface Box {
   Id?: string;
   Name?: string;
+  Image?: string;
   Created?: string;
   SizeRw?: number;
   State?: { Status?: string; FinishedAt?: string };
@@ -158,10 +173,11 @@ interface Box {
 }
 /**
  * Containers a task made, known by the label its own `docker` put on them (docker-mark.ts) and by nothing else: ended a day ago,
- * never to start again by themselves. `docker rm -v`, never forced: docker itself refuses one that runs, and takes along only
+ * never to start again by themselves. An image made of such a container hands its labels on to everybody's containers, so the
+ * mark each start gets of its own must not be its image's. `docker rm -v`, never forced: docker itself refuses one that runs, and takes along only
  * the volumes without a name that nobody else uses.
  */
-async function boxes(dataDir: string, ask: LeftAsk, res: LeftTidied, now: number, d: LeftDeps) {
+async function boxes(dataDir: string, ask: LeftAsk, res: LeftTidied, now: number, d: LeftDeps, atWork: (task: string) => boolean) {
   if (!d.docker && !Bun.which("docker", { PATH: process.env.PATH ?? "" })) return;
   const docker = d.docker ?? ((args: string[]) => sh(["docker", ...args], { ms: 60_000 }));
   const home = homeMark(dataDir);
@@ -171,25 +187,36 @@ async function boxes(dataDir: string, ask: LeftAsk, res: LeftTidied, now: number
     try {
       all = JSON.parse(r.out || "[]") as Box[];
     } catch {}
+    const images = new Map<string, string | undefined>();
+    for (const i of new Set(all.map((b) => b.Image).filter((x) => x !== undefined))) {
+      const m = await docker(["image", "inspect", i]);
+      try {
+        const [one] = JSON.parse(m.ok ? m.out : "[]") as { Config?: { Labels?: Record<string, string> | null } }[];
+        if (one) images.set(i, one.Config?.Labels?.["ducter.made"]);
+      } catch {}
+    }
     return all.flatMap((b) => {
       const l = b.Config?.Labels ?? {};
       const task = l["ducter.task"];
       const st = b.State?.Status ?? "";
       const at = Date.parse(st === "created" ? (b.Created ?? "") : (b.State?.FinishedAt ?? ""));
       const again = b.HostConfig?.RestartPolicy?.Name ?? "";
-      const ok = b.Id && task && l["ducter.home"] === home && ask.ended!.includes(task) && !scratchInHand(dataDir, task) && ["exited", "created", "dead"].includes(st) && now - at >= ENDED_MS && ["", "no", "on-failure"].includes(again);
-      return ok ? [{ id: b.Id!, name: (b.Name ?? "").replace(/^\//, ""), task, bytes: Number(b.SizeRw) || 0 }] : [];
+      const made = l["ducter.made"];
+      const own = !!made && !!b.Image && images.has(b.Image) && images.get(b.Image) !== made;
+      const ok = own && b.Id && task && l["ducter.home"] === home && ask.ended!.includes(task) && !scratchInHand(dataDir, task) && ["exited", "created", "dead"].includes(st) && now - at >= ENDED_MS && ["", "no", "on-failure"].includes(again);
+      return ok ? [{ id: b.Id!, name: (b.Name ?? "").replace(/^\//, ""), task, bytes: Number(b.SizeRw) || 0, created: b.Created ?? "" }] : [];
     });
   };
   const ids = (await docker(["ps", "-aq", "--no-trunc", "--filter", `label=ducter.home=${home}`])).out.trim().split(/\s+/).filter(Boolean);
   if (!ids.length) return;
   for (const b of await read(ids)) {
-    if (!ask.boxes?.includes(b.id)) {
+    // The home has seen it named nowhere, and a pass before this one wrote it down.
+    if (ask.plan || !(await book(dataDir, (k) => mayGo(k, `box:${b.id}`, b.created, now))) || !ask.boxes?.includes(b.id)) {
       res.boxes.push(b);
       continue;
     }
     // Read again right before it goes.
-    if (!(await read([b.id])).length || !(await docker(["rm", "-v", b.id])).ok) {
+    if (atWork(b.task) || !(await read([b.id])).length || !(await docker(["rm", "-v", b.id])).ok) {
       keepBox(res);
       continue;
     }

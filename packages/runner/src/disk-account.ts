@@ -4,11 +4,12 @@
 // brings what has stayed a week before whoever can do something: the task itself, else the partner, once a week per computer.
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { tidySize, type DiskAccount, type DiskStay, type TidyRow } from "@ducter/protocol/src/tidy.ts";
 import { type CopiesTidied, sh } from "./copy-tidy.ts";
-import { handedOver } from "./left-over.ts";
-import { LEFT_OVER_MS, type LeftFile, type LeftTidied } from "./left-tidy.ts";
+import { type Asked, endsAtFolder, readNames, type Visits } from "./left-over.ts";
+import { LEFT_OVER_MS, type LeftBox, type LeftFile, type LeftTidied } from "./left-tidy.ts";
 import type { PlaceOps } from "./remote.ts";
 import type { ScratchSize } from "./scratch-size.ts";
 import { PLAN_MS, type Went } from "./tidy-book.ts";
@@ -18,16 +19,19 @@ const DAY = 24 * 3600_000;
 /** What has stayed this long comes before whoever can do something, when it adds up to this much. */
 export const STAYS_MS = 7 * DAY;
 const WORTH = GB;
-/** How many files one pass reads the Log for: the rest have the next one. */
-const ASKED = 60;
+/** Two computers' clocks are never quite the same. */
+const SKEW_MS = 10 * 60_000;
+/** How many files one pass asks about: the rest have the next one. */
+const ASKED = 400;
 /** A finished task's worktree that stays for these is somebody's to look at; the others end by themselves. */
 const STUCK = ["uncommitted", "unpushed", "other_branch", "mid_operation", "cant_tell"];
 
 interface State {
-  /** Files long over: what was read of each, up to where; named: handed over, never asked again. */
+  /** Files long over: how far the Log was read for each, and whether it was named. Of one that isn't, `sig`: another in its place is read for anew. */
   files: Record<string, { sig: string; upto: number; named?: true }>;
-  /** Containers a computer named once, by id. */
-  boxes: Record<string, string[]>;
+  /** Containers a computer named, by computer and id. */
+  boxes: Record<string, { upto: number; named?: true }>;
+  visits: Visits;
   /** What went and is in the Log. */
   heard: string[];
   told: Record<string, number>;
@@ -40,16 +44,17 @@ export interface DiskBooksDeps {
   now: () => number;
   /** It is finished a week ago, and nothing holds it. */
   over: (task: string) => boolean;
-  /** Every task long over on this computer, for its containers; every task still going. */
+  /** Every task long over on this computer, for its containers; whether one is still going; when it ended, if this home knows it. */
   ended: (device: string) => string[];
-  going: () => string[];
+  going: (task: string) => boolean;
+  endedAt: (task: string) => number | undefined;
   /** Into the task's stream, and to the task itself if it is at work. */
   went: (g: Went, computer: string) => void;
 }
 
 export function createDiskBooks(d: DiskBooksDeps) {
   const path = d.dataDir ? join(d.dataDir, "disk-account.json") : undefined;
-  let st: State = { files: {}, boxes: {}, heard: [], told: {}, said: {}, last: {} };
+  let st: State = { files: {}, boxes: {}, visits: { upto: 1, by: {} }, heard: [], told: {}, said: {}, last: {} };
   try {
     if (path && existsSync(path)) st = { ...st, ...(JSON.parse(readFileSync(path, "utf8")) as Partial<State>) };
   } catch {}
@@ -62,40 +67,48 @@ export function createDiskBooks(d: DiskBooksDeps) {
   };
   const size = tidySize;
 
+  /** The containers each computer named last: asked about in the Log by the next pass. */
+  const listed = new Map<string, LeftBox[]>();
   /** One pass over a computer's leftovers. `plan`: it only says what would go; `off`: nothing at all. */
   async function left(device: string, name: string, ops: Pick<PlaceOps, "leftTidy">, list: ScratchSize[], mode: "on" | "plan" | "off"): Promise<LeftTidied | undefined> {
     if (mode === "off") return undefined;
     const all = list.filter((s) => s.big.length && d.over(s.task)).flatMap((s) => s.big.map((f): LeftFile => ({ task: s.task, ...f }))).filter((f) => f.idleMs >= LEFT_OVER_MS && f.ino !== undefined);
     const key = (f: LeftFile) => `${device}|${f.task}/${f.path}`;
     const sig = (f: LeftFile) => `${f.ino}|${f.size}|${f.mtimeMs}`;
-    const files: LeftFile[] = [];
-    const going = all.length ? d.going() : [];
-    const asked = all.sort((a, b) => b.bytes - a.bytes).filter((f) => !(st.files[key(f)]?.named && st.files[key(f)]!.sig === sig(f))).slice(0, ASKED);
-    for (const task of new Set(asked.map((f) => f.task))) {
-      const mine = asked.filter((f) => f.task === task);
-      const r = await handedOver(d.log, task, mine.map((f) => f.path), (p) => ((x) => (x ? x.upto : 1))(st.files[`${device}|${task}/${p}`]), going.filter((g) => g !== task)).catch(() => undefined);
-      if (!r) continue;
-      for (const f of mine) {
-        st.files[key(f)] = { sig: sig(f), upto: r.upto, ...(r.named.has(f.path) ? { named: true as const } : {}) };
-        // Reading the Log took time: a task that went on meanwhile keeps everything.
-        if (!r.named.has(f.path) && d.over(task)) files.push(f);
-      }
-    }
     const here = new Set(all.map(key));
     for (const k of Object.keys(st.files)) if (k.startsWith(`${device}|`) && !here.has(k)) delete st.files[k];
+    /** Nothing before its task began can name what is the task's. */
+    const began = new Map<string, LogEvent | undefined>();
+    const start = (task: string) => (began.has(task) ? began : began.set(task, d.log.read({ stream: `task:${task}`, fromSeq: 1, limit: 1 })[0])).get(task);
+    const was = (f: LeftFile) => st.files[key(f)];
+    const asked = all.sort((a, b) => b.bytes - a.bytes).filter((f) => !was(f)?.named).slice(0, ASKED);
+    const files = asked.map((f) => ({ f, t: { task: f.task, name: f.path, upto: was(f)?.sig === sig(f) ? was(f)!.upto : (start(f.task)?.seq ?? 1) } as Asked }));
+    const boxes = (listed.get(device) ?? []).map((b) => ({ b, t: { task: b.task, name: b.name, id: b.id, ...(st.boxes[`${device}|${b.id}`] ?? { upto: start(b.task)?.seq ?? 1 }) } as Asked }));
+    const read = await readNames(d.log, [...files, ...boxes].map((x) => x.t), st.visits, (task) => d.endedAt(task) !== undefined).catch(() => false);
+    for (const { f, t } of files) st.files[key(f)] = { sig: sig(f), upto: t.upto, ...(t.named ? { named: true as const } : {}) };
+    for (const { b, t } of boxes) st.boxes[`${device}|${b.id}`] = { upto: t.upto, ...(t.named ? { named: true as const } : {}) };
+    const closed = new Map<string, boolean>();
+    /** Its last words name a folder, or an agent still at it was in its scratch. Reading took time: a task that went on meanwhile keeps everything. */
+    const whole = (task: string) => closed.get(task) ?? (closed.set(task, !read || !d.over(task) || endsAtFolder(d.log, task) || (st.visits.by[task] ?? []).some(d.going)), closed.get(task)!);
+    const may = files.filter(({ f, t }) => !t.named && !whole(f.task)).map((x) => x.f);
+    /** Made while its task was at work: its label says whose it is, and this that it can be. */
+    const inLife = (b: LeftBox) => ((at, from, to) => !!from && to !== undefined && at >= Date.parse(from.ts) - SKEW_MS && at <= to + SKEW_MS)(Date.parse(b.created), start(b.task), d.endedAt(b.task));
+    const mayBoxes = boxes.filter(({ b, t }) => !t.named && !whole(b.task) && inLife(b)).map((x) => x.b.id);
     save();
+    const keptBytes = all.filter((f) => !may.includes(f)).reduce((n, f) => n + f.bytes, 0);
+    if (all.length) console.warn(`[tidy] ${name}: ${all.length} big files of tasks long over (${size(all.reduce((n, f) => n + f.bytes, 0))}); ${all.length - may.length} stay, since something names them or their folder (${size(keptBytes)})`);
     if (mode === "plan") {
-      if (files.length) console.warn(`[tidy] ${name}: ${files.length} big files of tasks long over would go (${size(files.reduce((n, f) => n + f.bytes, 0))})`);
+      if (may.length) console.warn(`[tidy] ${name}: ${may.length} of them would go (${size(may.reduce((n, f) => n + f.bytes, 0))})`);
       const r = await ops.leftTidy({ files: [], ended: d.ended(device), plan: true }).catch(() => undefined);
       for (const b of r?.boxes ?? []) console.warn(`[tidy] ${name}: container ${b.name} of ${b.task} would go (${size(b.bytes)})`);
       return undefined;
     }
-    const r = await ops.leftTidy({ files, ended: d.ended(device), boxes: st.boxes[device] ?? [] }).catch(() => undefined);
+    const r = await ops.leftTidy({ files: may, ended: d.ended(device), boxes: mayBoxes }).catch(() => undefined);
     if (!r) return undefined;
-    if (r.boxes.length) st.boxes[device] = r.boxes.map((b) => b.id);
-    else delete st.boxes[device];
+    listed.set(device, r.boxes);
+    for (const k of Object.keys(st.boxes)) if (k.startsWith(`${device}|`) && !r.boxes.some((b) => k === `${device}|${b.id}`)) delete st.boxes[k];
     for (const f of r.would) console.warn(`[tidy] ${name}: ${f.task}/${f.path} would go (${size(f.bytes)}, last written ${new Date(f.mtimeMs).toISOString().slice(0, 10)}): named nowhere; it goes with a later sweep if nothing changes`);
-    for (const b of r.boxes) console.warn(`[tidy] ${name}: container ${b.name} of ${b.task} would go (${size(b.bytes)})`);
+    for (const b of r.boxes) if (!st.boxes[`${device}|${b.id}`]) console.warn(`[tidy] ${name}: container ${b.name} of ${b.task} would go (${size(b.bytes)})`);
     for (const g of r.gone) {
       if (st.heard.includes(g.id)) continue;
       st.heard.push(g.id);

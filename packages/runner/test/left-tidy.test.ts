@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import type { HarnessPort } from "@ducter/protocol/src/internal.ts";
 import { copiesBack } from "../src/copy-tidy.ts";
 import { dockerMark, homeMark } from "../src/docker-mark.ts";
-import { longOver, namesFile } from "../src/left-over.ts";
+import { longOver, plain, speaksOf } from "../src/left-over.ts";
 import { type LeftDeps, type LeftFile, tidyLeft } from "../src/left-tidy.ts";
 import { scratchSizes } from "../src/scratch-size.ts";
 import { holdingScratch } from "../src/scratch-tidy.ts";
@@ -14,7 +14,8 @@ import { holdingScratch } from "../src/scratch-tidy.ts";
 const MB = 1024 ** 2;
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
-const T0 = Date.now();
+/** Eight days on: a file made now is a week old then. Its own dates can't be set back, only the date of its writing. */
+const T0 = Date.now() + 8 * DAY;
 let d = "", data = "";
 beforeEach(() => void ((d = realpathSync(mkdtempSync(join(tmpdir(), "left-")))), (data = join(d, "data")), mkdirSync(join(data, "scratch/t1"), { recursive: true })));
 afterEach(() => rmSync(d, { recursive: true, force: true }));
@@ -27,7 +28,8 @@ const big = (rel: string, days = 8) => {
 };
 const seen = async (): Promise<LeftFile[]> => (await scratchSizes(data, 0, T0, [])).flatMap((s) => s.big.map((f) => ({ task: s.task, ...f })));
 const none = { held: [] as string[], mounts: [] as string[] };
-const go = async (hours: number, files: LeftFile[], o: Partial<LeftDeps> = {}) => tidyLeft(data, { files }, { now: T0 + hours * HOUR, used: async () => none, ...o });
+/** An hour between two passes isn't enough for what goes for good: six, by a clock that didn't jump. */
+const go = async (hours: number, files: LeftFile[], o: Partial<LeftDeps> = {}) => tidyLeft(data, { files }, { now: T0 + hours * 6 * HOUR, used: async () => none, ...o });
 const posix = process.platform === "win32" ? test.skip : test;
 
 posix("written down by one pass, gone with the next, told to the home until it has heard; a second home hears it too", async () => {
@@ -35,7 +37,7 @@ posix("written down by one pass, gone with the next, told to the home until it h
   const files = await seen();
   const first = await go(0, files);
   expect([first.would.map((f) => f.path), first.gone, existsSync(p)]).toEqual([["out/model.bin"], [], true]);
-  expect((await go(0.5, files)).gone).toEqual([]); // the same sweep again, minutes on
+  expect((await go(0.9, files)).gone).toEqual([]); // the same sweep again, hours on
   const r = await go(1, files);
   expect(existsSync(p)).toBe(false);
   expect(r.gone).toMatchObject([{ task: "t1", path: "out/model.bin", bytes: 51 * MB }]);
@@ -125,7 +127,12 @@ posix("stopped between its note and the removal: what was moved goes and is told
   writeFileSync(join(data, "scratch/.going/t1-z"), "somebody's");
   writeFileSync(join(data, "tidy-book.json"), JSON.stringify({ gone: [{ ...note("t1-z"), sig: "1|2|3" }] }));
   await go(2, []);
-  expect(readFileSync(join(data, "scratch/t1/a.bin.ducter-kept"), "utf8")).toBe("somebody's");
+  expect(readFileSync(join(data, "scratch/t1/a.bin"), "utf8")).toBe("somebody's");
+  // Its folder is gone meanwhile: it goes back all the same, and nobody is told it went.
+  writeFileSync(join(data, "scratch/.going/t1-w"), "somebody's");
+  writeFileSync(join(data, "tidy-book.json"), JSON.stringify({ gone: [{ ...note("t1-w"), path: "gone/b.bin", sig: "1|2|3" }] }));
+  expect((await go(3, [])).gone).toEqual([]);
+  expect(readFileSync(join(data, "scratch/t1/gone/b.bin"), "utf8")).toBe("somebody's");
 });
 
 posix("a full disk, where nothing can be written down: nothing goes", async () => {
@@ -136,11 +143,26 @@ posix("a full disk, where nothing can be written down: nothing goes", async () =
   expect(existsSync(p)).toBe(true);
 });
 
-test("handed over is read generously: its name, its folder, a pattern, other letters for the same", () => {
+test("handed over is read generously: its name with or without its ending, any folder on its way, a pattern, its task's scratch, however it is written", () => {
   const f = "out/models/Qwen-4B.Q4.gguf";
-  for (const w of ["done: Qwen-4B.Q4.gguf is ready", "see out/models", "in `models/`", "~/x/scratch/t1/out/models/", "all of out/*", "copied *.gguf over", "qwen-4b.q4.GGUF", "file:///x/Qwen%2D4B.Q4.gguf"]) expect([w, namesFile(w, f)]).toEqual([w, true]);
-  for (const w of ["I tried several models", "cleaned up, nothing left", "*.bin went", "50% done"]) expect([w, namesFile(w, f)]).toEqual([w, false]);
-  expect(namesFile("模型在 结果/é.bin", "结果/e\u0301.bin")).toBe(true);
+  const says = (w: string, name = f, near = false) => speaksOf({ task: "t1", name })(plain(w), near);
+  for (const w of ["done: Qwen-4B.Q4.gguf is ready", "the Qwen-4B.Q4 weights", "see out/models", "in `models/`", "the models folder", "~/x/scratch/t1/out/models/", "all of out/*", "copied *.gguf over", "qwen-4b.q4.GGUF", "file:///x/Qwen%2D4B.Q4.gguf", "模型放在 models 里", "在models文件夹", "all in ~/.ducter/scratch/t1", "open scratch/t1/ and look", "scratch/T1."]) expect([w, says(w)]).toEqual([w, true]);
+  for (const w of ["I tried several model sizes", "cleaned up, nothing left", "*.bin went", "**done**", "50% done", "rebuilt from scratch", "scratch/t1/notes.txt", "scratch/t2", "scratch/t10"]) expect([w, says(w)]).toEqual([w, false]);
+  expect(says("everything is in my scratch", f, true)).toBe(true);
+  expect(says("rebuilt from scratch", f, true)).toBe(false);
+  expect(says("模型在 结果/é.bin", "结果/e\u0301.bin")).toBe(true);
+  expect(says("see tmp for more", "tmp/a.bin")).toBe(false); // Ducter's own name for every task's TMPDIR
+  const box = speaksOf({ task: "t1", name: "shop-db", id: "0123456789abcdef" });
+  for (const w of ["docker start shop-db", "0123456789ab has your data"]) expect(box(plain(w), false)).toBe(true);
+});
+
+posix("a file copied in yesterday with its old date, or changed in any way since, isn't old", async () => {
+  const p = big("holiday.mov");
+  const now = Date.now() + HOUR;
+  const files = (await scratchSizes(data, 0, now, [])).flatMap((s) => s.big.map((f) => ({ task: s.task, ...f })));
+  expect(files[0]!.idleMs).toBeLessThan(2 * HOUR);
+  expect((await tidyLeft(data, { files }, { now, used: async () => none })).kept).toEqual({ recent: 1 });
+  expect(existsSync(p)).toBe(true);
 });
 
 test("long over: a week after it ended, at rest, and nothing holds it", () => {
@@ -158,6 +180,7 @@ const fakeDocker = (all: Record<string, object>) => {
     calls.push(a);
     if (a[0] === "ps") return { ok: true, out: Object.keys(all).join("\n") };
     if (a[0] === "inspect") return { ok: true, out: JSON.stringify(a.slice(4).flatMap((id) => (all[id] ? [{ Id: id, Name: `/${id}`, SizeRw: 5, ...all[id] }] : []))) };
+    if (a[0] === "image") return { ok: a[2] !== "lost", out: JSON.stringify([{ Config: { Labels: a[2] === "of-one" ? { "ducter.made": "9-9" } : null } }]) };
     if (a[0] === "rm") return delete all[a[2]!], { ok: true, out: "" };
     return { ok: false, out: "" };
   };
@@ -165,23 +188,27 @@ const fakeDocker = (all: Record<string, object>) => {
 };
 test("containers: only this home's label, of a task long over, ended a day ago, that never starts again; named first, and never forced", async () => {
   const mark = homeMark(data);
-  const box = (o: { task?: string; home?: string; st?: string; days?: number; again?: string }) => ({
+  const box = (o: { task?: string; home?: string; st?: string; days?: number; again?: string; image?: string; made?: string }) => ({
+    Image: o.image ?? "plain",
     State: { Status: o.st ?? "exited", FinishedAt: new Date(T0 - (o.days ?? 3) * DAY).toISOString() },
     Created: new Date(T0 - 3 * DAY).toISOString(),
     HostConfig: { RestartPolicy: { Name: o.again ?? "no" } },
-    Config: { Labels: { ...(o.task === "" ? {} : { "ducter.task": o.task ?? "t1" }), ...(o.home === "" ? {} : { "ducter.home": o.home ?? mark }) } },
+    Config: { Labels: { ...(o.task === "" ? {} : { "ducter.task": o.task ?? "t1" }), ...(o.home === "" ? {} : { "ducter.home": o.home ?? mark }), ...(o.made === "" ? {} : { "ducter.made": o.made ?? "1-1" }) } },
   });
-  const all: Record<string, object> = { good: box({}), made: box({ st: "created" }), runs: box({ st: "running" }), paused: box({ st: "paused" }), fresh: box({ days: 0.5 }), back: box({ again: "always" }), other: box({ task: "t2" }), theirs: box({ home: "abc" }), bare: box({ home: "", task: "" }) };
+  const all: Record<string, object> = { good: box({}), made: box({ st: "created" }), runs: box({ st: "running" }), paused: box({ st: "paused" }), fresh: box({ days: 0.5 }), back: box({ again: "always" }), other: box({ task: "t2" }), theirs: box({ home: "abc" }), bare: box({ home: "", task: "" }), heir: box({ image: "of-one", made: "9-9" }), lost: box({ image: "lost" }), unmade: box({ made: "" }), again: box({ image: "of-one", made: "2-2", st: "running" }) };
   const f = fakeDocker(all);
-  const ask = (boxes?: string[]) => tidyLeft(data, { files: [], ended: ["t1"], ...(boxes ? { boxes } : {}) }, { now: T0, docker: f.docker });
+  let at = T0;
+  const ask = (boxes?: string[]) => tidyLeft(data, { files: [], ended: ["t1"], ...(boxes ? { boxes } : {}) }, { now: at, docker: f.docker });
   const first = await ask();
   expect([first.boxes.map((b) => b.id), first.gone]).toEqual([["good", "made"], []]);
   // DUCTER_TIDY_COPIES=plan: named again, whatever it is asked.
   const plan = await tidyLeft(data, { files: [], ended: ["t1"], boxes: Object.keys(all), plan: true }, { now: T0, docker: f.docker });
   expect([plan.boxes.map((b) => b.id), plan.gone, f.calls.filter((c) => c[0] === "rm")]).toEqual([["good", "made"], [], []]);
+  expect((await ask([...Object.keys(all)])).gone).toEqual([]); // written down this moment
+  at += 7 * HOUR;
   const r = await ask([...Object.keys(all)]); // even a home that asks for all of them
   expect(r.gone.map((g) => [g.path, g.container])).toEqual([["good", true], ["made", true]]);
-  expect(Object.keys(all)).toEqual(["runs", "paused", "fresh", "back", "other", "theirs", "bare"]);
+  expect(Object.keys(all)).toEqual(["runs", "paused", "fresh", "back", "other", "theirs", "bare", "heir", "lost", "unmade", "again"]);
   expect(f.calls.filter((c) => c[0] === "rm")).toEqual([["rm", "-v", "good"], ["rm", "-v", "made"]]);
   expect(f.calls.flat()).not.toContain("prune");
 });
@@ -193,9 +220,9 @@ posix("a task's docker marks what it makes and passes everything else as it was"
   const env = dockerMark(data, "t1", `${real}:/usr/bin:/bin`, "linux");
   const run = (...a: string[]) => {
     const r = Bun.spawnSync([join(data, "docker-mark/docker"), ...a], { env });
-    return [r.stdout.toString(), r.exitCode];
+    return [r.stdout.toString().replace(/made=\d+-\d+/, "made=N"), r.exitCode];
   };
-  const L = `[--label][ducter.task=t1][--label][ducter.home=${homeMark(data)}]`;
+  const L = `[--label][ducter.task=t1][--label][ducter.home=${homeMark(data)}][--label][ducter.made=N]`;
   expect(run("run", "-it", "--name", "a b", "img", "run", "")).toEqual([`[run]${L}[-it][--name][a b][img][run][]`, 3]);
   expect(run("container", "create", "img")[0]).toBe(`[container][create]${L}[img]`);
   expect(run("--context", "run", "-D", "create", "x")[0]).toBe(`[--context][run][-D][create]${L}[x]`);

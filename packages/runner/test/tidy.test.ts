@@ -138,6 +138,7 @@ test("D1273: a task that goes on while its scratch is looked after keeps what it
   const up = () => M.filter((m) => existsSync(join(root, m, "node_modules", "m1", "f1.js")));
   for (const m of M) {
     for (let i = 0; i < 400; i++) mkdirSync(join(root, m, "node_modules", `m${i % 20}`), { recursive: true }), writeFileSync(join(root, m, "node_modules", `m${i % 20}`, `f${i}.js`), "x");
+    writeFileSync(join(root, m, "node_modules", ".package-lock.json"), "{}"); // an install's own mark
     for (const d of [...Array.from({ length: 20 }, (_, i) => `m${i}`), "."]) utimesSync(join(root, m, "node_modules", d), at, at);
   }
   core.tasks.setState("b1", "blocked", "parked", "looked");

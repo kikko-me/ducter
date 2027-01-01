@@ -24,10 +24,9 @@ import { codexComputerBrief, computerUseGuard, type BrowserGuardHit, type Browse
 import { PREVIEW_MAX, preview } from "./normalize.ts";
 import { diskLow } from "@ducter/protocol/src/room.ts";
 import { tidySize, type DiskAccount } from "@ducter/protocol/src/tidy.ts";
-import { copiesNote, type CopiesBack, type CopiesTidied } from "./copy-tidy.ts";
+import { copiesNote, SAVED_KEEP_MS, type CopiesBack, type CopiesTidied } from "./copy-tidy.ts";
 import { createDiskRoom, diskShortWords, type DiskSeen } from "./disk-room.ts";
 import { createDiskBooks } from "./disk-account.ts";
-import { SAVED_KEEP_MS } from "./saved-tidy.ts";
 import { ENDED, longOver } from "./left-over.ts";
 import { BIG_FILE, scratchNote, type ScratchSize } from "./scratch-size.ts";
 import type { LeftTidied } from "./left-tidy.ts";
@@ -4540,7 +4539,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (!r) continue;
       copiesSeen.set(id, r);
       // D1303: what stayed for good before is written down first, and goes with a later sweep.
-      for (const c of r.planned ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${c.path} would go (${tidySize(c.bytes)}${c.commits || c.files ? ", its work saved first" : ""}${c.why ? `; ${c.why}` : ""}); it goes with a later sweep if nothing changes`);
+      for (const c of r.planned ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${c.path} would go (${tidySize(c.bytes)}${c.commits || c.files ? ", its work saved first" : ""}${c.words ? `; ${c.words}` : ""}); it goes with a later sweep if nothing changes`);
       for (const s of r.savedWould ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: work saved on ${s.at.slice(0, 10)} from ${s.path} would go (${tidySize(s.bytes)})${on === "on" ? `: on ${new Date(Date.parse(s.at) + SAVED_KEEP_MS).toISOString().slice(0, 10)}, sooner if room is short there` : ""}`);
       const by = (kept: Record<string, number>) => Object.entries(kept).map(([k, n]) => `${k} ${n}`).join(", ");
       const b = r.trees;
@@ -4618,7 +4617,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     now: () => now().getTime(),
     over: leftBehind,
     ended: (device) => [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device && leftBehind(t.id)).map((t) => t.id),
-    going: () => [...tasks.keys()].filter((id) => ((c) => !!c && !ENDED.includes(c.attention))(core.tasks.get(id))),
+    going: (id) => ((c) => !!c && !ENDED.includes(c.attention))(core.tasks.get(id)),
+    endedAt: (id) => ((c) => (c ? Date.parse(c.updatedAt) : undefined))(core.tasks.get(id)),
     went(g, computer) {
       const t = tasks.get(g.task);
       if (!t) return;
@@ -4636,7 +4636,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (!evs.length) return;
     // Since its agent last did anything: the words that wake it now may be in the Log already.
     const worked = (e: LogEvent) => ["assistant", "tool"].includes((e.body as Bodies["task_event"]).role);
-    const heard = core.log.read({ stream: stream(t.id), kinds: ["task_event"], fromSeq: evs[0]!.seq, limit: 5000 }).filter(worked).at(-1)?.seq ?? 0;
+    let heard = 0;
+    for (let before: number | undefined; !heard; ) {
+      const page = core.log.read({ stream: stream(t.id), kinds: ["task_event"], limit: 500, ...(before ? { beforeSeq: before } : {}) }); // the newest first, page by page
+      heard = page.filter(worked).at(-1)?.seq ?? 0;
+      before = page[0]?.seq;
+      if (page.length < 500 || before === undefined || before <= evs[0]!.seq) break;
+    }
     const gone = evs.filter((e) => e.seq > heard).map((e) => (e.body as Bodies["task_event"]).raw as { leftGone: string; bytes: number; container?: true; saved?: string });
     if (!gone.length) return;
     t.prefix.push(`[note from Ducter] You had been finished for over a week, so these went to keep the disk free, and are not saved anywhere:\n${gone.slice(0, 20).map((g) => `- ${g.container ? "container " : g.saved ? `the work saved on ${g.saved.slice(0, 10)} from your copy ` : ""}${g.leftGone} (${tidySize(g.bytes)})`).join("\n")}${gone.length > 20 ? `\n- and ${gone.length - 20} more` : ""}\nMake or fetch again what you still need.`);

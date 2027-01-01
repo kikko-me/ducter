@@ -64,7 +64,8 @@ async function sizeOf(dir: string): Promise<number> {
 /** D1078: what a build makes again. A tagged cache; node_modules; a Bazel output base (its
  *  DO_NOT_BUILD_HERE or execroot), and a Bazel disk cache (cas and ac side by side). */
 export async function rebuildable(p: string, name: string): Promise<boolean> {
-  if (name === "node_modules") return true;
+  // An install's own mark, never the name alone (D1304): a folder somebody filled by hand has none.
+  if (name === "node_modules") return (await Promise.all([".package-lock.json", ".yarn-integrity", ".yarn-state.yml", ".modules.yaml", ".bun", ".bin"].map((m) => there(join(p, m))))).some(Boolean);
   if (await tagged(p)) return true;
   if (name === ".next" && ((await there(join(p, "build-manifest.json"))) || await there(join(p, "cache")))) return true; // Next.js (D1107)
   // Bazel's download cache (D1111): every file in it is named by its own hash and fetched again.
@@ -88,20 +89,18 @@ async function live(p: string, now: number, idleMs: number, depth = 0): Promise<
 }
 
 /**
- * D1304: whether a folder with a build's name holds somebody's work: in a repository, when git has files of it (vendored, and
- * perhaps patched), or when it is known by its name alone and git would take it, or a repository lies in it. Any doubt is a yes.
+ * D1304: whether a build's folder holds somebody's work too: in a repository, when git has files of it (vendored, and perhaps
+ * patched) or would take some; and when a repository lies in it. An install that git isn't told to ignore is one all the same. Any doubt is a yes.
  */
 export async function holdsWork(scratch: string, parent: string, name: string): Promise<boolean> {
   const env = { GIT_CEILING_DIRECTORIES: await realpath(scratch).catch(() => scratch) };
   const top = await git(parent, ["rev-parse", "--is-inside-work-tree"], 20_000, undefined, env);
-  if (!top.ok) return !/not a git repository/i.test(top.err);
-  const has = await git(parent, ["--literal-pathspecs", "ls-files", "-z", "--", name], 60_000, undefined, env);
-  if (!has.ok || has.out) return true;
-  if (name !== "node_modules") return false; // the mark of the tool that made it
-  const out = await git(parent, ["check-ignore", "-q", "--", name], 20_000, undefined, env);
-  if (!out.ok && out.err) return true;
-  const marks = [".package-lock.json", ".yarn-integrity", ".yarn-state.yml", ".modules.yaml", ".bin"];
-  if (!out.ok && !(await Promise.all(marks.map((m) => there(join(parent, name, m))))).some(Boolean)) return true;
+  const inRepo = top.ok || !/not a git repository/i.test(top.err);
+  if (inRepo) {
+    const has = await git(parent, ["--literal-pathspecs", "ls-files", "-z", ...(name === "node_modules" ? [] : ["-c", "-o", "--exclude-standard"]), "--", name], 60_000, undefined, env);
+    if (!has.ok || has.err || has.out) return true;
+  }
+  if (!inRepo && name !== "node_modules") return false; // a cache of a tool's own, as uv's, keeps what it cloned
   const inside = await survey(join(parent, name));
   return !!inside.why || inside.repos.length > 0;
 }

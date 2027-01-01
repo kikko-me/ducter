@@ -2,7 +2,8 @@
 //
 // 430 ended containers stood on one worker, and nothing on them said who made them, so none could ever go. A task runs its own
 // shell; what Ducter can set is the environment its programs inherit (as push-gate.ts does for git and gh). A `docker` first
-// on its PATH adds two labels to `docker run`, `docker create` and their `docker container …` forms, and runs the real one
+// on its PATH adds three labels (the task, this home, and a mark of this one start, which an image made of it can't pass on
+// unnoticed, left-tidy.ts) to `docker run`, `docker create` and their `docker container …` forms, and runs the real one
 // with everything else as it was. Any other command passes untouched.
 //
 // What this is not: complete. A container made through docker's socket (Testcontainers, kind, Compose) or by a shell that made
@@ -42,7 +43,7 @@ while [ "$n" -gt 0 ]; do
     esac
   fi
   set -- "$@" "$a"
-  [ -n "$add" ] && set -- "$@" --label "ducter.task=$task" --label "ducter.home=$home"
+  [ -n "$add" ] && set -- "$@" --label "ducter.task=$task" --label "ducter.home=$home" --label "ducter.made=$(date +%s)-$$"
 done
 exec "$real" "$@"
 `;

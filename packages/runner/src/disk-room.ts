@@ -30,7 +30,7 @@ const SETTLE_MS = 60_000;
 /** D1303: 8 GB went in a quarter of an hour on one worker. Cleared again this soon when that much more went meanwhile. */
 const SOON_MS = 5 * 60_000;
 const AHEAD_MS = 60 * 60_000;
-/** The pace is read over this long, from half of it on. */
+/** The pace is read over this long. */
 const PACE_MS = 15 * 60_000;
 
 /** One computer's readings of the last quarter of an hour: how much goes an hour at this pace (0: it isn't filling up). */
@@ -40,8 +40,11 @@ export class DiskPace {
     this.seen.push({ at, free });
     while (this.seen.length > 1 && at - this.seen[1]!.at >= PACE_MS) this.seen.shift();
     const first = this.seen[0]!;
-    const took = at - first.at;
-    return took >= PACE_MS / 2 ? Math.max(0, ((first.free - free) / took) * 3600_000) : 0;
+    if (at - first.at < PACE_MS) return 0;
+    // One download is no pace: both halves of the quarter must say so, and the slower one counts.
+    const mid = this.seen.findLast((x) => at - x.at >= PACE_MS / 2)!;
+    const pace = (a: typeof first, b: typeof first) => (b.at > a.at ? ((a.free - b.free) / (b.at - a.at)) * 3600_000 : 0);
+    return Math.max(0, Math.min(pace(first, mid), pace(mid, { at, free })));
   }
   /** What a clear-out won says nothing about the pace. */
   reset() {
@@ -51,7 +54,8 @@ export class DiskPace {
 /** What is wanted on this disk now (0: nothing): half more than its room, after an hour at this pace. */
 export function roomNeeded(free: number, total: number | undefined, pace: number): number {
   const keep = diskKeep(total ?? 0);
-  const then = free - pace * (AHEAD_MS / 3600_000);
+  // Far from the line nothing is cleared ahead of it: there is time to see whether it goes on.
+  const then = free < keep * 2 ? free - pace * (AHEAD_MS / 3600_000) : free;
   return then < keep ? keep * 1.5 - then : 0;
 }
 
@@ -79,9 +83,9 @@ export function createDiskRoom(d: DiskRoomDeps) {
     const need = roomNeeded(s.free, s.total, p.read(now(), s.free));
     // Well clear of the line again, so one task's build doesn't make it a second message.
     if (s.free > diskKeep(s.total ?? 0) * 1.2 && told.delete(s.id)) keep();
-    if (!need) return;
     const at = cleared.get(s.id);
     if (at !== undefined && !after.has(s.id) && now() - at >= SETTLE_MS) after.set(s.id, s.free);
+    if (!need) return;
     const fell = (after.get(s.id) ?? 0) - s.free;
     if (at === undefined || now() - at >= AGAIN_MS || (now() - at >= SOON_MS && fell >= Math.max(2 * 1024 ** 3, diskKeep(s.total ?? 0) * 0.1))) {
       await d.clear(s.id, need).catch(() => {});

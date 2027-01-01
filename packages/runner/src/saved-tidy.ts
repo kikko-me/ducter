@@ -2,17 +2,17 @@
 // of it (the author, 2027-01-01): once its task is over it goes for good after 90 days; while this computer is under its room,
 // the oldest first and only until there is room again, but nothing before it was kept 30 full days.
 //
-// The age counts from when it was saved. One whose age can't be read, or that a clock in the future wrote, stays. Each is
+// The age counts from when it was saved. One whose age can't be read, or that a wrong clock wrote (in the future, or before
+// there was a Ducter), stays; and nothing goes for some hours after this computer's clock jumped (tidy-book.ts). Each is
 // written down by one pass (from its 30th day on, so a disk that runs low doesn't wait for it) and goes with a later one.
 import { readdir, rename, rm, statfs } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { diskKeep } from "@ducter/protocol/src/room.ts";
-import { asksNow, savedCopies, savedDir, type SavedCopy, savedHadWork, takeSaved } from "./copy-tidy.ts";
+import { asksNow, SAVED_KEEP_MS, savedCopies, savedDir, type SavedCopy, savedHadWork, takeSaved } from "./copy-tidy.ts";
 import { sh } from "./run-git.ts";
-import { book, planned, type Went, withBook } from "./tidy-book.ts";
+import { book, mayGo, readClock, type Went, withBook } from "./tidy-book.ts";
 
 const DAY = 24 * 3600_000;
-export const SAVED_KEEP_MS = 90 * DAY;
 /** Never sooner than this, however full the disk. */
 export const SAVED_LEAST_MS = 30 * DAY;
 
@@ -41,10 +41,12 @@ export interface SavedAsk {
   disk?: () => Promise<{ free: number; total: number } | undefined>;
 }
 
+/** No save is older than Ducter. */
+const FIRST = Date.UTC(2026, 0, 1);
 const sizeOf = async (path: string) => (Number((await sh(["du", "-sk", path], { ms: 60_000 })).out.split(/\s/)[0]) || 0) * 1024;
 /** Which saves may go now, the oldest first: `due` whatever the disk says, `spare` only while room is short. */
 export function savedOrder<T extends { at: number }>(all: T[], now: number): { due: T[]; spare: T[] } {
-  const old = all.filter((s) => Number.isFinite(s.at) && now - s.at >= SAVED_LEAST_MS).sort((a, b) => a.at - b.at);
+  const old = all.filter((s) => s.at >= FIRST && now - s.at >= SAVED_LEAST_MS).sort((a, b) => a.at - b.at);
   return { due: old.filter((s) => now - s.at >= SAVED_KEEP_MS), spare: old.filter((s) => now - s.at < SAVED_KEEP_MS) };
 }
 
@@ -63,13 +65,14 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
   const res: SavedTidied = {};
   const look = (s: SavedCopy, bytes: number): SavedLook => ({ task: s.task, path: s.path, at: s.at, bytes });
 
+  if (!o.plan) await book(dataDir, (b) => readClock(b, now));
   if (o.open) {
     const open = new Set(o.open);
     const all = (await savedCopies(dataDir)).filter((s) => !open.has(s.task)).map((s) => ({ s, at: Date.parse(s.at) }));
     const { due, spare } = savedOrder(all, now);
     const sizes = new Map<string, number>();
-    for (const x of [...due, ...spare]) sizes.set(x.s.id!, await sizeOf(join(dir, x.s.id!)));
-    const bytesOf = (x: (typeof due)[number]) => sizes.get(x.s.id!)!;
+    for (const x of [...due, ...spare]) sizes.set(x.s.id, await sizeOf(join(dir, x.s.id)));
+    const bytesOf = (x: (typeof due)[number]) => sizes.get(x.s.id)!;
     const worked = (x: (typeof due)[number]) => savedHadWork(x.s);
     const short = await missing();
     if (o.plan) {
@@ -83,7 +86,7 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
         const key = `saved:${x.s.id}`;
         const sig = `${x.s.path}|${x.s.at}`;
         const known = b.plans[key]?.sig === sig;
-        return [planned(b, key, sig, now), !known];
+        return [mayGo(b, key, sig, now), !known];
       });
       if (may) ready.add(x);
       else if (first && worked(x)) said.push(look(x.s, bytesOf(x)));
@@ -99,7 +102,7 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
         if (!refs.ok) return false;
         // Its folder first, in one step: stopped after it, its names here are for nothing, never the other way round.
         const aside = join(dir, `${x.s.id}.new`);
-        if (!(await rename(join(dir, x.s.id!), aside).then(() => true, () => false))) return false;
+        if (!(await rename(join(dir, x.s.id), aside).then(() => true, () => false))) return false;
         if (refs.out.trim() && (await sh(["git", "--git-dir", bare, "update-ref", "--stdin"], { input: refs.out })).ok) shed = true;
         await rm(aside, { recursive: true, force: true }).catch(() => {});
         gone.add(x);

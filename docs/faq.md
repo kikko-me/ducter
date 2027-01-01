@@ -319,24 +319,12 @@ and when, and why the others stay. To keep one whatever its age, star the task, 
 
 Tasks also clone projects into a folder of their own. A copy with nothing in it that isn't on its
 remote goes after a day untouched. One with work in it goes after three, and that work is saved
-first. To get it back, send that task a message: the copy is put back as it was before the task goes on.
 first, kept for 30 days, and put back if the task goes on. A copy holding something Ducter can't
-save whole, such as several stashes, stays where it is.
+save whole, such as work inside a submodule, stays where it is.
 
-Saved work is kept for 90 days, and as long as its task isn't finished or is starred. When that computer
-is short of room, the oldest saved work goes sooner, but never before it was kept for 30 days. After that it is gone for good.
-
-Docker containers a task started itself are removed with what is only in them, once they have been stopped for a
-day and the task has been finished for a week. Containers Ducter's tasks didn't make are never touched.
-
-A big file a task left in that folder goes a week after the task finished, unless it was given to you or
-mentioned anywhere: in a message, a report or another task. What you were given always stays. If the task
-goes on later, it hears what went.
-
-Ducter keeps about a tenth of each computer's disk free. When one fills up quickly or runs low it clears
-sooner, and gives new tasks to another computer that can do them. Heavy work waits when almost nothing
-is left. If that still isn't enough, your partner tells you once, with how much is left and how much of it
-is from tasks.
+Ducter keeps about a tenth of each computer's disk free. When one runs low it clears sooner, and gives
+new tasks to another computer that can do them. If that still isn't enough, your partner tells you once,
+with how much is left and how much of it is from tasks.
 
 ### What does uninstalling remove?
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.402 - 2027-01-01
+
+<!-- whats-new
+zh: 清理任务的工作副本前，先确认里面的东西都留好了
+en: Before a finished working copy is cleared, everything in it is proven kept
+-->
+
+**Clearing up after tasks loses nothing**
+
+- Before a working copy a task made is removed, Ducter now saves every stash, your own tags and notes, staged changes, commits on no branch, and files git ignores that no build makes. It compares the save with the copy first, and puts it all back if the task goes on.
+- Whatever it can't save or can't check stays where it is.
+- A disk or folder mounted inside a working copy is never touched.
+- A project server that doesn't answer no longer holds up the clearing.
+
 ## 0.1.400 - 2027-01-01
 
 <!-- whats-new

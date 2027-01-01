@@ -130,7 +130,7 @@ ignores `fresh` and answers nothing: the task carries on as before.
 
 ## Not here (todo)
 
-Loose files under 50 MB in a scratch folder (an unpacked toolchain), a toggle for keep on the Past card, a disk budget per computer, and ignored files a
+Files in a scratch folder outside any working copy (downloads, installers, a shared build folder), a toggle for keep on the Past card, a disk budget per computer, and ignored files a
 fresh copy needs back (an `.env` the agent made goes with the copy): `todo.md`. The size said is
 `du -sk`, so dependencies hardlinked to a package store count though removing them frees little.
 
@@ -186,82 +186,40 @@ its own.**
 
 "Touched" is read where the copy is: its folders five deep, git's own marks (HEAD, index, the fetch), its changed files.
 
-**Every reason to stay has an end (D1303).** On one worker 41 of 81 copies stayed for the same reason hour after hour, and
-nothing ever came back to them. Most were read too timidly. What ends each:
-
-| Stays because | What ends it |
-|---|---|
-| **in_use**: its task has a turn or a job under way, a program holds it, a container mounts it | the use. Never said to anyone |
-| **depended_on**: another copy borrows its objects or hangs on it | that one goes first, in the same pass. One deeper than the search goes is found through git's own record of it |
-| **recent** | its day, or its three |
-| **mid_operation**: a rebase, a merge, a bisect halfway | a week after its last write it is saved whole, and comes back halfway. A lock left by a git that was stopped counts for a day |
-| **cant_tell**: git can't read it (its repository is gone, its history broken, no answer in time) | asked with more time once it has failed twice; after a week it is saved whole |
-| **not_saved**: git couldn't save its work | tried again after an hour, then two, four, at most a day; after a week it is saved whole |
-| **too_big**: over 200 MB of files git doesn't have | up to 2 GB, saved after a week instead of three days. Over that, a look (§12) |
-| **not_removed**: nothing may be moved or removed there (a container's files, another user's) | tried again at the same waits; a look |
-
-What was only read too timidly is now read: a **repository inside a copy** that isn't a plain submodule (a worktree made
-in the clone, another project, work in a submodule) is saved as a copy of its own first, comes back after the one around it, and
-keeps it if it can't be saved; **files marked so status hides them** are compared with what git has; a submodule is asked for at its
-own address; a **partial clone whose branch moved on** asks its remote for the commits it stands on by name; a locked
-worktree goes as any other. A plain submodule (at the commit its copy's history names, nothing of its own, D1196) goes along.
-
-**Saved whole** (`whole.tgz`): the folder as it is, without what a build makes again, only where all of its git data is in
-it, nothing else's objects are borrowed, every folder can be read, it is under 2 GB and the disk has room for it. Its list is checked
-against the folder's. One with work of its own and Git LFS files goes this way too, since a save of its history leaves them out.
-
-**How one goes:** it is read again, saved, read a third time and must be the same; no program may hold it; its task may not
-have gone on since the pass began. Then it is moved out of its place in one step and removed from there, so a task never
-finds half a copy. A copy of a kind that stayed for good before is only written down by one pass (`would go` in the home's log) and goes with a
-later one, 50 minutes on at least, if nothing in it changed. A computer that can't say what is in use (Windows) keeps all
-of them. Where `<data>/scratch` is a link out of the data folder, none goes (D1248), and the day's line says so.
 **What stays, whatever its age:** a task with a turn or a job under way; a copy a program holds open or works in, or a
 container mounts; one another copy leans on (borrowed objects, a worktree hanging on it), until that one is gone; one git
-is halfway through something in; one with over 200 MB of files git doesn't have; one with files marked so status hides
+is halfway through something in; one with over 200 MB of files git doesn't have and no build is known to make; one with files marked so status hides
 them; one with a repository inside that isn't a plain submodule (its files and commit as the copy's own history
 names them, nothing more, cloned by git or by hand, and that commit on its remote or given by the address in `.gitmodules`, D1196); one git can't read;
 and one that holds anything not accounted for (below). A computer that can't say what is in use (Windows) keeps all of them.
 Everything is read again right before a copy goes, and a save that can't be checked keeps it. Where `<data>/scratch` is a link out of
 the data folder, none goes (D1248): what is there may be the person's.
 
-**Accounted for** (D1304, `only-here.ts`, asked only of a copy whose time has come): each thing in a copy is made again by a build (proven by the mark its tool
-leaves, not by the folder's name), or at its remote, or in the save and compared. Anything else keeps it, counted in the home's log by its word:
+**Accounted for** (D1304, asked only of a copy whose time has come): each thing in a copy is made again by a build (proven by the mark its tool leaves, not
+by the folder's name), or at its remote, or in the save and compared. Anything else keeps it, counted in the home's log by its word:
 
-| In the log | What is only there |
+| In the log | What is only there, and not saved |
 |---|---|
-| `older_stash`, `tag_or_note`, `left_commit` | a stash before the last; a tag or note the remote doesn't have; a commit only a reflog names |
-| `unborn`, `staged` | branches beside one begun from nothing; what was staged and is other, or gone, on disk |
-| `submodule`, `inner_repo` | work in a submodule's git folder after it was put away; a repository too deep for the search |
-| `build_like`, `ignored` | a file git would take, in a folder named like a build's; an ignored file no build is known to make, over 256 KB or past the two hundredth |
-| `own_hook`, `lfs`, `locked` | a hook somebody wrote; Git LFS files beside commits of its own; a locked worktree |
+| `submodule`, `inner_repo` | work in a submodule's git folder after it was put away; a repository that is no submodule, or too deep for the search |
+| `partial` | a partial clone with stashes, tags, staged files or commits beside its branches |
+| `unborn` | branches beside one begun from nothing |
+| `big_files`, `locked` | Git LFS files beside commits of its own, git-annex's; a locked worktree |
 | `mount` | a disk, a share or another folder mounted inside. Checked again right before removing, which never enters another device; so too for build folders, Bazel's output and D514's worktrees |
 | `no_answer`, `unreadable`, `not_compared` | git or a remote that didn't say; a folder that can't be read; a save that isn't the same as the copy |
 
-The save is put together again beside the copy and compared byte for byte; then the copy is read once more and must be as it was. Every program asked
-is ended, with all it started, at its time, so a silent remote costs one copy its turn and no other.
+An error is never a no: only git's own "there is none" counts as one. The save is put together again beside the copy and compared byte for byte; then what is
+in use is asked, and the copy is read once more and must be as it was. It is moved aside in one step, then removed: a removal that is cut off never leaves half
+a copy where its task looks. Every program asked is ended, with all it started, at its time, so a silent remote costs one copy its turn and no other.
 
 **Saved work** is `<data>/saved-work`: one bare repository per computer, so ten copies of a project cost one, with
-`refs/keep/<id>/HEAD`, `/heads/*` and `/stash`; and beside it per copy the uncommitted changes, the untracked files and the small
-ignored ones (an `.env`), readable by its owner only. A newer save from the same path
-never takes the place of an older one. A remote that is a folder on the same disk
+`refs/keep/<id>/HEAD`, `/heads/*`, `/stash`, and since D1304 `/stashes/*`, `/left/*` (commits only a reflog named), `/staged` and the refs its remote doesn't
+have; and beside it per copy the uncommitted changes, the untracked files and the
+ignored ones no build makes (an `.env`), readable by its owner only. One save never takes another's place, and each is put back once. Kept **30 days**. A remote that is a folder on the same disk
 doesn't count as elsewhere: its commits are saved.
-
-**How long it is kept** (`saved-tidy.ts`; the author's yes, 2027-01-01): one rule for all of it, whatever its copy was. It stays while its
-task isn't over, or something holds the task (as for loose files, §12). After that it goes for good:
-
-| This computer | Goes |
-|---|---|
-| has its room | 90 days after it was saved |
-| is under its room | the oldest first, only until there is room again, and nothing before it was kept 30 full days |
-
-It is looked at last in a pass, when what can be made again has gone. It is written down first (`would go`, from its 30th day on, so a low
-disk needn't wait for that) and goes with a later pass. It stops at what it took itself, too: a disk whose snapshots still hold what went
-never shows the room, and would cost every save. A repository inside a copy goes with that copy's save. One whose age can't be read, or that a
-clock in the future wrote, stays; so does all of it while a home doesn't say which tasks are over. A task that goes on later hears that it went.
 
 **A partial clone** (`--filter`, D1177) never had everything, so nothing can be fetched whole out of it. Its remote is
 asked what it has now; every commit after that goes into one small `work.bundle`, and the copy comes back as a partial
-clone with it. A remote that doesn't answer keeps the copy, for a week.
+clone with it. A remote that doesn't answer keeps the copy.
 
 **Carrying on** puts back every copy that held work, where it was: its branch, commits, stash, uncommitted files. The
 task hears that, which clean ones went and from where to clone them (one with an `.env` or the like of its own is put back, D1304), and where the work is if one couldn't be put back.
@@ -312,68 +270,9 @@ a tenth of it stays free, 10 GB at least and 100 GB at most (`diskKeep`, one lin
 
 | When | What happens |
 |---|---|
-| A computer falls under its room, or would within an hour at the pace of the last quarter of one (its own reading, every 15 s; looked at every minute; D1303) | Builds idle an hour go, Bazel's outside the copies too, then copies idle six hours, the longest untouched first, until there would still be half as much again an hour on. Every half hour; sooner, after five minutes, when 2 GB or a tenth of its room went since (8 GB went in a quarter of an hour on one worker). Each computer by itself: one that takes long holds up no other |
+| A computer falls under its room (its own reading, every 15 s; looked at every minute) | Builds idle an hour go, Bazel's outside the copies too, then copies idle six hours, the longest untouched first, until there is half as much again. At most every half hour |
 | A task still going has 20 GB or more in its scratch (5 GB on a low disk; measured four times a day and at a clear-out) | It hears so before its next words, with its six biggest files, and clears what it doesn't need. Again only when it is half as big again |
-| A task finished a week ago left files of 50 MB or more | They go if nobody was given them (§12) |
-| A task is to be placed | A low computer comes after the others, under what the work needs and what the person said. With nearly nothing left (under 10 GB, or half its room on a small disk) it takes no heavy work: that goes elsewhere, or waits there for room |
+| A task finished three days ago has files of 50 MB or more, as old, named in none of its reports | Counted in the home's log. Nothing is removed (`todo.md`) |
+| A task is to be placed | A low computer comes after the others, under what the work needs and what the person said |
 | A clear-out has been, and under 10 GB is left | The partner says it once: which computer, what is left, what of it is from tasks. Again only after there was room |
 | Under 2 GB | A start clears first, else says the disk is full (D1111) |
-
-## 12. It lasts (D1303, 2027-01-01)
-
-*Who:* somebody whose computer runs tasks for months and who never thinks about its disk. The author: "I just want it
-guaranteed that, without us maintaining anything, Ducter's built-in clean-up is organic, healthy and sustainable, so that a
-user's own computer never blows up." Rules for one kind of file each had left gaps between them. So: an account of everything,
-an end for every reason to stay, and a start ahead of the line. No setting, no card.
-
-**The account.** For each computer, from what the sweeps read anyway (`disk-account.ts`): tasks' scratch by kind (copies, builds,
-loose files), worktrees, Bazel's output, saved work, on the home the Log and its media; what goes by itself and when; and what stays,
-with its reason and since when. One `[disk]` line per computer and day in the home's log, and `disks` in
-`ducter worktrees --json`.
-
-**What a finished task left loose** goes for good without being saved (the author, 2027-01-01): a file over 50 MB in the scratch
-of a task finished at least 7 days ago, as old itself, outside any working copy.
-
-- **Never one that was handed over**, read generously (`left-over.ts`): its name, its path, a folder it is in or a pattern that
-  fits it, in anything its task said or reported, in any message, card, picture, record or hand-off anywhere, or in what was said to any
-  task; or its task's scratch named in a task still going. Only an agent's own steps don't count. The whole Log is read, in short stretches.
-- **Never while its task is held:** pinned, kept by an Auto, waiting, a PR open, its group not over, or a task opened from it still
-  going or just finished.
-- **Written down first** (`would go`, with its path and size), gone with a later sweep if it is the very same file: its place, its
-  number on the disk, size and last write. Its computer reads all of it again right before (`left-tidy.ts`): no link on the way to it, no other
-  name for it elsewhere, nothing that looks like a repository or saved work around it, no program or container with it, its task not at
-  work. Moved aside, read once more, removed.
-- **Told:** the home's log, the task's own record, and the task before its next words if it goes on.
-
-**What a task's containers leave.** A `docker` first on a task's PATH (`docker-mark.ts`, where docker is) labels what `docker run` and
-`docker create` make with the task and this home. One with that label that ended a day ago, never restarts by itself, and
-whose task is long over (a week, and nothing holds it) is named by one sweep and removed by a later one with what is only in it (the author's yes,
-2027-01-01): `docker rm -v`, never forced: docker refuses one that runs, and takes only the nameless volumes nobody else uses. Never one without the label, never `prune`. Named
-volumes, images and what Compose or a library makes through docker's socket carry no label: `todo.md`.
-
-**What still stays after a week** comes before whoever can do something, when it adds up to 1 GB, once a week per computer:
-the task itself before its next words if it goes on, else the partner (`disk_kept`), with paths, sizes and reasons. The partner has the work
-put where it lasts and says nothing; it asks only when something real would be lost. A finished task's worktree kept for uncommitted or unpushed work
-counts here too, and is looked at again every day. Never deleted unproven.
-
-**One way to turn it off:** `DUCTER_TIDY_COPIES=plan` only says what would go, `off` does nothing: copies, saved work, loose files and
-containers alike.
-
-**Does it last?** `disk-lasts-sim.test.ts` runs the real deciding code for 180 days on a made-up clock and disk, with every stuck kind mixed
-in; the day before's rules fail it within 90. Least free, longest time under the line at once (and share of all the time), and what Ducter holds
-on days 23–30 → at the end:
-
-| Disk, written a day | Before, 90 days | 90 days | 180 days | Saved work goes |
-|---|---|---|---|---|
-| 150 GB, 12 GB (its line 15) | far over full, 1,934 h, 50 → 147 GB | 12 GB, 11 h (31%), 17 → 18 GB | 10 GB, 13 h (41%), 17 → 18 GB | from its 30th day on |
-| 937 GB, 75 GB (94) | far over full, 1,911 h, 292 → 869 GB | 80 GB, 8 h (20%), 103 → 105 GB | 72 GB, 11 h (31%), 103 → 105 GB | from its 30th day on |
-| 7 TB, 400 GB (100) | over full, 1,239 h, 1,705 → 4,497 GB | 888 GB, never, 785 → 1,104 GB | 812 GB, never, 785 → 1,162 GB | after its 90 days |
-
-What Ducter holds levels off on all three, and no heavy work waited. **The two smaller disks still dip under their line, most days for some
-hours:** at that hour of the day it is mostly builds of tasks at work, which can't go, on a disk that started with 22% free. The share grows
-because results handed over pile up, which nothing ends. And there the 90 days are in effect 30: room is short often enough that saves go soon
-after. How much is saved whole (2% of what is written, kept at half its size), what containers hold (0.3%) and how long a task works (1 to 19 hours) are guesses.
-
-**Its limit, plainly.** Results handed over and loose files under 50 MB have no end, and nobody has measured how many there are. The simulation takes a
-thousandth of what is written. At a hundredth, both smaller disks fall under the line for good after some weeks; they aren't filled, because heavy work then waits or
-goes elsewhere, and the partner says it once. What to do with those is the author's call (`todo.md`).

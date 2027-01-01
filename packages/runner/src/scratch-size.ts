@@ -19,6 +19,8 @@ export interface BigFile {
   /** D1303: what tells this very file from another put in its place. */
   size: number;
   mtimeMs: number;
+  /** The newest of its times: written, changed in any way, or come here (a copy keeps the old date of the writing). */
+  newest: number;
   ino: number;
 }
 export interface ScratchSize {
@@ -46,6 +48,8 @@ async function sizes(root: string, names: string[]): Promise<Map<string, number>
   return out;
 }
 
+/** When a file was last anything but left alone. */
+export const newestOf = (s: { mtimeMs: number; ctimeMs: number; birthtimeMs: number }) => Math.max(s.mtimeMs, s.ctimeMs, s.birthtimeMs);
 /** Something that keeps history or saved work: nothing in it is a loose file. A bare repository's packs are big, and have no `.git` beside them. */
 export async function store(dir: string, names: string[]): Promise<boolean> {
   const has = (...xs: string[]) => xs.every((x) => names.includes(x));
@@ -68,7 +72,7 @@ async function looseFiles(dir: string, now: number): Promise<{ big: BigFile[]; l
         const s = await lstat(join(d, e.name)).catch(() => undefined);
         const bytes = s ? Math.min(s.size, s.blocks * 512) : 0;
         loose += bytes;
-        if (s && bytes >= BIG_FILE) out.push({ path: at, bytes, idleMs: Math.max(0, now - s.mtimeMs), size: s.size, mtimeMs: s.mtimeMs, ino: s.ino });
+        if (s && bytes >= BIG_FILE) out.push({ path: at, bytes, idleMs: Math.max(0, now - newestOf(s)), size: s.size, mtimeMs: s.mtimeMs, newest: newestOf(s), ino: s.ino });
       }
     }
   };

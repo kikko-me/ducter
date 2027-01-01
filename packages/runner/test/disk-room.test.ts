@@ -21,7 +21,10 @@ afterEach(() => {
 });
 
 test("the room a disk keeps: a tenth, 10 GB at least, 100 GB at most; unknown is no opinion", () => {
-  expect([80, 500, 4000].map((n) => diskKeep(n * GB) / GB)).toEqual([10, 50, 100]);
+  expect([80, 500, 4000, 16, 8, 5].map((n) => diskKeep(n * GB) / GB)).toEqual([10, 50, 100, 4, 2, 1.25]);
+  expect(diskKeep(0) / GB).toBe(10); // its size isn't known
+  // D1303: a small volume takes work: a container's 16 GB, a tmpfs of 8, one of 5.
+  for (const [free, total] of [[9, 16], [7.9, 8], [4.9, 5]] as const) expect([diskLow({ diskFree: free * GB, diskTotal: total * GB }), diskShort({ diskFree: free * GB, diskTotal: total * GB })]).toEqual([false, false]);
   expect([diskLow(undefined), diskLow({}), diskShort({})]).toEqual([false, false, false]);
   expect(diskLow({ diskFree: 40 * GB, diskTotal: 500 * GB })).toBe(true);
   expect(diskShort({ diskFree: 40 * GB, diskTotal: 500 * GB })).toBe(false);

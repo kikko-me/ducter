@@ -491,13 +491,9 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     read,
     wouldRead: (q) => reads.read(q),
 
-    named(texts, fromSeq, beforeSeq) {
-      if (!texts.length) return [];
-      const any = `(${texts.map(() => "instr(body, ?) > 0").join(" OR ")})`;
-      const args = [fromSeq, beforeSeq, ...texts];
-      const from = (table: string, more: string) => db.query(`SELECT * FROM ${table} WHERE seq >= ? AND seq < ? AND ${more} AND ${any}`).all(...args) as Row[];
-      const ofTasks = lines.read(() => from(FROM_LINES, "1")) ?? from("events", LINES);
-      return [...from("events", "kind <> 'task_event'"), ...ofTasks].map(toEvent);
+    words(fromSeq, beforeSeq, steps) {
+      const step = `(kind = 'task_event' AND instr(body, '"role":"tool"') > 0)`;
+      return (db.query(`SELECT seq, stream, kind, body AS text, ${step} AS step FROM events WHERE seq >= ? AND seq < ? AND (NOT ${step}${steps ? " OR instr(body, 'scratch/') > 0" : ""})`).all(fromSeq, beforeSeq) as { seq: number; stream: string; kind: string; step: number; text: string }[]).map((x) => ({ ...x, step: !!x.step }));
     },
 
     search(query, { stream, limit = 20, beforeSeq } = {}) {

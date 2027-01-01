@@ -31,11 +31,16 @@ interface Stay {
   since: number;
   tries?: number;
   next?: number;
+  /** What was found then, for a pass that doesn't look again yet. */
+  why?: string;
+  words?: string;
 }
 interface Book {
   stays: Record<string, Stay>;
   plans: Record<string, { at: number; seen: number; sig: string }>;
   gone: Went[];
+  /** This computer's clock: when it was last read, and since when it went on without a jump. */
+  clock?: { at: number; since: number };
 }
 
 const bookAt = (dataDir: string) => join(dataDir, "tidy-book.json");
@@ -53,7 +58,7 @@ export function withBook<T>(dataDir: string, f: (b: Book) => T): Promise<T> {
   const before = turns.get(dataDir) ?? Promise.resolve();
   const mine = before.catch(() => {}).then(async () => {
     const j = parsed(await readFile(bookAt(dataDir), "utf8").catch(() => ""));
-    const b: Book = { stays: j.stays ?? {}, plans: j.plans ?? {}, gone: j.gone ?? [] };
+    const b: Book = { stays: j.stays ?? {}, plans: j.plans ?? {}, gone: j.gone ?? [], ...(j.clock ? { clock: j.clock } : {}) };
     const was = JSON.stringify(b);
     const r = f(b);
     const now = JSON.stringify(b);
@@ -77,6 +82,15 @@ export function planned(b: Book, key: string, sig: string, now: number): boolean
   b.plans[key] = { at: now, seen: now, sig };
   return false;
 }
+const JUMP_MS = 36 * HOUR;
+const BELIEVED_MS = 6 * HOUR;
+/** Reads the clock. One that starts months off (no battery, no network yet) would make everything here old at once: after a jump it isn't believed for some hours. */
+export function readClock(b: Book, now: number) {
+  const c = b.clock;
+  b.clock = c && now >= c.at - HOUR && now - c.at <= JUMP_MS ? { at: now, since: c.since } : { at: now, since: now };
+}
+/** The same as `planned`, for what goes for good: only by a clock that is believed. */
+export const mayGo = (b: Book, key: string, sig: string, now: number): boolean => planned(b, key, sig, now) && !!b.clock && now - b.clock.since >= BELIEVED_MS;
 /** Plans nobody came back to for a week. */
 export function dropOldPlans(b: Book, now: number) {
   for (const [k, p] of Object.entries(b.plans)) if (now - p.seen > 7 * 24 * HOUR) delete b.plans[k];

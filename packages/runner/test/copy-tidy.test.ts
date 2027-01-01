@@ -130,9 +130,9 @@ test("a submodule as its copy names it goes with it; work inside one is work", a
   g(join(at[2]!, "forks/lib"), "switch", "-qc", "side");
   g(join(at[2]!, "forks/lib"), "commit", "-q", "--allow-empty", "-m", "only here");
   g(join(at[2]!, "forks/lib"), "switch", "-q", "--detach", "HEAD~1");
-  const r = await go(100);
+  const r = await go(200);
   expect(r.gone.map((c) => c.path)).toEqual([at[0]!]);
-  expect(r.planned?.map((c) => c.path).sort()).toEqual([at[2]!, at[1]!].sort()); // D1303: what is inside is saved as a copy of its own first (copy-ends.test.ts)
+  expect(r.planned?.map((c) => c.path).sort()).toEqual([at[2]!, at[1]!].sort()); // D1303: saved as the folder it is (copy-ends.test.ts)
 });
 
 test("a submodule cloned by hand at the commit its copy names goes with it; a commit only here, or another one, is work (D1196)", async () => {
@@ -164,7 +164,7 @@ test("a submodule cloned by hand at the commit its copy names goes with it; a co
   g(branch.inner, "switch", "-q", "main");
   const stray = clone("t9", "stray"); // no place the copy names
   g(stray, "clone", "-q", lib, "elsewhere");
-  const r = await go(100);
+  const r = await go(200);
   expect(r.gone.map((c) => c.path)).toEqual([same.c]);
   expect(r.planned?.map((c) => c.path).sort()).toEqual([branch.c, named.c, other.c, stray].sort());
   expect([named, other, branch].every((x) => existsSync(x.inner))).toBe(true);
