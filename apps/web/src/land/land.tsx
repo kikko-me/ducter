@@ -1250,7 +1250,7 @@ function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states
     const el = ref.current;
     if (!el) return;
     const tagged = [...el.querySelectorAll<HTMLElement>(".land-tag.two:not(.tip)")];
-    for (const n of tagged) n.style.width = "";
+    for (const n of tagged) (n.style.width = n.style.marginLeft = ""), n.classList.remove("snug"), n.dataset.room && (n.style.maxWidth = n.dataset.room);
     for (const n of el.querySelectorAll<HTMLElement>(".two [data-cut]")) cutToFit(n, n.dataset.cut!);
     // A place's name is the widest on the land and takes two lines: up to the words that stand beside it.
     const tags = [...el.querySelectorAll(".land-tag:not(.tip)")].map((x) => x.getBoundingClientRect()), edge = el.getBoundingClientRect().left;
@@ -1291,15 +1291,39 @@ function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states
     // A line cut short says nothing: then only how it stands.
     for (const n of el.querySelectorAll<HTMLElement>(".lt-s[data-state]:not([data-state=''])")) ((n.textContent = n.dataset.says!), (n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 1) && (n.textContent = n.dataset.state!));
     // Its light is as wide as its words, not as its room.
-    const wide = tagged.map((n) => {
+    const span = (n: HTMLElement) => {
       const l = [...n.children].flatMap((x) => {
         const r = document.createRange();
         x.firstChild && r.selectNode(x.firstChild);
         return [...r.getClientRects()].filter((x) => x.width > 1);
       });
       return l.length ? Math.ceil(Math.max(...l.map((x) => x.right)) - Math.min(...l.map((x) => x.left))) : 0;
-    });
+    };
+    const wide = tagged.map(span);
     tagged.forEach((n, i) => wide[i] && (n.style.width = `calc(${wide[i]}px + 2 * var(--pad))`));
+    // What asks is the last thing to be cut: it takes the ground its neighbours leave, then a smaller letter.
+    const edges = el.getBoundingClientRect();
+    for (const n of tagged) {
+      const name = n.querySelector<HTMLElement>("[data-cut]"), cut = () => !!name && name.textContent!.endsWith("…") && name.textContent !== name.dataset.cut;
+      if (!n.classList.contains("asks") || !cut()) continue;
+      const own = n.getBoundingClientRect(), mid = (own.left + own.right) / 2;
+      let [a, b] = [edges.left + 6, edges.right - 6];
+      for (const x of el.querySelectorAll(".land-sign, .land-tag:not(.tip)")) {
+        const o = x.getBoundingClientRect();
+        if (x === n || o.top >= own.bottom + 16 || o.bottom <= own.top) continue; // it may come to have a second line
+        if (o.right <= own.left + 1) a = Math.max(a, o.right + 6);
+        else if (o.left >= own.right - 1) b = Math.min(b, o.left - 6);
+      }
+      n.style.width = "";
+      n.style.maxWidth = css(Math.max(own.width, Math.min(b - a, 1.6 * Number.parseFloat(n.dataset.room!))));
+      cutToFit(name!, name!.dataset.cut!);
+      const said = name!.textContent!;
+      if (cut()) n.classList.add("snug"), cutToFit(name!, name!.dataset.cut!);
+      if (cut() && name!.textContent!.length <= said.length) n.classList.remove("snug"), cutToFit(name!, name!.dataset.cut!); // smaller only where it says more
+      n.style.width = `calc(${span(n)}px + 2 * var(--pad))`;
+      const w = n.offsetWidth;
+      n.style.marginLeft = css(Math.max(a, Math.min(mid - w / 2, b - w)) - (mid - w / 2));
+    }
     const words = [...el.querySelectorAll(".land-sign,.land-tag:not(.tip)"), ...(el.parentElement?.querySelectorAll(".land-card") ?? [])].map((x) => x.getBoundingClientRect());
     for (const b of el.querySelectorAll<HTMLElement>(".land-q")) {
       const q = b.getBoundingClientRect();
@@ -1308,7 +1332,7 @@ function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states
   });
   const ground = new Map((A.S.onHand?.land?.places ?? []).map((p) => [placeKey(p), p.ground]));
   const tag = (key: string, x: number, y: number, room: number, name: string, says: string, cls = "", state = "", place?: string) => (
-    <div key={key} data-w={key} data-ground={place && ground.get(place)} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
+    <div key={key} data-w={key} data-ground={place && ground.get(place)} data-room={css(room)} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
       <span class="lt-n" data-cut={name}>{name}</span>
       {says && <span class="lt-s" data-says={says} data-state={state}>{says}</span>}
     </div>
