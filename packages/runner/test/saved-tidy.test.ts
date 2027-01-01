@@ -103,7 +103,7 @@ posix("what stays: a task that goes on or is held, a home that doesn't say, an a
   const disk = async () => ({ free: 0, total: 1000 * GB });
   expect(await twice({ open: ["t1"], disk })).toBeTruthy();
   expect(await twice({ open: undefined, disk })).toBeTruthy();
-  for (const text of [was.replace(/"at":"[^"]*"/, '"at":"some day"'), was.replace(/"at":"[^"]*",/, ""), was.replace(/"at":"[^"]*"/, `"at":"${new Date(T0 + 500 * DAY).toISOString()}"`), "{"]) {
+  for (const text of [was.replace(/"savedAt":"[^"]*"/, '"savedAt":"some day"'), was.replace(/"savedAt":"[^"]*",/, ""), was.replace(/"savedAt":"[^"]*"/, `"savedAt":"${new Date(T0 + 500 * DAY).toISOString()}"`), "{"]) {
     writeFileSync(file, text);
     expect(await twice({ disk })).toBeTruthy();
   }
@@ -126,18 +126,6 @@ posix("put back once and cleared again: both saves keep their own time", async (
   expect((await savedCopies(data)).map((s) => s.at)).toEqual([new Date(T0 + 50 * DAY).toISOString()]);
   await copiesBack(data, "t1");
   expect(readFileSync(join(at, "b.txt"), "utf8")).toBe("second\n");
-});
-
-posix("a repository inside a copy goes with the copy it was in, never by itself", async () => {
-  const at = join(data, "scratch/t1/app");
-  mkdirSync(join(at, ".."), { recursive: true });
-  for (const x of [at, join(at, "inside")]) g(d, "clone", "-q", origin, x), g(x, "remote", "set-url", "origin", "https://example.com/acme/site.git"), writeFileSync(join(x, "only.txt"), "mine\n");
-  for (const h of [0, 1]) await tidyCopies(data, { now: T0 + 10 * DAY + h * HOUR, used: async () => [] });
-  expect(await names()).toEqual(["t1", "t1"]);
-  const disk = async () => ({ free: 100 * GB - 1, total: 1000 * GB });
-  expect((await pass(60, { disk })).savedWould?.map((s) => s.path)).toEqual([at]);
-  await pass(60 + H, { disk });
-  expect(await names()).toEqual([]);
 });
 
 test("the order is by when it was saved, to the full day", () => {

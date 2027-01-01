@@ -7,7 +7,8 @@
 import { readdir, rename, rm, statfs } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { diskKeep } from "@ducter/protocol/src/room.ts";
-import { asksNow, savedCopies, savedDir, type SavedCopy, savedHadWork, sh, takeSaved, within } from "./copy-tidy.ts";
+import { asksNow, savedCopies, savedDir, type SavedCopy, savedHadWork, takeSaved } from "./copy-tidy.ts";
+import { sh } from "./run-git.ts";
 import { book, planned, type Went, withBook } from "./tidy-book.ts";
 
 const DAY = 24 * 3600_000;
@@ -65,13 +66,11 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
   if (o.open) {
     const open = new Set(o.open);
     const all = (await savedCopies(dataDir)).filter((s) => !open.has(s.task)).map((s) => ({ s, at: Date.parse(s.at) }));
-    // A repository inside a copy was saved beside it in the same pass: they go together.
-    const inside = (x: (typeof all)[number]) => all.some((y) => y !== x && y.s.task === x.s.task && y.s.at === x.s.at && y.s.path !== x.s.path && within(x.s.path, y.s.path));
-    const { due, spare } = savedOrder(all.filter((x) => !inside(x)).map((x) => ({ ...x, all: [x.s, ...all.filter((y) => y !== x && y.s.task === x.s.task && y.s.at === x.s.at && within(y.s.path, x.s.path) && inside(y)).map((y) => y.s)] })), now);
+    const { due, spare } = savedOrder(all, now);
     const sizes = new Map<string, number>();
-    for (const x of [...due, ...spare]) for (const s of x.all) sizes.set(s.id!, await sizeOf(join(dir, s.id!)));
-    const bytesOf = (x: (typeof due)[number]) => x.all.reduce((n, s) => n + sizes.get(s.id!)!, 0);
-    const worked = (x: (typeof due)[number]) => x.all.some(savedHadWork);
+    for (const x of [...due, ...spare]) sizes.set(x.s.id!, await sizeOf(join(dir, x.s.id!)));
+    const bytesOf = (x: (typeof due)[number]) => sizes.get(x.s.id!)!;
+    const worked = (x: (typeof due)[number]) => savedHadWork(x.s);
     const short = await missing();
     if (o.plan) {
       const would = [...due, ...(short ? spare : [])].filter(worked);
@@ -79,17 +78,16 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
     }
     const said: SavedLook[] = [];
     const ready = new Set<unknown>();
-    for (const x of [...due, ...spare])
-      for (const s of x.all.slice(0, 1)) {
-        const [may, first] = await book(dataDir, (b) => {
-          const key = `saved:${s.id}`;
-          const sig = `${s.path}|${s.at}`;
-          const known = b.plans[key]?.sig === sig;
-          return [planned(b, key, sig, now), !known];
-        });
-        if (may) ready.add(x);
-        else if (first && worked(x)) said.push(look(s, bytesOf(x)));
-      }
+    for (const x of [...due, ...spare]) {
+      const [may, first] = await book(dataDir, (b) => {
+        const key = `saved:${x.s.id}`;
+        const sig = `${x.s.path}|${x.s.at}`;
+        const known = b.plans[key]?.sig === sig;
+        return [planned(b, key, sig, now), !known];
+      });
+      if (may) ready.add(x);
+      else if (first && worked(x)) said.push(look(x.s, bytesOf(x)));
+    }
     if (said.length) res.savedWould = said;
 
     const gone = new Set<unknown>();
@@ -97,16 +95,13 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
     /** Takes one out: its names in the shared repository, then its folder, moved aside in one step. Never one a task just asked for. */
     const take = async (x: (typeof due)[number]): Promise<boolean> =>
       (await takeSaved(dataDir, x.s.task, began, async () => {
-        for (const s of x.all.toReversed()) {
-          const refs = await sh(["git", "--git-dir", bare, "for-each-ref", "--format=delete %(refname)", `refs/keep/${s.id}/`]);
-          if (refs.out.trim()) {
-            if (!(await sh(["git", "--git-dir", bare, "update-ref", "--stdin"], { input: refs.out })).ok) return false;
-            shed = true;
-          }
-          const aside = join(dir, `${s.id}.new`);
-          if (!(await rename(join(dir, s.id!), aside).then(() => true, () => false))) return false;
-          await rm(aside, { recursive: true, force: true }).catch(() => {});
-        }
+        const refs = await sh(["git", "--git-dir", bare, "for-each-ref", "--format=delete %(refname)", `refs/keep/${x.s.id}/`]);
+        if (!refs.ok) return false;
+        // Its folder first, in one step: stopped after it, its names here are for nothing, never the other way round.
+        const aside = join(dir, `${x.s.id}.new`);
+        if (!(await rename(join(dir, x.s.id!), aside).then(() => true, () => false))) return false;
+        if (refs.out.trim() && (await sh(["git", "--git-dir", bare, "update-ref", "--stdin"], { input: refs.out })).ok) shed = true;
+        await rm(aside, { recursive: true, force: true }).catch(() => {});
         gone.add(x);
         // For the home's log and the task itself, whenever they next hear from here (left-tidy.ts).
         const went: Went = { id: `${x.s.id}-${Date.parse(x.s.at).toString(36)}`, task: x.s.task, path: relative(join(dataDir, "scratch", x.s.task), x.s.path), bytes: bytesOf(x), at: new Date(now).toISOString(), saved: x.s.at };

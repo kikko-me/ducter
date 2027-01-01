@@ -320,6 +320,8 @@ and when, and why the others stay. To keep one whatever its age, star the task, 
 Tasks also clone projects into a folder of their own. A copy with nothing in it that isn't on its
 remote goes after a day untouched. One with work in it goes after three, and that work is saved
 first. To get it back, send that task a message: the copy is put back as it was before the task goes on.
+first, kept for 30 days, and put back if the task goes on. A copy holding something Ducter can't
+save whole, such as several stashes, stays where it is.
 
 Saved work is kept for 90 days, and as long as its task isn't finished or is starred. When that computer
 is short of room, the oldest saved work goes sooner, but never before it was kept for 30 days. After that it is gone for good.

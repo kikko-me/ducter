@@ -52,6 +52,7 @@ test("a clean copy goes after a day, one with work in it after three, saved firs
   writeFileSync(join(work, ".env"), "KEY=x\n");
   mkdirSync(join(work, "target"));
   writeFileSync(join(work, "target/out"), "built\n");
+  writeFileSync(join(work, "target/CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55");
   expect((await go(5)).gone).toEqual([]);
   const day = await go(25);
   expect(day.gone.map((c) => c.path)).toEqual([clean]);

@@ -344,6 +344,12 @@ What the partner can still only answer with "open it and press". Each needs a do
   stand in the way of every container a task makes. Files a task writes to `/tmp` by that name have no mark at all; `TMPDIR` already leads to
   its scratch. Trigger: unlabelled leftovers over 20 GB on one computer, made since D1303.
 - [ ] **A worktree with Git LFS files and work of its own** that hangs on a living repository stays, and is only said (D1303).
+- [ ] What is saved and until when, as a line in `ducter worktrees`; `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
+- [ ] **A finished task's big files** (D1174 counts them: `big files of finished tasks would go` in the home's log). Show
+  the author the list from both servers first; then clear them the way a copy goes, never one a report named.
+- [ ] **What D1304 keeps** (`only there:` in the home's log, by reason and size). Trigger: a week of it on both servers; save the kinds that
+  cost the most room, or leave them.
+- [ ] **What git ignores in a worktree Ducter made** (an `.env`, a local database) still goes with it (D514). Trigger: the next change to `archiveWorktree`.
 - [ ] **Did a task clear up once it was told** what its scratch holds (D1174)? Compare the largest folders a week on.
 
 ## A Mac that only does tasks (after D1139)

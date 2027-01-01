@@ -17,7 +17,9 @@ import { createHash } from "node:crypto";
 import { lstat, readFile, readdir, realpath, rename, stat, utimes } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { type InUse, each, inUse, removeTree, sh, within } from "./copy-tidy.ts";
+import { type InUse, inUse } from "./copy-tidy.ts";
+import { mountsIn, removeTree } from "./remove-tree.ts";
+import { each, sh, within } from "./run-git.ts";
 
 const HOUR = 3600_000;
 export const TREE_GONE_MS = HOUR;
@@ -234,7 +236,8 @@ export async function tidyTrees(dataDir: string, o: TidyTreesOpts = {}): Promise
         continue;
       }
       const to = `${t.path}${GOING}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-      if (!(await rename(t.path, to).then(() => true, () => false)) || !(await clear(to))) {
+      // D1304: with a disk mounted in it, it stays as it is.
+      if ((await mountsIn(t.path))?.length !== 0 || !(await rename(t.path, to).then(() => true, () => false)) || !(await clear(to))) {
         keep("not_removed");
         continue;
       }
