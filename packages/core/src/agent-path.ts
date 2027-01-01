@@ -221,12 +221,61 @@ export function narrowAgentPath(o: { dataDir: string; env?: Record<string, strin
 }
 
 /**
+ * D1307: who is signed in, in Claude Code's own file, as a word that moves only when that does. Claude Code writes the file
+ * every few seconds while anyone uses it (counts, caches, tips): its time says nothing about a sign-in. Read only when the
+ * time moved; half a file (it is being written) or none to read leaves what was said before.
+ */
+const claudeSaid = new Map<string, { at: number; said: string }>();
+function claudeSignIn(path: string, at: number | undefined, read: (p: string) => string): string {
+  if (at === undefined) return claudeSaid.delete(path), "";
+  const was = claudeSaid.get(path);
+  if (was?.at === at) return was.said;
+  let said = was?.said ?? "";
+  try {
+    const c = JSON.parse(read(path)) as { oauthAccount?: { accountUuid?: string; organizationUuid?: string }; primaryApiKey?: string };
+    said = Bun.hash(JSON.stringify([c.oauthAccount?.accountUuid, c.oauthAccount?.organizationUuid, !!c.primaryApiKey])).toString(36);
+  } catch {
+    return said; // asked again at the next look
+  }
+  claudeSaid.set(path, { at, said });
+  return said;
+}
+
+/**
+ * D1307: asks every agent after a change, at once the first time and then at most once in `gapMs`, and never while the last
+ * ask is still out. Each ask starts a dozen programs: a file that keeps moving must not keep them starting. The last change is
+ * never lost: it is asked about when the gap is over.
+ */
+export function atMostEvery(ask: () => unknown, gapMs = 60_000): { changed(): void; stop(): void } {
+  let last = -Infinity;
+  let busy = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let owed = false;
+  const go = () => {
+    timer = undefined;
+    if (busy) return void (owed = true);
+    (busy = true), (owed = false), (last = performance.now());
+    void (async () => ask())()
+      .catch(() => {})
+      .then(() => ((busy = false), owed && changed()));
+  };
+  const changed = () => {
+    if (timer) return;
+    const wait = last + gapMs - performance.now();
+    if (wait <= 0) return go();
+    timer = setTimeout(go, wait);
+    (timer as { unref?: () => void }).unref?.();
+  };
+  return { changed, stop: () => (clearTimeout(timer), (timer = undefined), (owed = false)) };
+}
+
+/**
  * A cheap fingerprint of this computer's agents (no process started): where each agent's command
  * is on the widened PATH and when it last changed, and when each sign-in file last changed. The
  * worker looks every few seconds and probes for real only when it moves, so an agent installed or
  * signed in by hand in a terminal shows on its card within seconds.
  */
-export function agentSignature(o: { dataDir: string; home?: string; env?: Record<string, string | undefined>; which: (cmd: string) => string | null; mtime?: (p: string) => number | undefined }): string {
+export function agentSignature(o: { dataDir: string; home?: string; env?: Record<string, string | undefined>; which: (cmd: string) => string | null; mtime?: (p: string) => number | undefined; read?: (p: string) => string }): string {
   const home = o.home ?? homedir();
   const env = o.env ?? process.env;
   const mtime =
@@ -246,7 +295,6 @@ export function agentSignature(o: { dataDir: string; home?: string; env?: Record
   const files = [
     join(env.CODEX_HOME || join(home, ".codex"), "auth.json"),
     join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), ".credentials.json"),
-    join(home, ".claude.json"),
     join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "auth.json"),
     join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "models.json"),
     // D371: DeepSeek Harness's own (its desktop app's 登录 or a key saved there lands here).
@@ -270,5 +318,7 @@ export function agentSignature(o: { dataDir: string; home?: string; env?: Record
     join(home, ".dimcode-alpha"),
     join(o.dataDir, "keys.env"),
   ].map((f) => `${f}@${mtime(f) ?? ""}`);
-  return [...cmds, ...files].join("|");
+  const claude = join(env.CLAUDE_CONFIG_DIR || home, ".claude.json");
+  const who = claudeSignIn(claude, mtime(claude), o.read ?? ((p) => readFileSync(p, "utf8")));
+  return [...cmds, ...files, `${claude}@${who}`].join("|");
 }

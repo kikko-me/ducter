@@ -2,7 +2,8 @@
 // the usual per-user folders (nvm, npm's prefix, ~/.local/bin, Homebrew on Linux), then Ducter's
 // own tools folder; and a cheap fingerprint that moves when one is installed or signed in by hand.
 import { expect, test } from "bun:test";
-import { agentPath, agentSignature, captureLoginPath, narrowAgentPath, parseLoginPath, savedLoginPath, userAgentDirs, widenAgentPath, type AgentPathFs } from "../src/agent-path.ts";
+import { agentPath, agentSignature, atMostEvery, captureLoginPath, narrowAgentPath, parseLoginPath, savedLoginPath, userAgentDirs, widenAgentPath, type AgentPathFs } from "../src/agent-path.ts";
+import { until } from "../../../scripts/test/wait.ts";
 
 function fakeFs(files: Record<string, string | true>, dirs: Record<string, string[]> = {}): AgentPathFs {
   return {
@@ -51,6 +52,48 @@ test("the fingerprint moves when an agent appears or a sign-in file changes, not
   expect(c).not.toBe(b);
   times["/home/w/.dsh/.credentials.yaml"] = 3; // D371: signed in in DeepSeek Harness.app
   expect(sig()).not.toBe(c);
+});
+
+test("D1307: Claude Code writing in its own file moves nothing until somebody signs in, out or changes account", () => {
+  let file = JSON.stringify({ oauthAccount: { accountUuid: "a", organizationUuid: "o" }, tipsHistory: 1 });
+  let at = 1;
+  let reads = 0;
+  const sig = () => agentSignature({ dataDir: "/d", home: "/home/d1307", env: {}, which: () => null, mtime: (p) => (p === "/home/d1307/.claude.json" ? at : undefined), read: () => (reads++, file) });
+  const a = sig();
+  for (let i = 0; i < 3; i++) (at += 1), (file = JSON.stringify({ oauthAccount: { accountUuid: "a", organizationUuid: "o" }, tipsHistory: i })), expect(sig()).toBe(a);
+  expect(reads).toBe(4);
+  expect(sig()).toBe(a);
+  expect(reads).toBe(4); // not read again while its time stands
+  (at += 1), (file = "{\"oauthAcc"); // being written
+  expect(sig()).toBe(a);
+  file = JSON.stringify({ oauthAccount: { accountUuid: "b", organizationUuid: "o" } }); // the same time, now whole
+  const b = sig();
+  expect(b).not.toBe(a);
+  expect(b).not.toContain("accountUuid");
+  (at += 1), (file = "{}"); // signed out
+  expect(sig()).not.toBe(b);
+});
+
+test("D1307: after a change the agents are asked at once, then at most once in the gap, one ask at a time, and the last change is kept", async () => {
+  let asked = 0;
+  let end!: () => void;
+  const m = atMostEvery(() => (asked++, new Promise<void>((r) => (end = r))), 30);
+  for (let i = 0; i < 5; i++) m.changed();
+  expect(asked).toBe(1);
+  await Bun.sleep(60);
+  expect(asked).toBe(1); // the first is still out
+  end();
+  await until("the second ask", () => asked === 2);
+  end();
+  await Bun.sleep(60);
+  expect(asked).toBe(2); // nothing changed since
+  m.changed();
+  expect(asked).toBe(3);
+  m.changed();
+  m.stop();
+  end();
+  await Bun.sleep(60);
+  expect(asked).toBe(3);
 });
 
 test("a Mac app's own command line: DeepSeek Harness.app's dsh, in /Applications or ~/Applications, after the usual places", () => {
