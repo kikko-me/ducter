@@ -301,19 +301,33 @@ type landAsk struct {
 	open               func()
 }
 
-func thingTask(x *protocol.ThingView) string {
+// thingTask is the task a press opens: what asks, else the work itself; once that no longer is as the house says, the part of
+// it that is, so the two agree.
+func (a *App) thingTask(x *protocol.ThingView) string {
 	for _, q := range x.Asks {
 		if q.TaskID != "" {
 			return q.TaskID
 		}
 	}
-	if x.Main != "" {
-		return x.Main
+	main := x.Main
+	if main == "" && len(x.Tasks) > 0 {
+		main = x.Tasks[0]
 	}
-	if len(x.Tasks) > 0 {
-		return x.Tasks[0]
+	if x.Checking || x.State != "working" && x.State != "waiting" {
+		return main
 	}
-	return ""
+	is := func(id string) bool {
+		t := a.S.Task(id)
+		return t != nil && (x.State == "working" && t.Attention() == protocol.Working || x.State == "waiting" && t.Attention() == protocol.Blocked)
+	}
+	if !is(main) {
+		for _, id := range x.Tasks {
+			if is(id) {
+				return id
+			}
+		}
+	}
+	return main
 }
 
 func (a *App) openThing(x *protocol.ThingView, task string) {
@@ -344,7 +358,7 @@ func (a *App) landAsks() []landAsk {
 				continue
 			}
 			if task == "" {
-				task = thingTask(x)
+				task = a.thingTask(x)
 			}
 			l := landAsk{id: x.ID, keep: x.Auto, key: "x:" + x.ID, name: x.Name, d: d, open: func() { a.openThing(x, task) }}
 			switch {
@@ -794,7 +808,7 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 					} else if over && sp.ID == l.open {
 						a.Route = RouteOnHand // pressed again: back into it
 					} else {
-						a.openThing(x, thingTask(x))
+						a.openThing(x, a.thingTask(x))
 					}
 				}
 			}
@@ -1580,7 +1594,7 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 	kind, id, _ := strings.Cut(l.tip, "/")
 	for i := range s.Spots {
 		sp := &s.Spots[i]
-		if l.tip == "" || sp.Kind != kind || sp.ID != id || sp.Named != "" || kind == "place" {
+		if l.tip == "" || sp.Kind != kind || sp.ID != id || sp.Named != "" || kind == "place" || sp.Lone && id == l.open { // the open one has its name there already
 			continue
 		}
 		x := say.things[id]

@@ -57,8 +57,9 @@ const (
 )
 
 var (
-	panelEase = ui.CubicBezier(0.22, 0.8, 0.2, 1)
-	panelAway = ui.CubicBezier(0.4, 0, 0.6, 0.4)
+	panelEase  = ui.CubicBezier(0.22, 0.8, 0.2, 1)
+	panelGlide = ui.CubicBezier(0.3, 0.05, 0.1, 1) // the map under it sets off softly: it has far to go
+	panelAway  = ui.CubicBezier(0.4, 0, 0.6, 0.4)
 )
 
 // landOver: the opened task stands over the map, not on a page of its own.
@@ -141,7 +142,7 @@ func (k *landTask) leanNow(now time.Time) (float32, bool) {
 	if f >= 1 || k.leanAt.IsZero() {
 		return k.lean, false
 	}
-	return k.leanWas + (k.lean-k.leanWas)*panelEase(max(0, f)), true
+	return k.leanWas + (k.lean-k.leanWas)*panelGlide(max(0, f)), true
 }
 
 func (k *landTask) leanTo(to float32, now time.Time, still bool) {
@@ -263,7 +264,7 @@ func (a *App) landTaskPanel(c *ui.Context, w, h float32, now time.Time, still bo
 	small := ui.Rect{X: l.openAt.X - lean - at.W*0.03, Y: l.openAt.Y - at.H*0.03, W: at.W * 0.06, H: at.H * 0.06}
 	switch k.phase {
 	case panelComes:
-		box, seen, said = mixRect(small, at, panelEase(span01(in, panelIn))), span01(in, panelIn/8), span01(in-panelWords, panelSaid)
+		box, seen, said = mixRect(small, at, panelEase(span01(in, panelIn))), span01(in, panelIn/26), span01(in-panelWords, panelSaid)
 		done = in >= panelIn
 	case panelGoes:
 		f := span01(in-panelHush, panelOut-panelHush)
@@ -309,7 +310,7 @@ func (a *App) landTaskPanel(c *ui.Context, w, h float32, now time.Time, still bo
 			k.bench = open
 		}
 	}
-	name := shortTitle(task.Title())
+	name := a.houseName(task)
 	if name == "" {
 		name = a.L.T("task.unknown")
 	}
@@ -333,7 +334,7 @@ func (a *App) landTaskPanel(c *ui.Context, w, h float32, now time.Time, still bo
 		col.Children(func() {
 			ui.Row(c.Key("bar")).Height(52).Shrink(0).Gap(2).AlignItems(ui.Center).Padding(0, t.S2, 0, t.S4).BorderWidth(0, 0, 1, 0).BorderColor(t.Line).Children(func() {
 				ui.Box(c.Key("name")).Grow(1).MinWidth(0).Children(func() {
-					uiText(c, autospace(name)).Font(t.Display).FontSize(t.MD + 1).FontWeight(700).TextColor(t.Ink).SingleLine().Role(ui.RoleHeading).Tooltip(task.Title())
+					uiText(c, autospace(name)).Font(t.Display).FontSize(t.MD + 1).FontWeight(700).TextColor(t.Ink).SingleLine().Role(ui.RoleHeading).Tooltip(task.WholeTitle())
 				})
 				a.moreMenu(c, task)
 				if label := a.L.T("land.task.page"); a.iconButtonTip(c, "page", label, label, t.ControlSM, btnText, drawSpread) {
@@ -350,6 +351,18 @@ func (a *App) landTaskPanel(c *ui.Context, w, h float32, now time.Time, still bo
 			})
 		})
 	})
+}
+
+// houseName is what its house is called, so the two say the same; a part of the work that isn't the work itself has its own.
+func (a *App) houseName(task *store.Task) string {
+	if a.S.OnHand != nil && a.S.OnHand.Things != nil {
+		for i := range a.S.OnHand.Things.List {
+			if x := &a.S.OnHand.Things.List[i]; x.Auto == "" && x.Name != "" && (x.Main == task.ID || len(x.Tasks) == 1 && x.Tasks[0] == task.ID) {
+				return x.Name
+			}
+		}
+	}
+	return a.nameWords(task)
 }
 
 // drawSpread is two arrows to opposite corners: it takes the whole page.

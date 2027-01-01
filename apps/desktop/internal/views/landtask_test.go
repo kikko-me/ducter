@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
 
 // landOpen is a map that stands, and a press on a house by its name.
@@ -22,7 +23,7 @@ func landOpen(t *testing.T) (*App, *ui.Tester, func(name string)) {
 		t.Helper()
 		x, ok := tt.AccessByRole(ui.RoleButton, name)
 		if !ok {
-			t.Fatalf("no house %q", name)
+			t.Fatalf("no house %q in %q", name, spots(tt))
 		}
 		tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
 		tt.Advance(time.Second)
@@ -191,5 +192,72 @@ func TestTaskOverTheMapStands(t *testing.T) {
 	settle()
 	if app.Route != RouteOnHand || app.Local.BoardLand() || app.land.task.id != "" {
 		t.Error("the list isn't shown by itself")
+	}
+}
+
+// The panel is called what its house is called, and opens the part of the work that is as the house says.
+func TestTaskOverTheMapAgrees(t *testing.T) {
+	app, tt, press := landOpen(t)
+	for id, x := range map[string]protocol.TaskCard{
+		"b":  {TaskID: "b", Title: "Pour the wax into the moulds on the second shelf", Attention: protocol.Done, Truth: &protocol.TaskTruth{State: protocol.TruthDone}},
+		"b2": {TaskID: "b2", Title: "Trim the wicks", Attention: protocol.Working, Truth: &protocol.TaskTruth{State: protocol.TruthWorking}},
+	} {
+		app.S.Tasks[id] = &store.Task{ID: id, Card: &x}
+	}
+	oh := *app.S.OnHand
+	things := *oh.Things
+	things.List = append([]protocol.ThingView(nil), things.List...)
+	things.List[1].Tasks = []string{"b", "b2"}
+	oh.Things = &things
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	if got := app.thingTask(&things.List[1]); got != "b2" {
+		t.Errorf("under way, its own task done: a press opens %q", got)
+	}
+	things.List[1].Checking = true
+	if got := app.thingTask(&things.List[1]); got != "b" {
+		t.Errorf("only checked any more: a press opens %q", got)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	press("Pour the wax, " + app.L.T("land.st.checking"))
+	if x, ok := tt.AccessByRole(ui.RoleRegion, "Pour the wax"); !ok || app.TaskID != "b" {
+		t.Errorf("task %q, panel %+v", app.TaskID, x)
+	}
+}
+
+// Find over an open panel: Escape closes the box, then the panel; what is picked takes the panel over.
+func TestTaskOverTheMapFind(t *testing.T) {
+	app, tt, press := landOpen(t)
+	step := func() {
+		for range 3 {
+			tt.Advance(500 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	press("Pour the wax, " + app.L.T("land.st.working"))
+	app.OpenSwitcher()
+	step()
+	tt.Key(0, ui.KeyEscape)
+	step()
+	if app.oh.sw || !app.landOver() || app.TaskID != "b" {
+		t.Fatalf("the first Escape: box %v, over %v", app.oh.sw, app.landOver())
+	}
+	for _, id := range []string{"c", "elsewhere"} { // one on the map, one that stands nowhere on it
+		app.OpenSwitcher()
+		step()
+		app.palClose()
+		app.OpenTask(id)
+		step()
+		if !app.landOver() || app.land.task.id != id {
+			t.Fatalf("%s picked: over %v, holds %q", id, app.landOver(), app.land.task.id)
+		}
+		if on := app.land.open; on != map[string]string{"c": "c"}[id] {
+			t.Errorf("%s picked: the house %q is marked", id, on)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	step()
+	if app.Route != RouteOnHand || app.land.aside != 0 {
+		t.Errorf("then Escape: route %v, aside %v", app.Route, app.land.aside)
 	}
 }
