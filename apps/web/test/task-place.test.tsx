@@ -757,6 +757,6 @@ describe("TaskView scroll positioning and persistence", () => {
     await flush();
 
     const mainSrc = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
-    expect(mainSrc).toContain('{r.name === "task" && <TaskView key={r.id} id={r.id} />}');
+    expect(mainSrc).toContain('{r.name === "task" && !over && <TaskView key={r.id} id={r.id} />}');
   });
 });
