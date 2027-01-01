@@ -1132,7 +1132,7 @@ async function foldersBack(dir: string, paths: string[], keep = false): Promise<
   const all = [...paths.keys()];
   const look = async () => {
     const at = await each(all, 1, async (n) => [await isThere(tmp[n]!), await isThere(paths[n]!)] as const);
-    const of = (built: boolean, stands: boolean) => all.filter((n) => at[n]![0] === built && at[n]![1] === stands);
+    const of = (built: boolean, inPlace: boolean) => all.filter((n) => at[n]![0] === built && at[n]![1] === inPlace);
     return { ready: of(true, false), in: of(false, true), taken: of(true, true), lost: of(false, false) };
   };
   /** Only while none of them stood in its place: these are copies of the save. */
