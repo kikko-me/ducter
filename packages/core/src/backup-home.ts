@@ -779,7 +779,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     doubt = false;
     const mark = await markOf(c, place);
     if (!mark) throw new PlaceError("not_there");
-    if (mark !== inUse && still()) writeConfig(dataDir, { ...c, on: { ...c.on, mark: (inUse = mark) } });
+    if (mark !== inUse && still()) writeConfig(dataDir, { ...readConfig(dataDir)!, on: { ...c.on, mark: (inUse = mark) } });
     const own = wroteIn(join(work, `wrote-${mark}`));
     const copied = mayHide(c) && isCopied(dataDir, c);
     // It begins there as one that came from a backup does (`writeBackup`): nothing that was there before is its own to clear.
