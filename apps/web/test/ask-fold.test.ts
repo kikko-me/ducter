@@ -88,7 +88,8 @@ test("a card is measured again a few times in a row at most, until something out
 
 // Said short, a card gives back the width a scrollbar took from it whole. Held to its own width, it was measured again at every
 // draw, inside one frame, and the page never answered again. With scrollbars that take their width, as a Mac with a mouse shows them.
-const PLACES = [[1400, 900, "onhand/full", 1], [1400, 844, "conv", 0], [1400, 900, "task=t_page/full", 0], [390, 900, "onhand", 1], [390, 844, "conv", 0], [390, 900, "task=t_page", 0]] as const;
+/** The conversation in a tall window: there it is the long question itself that makes it scroll. Beside it, the map. */
+const PLACES = [[1400, 900, "onhand/full", 1], [1400, 1400, "conv", 0], [1400, 900, "conv", 1], [1400, 900, "task=t_page/full", 0], [390, 900, "onhand", 1], [390, 1400, "conv", 0], [390, 900, "task=t_page", 0]] as const;
 for (const kase of ["huge", "goes", "shut"])
   rendered(`a long question (${kase}) settles and the page goes on answering: on the map, in the conversation, in an opened task`, async () => {
     const demo = await startDemo("demo-ask-long.ts", { DEMO_LANG: "zh", DEMO_CASE: kase, DEMO_GIST: "1", DUCTER_SAVED_KEY: "file" }), wrong: string[] = [];
