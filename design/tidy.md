@@ -218,7 +218,8 @@ forget. It is unpacked beside the copy and compared name by name and byte by byt
 - **Refused, and it stays:** a disk mounted in it, something that can't be read, git data that lies outside the folder (a worktree of a repository that
   lives on, borrowed history), a name that can't be written down, or more than a hundredth of the disk (2 GB at least, 10 at most).
 - **Written down first:** one pass names it (`would go`), a later one takes it, 50 minutes on at least, if nothing in it changed.
-- **Why it still stays** is tried again after an hour, then two, four, at most a day. After a week it comes before whoever can do something (§12).
+- **Why it still stays** is tried again after an hour, then two, four, at most a day, and at once on a low disk. What took over five minutes and came to nothing
+  isn't looked at again for a day, low disk or not: each such look holds up all the others. After a week it comes before whoever can do something (§12).
 - **Its price:** its history goes along, so ten such copies cost ten times as much. How long saved work is kept bounds that.
 
 **A big build with no mark of its tool** (`dist`, `out`, a CMake folder) goes this way too, never as something made again. Git ignoring it, a build file naming
@@ -257,9 +258,9 @@ with twice what it adds free; what a pass gave back is counted less what its sav
 its save would take as much as it gives. Letting the second borrow from the first was not taken: a cut history would be offered as whole.
 
 **What its remote still has isn't saved (D1303).** A copy with nothing of its own is saved without its history when its remote gives each commit it stands on, asked
-that day, never remembered from its last fetch. Otherwise a day's shallow clones of one project would each leave their 122 MB. A remote that doesn't answer: its history is saved, as before.
+that day, never remembered from its last fetch: by what its branches there hold, else by name. So a disk with no room for any save still gets back what such copies take. Otherwise a day's shallow clones of one project would each leave their own, 122 MB here and about 140 on a worker. A remote that doesn't answer: its history is saved, as before.
 
-**On the disk first.** A save is begun with room free for twice its size, compared, synced with its folder, and only then named; `copy.json` has each file's SHA-256.
+**On the disk first.** A save is begun with room free for twice its size, compared, synced with its folder, and only then named (its refs in one file: 3,000 tags synced one by one took a minute); `copy.json` has each file's SHA-256.
 What a pass gave back is the copy less its save, so a low disk isn't thought better than it is. A copy left aside is removed with its task's next tidying only while
 its save can be read, commits and all; without one it stays as long as the save would have. Where a save can't be read, its task hears which part, and where the copy still lies.
 
@@ -369,22 +370,36 @@ the one line to run there (`sudo chown -R …`); after it they go like any other
 **One way to turn it off:** `DUCTER_TIDY_COPIES=plan` only says what would go, `off` does nothing: copies, saved work, loose files and
 containers alike.
 
-**Does it last?** `disk-lasts-sim.test.ts` runs the real deciding code for 180 days on a made-up clock and disk that starts with about a fifth free. Only the pace is
-measured (on the 937 GB worker). **What is written by kind, and what a save keeps of it, are guesses**, so four mixes are run and none was fitted to the limits. Least
-free, and the share of the time under the line:
+**Does it last? Not as the rules are.** Two real computers were read on 2027-01-01, sizes and kinds only: the home (150 GB) and a worker (937 GB, 142 of its 296
+tasks, scaled up). What was cleared comes from the home's log of six days, what stays from what stood there by age:
 
-| What is written | 150 GB, 12 a day (line 15) | 937 GB, 75 a day (94) | 7 TB, 400 a day (100) |
+| GB | The home | The worker |
+|---|---|---|
+| Not a task's: the system, other programs, Ducter's Log and worktrees | 68 | about 637, Bazel's output in it |
+| Builds cleared, a day | 0.9 | 73, 13 of it Bazel's |
+| Copies cleared, a day | 3 | 47, two of three with work of their own |
+| A save, of such a copy | 3% | 18%: a shallow clone's own history, about 140 MB each |
+| Copies with a repository inside, a day | 0.4 | 1.6 |
+| Loose files over 50 MB: there now, and more a day | 23 and 1.8 | 34 and 3.3 |
+| Loose files under 50 MB: there now, and more a day | 25 and 1.5 | 37 and 3.8 |
+
+Most of all, **every loose file over 50 MB on both was named somewhere** by the generous reading above (39 GB looked at): today the rule for them would free nothing.
+
+`disk-lasts-sim.test.ts` runs the real deciding code for 180 days on these numbers, on a made-up clock:
+
+| | Least free | Time under its line | No room for heavy work |
 |---|---|---|---|
-| As guessed: 1.9% nothing may ever end, 3% saved as folders | 7 GB, 95% | 7 GB, 94% | 3 GB, 12% |
-| The same, nothing that stays for ever | 7 GB, 93% | 27 GB, 91% | 143 GB, never |
-| Three times as much saved as folders | 7 GB, 97% | 7 GB, 97% | about 0, 51% |
-| Kinder: 0.1% stays for ever, saves half the size or less | 7 GB, 83% | 54 GB, 62% | 710 GB, never |
-| Before this, as guessed, 90 days | 67 GB over full | 383 GB over full | 907 GB over full |
+| The home, as it is (line 15 GB) | 7 GB | 98% | 97% |
+| The worker, as it is (94 GB) | 7 GB | 97% | 87% |
+| The home, if every loose file of a task long over ended | 15 GB | 5%, half an hour at once | never |
+| The worker, the same | 7 GB | 94% | 19% |
+| The worker, the same, and shallow saves with no history each | 70 GB | 30%, 9 h at once | never |
+| The rules before, 90 days | 358 and 874 GB over full | | |
 
-**What it shows:** the clear-outs, 90 days and never under 30 hold as written, no disk is filled (in the worst mix the 7 TB one came within a gigabyte of it), and what Ducter may end levels off. **What it also shows:
-on the two smaller disks this is not enough at that pace.** They live under their line, saved work goes at 30 days, and as guessed heavy work finds no room there 54% and 39% of the time: it goes
-elsewhere or waits, and the partner says so once. Two things decide it, and clearing sooner, within what was agreed, mends neither: saved work can't go in its first 30 days
-(about 12 GB of the small disk, 74 of the middle one), and what nothing may end grows for as long as tasks write it. **What it doesn't show:** how any real disk does. The day's `[disk]` line will:
-what is saved, as what, and what stays. The numbers to look at first are in `todo.md`.
+**What it shows:** no disk is filled, saved work keeps its 30 days, and what may go levels off. But loose files nothing ends fill what is left, from then on heavy work goes
+elsewhere or waits, and the partner says so once. Ending only the large ones or only the small ones isn't enough on either. What could end them is the author's call (`todo.md`).
+**What it doesn't:** what containers hold and what a folder packs to weren't measured (0 and four fifths here), and a week of much work may not be every week. At the slower
+pace of the last month the home ends the same.
 
-**Its limit, plainly.** Files that something names, and loose ones under 50 MB, have no end. What to do with those is the author's call (`todo.md`).
+An earlier mix was guessed. Furthest off: loose files, guessed at 3.4% of what is written, are 43% of it on the home; that some big ones would be named by nothing, and
+none was; and that four fifths of a small disk would be somebody else's, where it was under half.

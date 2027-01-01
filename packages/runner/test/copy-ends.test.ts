@@ -1,7 +1,7 @@
 // D1303: no copy stays without an end. Each way a copy was kept for good on a real computer, made with real git: it is
 // saved and proven saved, goes, and comes back as it was; or it stays with its reason and since when.
 import { randomBytes } from "node:crypto";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,6 +48,7 @@ beforeEach(() => {
   g(d, "clone", "-q", "--bare", seed, origin);
 });
 afterEach(() => {
+  setSystemTime();
   Bun.spawnSync(["chmod", "-R", "u+rwX", d]);
   rmSync(d, { recursive: true, force: true });
 });
@@ -367,6 +368,56 @@ posix("a disk that runs low: a copy whose save would take more than it gives bac
   expect([existsSync(wt), low.kept.not_saved, low.stays?.find((s) => s.path === wt)?.why]).toEqual([true, 1, "its save would take as much room as it gives back"]);
   await go(4 * 24, { busy: ["t2"] });
   expect(existsSync(wt)).toBe(false);
+});
+
+posix("no room on the disk for any save: what its remote has goes all the same, by what its branches there hold; what is only here stays", async () => {
+  put(seed, "b.txt"), g(seed, "add", "."), g(seed, "commit", "-qm", "second"), g(seed, "push", "-q", origin, "main");
+  const behind = clone("t1", "app");
+  const mine = clone("t2", "app");
+  g(behind, "reset", "-q", "--hard", "HEAD~1"); // on a commit no branch there ends at, which this server gives to nobody by name
+  put(mine, "n.txt"), g(mine, "add", "."), g(mine, "commit", "-qm", "only here");
+  for (const at of [behind, mine]) g(at, "remote", "set-url", "origin", `ext::git %s ${origin}`);
+  const was = process.env.GIT_ALLOW_PROTOCOL;
+  process.env.GIT_ALLOW_PROTOCOL = "ext:file:https";
+  try {
+    const r = await go(4 * 24, { need: 1, free: async () => 0 });
+    expect([r.gone.map((c) => c.path), existsSync(mine), r.kept, r.why]).toEqual([[behind], true, { not_saved: 1 }, undefined]);
+  } finally {
+    if (was === undefined) delete process.env.GIT_ALLOW_PROTOCOL;
+    else process.env.GIT_ALLOW_PROTOCOL = was;
+  }
+});
+
+posix("a proof that takes long and doesn't finish isn't begun again for a day, on a full disk too; then it is", async () => {
+  const at = clone("t1", "app");
+  put(at, "n.txt"), g(at, "add", "."), g(at, "commit", "-qm", "only here");
+  const bin = join(d, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/bash\n[[ "$*" == *"rev-list --objects --quiet"* ]] && exit 1\nexec ${Bun.which("git")} "$@"\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  const t0 = Date.now();
+  let begun = 0;
+  const pass = (hours: number, o = {}) => tidyCopies(data, { now: t0 + (50 + hours) * HOUR, used: async () => [], need: 1, free: async () => (begun++ || setSystemTime(Date.now() + 6 * 60_000), undefined), ...o });
+  try {
+    process.env.PATH = `${bin}:${path}`;
+    expect((await pass(0)).kept).toEqual({ not_saved: 1 });
+    const once = begun;
+    const again = await pass(3);
+    expect([begun, again.kept, again.stays?.map((s) => [s.path, s.bytes > 0])]).toEqual([once, { not_saved: 1 }, [[at, true]]]);
+  } finally {
+    process.env.PATH = path;
+  }
+  expect((await pass(25)).gone.map((c) => c.path)).toEqual([at]);
+});
+
+posix("hundreds of tags of its own: saved in one file, not each by itself, and all come back", async () => {
+  const at = clone("t1", "app");
+  const head = g(at, "rev-parse", "HEAD");
+  writeFileSync(join(at, ".git/packed-refs"), `# pack-refs with: peeled fully-peeled sorted\n${Array.from({ length: 300 }, (_, i) => `${head} refs/tags/v${String(i).padStart(4, "0")}\n`).join("")}`);
+  expect((await go(4 * 24)).gone.length).toBe(1);
+  expect(readdirSync(join(data, "saved-work/copies.git/refs"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile())).toEqual([]);
+  await restoreCopies(data, "t1");
+  expect(g(at, "tag").split("\n").length).toBe(300);
 });
 
 posix("big files git doesn't have: kept with it, a week on", async () => {

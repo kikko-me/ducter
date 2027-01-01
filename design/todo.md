@@ -339,19 +339,19 @@ What the partner can still only answer with "open it and press". Each needs a do
 
 - [ ] What is saved and until when, as a line in `ducter worktrees` (its size is in `--json` since D1303); `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
 - [x] **A finished task's big files** go a week on when nothing names them (D1303, `tidy.md` §12).
-- [ ] **What nothing ends yet (D1303), the author's call:** loose files under 50 MB of long finished tasks (unpacked toolchains, many
-  small downloads), and scratch of tasks this home no longer knows (their builds and copies go, their loose files stay). First
-  measure: `loose` in `ducter worktrees --json`, a month on, on both servers. Trigger: over a tenth of what Ducter holds on any computer.
+- [ ] **Scratch of tasks this home no longer knows (D1303):** their builds and copies go, their loose files stay. Trigger: over a gigabyte on any computer.
 - [ ] **Containers, the rest (D1303).** Named volumes (`docker volume create`, or made by `-v name:` on the way) and images carry no
   proof of whose they are: another program may use a volume by its name, and an image may be the person's own. Compose, Testcontainers and
   kind make theirs through docker's socket, where a `docker` on the PATH sees nothing; a proxy for the socket could label them, and would
   stand in the way of every container a task makes. Files a task writes to `/tmp` by that name have no mark at all; `TMPDIR` already leads to
   its scratch. Trigger: unlabelled leftovers over 20 GB on one computer, made since D1303.
 - [ ] **A worktree with Git LFS files and work of its own** that hangs on a living repository stays, and is only said (D1303).
-- [ ] **Is it enough on a small disk (D1303)?** Simulated, 150 GB at 12 GB a day and 937 GB at 75 live under their line most of the time, on guessed
-  shares. First measure, from a month of `ducter worktrees --json` on both servers: what share of a day's writes is saved as a folder, how large saves are,
-  and what stays (named files, loose ones). Trigger: a computer under its line over a third of a week. What could be asked of the author then: a shorter
-  least time than 30 days for saved folders, or an end for files that were only mentioned.
+- [ ] **It isn't enough yet (D1303): loose files of tasks long over need an end, the author's call.** Measured 2027-01-01 on two computers: 48 and about 71 GB,
+  over half of it under 50 MB, on the home 40% of that a project's files without git; of the ones over 50 MB not one was named by nothing. Ways: what a task
+  long over left loose is saved as one packed folder and then kept like saved work (loses nothing for 90 days, and costs: at half its size the home is still short); only
+  what was told to the person keeps a file, not every word of the task's agent; or both end a week on without a save. The simulation needs the whole of it, big and small.
+- [ ] **A shallow clone's save carries a history of its own (D1304, D1303)**, about 140 MB each and some 35 a day on a worker, where the shared repository had taken them
+  for nearly nothing. Save only the commits its remote doesn't have, as for a partial clone (D1177), once the remote says it has the rest. Trigger: due, with the above.
 - [ ] **What is still kept and only said (D1303, D1304)** (`only there:` in the home's log, by reason and size): git data outside the copy, and folders over a
   hundredth of the disk. Trigger: a week of it on both servers.
 - [ ] **What git ignores in a worktree Ducter made** (an `.env`, a local database) still goes with it (D514). Trigger: the next change to `archiveWorktree`.

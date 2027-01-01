@@ -308,7 +308,7 @@ can't add folders or clone there.
 
 ### Do tasks' copies fill up my disk?
 
-No. Ducter tidies away the copies it made once nobody can need them: a few days after a task
+The copies don't. Ducter tidies away the copies it made once nobody can need them: a few days after a task
 finished, after a merge, or a week after you cancelled one. It never touches a copy with
 changes that aren't committed, commits that aren't pushed anywhere, a task that is still going
 or waiting, an open pull request, a task you starred, or any folder it didn't make. The branch
@@ -332,8 +332,8 @@ or `docker create`, once they have been stopped for a day. Keep a task pinned, a
 
 Ducter keeps about a tenth of each computer's disk free, 10 GB at least on all but very small disks. When one runs low it clears sooner, and gives
 new tasks to another computer that can do them. If that still isn't enough, your partner tells you once,
-with how much is left and how much of it is from tasks. On a small disk with a lot of work every day that can happen often:
-finished files you were given are never deleted, and saved work stays its 30 days.
+with how much is left and how much of it is from tasks. This can happen on a computer that has run many tasks:
+small files they left, and any file that was mentioned, are not deleted by themselves. To make room, ask your partner what the largest ones are.
 
 ### What does uninstalling remove?
 

@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
 import { buildFolder, type FolderLook, lookFolder, printFolder, saveFolder, saveMost } from "./folder-save.ts";
-import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, strays, survey } from "./only-here.ts";
+import { advertised, borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, strays, survey } from "./only-here.ts";
 import { ownedByOther, mountsIn, removeTree } from "./remove-tree.ts";
 import { each, git, gitAt, inTime, isThere, must, names, none, packs, sh, told, unpacks, Unsure, within, words, zs } from "./run-git.ts";
 import { asideMayGo, asideName, diskFree, forget, holdsAll, isShallow, NoRoom, objectBytes, pickStore, savedDir, SAVED_KEEP_MS, sharedStores, storeOf, sumsOf, synced, unreadable, wouldAdd } from "./save-store.ts";
@@ -542,14 +542,21 @@ async function gather(c: Facts, tmp: string): Promise<string> {
 /** Addresses that took long to give no answer, and when: each is a wait, so not asked again with every copy of a project. */
 const silent = new Map<string, number>();
 /**
- * D1303: a copy with nothing of its own, whose remote gives every commit it stands on when asked now. Then those aren't saved: a day's
- * shallow clones each have a history of their own, which no other save shares, and nobody is ever given it back.
+ * D1303: a copy with nothing of its own, whose remote says it has every commit it stands on. Then those aren't saved: a day's
+ * shallow clones each have a history of their own, which no other save shares, and nobody is ever given it back. And a disk with
+ * no room for a save is still given back what only such copies take.
  */
 async function allThere(c: Facts): Promise<boolean> {
   const more = c.more!;
   if (c.commits || c.files || c.loose.length || c.staged || more.stashes.length || more.left.length || more.refs.length) return false;
   const tips = new Set([c.tip, ...(c.linked ? [] : (await must(c.path, ["for-each-ref", "--format=%(objectname)", "refs/heads"])).split("\n").filter(Boolean))]);
   const urls = [...new Set([...(await must(c.path, ["remote", "-v"])).matchAll(/^\S+\t(.*) \(fetch\)$/gm)].map((m) => m[1]!))].filter((u) => !/^[-/~.]|^file:/.test(u));
+  // What its branches there stand on now, one question for each address; a commit none of them leads to is asked for by name.
+  const said = (await Promise.all(urls.map((u) => advertised(u, (a, ms) => git(c.path, a, ms))))).flatMap((m) => [...(m?.values() ?? [])]);
+  if (said.length) {
+    const here = (await must(c.path, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], 60_000, [...new Set(said)].map((x) => `${x}\n`).join(""))).split("\n").filter((l) => / (commit|tag)$/.test(l)).map((l) => l.split(" ")[0]!);
+    for (const t of tips) if (here.length && Number(await must(c.path, ["rev-list", "--count", "--stdin"], 2 * 60_000, [t, ...here.map((x) => `^${x}`)].map((x) => `${x}\n`).join(""))) === 0) tips.delete(t);
+  }
   if (tips.size > 5) return false;
   for (const t of tips) {
     let got = false;
@@ -654,7 +661,9 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
     repo = to.repo;
     const ids = (await must(c.path, ["for-each-ref", "--format=%(objectname)"])).split("\n").filter(Boolean);
     await room(c.size + (await wouldAdd(tmp, x, [...new Set(ids)], to.at)));
-    await must(tmp, ["-c", "core.fsync=all", "--git-dir", to.at, "fetch", "-q", "--no-tags", ...(repo === "own" ? ["--update-shallow"] : []), "--no-auto-gc", "--no-write-fetch-head", x, `+refs/x/*:refs/keep/${id}/*`], 15 * 60_000);
+    await must(tmp, ["-c", "core.fsync=all,-reference", "--git-dir", to.at, "fetch", "-q", "--no-tags", ...(repo === "own" ? ["--update-shallow"] : []), "--no-auto-gc", "--no-write-fetch-head", x, `+refs/x/*:refs/keep/${id}/*`], 15 * 60_000);
+    // Its names go to the disk in one file: 3,000 tags, each synced by itself, took a minute.
+    await must(tmp, ["-c", "core.fsync=all", "--git-dir", to.at, "pack-refs", "--all"], 5 * 60_000);
     // D1304: a count says nothing about what is in there: the same names, the same history behind each, and every object of it.
     if (!(await holdsAll(tmp, x, "refs/x/", to.at, `refs/keep/${id}/`))) not("its commits aren't all there");
     await rm(x, { recursive: true, force: true });
@@ -733,9 +742,12 @@ export interface TidyCopiesOpts {
   others?: string[];
 }
 
+/** What took this long and still came to nothing isn't asked again for a day, however short the disk is: each time holds up all the others. */
+const SLOW_MS = 5 * 60_000;
 /** One that doesn't answer (a share that went away under it) stays, and the others have their turn. */
+const unlooked = (task: string, path: string): Facts => ({ task, path, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [], tip: "", refs: "", staged: false, marks: "", size: 0 });
 const lookAt = (task: string, path: string, now: number, bigAfter?: number): Promise<Facts> => {
-  const no: Facts = { task, path, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [], tip: "", refs: "", staged: false, marks: "", size: 0, keep: "cant_tell" };
+  const no: Facts = { ...unlooked(task, path), keep: "cant_tell" };
   return inTime(look(task, path, now, bigAfter).catch(() => unread(no, now)).catch(() => no), 15 * 60_000, no);
 };
 /** When it may go, on a disk with room and on a nearly full one. `folder`: only saved as the folder it is, or with big files. */
@@ -803,7 +815,16 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   if (!used) return { ...res, looked: found.length, unknown: true };
   const was = await book(dataDir, (b) => (dropOldPlans(b, now), { ...b.stays }));
   const bigAfter = o.need ? COPY_SAVED_MS : COPY_FOLDER_MS;
-  const copies = await each(found, 6, (f) => lookAt(f.task, f.path, now, bigAfter));
+  const resting = (path: string) => ((s) => (!o.plan && s?.rest && s.next! > now ? s : undefined))(was[stayKey(path)]);
+  const slow = new Set<string>();
+  const copies = await each(found, 6, async (f): Promise<Facts> => {
+    const s = resting(f.path);
+    if (s) return { ...unlooked(f.task, f.path), bytes: s.bytes ?? 0, keep: s.keep as CopyKeep, why: s.why as OnlyHere | undefined, words: s.words };
+    const from = Date.now();
+    const c = await lookAt(f.task, f.path, now, bigAfter);
+    if (c.keep === "cant_tell" && Date.now() - from > SLOW_MS) slow.add(c.path);
+    return c;
+  });
   const others = (await each(o.others ?? [], 2, (d) => findCopies(d))).flat();
   const leans = await dependedOn(copies, others).catch(() => undefined);
   if (!leans) return { ...res, looked: found.length, kept: { cant_tell: found.length } }; // who leans on whom can't be read: nothing goes
@@ -913,7 +934,9 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
         waited.add(c.path);
         continue;
       }
+      const from = Date.now();
       const went = await take(c).catch(() => (stop(c, "not_saved", "not_compared"), false)); // a full disk, or nothing may be written: the others have their turn
+      if (!went && c.why !== "no_room" && Date.now() - from > SLOW_MS) slow.add(c.path);
       if (!went) continue;
       gone.add(c.path);
       more = true;
@@ -933,7 +956,8 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   const since = await book(dataDir, (b) => {
     const at = new Map<string, string>();
     for (const c of staying) {
-      const s = stays(b, stayKey(c.path), c.keep!, now, tried.has(c.path) && !waited.has(c.path) && c.keep !== "in_use");
+      const s = stays(b, stayKey(c.path), c.keep!, now, tried.has(c.path) && !waited.has(c.path) && c.keep !== "in_use", slow.has(c.path) && c.keep !== "in_use");
+      s.bytes = c.bytes;
       (s.why = c.why), (s.words = c.words);
       at.set(c.path, new Date(s.since).toISOString());
     }

@@ -31,6 +31,9 @@ interface Stay {
   since: number;
   tries?: number;
   next?: number;
+  /** It took long and came to nothing: before `next` it isn't even looked at, and this is what it took then. */
+  rest?: true;
+  bytes?: number;
   /** What was found then, for a pass that doesn't look again yet. */
   why?: string;
   words?: string;
@@ -97,10 +100,11 @@ export function dropOldPlans(b: Book, now: number) {
   b.gone = b.gone.filter((g) => now - Date.parse(g.at) < GONE_KEEP_MS);
 }
 
-/** Since when this stays for this reason. One that couldn't go (`tried`) is tried again after an hour, then two, four, at most a day. */
-export function stays(b: Book, key: string, keep: string, now: number, tried = false): Stay {
+/** Since when this stays for this reason. One that couldn't go (`tried`) is tried again after an hour, then two, four, at most a day; one whose look took long (`slow`), after a day. */
+export function stays(b: Book, key: string, keep: string, now: number, tried = false, slow = false): Stay {
   const was = b.stays[key];
   const s: Stay = was?.keep === keep ? was : { keep, since: now };
-  if (tried) (s.tries = (s.tries ?? 0) + 1), (s.next = now + Math.min(24 * HOUR, HOUR * 2 ** (s.tries - 1)));
+  if (tried) (s.tries = (s.tries ?? 0) + 1), (s.next = now + Math.min(24 * HOUR, HOUR * 2 ** (s.tries - 1))), delete s.rest;
+  if (slow) (s.next = now + 24 * HOUR), (s.rest = true);
   return (b.stays[key] = s);
 }
