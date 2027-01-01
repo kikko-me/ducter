@@ -45,7 +45,7 @@ describe("Update all (D224)", () => {
     expect(stateWords(item({ state: "running", phase: "restarting" }))).toBe("在重启…");
     expect(stateWords(item({ state: "done" }))).toBe("已更新到 0.0.31");
     expect(stateWords(item({ state: "failed", rolledBack: true, reason: "health" }))).toBe("没能更新，已换回 0.0.30");
-    expect(whyWords(item({ state: "failed", reason: "health" }))).toContain("三分钟");
+    expect(whyWords(item({ state: "failed", reason: "health" }))).toContain("没能跑起来");
     expect(whyWords(item({ state: "failed", reason: "no_answer" }))).toBe("开始更新以后，一直没有收到它的结果。");
     expect(stateWords(item({ key: "ducter:mini", state: "skipped", reason: "home", detail: "hel" }))).toBe("hel 没能更新，这台保持原版本");
     expect(planTitle({ id: "p", by: "user", startedAt: "", items: [item({ state: "running" }), item({ state: "queued" })] })).toBe("正在全部更新");

@@ -7456,7 +7456,9 @@ button.dev-name {
 .dc-ver .btn.text.dc-notes { align-self: flex-start; padding-left: 0; }
 .dc-ver .how > .lend-copy { align-self: stretch; }
 .dc-versions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 4px 0; }
-.dc-ver .row1 .btn.tx { flex: 1; justify-content: flex-start; padding-left: 0; color: var(--failed-ink); }
+/* How it failed is the card's title too: on its left edge and in its rhythm, the tap reaching past the words.
+   row: .tx.failed, the conversation's own, is a column, which centred it. */
+.dc-ver .row1 .btn.tx { flex: 1 1 0; flex-direction: row; justify-content: flex-start; margin-block: -8px; padding: 8px 0; text-align: start; color: var(--failed-ink); }
 .dc-foot { display: flex; flex-direction: column; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line-soft); align-items: flex-start; }
 .dc-foot .dev-cut { align-self: stretch; }
 /* D398: what a device can and can't touch, short lines each with a drawn mark, in one soft group. */
