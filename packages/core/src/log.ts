@@ -491,6 +491,15 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     read,
     wouldRead: (q) => reads.read(q),
 
+    named(texts, fromSeq, beforeSeq) {
+      if (!texts.length) return [];
+      const any = `(${texts.map(() => "instr(body, ?) > 0").join(" OR ")})`;
+      const args = [fromSeq, beforeSeq, ...texts];
+      const from = (table: string, more: string) => db.query(`SELECT * FROM ${table} WHERE seq >= ? AND seq < ? AND ${more} AND ${any}`).all(...args) as Row[];
+      const ofTasks = lines.read(() => from(FROM_LINES, "1")) ?? from("events", LINES);
+      return [...from("events", "kind <> 'task_event'"), ...ofTasks].map(toEvent);
+    },
+
     search(query, { stream, limit = 20, beforeSeq } = {}) {
       const terms = query.trim().split(/\s+/).filter(Boolean);
       if (!terms.length) return [];

@@ -888,6 +888,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "keep_stuck") return true;
   if (e.kind === "keep_words_failed") return true; // D1221
   if (e.kind === "letter_old") return true; // D1265
+  if (e.kind === "disk_kept") return true; // D1303
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
   if (e.kind === "task_talk") return !!(e.body as Bodies["task_talk"]).stuck; // D1225
@@ -3320,7 +3321,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     ];
   };
   // D538: the awake computers without room for heavy work now, with their free memory (no frame: none).
-  const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}) }));
+  const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}), ...(c.diskShort ? { disk: true } : {}) }));
   // D1216: the awake ones with every core taken now, with their load.
   const busyNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).flatMap((c) => (c.state === "awake" && loadFull(c.cpu) ? [{ id: c.id, load: Math.round(c.cpu!.load5!), cores: c.cpu!.cores }] : []));
   const repoWhere = createRepoWhere({
@@ -4492,6 +4493,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D1099: and so is one the person is still in.
       mark: (id) => (going.is(id) || inTerminal.lent(id) || pinHolds(sidebar.view().pins, id, taskGroups.of(id)?.id) ? { starred: true } : ((c) => (c ? marks.get(c.persona, id) : undefined))(tasks.get(id))),
     });
+  // D1303: another task of its piece of work isn't over yet, or waits its turn behind it.
+  api.tidyGroup = (taskId) => !!taskGroups.of(taskId)?.members.some((m) => "key" in m || ((c) => !!c && isActive(c.attention))(tasks.get(m.taskId)));
   if (opts.gists?.ask) gists.setAsk(opts.gists.ask);
   namesLook = taskNames.look;
   if (opts.names?.ask) taskNames.setAsk(opts.names.ask); // after marks, pins and going: what is under way is known now

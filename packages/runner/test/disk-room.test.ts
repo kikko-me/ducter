@@ -29,6 +29,28 @@ test("the room a disk keeps: a tenth, 10 GB at least, 100 GB at most; unknown is
   expect(diskShort({ diskFree: 6 * GB, diskTotal: 80 * GB })).toBe(false); // small disk: half its room
 });
 
+test("D1303: it starts ahead of the line, at the pace it fills; again within the half hour while it goes on filling; one slow computer holds up no other", async () => {
+  let at = 0;
+  const seen: DiskSeen = { id: "a", name: "a", free: 140 * GB, total: 937 * GB };
+  const other: DiskSeen = { id: "b", name: "b", free: 5 * GB, total: 150 * GB };
+  const cleared: [string, number, number][] = [];
+  const r = createDiskRoom({ seen: () => [other, seen], clear: (id, need) => (id === "b" ? new Promise(() => {}) : Promise.resolve(void cleared.push([id, at / MIN, Math.round(need / GB)]))), ours: async () => 0, say: () => {}, now: () => at });
+  const step = async (gb: number) => ((seen.free! -= gb * GB), (at += MIN), void r.tick(), await Bun.sleep(0));
+  void r.tick();
+  for (let i = 0; i < 20; i++) await step(0);
+  expect(cleared).toEqual([]); // nothing goes: 140 GB is room enough
+  for (let i = 0; i < 30 && !cleared.length; i++) await step(8 / 15); // 8 GB in a quarter of an hour
+  expect(seen.free! / GB).toBeGreaterThan(93.7 * 1.2);
+  expect(cleared[0]![2]).toBeGreaterThan(40); // what it takes to be clear of the line an hour on
+  for (let i = 0; i < 29; i++) await step(8 / 15);
+  expect(cleared.length).toBe(2); // again once 9.4 GB more had gone, a tenth of its room
+  expect(cleared[1]![1] - cleared[0]![1]).toBeGreaterThan(15);
+  for (let i = 0; i < 31; i++) await step(1.5);
+  expect(cleared.length).toBeGreaterThan(2);
+  const gaps = cleared.slice(1).map((c, i) => c[1] - cleared[i]![1]);
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(5);
+});
+
 test("low: cleared at once, again after half an hour; short even then: said once, across a restart, until there is room again", async () => {
   let at = 0;
   const seen: DiskSeen = { id: "local", name: "box", free: 200 * GB, total: 1000 * GB };

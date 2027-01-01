@@ -321,9 +321,14 @@ Tasks also clone projects into a folder of their own. A copy with nothing in it 
 remote goes after a day untouched. One with work in it goes after three, and that work is saved
 first, kept for 30 days, and put back if the task goes on.
 
-Ducter keeps about a tenth of each computer's disk free. When one runs low it clears sooner, and gives
-new tasks to another computer that can do them. If that still isn't enough, your partner tells you once,
-with how much is left and how much of it is from tasks.
+A big file a task left in that folder goes a week after the task finished, unless it was given to you or
+mentioned anywhere: in a message, a report or another task. What you were given always stays. If the task
+goes on later, it hears what went.
+
+Ducter keeps about a tenth of each computer's disk free. When one fills up quickly or runs low it clears
+sooner, and gives new tasks to another computer that can do them. Heavy work waits when almost nothing
+is left. If that still isn't enough, your partner tells you once, with how much is left and how much of it
+is from tasks.
 
 ### What does uninstalling remove?
 

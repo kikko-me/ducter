@@ -21,16 +21,17 @@ const running = new Set<string>();
  * Build trees first (D1248): on a full disk what a build makes again goes before any copy. A copy that then goes takes
  * its own tree with it. The copies know how much room is wanted, and that Ducter's own worktrees may lean on one.
  */
-export async function tidyHere(dataDir: string, o: { busy: string[]; plan: boolean }, roots = bazelRoots()): Promise<CopiesTidied> {
+export async function tidyHere(dataDir: string, o: { busy: string[]; plan: boolean; need?: number }, roots = bazelRoots()): Promise<CopiesTidied> {
   if (running.has(dataDir)) return { looked: 0, gone: [], kept: {}, bytes: 0 };
   // A scratch folder that is a link to somewhere else holds copies nobody said are a task's: a person's clean clones would go.
-  if (!(await ownScratch(dataDir)) && (await lstat(join(dataDir, "scratch")).catch(() => undefined))) return { looked: 0, gone: [], kept: {}, bytes: 0 };
+  if (!(await ownScratch(dataDir)) && (await lstat(join(dataDir, "scratch")).catch(() => undefined))) return { looked: 0, gone: [], kept: {}, bytes: 0, link: true };
   running.add(dataDir);
   try {
-    const want = await roomWanted(dataDir);
+    // D1303: asked ahead of the line, the room it says is wanted counts as if the disk were low already.
+    const want = Math.max(await roomWanted(dataDir), o.need ?? 0);
     const t = { ...o, roots, tight: want > 0 };
     let trees = await tidyTrees(dataDir, t);
-    const need = o.plan ? Math.max(0, want - trees.bytes) : await roomWanted(dataDir);
+    const need = o.plan ? Math.max(0, want - trees.bytes) : Math.max(await roomWanted(dataDir), (o.need ?? 0) - trees.bytes);
     const r = await tidyCopies(dataDir, { ...o, need, others: [join(dataDir, "worktrees"), ...worktreesRoots(ducterFolder({ dataDir }).path)] });
     if (r.gone.length) {
       const more = await tidyTrees(dataDir, { ...t, going: r.gone.map((c) => c.path) });

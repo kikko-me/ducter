@@ -32,7 +32,7 @@ const TAG = "Signature: 8a477f597d28d172789f06886806bc55";
 const there = (p: string) => access(p).then(() => true, () => false);
 const tagged = (p: string) => readFile(join(p, "CACHEDIR.TAG"), "utf8").then((x) => x.startsWith(TAG), () => false);
 /** Where a folder on its way out is, beside the scratches: `<task>-<n>`. A task's id has no dot, so this is nobody's scratch. */
-const GOING = ".going";
+export const GOING = ".going";
 const DEPTH = 7;
 
 async function sizeOf(dir: string): Promise<number> {
@@ -60,7 +60,7 @@ async function sizeOf(dir: string): Promise<number> {
 
 /** D1078: what a build makes again. A tagged cache; node_modules; a Bazel output base (its
  *  DO_NOT_BUILD_HERE or execroot), and a Bazel disk cache (cas and ac side by side). */
-async function rebuildable(p: string, name: string): Promise<boolean> {
+export async function rebuildable(p: string, name: string): Promise<boolean> {
   if (name === "node_modules") return true;
   if (await tagged(p)) return true;
   if (name === ".next" && ((await there(join(p, "build-manifest.json"))) || await there(join(p, "cache")))) return true; // Next.js (D1107)
@@ -132,6 +132,11 @@ const heldAt = (root: string): Held => holders.get(root) ?? (holders.set(root, {
 const letGo = (root: string, h: Held) => void (!h.taking && !h.turns.size && !h.walk && holders.get(root) === h && holders.delete(root));
 const inUse = (h: Held) => h.taking > 0 || [...h.turns].some((busy) => busy());
 const rootOf = (dataDir: string, taskId: string) => join(dataDir, "scratch", taskId);
+
+/** Whether the task has its scratch in hand here: its agent is starting, or is in a turn. */
+export const scratchInHand = (dataDir: string, taskId: string): boolean => ((h) => !!h && inUse(h))(holders.get(rootOf(dataDir, taskId)));
+/** A new name beside the scratches for something of this task's on its way out. What is left there is removed with the task's next tidying. */
+export const goingName = (dataDir: string, taskId: string) => join(dataDir, "scratch", GOING, `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
 /** The task goes on: a walk of its scratch ends here. The promise is the move under way; none: nothing to wait for. */
 export function takeScratch(dataDir: string, taskId: string): Promise<unknown> | undefined {
@@ -274,7 +279,7 @@ async function tidyNow(dataDir: string, taskId: string, root: string, stopped: (
           continue;
         }
         await mkdir(out, { recursive: true }).catch(() => {});
-        const aside = join(out, `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+        const aside = goingName(dataDir, taskId);
         if (stopped()) return; // looked at and moved in one go: whoever takes the scratch waits for this move, or finds it before
         const moving = moveOut(p, d, aside);
         me.moving = moving;

@@ -23,9 +23,13 @@ import { TIDY_DROPPED_MS, TIDY_FINISHED_MS, copyVerdict, taskVerdict, type CopyF
 import { codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
 import { PREVIEW_MAX, preview } from "./normalize.ts";
 import { diskLow } from "@ducter/protocol/src/room.ts";
-import { copiesNote, type CopiesBack } from "./copy-tidy.ts";
+import { tidySize, type DiskAccount } from "@ducter/protocol/src/tidy.ts";
+import { copiesNote, type CopiesBack, type CopiesTidied } from "./copy-tidy.ts";
 import { createDiskRoom, diskShortWords, type DiskSeen } from "./disk-room.ts";
-import { scratchNote } from "./scratch-size.ts";
+import { createDiskBooks } from "./disk-account.ts";
+import { ENDED, longOver } from "./left-over.ts";
+import { BIG_FILE, scratchNote, type ScratchSize } from "./scratch-size.ts";
+import type { LeftTidied } from "./left-tidy.ts";
 import { RefusedError, refuse, refusalSaid, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import { markPrReady, readPrNow, type PrNow, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
 import type { CloneAt } from "./clone-push.ts";
@@ -72,7 +76,6 @@ const SCRATCH_LOW_MS = 3600_000;
 const SCRATCH_BIG = 20 * 1024 ** 3;
 const SCRATCH_BIG_LOW = 5 * 1024 ** 3;
 /** D1174: how long a finished task's big files, and the files themselves, sit before they count as left over. */
-const LEFT_OVER_MS = 72 * 3600_000;
 const SIZE_EVERY_MS = 6 * 3600_000;
 
 /** D1111: under this no agent is started on that disk (Codex and Claude Code write as they open). */
@@ -387,6 +390,8 @@ interface TaskRt {
   retune?: boolean;
   /** The archive horizon kept its worktree (leftovers) at this card updatedAt: don't retry until it changes. */
   archiveKeptAt?: string;
+  /** D1303: and when it was: looked at again after a day, since what kept it may have ended with no word to the task. */
+  archiveKeptMs?: number;
   running: boolean; // our view: a turn is in flight
   reportedThisTurn: boolean;
   /** This session has no Ducter MCP, so its own reply is the report. */
@@ -2473,6 +2478,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       tellWarm(t, got);
     }
     await orLeft(t, copiesReturned(t));
+    leftGoneNote(t);
     const seed = await resumeOrSeed(t);
     const after = !!t.seedAfter;
     t.seedAfter = undefined;
@@ -4396,6 +4402,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (Date.now() - sizedAt >= SIZE_EVERY_MS) {
       sizedAt = Date.now();
       await sweepSizes().catch((err) => console.warn("[tidy] sizes:", (err as Error).message));
+      await accounts().catch((err) => console.warn("[tidy] account:", (err as Error).message));
     }
     const keptPaths = keptCopyPaths(ms);
     for (const t of tasks.values()) {
@@ -4404,7 +4411,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // D514: the keep-rules (protocol tidy.ts): the task's side here, the copy's on its computer.
       const v = taskVerdict(tidyFacts(t, card), ms, windows);
       if (!v.tidy) continue;
-      if (t.archiveKeptAt === card.updatedAt) continue; // kept last time and untouched since
+      if (t.archiveKeptAt === card.updatedAt && ms - (t.archiveKeptMs ?? 0) < 24 * 3600_000) continue; // kept last time and untouched since
       if (t.ops.device && !t.ops.device.online()) continue;
       // Another task that stays works in the same folder (a move, a redo on the same copy): it stays.
       if (keptPaths.has(copyKey(card.place))) continue;
@@ -4423,7 +4430,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
             setState(t, card.attention, "parked");
           }
           // Its computer couldn't tell this time (it went away, it is busy): asked again at the next sweep.
-          if (c.keep !== "cant_tell") t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
+          if (c.keep !== "cant_tell") (t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt), (t.archiveKeptMs = ms);
           continue;
         }
       }
@@ -4458,7 +4465,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (!a.removed && !a.ok) {
         if (card.residency !== "parked") setState(t, card.attention, "parked");
         // Not looked at at all while an update is under way: the next sweep does, if that update failed.
-        if (a !== held) t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
+        if (a !== held) (t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt), (t.archiveKeptMs = ms);
         continue;
       }
       if (a.removed || a.gone) tidied(t, card.place, a, v.why);
@@ -4499,7 +4506,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const card = core.tasks.get(t.id);
       if (!card || scratchIdleAt.get(t.id) === card.updatedAt) continue;
       if (!atRest(t)) continue;
-      const ended = ["done", "done_claimed", "failed", "superseded", "dropped"].includes(card.attention);
+      const ended = ENDED.includes(card.attention);
       if (!ended && card.residency !== "parked") continue;
       const wait = ended ? SCRATCH_IDLE_MS : SCRATCH_WAITING_MS;
       if (t.ops.device && !t.ops.device.online()) continue;
@@ -4513,7 +4520,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * three computers read copy by copy; DUCTER_TIDY_COPIES=plan only says, in the home's own log, what would go.
    * `only`: one computer, whose disk ran low.
    */
-  async function sweepCopies(only?: string) {
+  async function sweepCopies(only?: string, need?: number) {
     const on = process.env.DUCTER_TIDY_COPIES ?? "on";
     if (on === "off") return;
     const at = new Map<string, { ops: PlaceOps; busy: string[] }>([["local", { ops: localOps, busy: [] }]]);
@@ -4526,8 +4533,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     for (const [id, { ops, busy }] of at) {
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
-      const r = await ops.copiesTidy({ busy, plan: on !== "on" }).catch(() => undefined);
+      const r = await ops.copiesTidy({ busy, plan: on !== "on", ...(need ? { need: Math.round(need) } : {}) }).catch(() => undefined);
       if (!r) continue;
+      copiesSeen.set(id, r);
+      // D1303: what stayed for good before is written down first, and goes with a later sweep.
+      for (const c of r.planned ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${c.path} would go (${tidySize(c.bytes)}${c.commits || c.files ? ", its work saved first" : ""}${c.why ? `; ${c.why}` : ""}); it goes with a later sweep if nothing changes`);
       const by = (kept: Record<string, number>) => Object.entries(kept).map(([k, n]) => `${k} ${n}`).join(", ");
       const b = r.trees;
       // D1248: said when something went, and whenever only a plan is asked for.
@@ -4542,14 +4552,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
     }
   }
-  const ENDED = ["done", "done_claimed", "failed", "superseded", "dropped"];
+  /** D1303: each computer as the last sweeps read it, for its account. */
+  const copiesSeen = new Map<string, CopiesTidied>();
+  const sizesSeen = new Map<string, ScratchSize[]>();
+  const leftSeen = new Map<string, LeftTidied>();
   /** D1174: how big its scratch was when a task last heard of it: again only once it is half as big again. */
   const scratchTold = new Map<string, number>();
   let sizedAt = 0;
   /**
    * D1174: what no rule can judge from the disk alone, a task's own big files. A task still going hears what its
-   * scratch holds, before its next words: it knows which image is the old one. A finished task has nobody to ask:
-   * its big files three days old, in no report of its, are counted in the home's log, and nothing is removed yet.
+   * scratch holds, before its next words: it knows which image is the old one. D1303: a finished task has nobody to
+   * ask: what it left loose goes a week on, when nothing anywhere names it (left-over.ts, left-tidy.ts).
    */
   async function sweepSizes(only?: string) {
     const at = new Map<string, PlaceOps>([["local", localOps]]);
@@ -4558,18 +4571,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if ((only !== undefined && id !== only) || (ops.device && !ops.device.online())) continue;
       const r = core.deviceLook?.(id);
       const min = opts.scratchBig ?? (diskLow(r) ? SCRATCH_BIG_LOW : SCRATCH_BIG);
-      const list = await ops.scratchSizes(Math.min(1024 ** 3, min)).catch(() => undefined);
+      const list = await ops.scratchSizes(Math.min(BIG_FILE, min)).catch(() => undefined);
       if (!list) continue;
+      sizesSeen.set(id, list);
       const on = ops.device?.name ?? "this computer";
-      let files = 0;
-      let bytes = 0;
       for (const s of list) {
         const t = tasks.get(s.task);
         const card = core.tasks.get(s.task);
-        if (!t || !card) continue;
         // D1196: it works on another computer now. What it built here is nobody's: no sweep of the task's own reaches it.
-        if ((t.ops.device?.id ?? "local") !== id) {
-          const gone = await ops.scratchTidy(s.task, undefined, SCRATCH_IDLE_MS).catch(() => undefined);
+        // D1303: nor one of a task this home doesn't know (any more), after a day.
+        if (!t || !card || (t.ops.device?.id ?? "local") !== id) {
+          const gone = await ops.scratchTidy(s.task, undefined, t && card ? SCRATCH_IDLE_MS : SCRATCH_WAITING_MS).catch(() => undefined);
           if (gone?.removed.length) console.warn(`[tidy] ${s.task}: ${gone.removed.length} build folders it left on ${on} went (${Math.round(gone.bytes / 1048576)} MB)`);
           continue;
         }
@@ -4577,20 +4589,92 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           if (s.bytes < min || s.bytes < (scratchTold.get(s.task) ?? 0) * 1.5) continue;
           scratchTold.set(s.task, s.bytes);
           t.prefix.push(scratchNote(s, on, r?.diskFree));
-          continue;
         }
-        if (now().getTime() - Date.parse(card.updatedAt) < LEFT_OVER_MS || core.tidyHold?.(s.task)) continue;
-        const said = JSON.stringify(core.log.read({ stream: stream(s.task), kinds: ["report"], limit: 200 }).map((e) => e.body));
-        for (const f of s.big) if (f.idleMs >= LEFT_OVER_MS && !said.includes(f.path.split("/").at(-1)!)) files++, (bytes += f.bytes);
       }
-      const all = list.reduce((n, s) => n + s.bytes, 0);
-      console.warn(`[tidy] ${on}: tasks' scratch over 1 GB holds ${(all / 1024 ** 3).toFixed(0)} GB; ${files} big files of finished tasks would go (${(bytes / 1024 ** 3).toFixed(1)} GB)`);
+      const r2 = await books.left(id, on, ops, list, (process.env.DUCTER_TIDY_COPIES ?? "on") === "on");
+      if (r2) leftSeen.set(id, r2);
     }
   }
+  /** D1303: finished a week ago, at rest, and nothing holds it: not a wait, a pin, a Keep, an open PR, its piece of work, or a task opened from it. */
+  function leftBehind(id: string): boolean {
+    const t = tasks.get(id);
+    const card = core.tasks.get(id);
+    if (!t || !card || !longOver(card, { hold: core.tidyHold?.(id), group: core.tidyGroup?.(id), busy: atWork(t) || lent(t) || !!t.integrating || bgLive(t) > 0 }, now().getTime())) return false;
+    // Asked for every task in a row: what the others were opened with is read once for all of them.
+    if (!opensSeen || Date.now() - opensSeen.at > 5_000) {
+      const mine = core.log.read({ kinds: ["task_open"], fromSeq: 0, limit: Number.MAX_SAFE_INTEGER }).map((e) => ({ task: (e.body as Bodies["task_open"]).taskId, body: e.body }));
+      opensSeen = { at: Date.now(), opens: mine.filter((o) => ((c) => !!c && !longOver(c, { busy: false }, now().getTime()))(core.tasks.get(o.task))).map((o) => ({ task: o.task, text: JSON.stringify(o.body) })) };
+    }
+    return !opensSeen.opens.some((o) => o.task !== id && o.text.includes(id));
+  }
+  let opensSeen: { at: number; opens: { task: string; text: string }[] } | undefined;
+  const books = createDiskBooks({
+    dataDir: core.dataDir,
+    log: core.log,
+    now: () => now().getTime(),
+    over: leftBehind,
+    ended: (device) => [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device && leftBehind(t.id)).map((t) => t.id),
+    going: () => [...tasks.keys()].filter((id) => ((c) => !!c && !ENDED.includes(c.attention))(core.tasks.get(id))),
+    went(g, computer) {
+      const t = tasks.get(g.task);
+      if (!t) return;
+      const text = g.container ? `the container ${g.path} went from ${computer}: it had ended, and this task was long finished (${tidySize(g.bytes)})` : `${g.path} went from its scratch on ${computer}: a big file of a task long finished, named nowhere (${tidySize(g.bytes)})`;
+      logEvent(t, { role: "system", from: "runner", text, raw: { leftGone: g.path, bytes: g.bytes, ...(g.container ? { container: true } : {}) } });
+      if (!atRest(t)) leftGoneNote(t); // it went on while this was under way
+    },
+  });
+  /** D1303: what went from a task's scratch since it last worked, said before its next words. */
+  function leftGoneNote(t: TaskRt) {
+    const evs = core.log.read({ stream: stream(t.id), kinds: ["task_event"], has: ["leftGone"], limit: 200 });
+    if (!evs.length) return;
+    // Since its agent last did anything: the words that wake it now may be in the Log already.
+    const worked = (e: LogEvent) => ["assistant", "tool"].includes((e.body as Bodies["task_event"]).role);
+    const heard = core.log.read({ stream: stream(t.id), kinds: ["task_event"], fromSeq: evs[0]!.seq, limit: 5000 }).filter(worked).at(-1)?.seq ?? 0;
+    const gone = evs.filter((e) => e.seq > heard).map((e) => (e.body as Bodies["task_event"]).raw as { leftGone: string; bytes: number; container?: true });
+    if (!gone.length) return;
+    t.prefix.push(`[note from Ducter] You had been finished for over a week, so these went to keep the disk free, and are not saved anywhere:\n${gone.slice(0, 20).map((g) => `- ${g.container ? "container " : ""}${g.leftGone} (${tidySize(g.bytes)})`).join("\n")}${gone.length > 20 ? `\n- and ${gone.length - 20} more` : ""}\nMake or fetch again what you still need.`);
+  }
+  /** D1303: each computer's account, from what the sweeps just read; a line a day in the home's log; what has stayed a week, before whoever can act. */
+  let rowsSeen: { at: number; rows: TidyRow[] } | undefined;
+  async function accounts(): Promise<DiskAccount[]> {
+    // Reading every worktree is git's work for each: once a day.
+    if (!rowsSeen || now().getTime() - rowsSeen.at >= 24 * 3600_000) rowsSeen = { at: now().getTime(), rows: (await tidyPlan()).rows };
+    const rows = rowsSeen.rows;
+    const out: DiskAccount[] = [];
+    for (const [id, sizes] of sizesSeen) {
+      const look = core.deviceLook?.(id);
+      const name = [...tasks.values()].find((t) => t.ops.device?.id === id)?.ops.device?.name ?? (id === "local" ? core.homeDevice?.()?.name : undefined);
+      const copies = copiesSeen.get(id);
+      const left = leftSeen.get(id);
+      const mine = rows.filter((r) => r.device === id).map((r) => {
+        const c = core.tasks.get(r.taskId);
+        return { ...r, ...(c && ENDED.includes(c.attention) ? { finishedAt: Date.parse(c.updatedAt) } : {}) };
+      });
+      const a = await books.account({ device: id, ...(name ? { name } : {}), ...(look?.diskFree !== undefined ? { free: look.diskFree } : {}), ...(look?.diskTotal !== undefined ? { total: look.diskTotal } : {}), sizes, ...(copies ? { copies } : {}), ...(left ? { left } : {}), rows: mine });
+      books.say(a);
+      out.push(a);
+      const rest = books.news(a, (s) => {
+        const t = s.taskId ? tasks.get(s.taskId) : undefined;
+        const c = t && core.tasks.get(t.id);
+        if (!t || !c || ENDED.includes(c.attention) || (t.ops.device?.id ?? "local") !== id) return false;
+        t.prefix.push(`[note from Ducter] ${s.path} on ${name ?? "this computer"} takes ${tidySize(s.bytes)} and has stayed since ${s.since.slice(0, 10)}, because Ducter can't tell that what is in it is saved (${s.why ?? s.keep}). If you still need it, leave it. If not, put what matters where it lasts (a commit on your branch, a file handed over) and remove the folder yourself.`);
+        return true;
+      });
+      if (!rest.length) continue;
+      const items = rest.slice(0, 12).map((s) => ({ path: s.path, bytes: s.bytes, why: s.why ?? KEPT_WHY[s.keep] ?? s.keep, since: s.since, ...(s.taskId ? { taskId: s.taskId } : {}), ...((t) => (t ? { title: t.title } : {}))(s.taskId ? core.tasks.get(s.taskId) : undefined) }));
+      core.log.append({ stream: "channel", origin: "system", kind: "disk_kept", body: { device: id, computer: name ?? "this computer", bytes: rest.reduce((n, s) => n + s.bytes, 0), items, ...(rest.length > 12 ? { more: rest.length - 12 } : {}) } });
+    }
+    return out;
+  }
+  const KEPT_WHY: Record<string, string> = { uncommitted: "files in it were never committed", unpushed: "commits in it are nowhere else", other_branch: "it stands on a branch that isn't the task's", mid_operation: "git is halfway through something in it", cant_tell: "git can't read it", too_big: "more in it than can be saved", depended_on: "another folder hangs on it" };
   /** D1174: a computer ran low: what its tasks can make again, then copies that lose nothing, the longest untouched first. */
-  async function clearDisk(id: string) {
+  const sizedFor = new Map<string, number>();
+  async function clearDisk(id: string, need: number) {
     for (const t of tasks.values()) if ((t.ops.device?.id ?? "local") === id && atRest(t)) await scratchTidied(t, core.tasks.get(t.id)?.updatedAt, SCRATCH_LOW_MS);
-    await sweepCopies(id);
+    await sweepCopies(id, need);
+    // Measuring walks every scratch: not with each of a quick row of clear-outs.
+    if (Date.now() - (sizedFor.get(id) ?? 0) < 30 * 60_000) return;
+    sizedFor.set(id, Date.now());
     await sweepSizes(id);
   }
   const diskRoom = createDiskRoom({
@@ -4695,7 +4779,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
       rows.push({ ...base, ...(facts?.bytes !== undefined ? { bytes: facts.bytes } : {}), verdict });
     }
-    return { rows, tidied: tidiedSoFar() };
+    const disks = books.last();
+    return { rows, tidied: tidiedSoFar(), ...(disks.length ? { disks } : {}) };
   }
 
   /** D514: what was tidied on each computer so far, from the Log. */
@@ -5381,7 +5466,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // one task's tsc×3, Playwright and Vite at once on 7.6 GB with no swap stopped the home).
       const name = ops.device?.name ?? pick?.why.where?.device ?? core.homeDevice?.()?.name ?? "this computer";
       core.tasks.setState(id, "blocked", "provisioning", roomReason(name));
-      logEvent(t, { role: "system", from: "runner", text: `waiting for room on ${name}: heavy work starts there when it has the memory free`, raw: { device: pick?.deviceId ?? "local", name, waits: "room" } });
+      logEvent(t, { role: "system", from: "runner", text: `waiting for room on ${name}: heavy work starts there when it has the memory and the disk for it`, raw: { device: pick?.deviceId ?? "local", name, waits: "room" } });
       waitRoom(t, start, pick?.deviceId ?? "local");
       return core.tasks.get(id) ?? card;
     }

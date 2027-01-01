@@ -102,14 +102,14 @@ test("in use, a busy task, halfway through a merge, or a computer that can't tel
   const b = clone("t2", "b");
   const c = clone("t3", "c");
   writeFileSync(join(c, ".git/MERGE_HEAD"), g(c, "rev-parse", "HEAD"));
-  const r = await go(200, { busy: ["t2"], used: async () => [join(a, "sub/log.txt")] });
+  const r = await go(100, { busy: ["t2"], used: async () => [join(a, "sub/log.txt")] });
   expect(r.gone).toEqual([]);
   expect(r.kept).toEqual({ in_use: 2, mid_operation: 1 });
   expect(await go(200, { used: async () => undefined })).toMatchObject({ unknown: true, gone: [] });
   expect([a, b, c].every((x) => existsSync(x))).toBe(true);
 });
 
-test("a submodule as its copy names it goes with it; work inside one keeps the copy", async () => {
+test("a submodule as its copy names it goes with it; work inside one is work", async () => {
   const lib = join(d, "lib");
   mkdirSync(lib);
   g(lib, "init", "-q", "-b", "main");
@@ -131,10 +131,10 @@ test("a submodule as its copy names it goes with it; work inside one keeps the c
   g(join(at[2]!, "forks/lib"), "switch", "-q", "--detach", "HEAD~1");
   const r = await go(100);
   expect(r.gone.map((c) => c.path)).toEqual([at[0]!]);
-  expect(r.kept.cant_tell).toBe(2);
+  expect(r.planned?.map((c) => c.path).sort()).toEqual([at[2]!, at[1]!].sort()); // D1303: what is inside is saved as a copy of its own first (copy-ends.test.ts)
 });
 
-test("a submodule cloned by hand at the commit its copy names goes with it; a commit only here, or another one, keeps it (D1196)", async () => {
+test("a submodule cloned by hand at the commit its copy names goes with it; a commit only here, or another one, is work (D1196)", async () => {
   const lib = join(d, "lib");
   mkdirSync(lib);
   g(lib, "init", "-q", "-b", "main");
@@ -165,7 +165,7 @@ test("a submodule cloned by hand at the commit its copy names goes with it; a co
   g(stray, "clone", "-q", lib, "elsewhere");
   const r = await go(100);
   expect(r.gone.map((c) => c.path)).toEqual([same.c]);
-  expect(r.kept.cant_tell).toBe(4);
+  expect(r.planned?.map((c) => c.path).sort()).toEqual([branch.c, named.c, other.c, stray].sort());
   expect([named, other, branch].every((x) => existsSync(x.inner))).toBe(true);
 });
 
@@ -198,13 +198,15 @@ test("a nearly full disk takes the longest untouched first, from six hours, only
 test("a save that fails keeps the copy, and saved work goes after a month", async () => {
   const a = clone("t1", "a");
   writeFileSync(join(data, "saved-work"), "a file where the folder belongs");
-  const r = await go(200);
+  await go(200);
+  const r = await go(201);
   expect(r).toMatchObject({ gone: [], kept: { not_saved: 1 } });
   expect(existsSync(a)).toBe(true);
   rmSync(join(data, "saved-work"));
-  await go(25);
+  expect((await go(201.5)).kept).toEqual({ not_saved: 1 }); // tried again after an hour, then two (D1303)
+  await go(203);
   expect((await savedCopies(data, "t1")).length).toBe(1);
-  await go(25 + 31 * 24);
+  await go(203 + 31 * 24);
   expect(await savedCopies(data, "t1")).toEqual([]);
 });
 

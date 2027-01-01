@@ -545,7 +545,7 @@ Open a computer's card and tap **About this computer** to see it in plain words:
 free now*, *Room for 8 heavy jobs at once (builds, tests)*.
 
 Heavy work (a full test run, type checks, a build, a browser test, a dev server) goes to a computer
-with room for it. When none has room right now, the task waits, saying *Waiting for room on hel*, and
+with room for it, in memory and on its disk. When none has room right now, the task waits, saying *Waiting for room on hel*, and
 starts by itself as soon as there is. A computer whose cores have all been busy for some minutes is
 passed over too, when another can do the work. A task on a roomier computer says why: *Why haswell:
 hel is short on memory*, or *hel is busy now*.

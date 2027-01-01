@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import ts from "typescript";
 import type { Place } from "@ducter/protocol";
 import { heardError, NotNowError, SessionGoneError, UnansweredError, UnclosedError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
@@ -448,12 +448,12 @@ const CASES: Record<string, Case> = {
     const done = await s.ops.copiesTidy({ busy: [], plan: false });
     expect(done!.gone.map((c) => c.path)).toEqual([wt]);
     expect(existsSync(wt)).toBe(false);
-    const facts = (x: typeof plan) => ({ ...x, bytes: 0, gone: x!.gone.map((c) => ({ ...c, bytes: 0, idleMs: 0 })) });
+    const facts = (x: typeof plan) => ({ ...x, bytes: 0, copyBytes: 0, savedBytes: 0, stays: x!.stays?.map((c) => ({ ...c, bytes: 0, since: "" })), gone: x!.gone.map((c) => ({ ...c, bytes: 0, idleMs: 0 })) });
     // Its task goes on: that one has its copy back, and no other.
     const other = await s.ops.copiesBack("t1");
     const back = await s.ops.copiesBack("t9");
     expect([other, back?.clean.length]).toEqual([undefined, 1]);
-    return [facts(plan), facts(busy), facts(done), back];
+    return [facts(plan), facts(busy), facts(done), back?.clean.map((c) => ({ ...c, id: "" }))]; // its id is made of its path
   },
   async copiesBack(s) {
     const r = await s.ops.copiesBack("t1");
@@ -472,6 +472,16 @@ const CASES: Record<string, Case> = {
     const r = await s.ops.scratchSizes(100_000);
     expect(r!.map((x) => [x.task, x.big])).toEqual([["t1", []]]); // under 50 MB: no file worth naming
     return [r!.map((x) => x.task), await s.ops.scratchSizes(1024 ** 4)];
+  },
+  async leftTidy(s) {
+    const at = join(s.data, "scratch", "t1", "a.bin");
+    put(dirname(at), "a.bin", "x".repeat(51 * 1024 ** 2));
+    const old = new Date("2020-01-01");
+    utimesSync(at, old, old);
+    const files = (await s.ops.scratchSizes(0))!.flatMap((x) => x.big.map((f) => ({ task: x.task, ...f })));
+    const r = await s.ops.leftTidy({ files, ended: ["t1"] });
+    expect([r!.would.map((f) => f.path), r!.gone, existsSync(at)]).toEqual([["a.bin"], [], true]);
+    return [r!.would.map((f) => f.path), (await s.ops.leftTidy({ files: [{ ...files[0]!, path: "../t2/a.bin" }] }))!.would];
   },
   async scratchTidy(s) {
     const t = join(s.data, "scratch", "t1", "app");
@@ -966,7 +976,7 @@ test("a session a restarted home can't take up is gone only once its computer sa
 test("a look at an older or silent computer says it can't tell; a browser there says to update it", async () => {
   for (const err of [new Error("unknown op x"), new UnansweredError("no answer")]) {
     const o = failing(() => err);
-    expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(10).fill(undefined));
+    expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.leftTidy({ files: [] }), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(11).fill(undefined));
   }
   // Where a push goes: the task is told which computer to update, and only when that is why.
   expect((await failing(() => new Error("unknown op pushTarget")).pushTarget("t1", REPO))?.why).toContain("Ducter on vps-2 has to be updated first");

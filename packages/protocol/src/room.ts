@@ -6,8 +6,9 @@ export const HEAVY_FREE = 3 * 2 ** 30;
 export const HEAVY_PER = 8 * 2 ** 30;
 export const heavySlots = (total: number) => Math.max(1, Math.floor(total / HEAVY_PER));
 
-/** Whether a computer has room for heavy work now (its memory unknown: no opinion, yes). */
-export function roomFor(c: { mem?: { total: number; free: number }; heavyNow?: number }): boolean {
+/** Whether a computer has room for heavy work now: its memory (unknown: no opinion, yes), and D1303 its disk, once that is nearly gone. */
+export function roomFor(c: { mem?: { total: number; free: number }; heavyNow?: number; diskShort?: boolean }): boolean {
+  if (c.diskShort) return false;
   if (!c.mem) return true;
   return c.mem.free >= HEAVY_FREE && (c.heavyNow ?? 0) < heavySlots(c.mem.total);
 }

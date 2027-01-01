@@ -12,7 +12,7 @@
 import { directOnly, HARNESSES, HARNESS_IDS, harnessName, isHarnessId, isWorkKind, PARTNER_RESERVE, tasksDevice, tasksOn, type BodyWhy, type Candidate, type CandidateBlock, type DeviceHarness, type DeviceView, type HarnessId, type KindDefault, type Place, type RuleView, type Settings, type TaskNeeds, type WhereBlock, type WhereWhy, type WorkKind } from "@ducter/protocol";
 import { HARNESS_FACTS } from "@ducter/protocol/src/harness-facts.ts";
 import { neverFor, placeRulesFor, ruleFor, rulesOut, type RuleWork } from "./rules.ts";
-import { diskLow, loadFull, roomFor, type CpuLook } from "@ducter/protocol/src/room.ts";
+import { diskLow, diskShort, loadFull, roomFor, type CpuLook } from "@ducter/protocol/src/room.ts";
 import type { NoAgent } from "@ducter/protocol/src/refusal.ts";
 
 /** One AI agent and model, as the tier table knows it. smart: the strongest; fast: quick and light on the limit. */
@@ -74,6 +74,8 @@ export interface Computer {
   cpu?: CpuLook;
   /** D1174: its disk is nearly full: another computer that can do the work comes first, under the person's own word. */
   diskLow?: true;
+  /** D1303: nearly nothing left there, whatever Ducter cleared: heavy work goes elsewhere or waits. */
+  diskShort?: true;
   /** D538: heavy tasks running or starting there now (the home counts them). */
   heavyNow?: number;
 }
@@ -107,7 +109,7 @@ export function computersOf(devices: DeviceView[], sites?: (deviceId: string) =>
         ...(said ? { saidSites: said(d.id) } : {}),
         ...(phone?.state === "on" && !phone.setup ? { phone: true } : {}),
         ...(computer?.state === "on" ? { computer: true } : {}),
-        ...(d.resources && d.state === "awake" ? { mem: { total: d.resources.memTotal, free: d.resources.memFree }, cpu: { cores: d.resources.cores, ...(d.resources.load !== undefined ? { load: d.resources.load } : {}), ...(d.resources.load5 !== undefined ? { load5: d.resources.load5 } : {}) }, ...(diskLow(d.resources) ? { diskLow: true as const } : {}) } : {}),
+        ...(d.resources && d.state === "awake" ? { mem: { total: d.resources.memTotal, free: d.resources.memFree }, cpu: { cores: d.resources.cores, ...(d.resources.load !== undefined ? { load: d.resources.load } : {}), ...(d.resources.load5 !== undefined ? { load5: d.resources.load5 } : {}) }, ...(diskLow(d.resources) ? { diskLow: true as const } : {}), ...(diskShort(d.resources) ? { diskShort: true as const } : {}) } : {}),
       };
     });
 }
@@ -371,7 +373,8 @@ function rank(inp: CandidateInput): { rows: Row[]; multi: boolean } {
           ...(h.billing ? { billing: h.billing } : {}),
           ...(blocked ? { blocked } : {}),
           ...(multi ? { device: c.id, deviceName: c.name } : {}),
-          ...(multi && waits ? { waits } : {}),
+          // D1303: on somebody's only computer too, once its disk is nearly gone.
+          ...((multi || (waits === "room" && c.diskShort)) && waits ? { waits } : {}),
           ...(f.uses ? { uses: f.uses } : {}),
           ...(f.needsSignIn ? { needsSignIn: true } : {}),
           // A plugin agent's picture input is only known once it negotiated; until then it is
@@ -618,7 +621,7 @@ function whereWhy(top: Row, all: Row[], inp: CandidateInput, rule: RuleView | un
       const r = placeRulesFor(inp.rules, inp.work, needs, inp.place).find((x) => !x.where?.avoid && isComputer(c, x.device));
       if (r) return { ...base, kind: "you", ruleId: r.id, text: r.text };
       const short = needs?.heavy && roomFor(c) ? inp.computers?.find((x) => x.id !== c.id && x.state === "awake" && !roomFor(x)) : undefined;
-      if (short) return { ...base, kind: "room", other: short.name };
+      if (short) return { ...base, kind: short.diskShort ? "disk" : "room", other: short.name };
     }
     if (inp.place?.kind === "repo" && nt?.where && isComputer(c, nt.where)) return { ...base, kind: "you", ruleId: NEW_TASKS };
     if (inp.place?.kind === "repo") {
@@ -645,7 +648,7 @@ function whereWhy(top: Row, all: Row[], inp: CandidateInput, rule: RuleView | un
     }
     case STEP.now:
       // D538: the other computer is awake but hasn't the memory free for heavy work.
-      if (other.waits === "room") return { ...base, kind: "room", other: other.comp.name };
+      if (other.waits === "room") return { ...base, kind: other.comp.diskShort ? "disk" : "room", other: other.comp.name };
       return { ...base, kind: "awake", other: other.comp.name };
     case STEP.word: {
       if (inp.pinDevice && isComputer(c, inp.pinDevice)) return { ...base, kind: "you" };
