@@ -5,6 +5,14 @@ import { chmod, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const HOUR = 3600_000;
+/**
+ * D1303: two things that would go for good and that the author has not agreed to yet. Off: both are only counted, with their
+ * age (`waits` in the account). Turning one on is this one line.
+ */
+/** Saved work of the kinds of copy that stayed for good before D1303 (kept whole, over 200 MB, …) goes after its 30 days, as the rest does. */
+export const NEW_SAVES_EXPIRE: boolean = false;
+/** Ended containers of tasks long over are removed, not only named. */
+export const CONTAINERS_GO: boolean = false;
 /** What is new to go is written down by one pass and goes with a later one, this much after it at least. */
 export const PLAN_MS = 50 * 60_000;
 /** What went is kept here this long for a home that wasn't there to hear it. */

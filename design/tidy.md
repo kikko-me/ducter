@@ -218,7 +218,10 @@ of them. Where `<data>/scratch` is a link out of the data folder, none goes (D12
 
 **Saved work** is `<data>/saved-work`: one bare repository per computer, so ten copies of a project cost one, with
 `refs/keep/<id>/HEAD`, `/heads/*` and `/stash`; and beside it per copy the uncommitted changes, the untracked files and the small
-ignored ones (an `.env`), readable by its owner only. Kept **30 days**. A newer save from the same path never takes the place of
+ignored ones (an `.env`), readable by its owner only. Kept **30 days**. **Waiting for the author's
+word (D1303):** saves of copies that stayed for good before D1303 (kept whole, 200 MB to 2 GB of untracked files, repositories inside,
+marked files, old locks, …) don't expire yet. They carry `late` in their `copy.json` and are counted with their size and age; expiring them
+with the rest is one line, `NEW_SAVES_EXPIRE` in `tidy-book.ts`. A newer save from the same path never takes the place of
 one that was not put back. A remote that is a folder on the same disk
 doesn't count as elsewhere: its commits are saved.
 
@@ -290,8 +293,8 @@ user's own computer never blows up." Rules for one kind of file each had left ga
 an end for every reason to stay, and a start ahead of the line. No setting, no card.
 
 **The account.** For each computer, from what the sweeps read anyway (`disk-account.ts`): tasks' scratch by kind (copies, builds,
-loose files), worktrees, Bazel's output, saved work, on the home the Log and its media; what goes by itself and when; and what stays,
-with its reason and since when. One `[disk]` line per computer and day in the home's log, and `disks` in
+loose files), worktrees, Bazel's output, saved work, on the home the Log and its media; what goes by itself and when; what stays,
+with its reason and since when; and what could go but waits for the author's word, with its size and its oldest (`waits`). One `[disk]` line per computer and day in the home's log, and `disks` in
 `ducter worktrees --json`.
 
 **What a finished task left loose.** The one thing that goes for good (the author, 2027-01-01): a file over 50 MB in the scratch
@@ -310,8 +313,9 @@ of a task finished at least 7 days ago, as old itself, outside any working copy.
 
 **What a task's containers leave.** A `docker` first on a task's PATH (`docker-mark.ts`, where docker is) labels what `docker run` and
 `docker create` make with the task and this home. One with that label that ended a day ago, never restarts by itself, and
-whose task is long over is named by one sweep and removed by a later one with `docker rm -v`, never forced: docker refuses one
-that runs, and takes only the nameless volumes nobody else uses. Never one without the label, never `prune`. Named
+whose task is long over is named by every sweep with its size (`would go … none goes yet`) and counted in the account. **None is
+removed yet:** that waits for the author's word, `CONTAINERS_GO` in `tidy-book.ts`. Once on, a later sweep removes it with
+`docker rm -v`, never forced: docker refuses one that runs, and takes only the nameless volumes nobody else uses. Never one without the label, never `prune`. Named
 volumes, images and what Compose or a library makes through docker's socket carry no label: `todo.md`.
 
 **What still stays after a week** comes before whoever can do something, when it adds up to 1 GB, once a week per computer:
@@ -320,14 +324,18 @@ put where it lasts and says nothing; it asks only when something real would be l
 counts here too, and is looked at again every day. Never deleted unproven.
 
 **Does it last?** `disk-lasts-sim.test.ts` runs the real deciding code for 90 days on a made-up clock and disk, with every stuck kind mixed
-in; the day before's rules fail it.
+in; the day before's rules fail it. Longest time under the line at once, least free, and what Ducter holds on days 23–30 → 84–90:
 
-| Disk, written a day | Before: under the line at once | After | What Ducter holds, day 23–30 → 84–90 |
+| Disk, written a day | Before | As it ships: saves of the new kinds and containers wait | Both allowed to go |
 |---|---|---|---|
-| 150 GB, 12 GB | 1,909 h, and far over full | never, 16 GB free at least | 43 → 138 GB before; 15 → 15 after |
-| 937 GB, 75 GB | 1,886 h, and far over full | never, 99 GB free at least | 256 → 818; 86 → 95 |
-| 7 TB, 400 GB | 1,191 h, and over full | never, 1.3 TB free at least | 1,495 → 4,237; 607 → 665 |
+| 150 GB, 12 GB | 1,934 h, far over full, 50 → 147 GB | 927 h, 7 GB, 17 → 23 GB | 11 h, 12 GB, 17 → 18 GB |
+| 937 GB, 75 GB | 1,911 h, far over full, 292 → 869 GB | 831 h, 9 GB, 105 → 174 GB | 8 h, 81 GB, 103 → 105 GB |
+| 7 TB, 400 GB | 1,239 h, over full, 1,705 → 4,497 GB | never, 811 GB, 809 → 1,178 GB | never, 1,170 GB, 785 → 843 GB |
+
+**So as it ships it does not last on its own.** What waits keeps growing (12, 73 and 360 GB after 90 days), and both smaller disks are
+under their line for good from about the eighth week on. They aren't filled within the 90 days. With both allowed, what Ducter holds levels off; the hours under the line are
+what tasks at work hold. How much is saved whole (1% of what is written) and what containers hold (0.3%) are guesses.
 
 **Its limit, plainly.** Results handed over and loose files under 50 MB have no end, and nobody has measured how many there are. The simulation takes a
-thousandth of what is written. At a hundredth, both smaller disks do fall under the line after some weeks; they aren't filled, because heavy work then waits or
+thousandth of what is written. At a hundredth, both smaller disks fall under the line for good after some weeks even with both allowed; they aren't filled, because heavy work then waits or
 goes elsewhere, and the partner says it once. What to do with those is the author's call (`todo.md`).

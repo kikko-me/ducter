@@ -11,7 +11,7 @@ import { handedOver } from "./left-over.ts";
 import { LEFT_OVER_MS, type LeftFile, type LeftTidied } from "./left-tidy.ts";
 import type { PlaceOps } from "./remote.ts";
 import type { ScratchSize } from "./scratch-size.ts";
-import { PLAN_MS, type Went } from "./tidy-book.ts";
+import { CONTAINERS_GO, PLAN_MS, type Went } from "./tidy-book.ts";
 
 const GB = 1024 ** 3;
 const DAY = 24 * 3600_000;
@@ -45,6 +45,8 @@ export interface DiskBooksDeps {
   going: () => string[];
   /** Into the task's stream, and to the task itself if it is at work. */
   went: (g: Went, computer: string) => void;
+  /** Tests: CONTAINERS_GO the other way. */
+  containersGo?: boolean;
 }
 
 export function createDiskBooks(d: DiskBooksDeps) {
@@ -61,6 +63,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
     } catch {}
   };
   const size = tidySize;
+  const boxesGo = d.containersGo ?? CONTAINERS_GO;
 
   /** One pass over a computer's leftovers. `on`: false: it only says what would go, and asks that computer nothing. */
   async function left(device: string, name: string, ops: Pick<PlaceOps, "leftTidy">, list: ScratchSize[], on: boolean): Promise<LeftTidied | undefined> {
@@ -92,7 +95,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
     if (r.boxes.length) st.boxes[device] = r.boxes.map((b) => b.id);
     else delete st.boxes[device];
     for (const f of r.would) console.warn(`[tidy] ${name}: ${f.task}/${f.path} would go (${size(f.bytes)}, last written ${new Date(f.mtimeMs).toISOString().slice(0, 10)}): named nowhere; it goes with a later sweep if nothing changes`);
-    for (const b of r.boxes) console.warn(`[tidy] ${name}: container ${b.name} of ${b.task} would go (${size(b.bytes)})`);
+    for (const b of r.boxes) console.warn(`[tidy] ${name}: container ${b.name} of ${b.task} would go (${size(b.bytes)})${boxesGo ? "" : "; none goes yet"}`);
     for (const g of r.gone) {
       if (st.heard.includes(g.id)) continue;
       st.heard.push(g.id);
@@ -116,7 +119,12 @@ export function createDiskBooks(d: DiskBooksDeps) {
     const goes: DiskAccount["goes"] = [];
     if (o.copies?.planned?.length) goes.push({ what: "copies", n: o.copies.planned.length, bytes: sum(o.copies.planned), from: soon });
     if (o.left?.would.length) goes.push({ what: "files", n: o.left.would.length, bytes: sum(o.left.would), from: soon });
-    if (o.left?.boxes.length) goes.push({ what: "containers", n: o.left.boxes.length, bytes: sum(o.left.boxes), from: soon });
+    const waits: NonNullable<DiskAccount["waits"]> = o.copies?.savedWaits ? [{ what: "saved", ...o.copies.savedWaits }] : [];
+    if (o.left?.boxes.length) {
+      const all = { what: "containers" as const, n: o.left.boxes.length, bytes: sum(o.left.boxes) };
+      if (boxesGo) goes.push({ ...all, from: soon });
+      else waits.push({ ...all, since: o.left.boxes.map((b) => b.since ?? soon).sort()[0]! });
+    }
     const tidy = o.rows.filter((r) => r.verdict.tidy);
     if (tidy.length) goes.push({ what: "worktrees", n: tidy.length, bytes: tidy.reduce((n, r) => n + (r.bytes ?? 0), 0), from: new Date(now).toISOString() });
     const stays: DiskStay[] = [
@@ -139,6 +147,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
       ...(o.device === "local" && d.dataDir ? await homeBytes(d.dataDir) : {}),
       goes,
       stays,
+      ...(waits.length ? { waits } : {}),
       ...(o.copies?.link ? { link: true as const } : {}),
     };
     st.last[o.device] = a;
@@ -155,7 +164,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
     for (const s of a.stays) by.set(s.keep, ((x) => ({ n: x.n + 1, bytes: x.bytes + s.bytes }))(by.get(s.keep) ?? { n: 0, bytes: 0 }));
     const held = [...by].map(([k, v]) => `${k} ${v.n} (${size(v.bytes)})`).join(", ");
     console.warn(
-      `[disk] ${a.computer ?? "this computer"}: ${a.free !== undefined ? `${size(a.free)} free of ${size(a.total ?? 0)}; ` : ""}tasks' scratch ${size(a.scratch)} (copies ${size(a.copies)}, builds ${size(a.builds)}, loose files ${size(a.loose)}), worktrees ${size(a.worktrees)}, Bazel ${size(a.trees)}, saved work ${size(a.saved)}${a.log !== undefined ? `, Log ${size(a.log)}, media ${size(a.media ?? 0)}` : ""}; goes by itself: ${a.goes.map((g) => `${g.n} ${g.what} (${size(g.bytes)})`).join(", ") || "what each task leaves, as it ends"}; stays: ${held || "nothing"}${a.stays[0] ? `, the longest since ${a.stays.map((s) => s.since).sort()[0]!.slice(0, 10)}` : ""}${a.link ? "; its scratch folder is a link to somewhere else, so nothing in it is tidied" : ""}`,
+      `[disk] ${a.computer ?? "this computer"}: ${a.free !== undefined ? `${size(a.free)} free of ${size(a.total ?? 0)}; ` : ""}tasks' scratch ${size(a.scratch)} (copies ${size(a.copies)}, builds ${size(a.builds)}, loose files ${size(a.loose)}), worktrees ${size(a.worktrees)}, Bazel ${size(a.trees)}, saved work ${size(a.saved)}${a.log !== undefined ? `, Log ${size(a.log)}, media ${size(a.media ?? 0)}` : ""}; goes by itself: ${a.goes.map((g) => `${g.n} ${g.what} (${size(g.bytes)})`).join(", ") || "what each task leaves, as it ends"}; stays: ${held || "nothing"}${a.stays[0] ? `, the longest since ${a.stays.map((s) => s.since).sort()[0]!.slice(0, 10)}` : ""}${a.waits ? `; kept until Ducter may let it go: ${a.waits.map((w) => `${w.n} ${w.what === "saved" ? "saves" : w.what} (${size(w.bytes)}, the oldest from ${w.since.slice(0, 10)})`).join(", ")}` : ""}${a.link ? "; its scratch folder is a link to somewhere else, so nothing in it is tidied" : ""}`,
     );
   }
   /** What has stayed over a week, when it is worth a look and this computer's week is over. Those whose task goes on go to it (`tell`). */

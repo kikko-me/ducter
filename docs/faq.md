@@ -319,7 +319,7 @@ and when, and why the others stay. To keep one whatever its age, star the task, 
 
 Tasks also clone projects into a folder of their own. A copy with nothing in it that isn't on its
 remote goes after a day untouched. One with work in it goes after three, and that work is saved
-first, kept for 30 days, and put back if the task goes on.
+first, kept for at least 30 days, and put back if the task goes on.
 
 A big file a task left in that folder goes a week after the task finished, unless it was given to you or
 mentioned anywhere: in a message, a report or another task. What you were given always stays. If the task

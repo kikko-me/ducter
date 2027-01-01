@@ -13,7 +13,7 @@ import { asksNow, type InUse, inUse, sh, wentOn, within } from "./copy-tidy.ts";
 import { homeMark } from "./docker-mark.ts";
 import { BIG_FILE, type BigFile, store } from "./scratch-size.ts";
 import { GOING, goingName, scratchInHand } from "./scratch-tidy.ts";
-import { type Went, book, planned, withBook } from "./tidy-book.ts";
+import { CONTAINERS_GO, type Went, book, planned, withBook } from "./tidy-book.ts";
 import { ownScratch } from "./tree-tidy.ts";
 
 const HOUR = 3600_000;
@@ -30,6 +30,8 @@ export interface LeftBox {
   name: string;
   task: string;
   bytes: number;
+  /** When it ended. */
+  since?: string;
 }
 export type LeftKeep = "changed" | "recent" | "linked" | "repository" | "in_use" | "not_removed";
 export interface LeftTidied {
@@ -51,6 +53,8 @@ export interface LeftAsk {
 export interface LeftDeps {
   now?: number;
   used?: () => Promise<InUse | undefined>;
+  /** Tests: CONTAINERS_GO the other way. */
+  containersGo?: boolean;
   docker?: (args: string[]) => Promise<{ ok: boolean; out: string }>;
 }
 
@@ -172,13 +176,13 @@ async function boxes(dataDir: string, ask: LeftAsk, res: LeftTidied, now: number
       const at = Date.parse(st === "created" ? (b.Created ?? "") : (b.State?.FinishedAt ?? ""));
       const again = b.HostConfig?.RestartPolicy?.Name ?? "";
       const ok = b.Id && task && l["ducter.home"] === home && ask.ended!.includes(task) && !scratchInHand(dataDir, task) && ["exited", "created", "dead"].includes(st) && now - at >= ENDED_MS && ["", "no", "on-failure"].includes(again);
-      return ok ? [{ id: b.Id!, name: (b.Name ?? "").replace(/^\//, ""), task, bytes: Number(b.SizeRw) || 0 }] : [];
+      return ok ? [{ id: b.Id!, name: (b.Name ?? "").replace(/^\//, ""), task, bytes: Number(b.SizeRw) || 0, since: new Date(at).toISOString() }] : [];
     });
   };
   const ids = (await docker(["ps", "-aq", "--no-trunc", "--filter", `label=ducter.home=${home}`])).out.trim().split(/\s+/).filter(Boolean);
   if (!ids.length) return;
   for (const b of await read(ids)) {
-    if (!ask.boxes?.includes(b.id)) {
+    if (!(d.containersGo ?? CONTAINERS_GO) || !ask.boxes?.includes(b.id)) {
       res.boxes.push(b);
       continue;
     }

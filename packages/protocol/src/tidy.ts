@@ -234,7 +234,7 @@ export interface DiskAccount {
   builds: number;
   /** Bazel's output of copies in scratch. */
   trees: number;
-  /** Work saved out of copies that went, until its month is over. */
+  /** Work saved out of copies that went, until its month is over, except what `waits`. */
   saved: number;
   /** Ducter's own worktrees for tasks. */
   worktrees: number;
@@ -244,6 +244,8 @@ export interface DiskAccount {
   /** What goes by itself, and from when. */
   goes: { what: "files" | "copies" | "containers" | "worktrees"; n: number; bytes: number; from: string }[];
   stays: DiskStay[];
+  /** What could go and doesn't, until the author of Ducter says so (tidy-book.ts): counted, with the oldest. */
+  waits?: { what: "saved" | "containers"; n: number; bytes: number; since: string }[];
   /** The scratch folder is a link to somewhere else, so nothing in it is tidied. */
   link?: true;
 }
