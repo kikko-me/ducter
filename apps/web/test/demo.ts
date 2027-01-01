@@ -16,7 +16,7 @@ export interface Demo {
 /** Start apps/web/<script> with `env`; resolves with its address once it is up. */
 export async function startDemo(script: string, env: Record<string, string>): Promise<Demo> {
   const dir = mkdtempSync(join(tmpdir(), "demo-"));
-  const kid = spawn("bun", [join(import.meta.dir, "..", script)], {
+  const kid = spawn("bun", ["--preload", join(import.meta.dir, "../../../scripts/test/no-agent.ts"), join(import.meta.dir, "..", script)], { // a demo is a process of its own: it asked this Mac's real agents who they are (D1307)
     env: { ...process.env, GH_CONFIG_DIR: dir, DUCTER_PORT: "0", DUCTER_DATA_DIR: mkdtempSync(join(dir, "home")), ...env },
     stdio: ["pipe", "pipe", "pipe"],
   });

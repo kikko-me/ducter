@@ -320,7 +320,7 @@ import { CHALLENGE_PATH, STANDING_PATH } from "@ducter/protocol/src/reach.ts";
 import { proveHome } from "@ducter/protocol/src/reach-verify.ts";
 import { whichNow } from "@ducter/protocol/src/which.ts";
 import { createAgentSetup, installAndWait, realAgentSetupSys } from "./agent-setup.ts";
-import { agentSignature, narrowAgentPath, widenAgentPath } from "./agent-path.ts";
+import { agentSignature, atMostEvery, narrowAgentPath, widenAgentPath } from "./agent-path.ts";
 
 declare const DUCTER_COMMIT: string | undefined; // set by packages/cli/build.sh via --define
 /** The build this core runs ("dev" from a checkout): /health says it, so Ducter.app can tell a background
@@ -5099,6 +5099,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // Cleared when the home stops (an eval starts hundreds of homes in one process: a look left
   // running from each, over a PATH that kept growing, starved its event loop).
   let agentLook: ReturnType<typeof setInterval> | undefined;
+  const moved = atMostEvery(() => (devicesView?.refresh(), devicesView?.changed()));
   if (!agentTesting) {
     let seen = agentSignature({ dataDir, which: (c) => whichNow(c) });
     const t = (agentLook = setInterval(() => {
@@ -5106,8 +5107,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       const now = agentSignature({ dataDir, which: (c) => whichNow(c) });
       if (now === seen) return;
       seen = now;
-      devicesView?.refresh();
-      devicesView?.changed();
+      moved.changed();
     }, 5000));
     (t as any).unref?.();
   }
@@ -6558,6 +6558,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       pluginDev.close(); // D741: its folder watch ends with the home
       clearInterval(homeLookTimer);
       clearInterval(agentLook);
+      moved.stop();
       if (!agentTesting) narrowAgentPath({ dataDir });
       clearInterval(hintsTimer);
       ws.stop();

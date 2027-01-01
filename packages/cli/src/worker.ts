@@ -19,7 +19,7 @@ import * as runnerMod from "@ducter/runner";
 import { scriptedHarness } from "./scripted.ts";
 import { localDeviceKind } from "@ducter/core/src/devices.ts";
 import { agentsLast, bundledPiVersion, detectAgent, probeHarnesses as probeLocalHarnesses, signedInNow } from "@ducter/core/src/harness-probe.ts";
-import { agentSignature, captureLoginPath, saveLoginPath, widenAgentPath } from "@ducter/core/src/agent-path.ts";
+import { agentSignature, atMostEvery, captureLoginPath, saveLoginPath, widenAgentPath } from "@ducter/core/src/agent-path.ts";
 import { createAgentSetup, realAgentSetupSys, type AgentSetup } from "@ducter/core/src/agent-setup.ts";
 import { createAgentPlugins } from "@ducter/core/src/plugins/agent.ts";
 import { ACP_OPS, acpOp, type AcpOp } from "@ducter/core/src/plugins/acp-ops.ts";
@@ -546,11 +546,12 @@ export async function cmdWorker(o: {
     agents();
     let seen = "";
     const look = () => agentSignature({ dataDir, which: (c) => whichNow(c) });
+    const moved = atMostEvery(() => reprobe());
     agentsTimer ??= setInterval(() => {
       if (setup.busy()) return; // its own probe follows each step
       widenAgentPath({ dataDir });
       const now = look();
-      if (seen && now !== seen) agents();
+      if (seen && now !== seen) moved.changed();
       seen = now;
     }, 5000);
     (agentsTimer as any).unref?.();
