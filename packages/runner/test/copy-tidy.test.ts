@@ -195,7 +195,7 @@ test("a nearly full disk takes the longest untouched first, from six hours, only
   expect(existsSync(newer)).toBe(true);
 });
 
-test("a save that fails keeps the copy, and saved work goes after a month", async () => {
+test("a save that fails keeps the copy", async () => {
   const a = clone("t1", "a");
   writeFileSync(join(data, "saved-work"), "a file where the folder belongs");
   await go(200);
@@ -206,8 +206,6 @@ test("a save that fails keeps the copy, and saved work goes after a month", asyn
   expect((await go(201.5)).kept).toEqual({ not_saved: 1 }); // tried again after an hour, then two (D1303)
   await go(203);
   expect((await savedCopies(data, "t1")).length).toBe(1);
-  await go(203 + 31 * 24);
-  expect(await savedCopies(data, "t1")).toEqual([]);
 });
 
 /** A clone without its files' text, whose origin answers as GitHub does (any commit it has, by name). */

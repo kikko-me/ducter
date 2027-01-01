@@ -163,7 +163,7 @@ const fakeDocker = (all: Record<string, object>) => {
   };
   return { docker, calls };
 };
-test("containers: only this home's label, of a task long over, ended a day ago, that never starts again; only named until they may go, then named first, and never forced", async () => {
+test("containers: only this home's label, of a task long over, ended a day ago, that never starts again; named first, and never forced", async () => {
   const mark = homeMark(data);
   const box = (o: { task?: string; home?: string; st?: string; days?: number; again?: string }) => ({
     State: { Status: o.st ?? "exited", FinishedAt: new Date(T0 - (o.days ?? 3) * DAY).toISOString() },
@@ -173,17 +173,12 @@ test("containers: only this home's label, of a task long over, ended a day ago, 
   });
   const all: Record<string, object> = { good: box({}), made: box({ st: "created" }), runs: box({ st: "running" }), paused: box({ st: "paused" }), fresh: box({ days: 0.5 }), back: box({ again: "always" }), other: box({ task: "t2" }), theirs: box({ home: "abc" }), bare: box({ home: "", task: "" }) };
   const f = fakeDocker(all);
-  let containersGo = false;
-  const ask = (boxes?: string[]) => tidyLeft(data, { files: [], ended: ["t1"], ...(boxes ? { boxes } : {}) }, { now: T0, docker: f.docker, containersGo });
-  // CONTAINERS_GO off: named with its size and since when, pass after pass, and none goes.
-  for (const named of [undefined, Object.keys(all)]) {
-    const off = await ask(named);
-    expect([off.boxes.map((b) => [b.id, b.since]), off.gone]).toEqual([[["good", new Date(T0 - 3 * DAY).toISOString()], ["made", new Date(T0 - 3 * DAY).toISOString()]], []]);
-  }
-  expect(f.calls.filter((c) => c[0] === "rm")).toEqual([]);
-  containersGo = true;
+  const ask = (boxes?: string[]) => tidyLeft(data, { files: [], ended: ["t1"], ...(boxes ? { boxes } : {}) }, { now: T0, docker: f.docker });
   const first = await ask();
   expect([first.boxes.map((b) => b.id), first.gone]).toEqual([["good", "made"], []]);
+  // DUCTER_TIDY_COPIES=plan: named again, whatever it is asked.
+  const plan = await tidyLeft(data, { files: [], ended: ["t1"], boxes: Object.keys(all), plan: true }, { now: T0, docker: f.docker });
+  expect([plan.boxes.map((b) => b.id), plan.gone, f.calls.filter((c) => c[0] === "rm")]).toEqual([["good", "made"], [], []]);
   const r = await ask([...Object.keys(all)]); // even a home that asks for all of them
   expect(r.gone.map((g) => [g.path, g.container])).toEqual([["good", true], ["made", true]]);
   expect(Object.keys(all)).toEqual(["runs", "paused", "fresh", "back", "other", "theirs", "bare"]);

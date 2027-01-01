@@ -27,6 +27,7 @@ import { tidySize, type DiskAccount } from "@ducter/protocol/src/tidy.ts";
 import { copiesNote, type CopiesBack, type CopiesTidied } from "./copy-tidy.ts";
 import { createDiskRoom, diskShortWords, type DiskSeen } from "./disk-room.ts";
 import { createDiskBooks } from "./disk-account.ts";
+import { SAVED_KEEP_MS } from "./saved-tidy.ts";
 import { ENDED, longOver } from "./left-over.ts";
 import { BIG_FILE, scratchNote, type ScratchSize } from "./scratch-size.ts";
 import type { LeftTidied } from "./left-tidy.ts";
@@ -4530,14 +4531,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (!atRest(t) && core.tasks.get(t.id)?.residency !== "archived") c.busy.push(t.id);
       at.set(id, c);
     }
+    // D1303: what was saved out of a task's copies stays until the task is long over and nothing holds it.
+    const open = [...tasks.keys()].filter((t) => !leftBehind(t));
     for (const [id, { ops, busy }] of at) {
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
-      const r = await ops.copiesTidy({ busy, plan: on !== "on", ...(need ? { need: Math.round(need) } : {}) }).catch(() => undefined);
+      const r = await ops.copiesTidy({ busy, open, plan: on !== "on", ...(need ? { need: Math.round(need) } : {}) }).catch(() => undefined);
       if (!r) continue;
       copiesSeen.set(id, r);
       // D1303: what stayed for good before is written down first, and goes with a later sweep.
       for (const c of r.planned ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${c.path} would go (${tidySize(c.bytes)}${c.commits || c.files ? ", its work saved first" : ""}${c.why ? `; ${c.why}` : ""}); it goes with a later sweep if nothing changes`);
+      for (const s of r.savedWould ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: work saved on ${s.at.slice(0, 10)} from ${s.path} would go (${tidySize(s.bytes)})${on === "on" ? `: on ${new Date(Date.parse(s.at) + SAVED_KEEP_MS).toISOString().slice(0, 10)}, sooner if room is short there` : ""}`);
       const by = (kept: Record<string, number>) => Object.entries(kept).map(([k, n]) => `${k} ${n}`).join(", ");
       const b = r.trees;
       // D1248: said when something went, and whenever only a plan is asked for.
@@ -4591,7 +4595,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           t.prefix.push(scratchNote(s, on, r?.diskFree));
         }
       }
-      const r2 = await books.left(id, on, ops, list, (process.env.DUCTER_TIDY_COPIES ?? "on") === "on");
+      const r2 = await books.left(id, on, ops, list, ((x) => (x === "on" || x === "off" ? x : "plan"))(process.env.DUCTER_TIDY_COPIES ?? "on"));
       if (r2) leftSeen.set(id, r2);
     }
   }
@@ -4618,8 +4622,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     went(g, computer) {
       const t = tasks.get(g.task);
       if (!t) return;
-      const text = g.container ? `the container ${g.path} went from ${computer}: it had ended, and this task was long finished (${tidySize(g.bytes)})` : `${g.path} went from its scratch on ${computer}: a big file of a task long finished, named nowhere (${tidySize(g.bytes)})`;
-      logEvent(t, { role: "system", from: "runner", text, raw: { leftGone: g.path, bytes: g.bytes, ...(g.container ? { container: true } : {}) } });
+      const text = g.container ? `the container ${g.path} went from ${computer}: it had ended, and this task was long finished (${tidySize(g.bytes)})` : g.saved ? `what was saved on ${g.saved.slice(0, 10)} from its copy ${g.path} went from ${computer}: this task was long finished (${tidySize(g.bytes)})` : `${g.path} went from its scratch on ${computer}: a big file of a task long finished, named nowhere (${tidySize(g.bytes)})`;
+      logEvent(t, { role: "system", from: "runner", text, raw: { leftGone: g.path, bytes: g.bytes, ...(g.container ? { container: true } : {}), ...(g.saved ? { saved: g.saved } : {}) } });
       if (!atRest(t)) leftGoneNote(t); // it went on while this was under way
     },
   });
@@ -4633,9 +4637,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // Since its agent last did anything: the words that wake it now may be in the Log already.
     const worked = (e: LogEvent) => ["assistant", "tool"].includes((e.body as Bodies["task_event"]).role);
     const heard = core.log.read({ stream: stream(t.id), kinds: ["task_event"], fromSeq: evs[0]!.seq, limit: 5000 }).filter(worked).at(-1)?.seq ?? 0;
-    const gone = evs.filter((e) => e.seq > heard).map((e) => (e.body as Bodies["task_event"]).raw as { leftGone: string; bytes: number; container?: true });
+    const gone = evs.filter((e) => e.seq > heard).map((e) => (e.body as Bodies["task_event"]).raw as { leftGone: string; bytes: number; container?: true; saved?: string });
     if (!gone.length) return;
-    t.prefix.push(`[note from Ducter] You had been finished for over a week, so these went to keep the disk free, and are not saved anywhere:\n${gone.slice(0, 20).map((g) => `- ${g.container ? "container " : ""}${g.leftGone} (${tidySize(g.bytes)})`).join("\n")}${gone.length > 20 ? `\n- and ${gone.length - 20} more` : ""}\nMake or fetch again what you still need.`);
+    t.prefix.push(`[note from Ducter] You had been finished for over a week, so these went to keep the disk free, and are not saved anywhere:\n${gone.slice(0, 20).map((g) => `- ${g.container ? "container " : g.saved ? `the work saved on ${g.saved.slice(0, 10)} from your copy ` : ""}${g.leftGone} (${tidySize(g.bytes)})`).join("\n")}${gone.length > 20 ? `\n- and ${gone.length - 20} more` : ""}\nMake or fetch again what you still need.`);
   }
   /** D1303: each computer's account, from what the sweeps just read; a line a day in the home's log; what has stayed a week, before whoever can act. */
   let rowsSeen: { at: number; rows: TidyRow[] } | undefined;

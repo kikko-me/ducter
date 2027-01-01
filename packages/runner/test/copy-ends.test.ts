@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CopiesTidied, copiesBack, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
+import { type CopiesTidied, copiesBack, restoreCopies, tidyCopies } from "../src/copy-tidy.ts";
 
 const HOUR = 3600_000;
 const DAY = 24;
@@ -309,34 +309,4 @@ posix("stopped between the move and the removal: the next pass goes on from ther
   await go(2 * DAY);
   expect(existsSync(at)).toBe(false);
   expect(readdirSync(join(data, "saved-work")).filter((n) => n.startsWith("t1-")).length).toBe(2);
-});
-
-posix("saved work of a kind that stayed for good before D1303 outlives its month, counted with its age, until it may expire; the rest goes as before", async () => {
-  const plain = clone("t1", "plain");
-  put(plain, "a.txt", "changed\n");
-  const broken = clone("t1", "broken");
-  put(broken, "only.txt", "mine\n");
-  rmSync(join(broken, ".git/HEAD"));
-  const locked = clone("t1", "locked");
-  put(locked, "only.txt", "mine\n");
-  put(locked, ".git/index.lock", "");
-  const outer = clone("t1", "outer");
-  g(outer, "clone", "-q", origin, "inside");
-  put(outer, "inside/only.txt", "mine\n");
-  await twice(8 * DAY);
-  expect([plain, broken, locked, outer].filter((x) => existsSync(x))).toEqual([]);
-  const names = async () => (await savedCopies(data, "t1")).map((s) => s.path.slice(join(data, "scratch/t1/").length)).sort();
-  const all = ["broken", "locked", "outer", "outer/inside", "plain"];
-  expect(await names()).toEqual(all);
-  const before = await go(20 * DAY, { expire: false });
-  expect(await names()).toEqual(all);
-  expect(before.savedWaits).toMatchObject({ n: 4 });
-  expect(before.savedWaits!.bytes).toBeGreaterThan(0);
-  const r = await go(400 * DAY, { expire: false }); // NEW_SAVES_EXPIRE off
-  expect(await names()).toEqual(all.slice(0, 4));
-  expect(r.savedWaits).toEqual(before.savedWaits!);
-  expect(Math.abs(Date.parse(r.savedWaits!.since) - (Date.now() + (8 * DAY + 1) * HOUR))).toBeLessThan(HOUR);
-  const on = await go(400 * DAY, { expire: true });
-  expect(await names()).toEqual([]);
-  expect(on.savedWaits).toBeUndefined();
 });

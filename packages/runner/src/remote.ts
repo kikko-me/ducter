@@ -52,7 +52,7 @@ export interface PlaceOps {
   copyFacts(place: Place, brief?: boolean): Promise<CopyFacts | undefined>;
   /** D1000: the rebuildable folders in a task's scratch on that computer go (scratch-tidy.ts); undefined: an older worker. */
   /** D1140: one pass over the working copies tasks made for themselves on that computer; `plan` only says. */
-  copiesTidy(o: { busy: string[]; plan: boolean; /** D1303: how much is wanted before the disk is low (an older worker looks at its disk alone). */ need?: number }): Promise<CopiesTidied | undefined>;
+  copiesTidy(o: { busy: string[]; plan: boolean; /** D1303: how much is wanted before the disk is low (an older worker looks at its disk alone). */ need?: number; /** D1303: tasks that aren't over, or are held: what was saved out of theirs stays. */ open?: string[] }): Promise<CopiesTidied | undefined>;
   /** D1140: before a task goes on, what was saved out of its copies goes back. */
   copiesBack(taskId: string): Promise<CopiesBack | undefined>;
   /** D1227: the commits made in a task's own copies there (copy-tidy.ts); undefined: they can't be looked at, or an older worker. */

@@ -20,15 +20,14 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
 import { GOING, goingName, rebuildable, scratchInHand } from "./scratch-tidy.ts";
-import { book, dropOldPlans, NEW_SAVES_EXPIRE, planned, stays } from "./tidy-book.ts";
+import type { SavedTidied } from "./saved-tidy.ts";
+import { book, dropOldPlans, planned, stays } from "./tidy-book.ts";
 import type { TreesTidied } from "./tree-tidy.ts";
 
 const HOUR = 3600_000;
 export const COPY_CLEAN_MS = 24 * HOUR;
 export const COPY_SAVED_MS = 72 * HOUR;
 export const COPY_TIGHT_MS = 6 * HOUR;
-/** Saved work is kept this long after its copy went. */
-export const SAVED_KEEP_MS = 30 * 24 * HOUR;
 /** More than this in files git doesn't have, and it is saved only after a week, as one kept whole is. */
 const SAVE_MAX = 200 * 1024 * 1024;
 /** D1303: a copy git can't save is kept as the folder it is, after a week (three days on a nearly full disk), up to this size. */
@@ -63,7 +62,7 @@ export interface CopyStays {
   /** It only waits for another one here, which is listed itself. */
   follows?: true;
 }
-export interface CopiesTidied {
+export interface CopiesTidied extends SavedTidied {
   looked: number;
   /** What went, or on a plan would go. */
   gone: CopyLook[];
@@ -76,11 +75,8 @@ export interface CopiesTidied {
   /** D1303: what stayed for good before and goes at a later pass, when nothing about it changed: written down first. */
   planned?: CopyLook[];
   stays?: CopyStays[];
-  /** What all the copies here take, and what was saved out of those that went. */
+  /** What all the copies here take. */
   copyBytes?: number;
-  savedBytes?: number;
-  /** Of it, what never goes until the author says so (NEW_SAVES_EXPIRE), and the oldest. Commits all copies share aren't in its size. */
-  savedWaits?: { n: number; bytes: number; since: string };
   /** The scratch folder is a link to somewhere else: what is there may be the person's, so nothing goes. */
   link?: true;
 }
@@ -298,8 +294,6 @@ interface Facts extends CopyLook {
   /** It stayed for good before D1303, or holds more than is saved at once: written down by one pass, gone with a later one. */
   fresh?: true;
   big?: true;
-  /** Any other way it stayed for good before: a locked worktree, one too deep for the search, or a part of one that did. */
-  late?: true;
 }
 
 /** A folder a tool makes again: never worth saving out of a copy. */
@@ -496,34 +490,30 @@ async function partialClone(dir: string): Promise<boolean> {
  * remembered: a merged branch is gone there) stays there; every commit after that goes into one bundle.
  * D1303: a branch there that has moved on no longer ends where this copy stands, so the remote's list names none of it
  * (and the copy stayed for good): the commits it stands on are then asked for one by one, by name.
- * Which of the two it was ("asked" is new since D1303) decides whether the save may expire.
  */
-async function savePartial(c: Facts, revs: string[], to: string): Promise<false | "listed" | "asked"> {
+async function savePartial(c: Facts, revs: string[], to: string): Promise<boolean> {
   const url = (await git(c.path, ["remote", "get-url", "origin"])).out.trim();
-  const listed = await git(c.path, ["ls-remote", "origin"], 2 * 60_000);
-  const mine = await git(c.path, ["rev-list", ...revs, "--remotes=origin"], 2 * 60_000);
-  if (!listed.ok || !mine.ok || !url) return false;
-  const here = new Set(mine.out.split("\n").filter(Boolean));
-  let how: "listed" | "asked" = "listed";
-  let there = [...new Set(listed.out.split("\n").map((l) => l.split("\t")[0]!))].filter((x) => here.has(x));
-  if (!there.length) {
-    how = "asked";
-    const stands = await git(c.path, ["rev-list", "--boundary", "--max-count=5000", ...revs, "--not", "--remotes=origin"], 2 * 60_000);
-    if (!stands.ok) return false;
-    const lines = stands.out.split("\n").filter(Boolean);
-    const on = lines.filter((l) => l.startsWith("-")).map((l) => l.slice(1));
-    // No commit of its own: it stands on its own tips.
-    if (!lines.length) on.push(...(await git(c.path, ["rev-parse", ...revs.filter((x) => !x.startsWith("--")), ...(revs.includes("--branches") ? ["--branches"] : [])])).out.split("\n").filter(Boolean));
-    there = [...new Set(on)];
-    if (there.length > 20 || !(await each(there, 4, (x) => gives(url, x))).every(Boolean)) return false;
+  const stands = await git(c.path, ["rev-list", "--boundary", "--max-count=5000", ...revs, "--not", "--remotes=origin"], 2 * 60_000);
+  if (!stands.ok || !url) return false;
+  const lines = stands.out.split("\n").filter(Boolean);
+  const on = lines.filter((l) => l.startsWith("-")).map((l) => l.slice(1));
+  // No commit of its own: it stands on its own tips.
+  if (!lines.length) on.push(...(await git(c.path, ["rev-parse", ...revs.filter((x) => !x.startsWith("--")), ...(revs.includes("--branches") ? ["--branches"] : [])])).out.split("\n").filter(Boolean));
+  let there = [...new Set(on)];
+  if (!there.length || there.length > 20 || !(await each(there, 4, (x) => gives(url, x))).every(Boolean)) {
+    const listed = await git(c.path, ["ls-remote", "origin"], 2 * 60_000);
+    const mine = await git(c.path, ["rev-list", ...revs, "--remotes=origin"], 2 * 60_000);
+    if (!listed.ok || !mine.ok) return false;
+    const here = new Set(mine.out.split("\n").filter(Boolean));
+    there = [...new Set(listed.out.split("\n").map((l) => l.split("\t")[0]!))].filter((x) => here.has(x));
   }
   if (!there.length) return false;
   const not = there.map((x) => `^${x}`).join("\n");
   const n = await git(c.path, ["rev-list", "--count", ...revs, "--stdin"], 2 * 60_000, not);
   if (!n.ok) return false;
-  if (Number(n.out.trim()) === 0) return how;
+  if (Number(n.out.trim()) === 0) return true;
   const file = join(to, "work.bundle");
-  return (await git(c.path, ["bundle", "create", "-q", file, ...revs, "--stdin"], 10 * 60_000, not)).ok && (await git(c.path, ["bundle", "verify", "-q", file], 5 * 60_000)).ok && how;
+  return (await git(c.path, ["bundle", "create", "-q", file, ...revs, "--stdin"], 10 * 60_000, not)).ok && (await git(c.path, ["bundle", "verify", "-q", file], 5 * 60_000)).ok;
 }
 
 const savedJson = async (at: string) => {
@@ -534,21 +524,20 @@ const savedJson = async (at: string) => {
   }
 };
 /** Saves what is only in this copy, and checks it is there; each repository inside it first, as a copy of its own. False: nothing may go. */
-async function save(dataDir: string, c: Facts, now: number, expire: boolean): Promise<boolean> {
-  let late = !!(c.fresh || c.big || c.whole || c.late || (c.linked && (await stat(join(c.own, "locked")).catch(() => undefined))));
-  for (const x of c.inner) if (!(await save(dataDir, { ...x, late: true }, now, expire))) return false;
+async function save(dataDir: string, c: Facts, now: number): Promise<boolean> {
+  for (const x of c.inner) if (!(await save(dataDir, x, now))) return false;
   const dir = savedDir(dataDir);
   const bare = join(dir, "copies.git");
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  // What was saved from this path before and never went back keeps its place for its month.
+  // What was saved from this path before keeps its place for its own time (saved-tidy.ts), put back or not.
   const before = await savedJson(join(dir, savedId(c)));
-  const id = before && hadWork(before) && (!before.back || (before.late && !expire)) ? `${savedId(c)}-${now.toString(36)}` : savedId(c);
+  const id = before && savedHadWork(before) ? `${savedId(c)}-${now.toString(36)}` : savedId(c);
   const at = join(dir, id);
   const tmp = `${at}.new`;
   await rm(tmp, { recursive: true, force: true });
   await mkdir(tmp, { mode: 0o700 });
   const settle = async (j: object) => {
-    await writeFile(join(tmp, "copy.json"), JSON.stringify({ task: c.task, path: c.path, at: new Date(now).toISOString(), commits: c.commits, files: c.files, ...(late && worth(c) ? { late: true } : {}), ...j }));
+    await writeFile(join(tmp, "copy.json"), JSON.stringify({ task: c.task, path: c.path, at: new Date(now).toISOString(), commits: c.commits, files: c.files, ...j }));
     await rm(at, { recursive: true, force: true });
     await rename(tmp, at);
     return true;
@@ -568,9 +557,7 @@ async function save(dataDir: string, c: Facts, now: number, expire: boolean): Pr
   const stash = !!tip && !c.linked && (await git(c.path, ["rev-parse", "-q", "--verify", "refs/stash"])).ok;
   const partial = !!tip && (await partialClone(c.path));
   if (partial) {
-    const how = await savePartial(c, ["HEAD", ...(c.linked ? [] : ["--branches"]), ...(stash ? ["refs/stash"] : [])], tmp);
-    if (!how) return false;
-    late ||= how === "asked";
+    if (!(await savePartial(c, ["HEAD", ...(c.linked ? [] : ["--branches"]), ...(stash ? ["refs/stash"] : [])], tmp))) return false;
   } else if (tip) {
     const specs = [`+HEAD:refs/keep/${id}/HEAD`, ...(c.linked ? [] : [`+refs/heads/*:refs/keep/${id}/heads/*`]), ...(stash ? [`+refs/stash:refs/keep/${id}/stash`] : [])];
     const f = await sh(["git", "--git-dir", bare, "fetch", "-q", "--no-tags", "--update-shallow", "--no-auto-gc", "--no-write-fetch-head", c.path, ...specs], { ms: 15 * 60_000 });
@@ -624,25 +611,6 @@ export async function removeTree(path: string): Promise<boolean> {
   return !(await stat(path).catch(() => undefined));
 }
 
-/** Saved work past its month goes, except of the kinds new in D1303 until `expire` (NEW_SAVES_EXPIRE); the shared repository then sheds what nothing names. */
-async function sweepSaved(dataDir: string, now: number, expire: boolean) {
-  const dir = savedDir(dataDir);
-  let went = 0;
-  for (const id of await readdir(dir).catch(() => [] as string[])) {
-    // A save that didn't finish: its copy is still there.
-    if (id.endsWith(".new")) await rm(join(dir, id), { recursive: true, force: true });
-    const j = JSON.parse(await readFile(join(dir, id, "copy.json"), "utf8").catch(() => "null")) as { at?: string; late?: true } | null;
-    if (j?.late && !expire) continue;
-    if (!j?.at || now - Date.parse(j.at) < SAVED_KEEP_MS) continue;
-    const bare = join(dir, "copies.git");
-    const refs = await sh(["git", "--git-dir", bare, "for-each-ref", "--format=delete %(refname)", `refs/keep/${id}/`]);
-    if (refs.out.trim()) await sh(["git", "--git-dir", bare, "update-ref", "--stdin"], { input: refs.out });
-    await rm(join(dir, id), { recursive: true, force: true });
-    went++;
-  }
-  if (went) await sh(["git", "--git-dir", join(dir, "copies.git"), "gc", "--quiet", "--prune=now"], { ms: 10 * 60_000 });
-}
-
 export interface TidyCopiesOpts {
   /** Tasks with a turn or a job under way, whose folders are left alone. */
   busy?: string[];
@@ -655,8 +623,6 @@ export interface TidyCopiesOpts {
   used?: () => Promise<string[] | undefined>;
   /** Tests: how long git may take for an answer. */
   ms?: number;
-  /** Tests: NEW_SAVES_EXPIRE the other way. */
-  expire?: boolean;
   /** Other folders whose repositories may lean on a copy (Ducter's own worktrees). */
   others?: string[];
 }
@@ -682,23 +648,20 @@ const stayKey = (path: string) => `copy:${path}`;
 export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promise<CopiesTidied> {
   const now = o.now ?? Date.now();
   const began = asks;
-  const expire = o.expire ?? NEW_SAVES_EXPIRE;
-  if (!o.plan) await sweepSaved(dataDir, now, expire).catch(() => {});
   const root = join(dataDir, "scratch");
   const usedNow = o.used ?? usedPaths;
   const busy = new Set(o.busy ?? []);
   const res: CopiesTidied = { looked: 0, gone: [], kept: {}, bytes: 0 };
   const left = await leftOvers(root, now);
-  const found: { task: string; path: string; deep?: true }[] = [];
+  const found: { task: string; path: string }[] = [];
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) if (e.isDirectory() && /^[A-Za-z0-9_-]+$/.test(e.name)) for (const p of await findCopies(join(root, e.name))) found.push({ task: e.name, path: p });
-  if (!found.length && !left.length) return o.plan ? res : Object.assign(res, await savedSizes(dataDir, expire));
+  if (!found.length && !left.length) return res;
   await alsoHanging(root, found);
   const used = await usedNow();
   if (!used) return { ...res, looked: found.length, unknown: true };
   const was = await book(dataDir, (b) => (dropOldPlans(b, now), { ...b.stays }));
   // One git gave no answer for is asked again with more time: a large repository on a busy disk.
   const copies = await each(found, 6, (f) => look(f.task, f.path, now, { ms: (o.ms ?? 60_000) * ((was[stayKey(f.path)]?.tries ?? 0) > 1 ? 5 : 1) }));
-  const deep = new Set(found.filter((f) => f.deep).map((f) => f.path));
   const others = (await each(o.others ?? [], 2, (d) => findCopies(d))).flat();
   const leans = await dependedOn(copies, others);
   const reals = new Map(await Promise.all(copies.map(async (c) => [c.path, await realpath(c.path).catch(() => c.path)] as const)));
@@ -740,12 +703,11 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
         }
         // Looking and saving take time: it is read again before, and once more right before it goes.
         let it = await look(c.task, c.path, now, { size: false });
-        if (deep.has(c.path)) it.late = true;
         if (it.keep || it.touched > c.touched) {
           (c.keep = it.keep ?? "recent"), (c.why = it.why), tried.add(c.path);
           continue;
         }
-        let saved = await save(dataDir, it, now, expire).catch(() => false);
+        let saved = await save(dataDir, it, now).catch(() => false);
         if (!saved && !it.whole) {
           // D1303: what git can't save goes whole, by that one's longer wait.
           const w = await asWhole(it, "not_saved", "git couldn't save its work", now);
@@ -754,7 +716,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
             ahead.add(c.path);
             continue;
           }
-          if (due) (it = w), (saved = await save(dataDir, w, now, expire).catch(() => false));
+          if (due) (it = w), (saved = await save(dataDir, w, now).catch(() => false));
           else c.why = w.why;
         }
         tried.add(c.path);
@@ -792,7 +754,6 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   }
   if (o.plan) return res;
   const staying = copies.filter((c) => c.keep && c.keep !== "recent" && !gone.has(c.path) && !ahead.has(c.path));
-  Object.assign(res, await savedSizes(dataDir, expire));
   const since = await book(dataDir, (b) => {
     const at = new Map<string, string>();
     for (const c of [...staying, ...left]) at.set(c.path, new Date(stays(b, stayKey(c.path), c.keep!, now, tried.has(c.path) ? !(b.stays[stayKey(c.path)]?.next! > now) : c.keep === "cant_tell").since).toISOString());
@@ -819,25 +780,8 @@ async function leftOvers(root: string, now: number): Promise<CopyLook[]> {
   return out;
 }
 
-/** What saved work takes, and of it what waits. */
-async function savedSizes(dataDir: string, expire: boolean): Promise<Pick<CopiesTidied, "savedBytes" | "savedWaits">> {
-  const dir = savedDir(dataDir);
-  const ids = await readdir(dir).catch(() => [] as string[]);
-  if (!ids.length) return {};
-  const du = await sh(["du", "-sk", dir], { ms: 60_000 });
-  const waits = { n: 0, bytes: 0, since: "" };
-  for (const id of expire ? [] : ids) {
-    const j = await savedJson(join(dir, id));
-    if (!j?.late) continue;
-    waits.n++;
-    if (!waits.since || j.at < waits.since) waits.since = j.at;
-    for (const f of await readdir(join(dir, id)).catch(() => [] as string[])) waits.bytes += (await lstat(join(dir, id, f)).catch(() => undefined))?.size ?? 0;
-  }
-  return { ...(du.ok ? { savedBytes: (Number(du.out.split(/\s/)[0]) || 0) * 1024 } : {}), ...(waits.n ? { savedWaits: waits } : {}) };
-}
-
 /** A worktree lying deeper in scratch than the search goes, as the repository it hangs on names it: it is a copy like any other. */
-async function alsoHanging(root: string, found: { task: string; path: string; deep?: true }[]) {
+async function alsoHanging(root: string, found: { task: string; path: string }[]) {
   const real = await realpath(root).catch(() => root);
   for (const f of [...found])
     for (const w of await readdir(join(f.path, ".git/worktrees")).catch(() => [] as string[])) {
@@ -845,7 +789,7 @@ async function alsoHanging(root: string, found: { task: string; path: string; de
       if (!isAbsolute(at) || at === real || !within(at, real) || !(await stat(join(at, ".git")).catch(() => undefined))) continue;
       const path = join(root, relative(real, at));
       const task = relative(real, at).split(sep)[0]!;
-      if (/^[A-Za-z0-9_-]+$/.test(task) && !found.some((x) => within(path, x.path))) found.push({ task, path, deep: true });
+      if (/^[A-Za-z0-9_-]+$/.test(task) && !found.some((x) => within(path, x.path))) found.push({ task, path });
     }
 }
 
@@ -867,17 +811,15 @@ export interface SavedCopy {
   holds?: boolean;
   back?: string;
   id?: string;
-  /** Of a kind of copy that stayed for good before D1303: kept past its 30 days while NEW_SAVES_EXPIRE is off. */
-  late?: true;
 }
-const hadWork = (s: SavedCopy) => !!(s.commits || s.files || s.whole || s.holds);
-/** What was saved out of a task's copies here. */
-export async function savedCopies(dataDir: string, task: string): Promise<SavedCopy[]> {
+export const savedHadWork = (s: SavedCopy) => !!(s.commits || s.files || s.whole || s.holds);
+/** What was saved out of a task's copies here; of every task's, when none is named. */
+export async function savedCopies(dataDir: string, task?: string): Promise<SavedCopy[]> {
   const out: SavedCopy[] = [];
   for (const id of await readdir(savedDir(dataDir)).catch(() => [] as string[])) {
-    if (!id.startsWith(`${task}-`)) continue;
+    if ((task !== undefined && !id.startsWith(`${task}-`)) || id.endsWith(".new")) continue;
     const j = await savedJson(join(savedDir(dataDir), id));
-    if (j?.task === task) out.push({ ...j, id });
+    if (j && (task === undefined ? id.startsWith(`${j.task}-`) && typeof j.path === "string" : j.task === task)) out.push({ ...j, id });
   }
   return out;
 }
@@ -912,7 +854,7 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
   for (const s of all.filter((x, i) => all.findIndex((y) => y.path === x.path) === i).sort((a, b) => a.path.length - b.path.length)) {
     // An empty folder is where its copy's history names a submodule.
     if ((await stat(s.path).catch(() => undefined)) && !(await rmdir(s.path).then(() => true, () => false))) continue; // made again since
-    if (!hadWork(s)) {
+    if (!savedHadWork(s)) {
       res.clean.push(s);
       continue;
     }
@@ -965,6 +907,19 @@ export async function copiesBack(dataDir: string, task: string): Promise<CopiesB
   const going = back.get(key) ?? restoreCopies(dataDir, task).finally(() => back.delete(key));
   back.set(key, going);
   return going;
+}
+
+/** Takes saved work of a task away with `f`, unless the task went on since `since`; one that goes on meanwhile waits for it. */
+export async function takeSaved<T>(dataDir: string, task: string, since: number, f: () => Promise<T>): Promise<T | undefined> {
+  const key = taskKey(dataDir, task);
+  if (wentOn(dataDir, task, since) || back.has(key) || moving.has(key)) return undefined;
+  const going = f();
+  moving.set(key, going.catch(() => {}));
+  try {
+    return await going;
+  } finally {
+    moving.delete(key);
+  }
 }
 
 /** What the task hears of it, before the words that woke it. */

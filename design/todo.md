@@ -335,10 +335,6 @@ What the partner can still only answer with "open it and press". Each needs a do
 
 - [ ] What is saved and until when, as a line in `ducter worktrees` (its size is in `--json` since D1303); `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
 - [x] **A finished task's big files** go a week on when nobody was given them (D1303, `tidy.md` §12).
-- [ ] **Two things that wait for the author's word (D1303, `tidy.md` §12),** each one line in `tidy-book.ts`: `NEW_SAVES_EXPIRE` (saved work
-  of the kinds of copy that used to stay for good goes after its 30 days, like the rest) and `CONTAINERS_GO` (labelled, long ended containers
-  are removed). Off, they are only counted, and the 90 days simulated put the two smaller disks under their line for good. Turning one on:
-  the one test that pins both (`disk-lasts-sim.test.ts`) and `tidy.md` §11–12, `docs/faq.md` with it.
 - [ ] **What nothing ends yet (D1303), the author's call:** loose files under 50 MB of long finished tasks (unpacked toolchains, many
   small downloads), and scratch of tasks this home no longer knows (their builds and copies go, their loose files stay). First
   measure: `loose` in `ducter worktrees --json`, a month on, on both servers. Trigger: over a tenth of what Ducter holds on any computer.

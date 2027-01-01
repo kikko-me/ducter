@@ -13,7 +13,7 @@ import { asksNow, type InUse, inUse, sh, wentOn, within } from "./copy-tidy.ts";
 import { homeMark } from "./docker-mark.ts";
 import { BIG_FILE, type BigFile, store } from "./scratch-size.ts";
 import { GOING, goingName, scratchInHand } from "./scratch-tidy.ts";
-import { CONTAINERS_GO, type Went, book, planned, withBook } from "./tidy-book.ts";
+import { type Went, book, planned, withBook } from "./tidy-book.ts";
 import { ownScratch } from "./tree-tidy.ts";
 
 const HOUR = 3600_000;
@@ -30,8 +30,6 @@ export interface LeftBox {
   name: string;
   task: string;
   bytes: number;
-  /** When it ended. */
-  since?: string;
 }
 export type LeftKeep = "changed" | "recent" | "linked" | "repository" | "in_use" | "not_removed";
 export interface LeftTidied {
@@ -49,12 +47,12 @@ export interface LeftAsk {
   ended?: string[];
   /** Containers the home has seen named before and lets go, by id. */
   boxes?: string[];
+  /** Only name the containers that would go; nothing else is done. */
+  plan?: true;
 }
 export interface LeftDeps {
   now?: number;
   used?: () => Promise<InUse | undefined>;
-  /** Tests: CONTAINERS_GO the other way. */
-  containersGo?: boolean;
   docker?: (args: string[]) => Promise<{ ok: boolean; out: string }>;
 }
 
@@ -67,6 +65,10 @@ export async function tidyLeft(dataDir: string, ask: LeftAsk, d: LeftDeps = {}):
   const atWork = (task: string) => scratchInHand(dataDir, task) || wentOn(dataDir, task, began);
   const res: LeftTidied = { would: [], gone: [], kept: {}, boxes: [] };
   const keep = (k: LeftKeep) => void (res.kept[k] = (res.kept[k] ?? 0) + 1);
+  if (ask.plan) {
+    if (ask.ended?.length) await boxes(dataDir, { ...ask, boxes: [] }, res, now, d);
+    return res;
+  }
   const scratch = await ownScratch(dataDir);
   if (scratch) await finish(dataDir, scratch);
   const files = scratch ? ask.files.filter(sane) : [];
@@ -176,13 +178,13 @@ async function boxes(dataDir: string, ask: LeftAsk, res: LeftTidied, now: number
       const at = Date.parse(st === "created" ? (b.Created ?? "") : (b.State?.FinishedAt ?? ""));
       const again = b.HostConfig?.RestartPolicy?.Name ?? "";
       const ok = b.Id && task && l["ducter.home"] === home && ask.ended!.includes(task) && !scratchInHand(dataDir, task) && ["exited", "created", "dead"].includes(st) && now - at >= ENDED_MS && ["", "no", "on-failure"].includes(again);
-      return ok ? [{ id: b.Id!, name: (b.Name ?? "").replace(/^\//, ""), task, bytes: Number(b.SizeRw) || 0, since: new Date(at).toISOString() }] : [];
+      return ok ? [{ id: b.Id!, name: (b.Name ?? "").replace(/^\//, ""), task, bytes: Number(b.SizeRw) || 0 }] : [];
     });
   };
   const ids = (await docker(["ps", "-aq", "--no-trunc", "--filter", `label=ducter.home=${home}`])).out.trim().split(/\s+/).filter(Boolean);
   if (!ids.length) return;
   for (const b of await read(ids)) {
-    if (!(d.containersGo ?? CONTAINERS_GO) || !ask.boxes?.includes(b.id)) {
+    if (!ask.boxes?.includes(b.id)) {
       res.boxes.push(b);
       continue;
     }

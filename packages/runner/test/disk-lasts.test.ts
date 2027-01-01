@@ -127,13 +127,19 @@ test("the line of a day: what Ducter takes, what goes, what stays and since when
   for (const w of ["[disk] box: 20 GB free of 150 GB", "stays: too_big 1 (2.0 GB), uncommitted 1 (1.0 GB), the longest since 1970-01-01", "a link to somewhere else"]) expect(said[0]).toContain(w);
 });
 
-test("what waits for the author's word is in the account with its size and age, never among what goes; containers move there once they may go", async () => {
-  const old = new Date(0).toISOString();
-  for (const containersGo of [false, true]) {
-    const b = createDiskBooks({ log: { head: () => 0 } as never, over: () => true, ended: () => [], going: () => [], went: () => {}, now: () => 9 * DAY, containersGo });
-    const a = await b.account({ device: "w", name: "box", sizes: [], copies: { looked: 1, gone: [], kept: {}, bytes: 0, savedBytes: 2 * GB, savedWaits: { n: 3, bytes: GB, since: old } } as never, left: { would: [], gone: [], kept: {}, boxes: [{ id: "c", name: "c", task: "t1", bytes: GB, since: old }] }, rows: [] });
-    const saved = { what: "saved", n: 3, bytes: GB, since: old };
-    expect(a.waits).toEqual((containersGo ? [saved] : [saved, { what: "containers", n: 1, bytes: GB, since: old }]) as never);
-    expect(a.goes.map((g) => g.what)).toEqual(containersGo ? ["containers"] : []);
-  }
+test("one way to turn clearing off: plan only names containers and files, off asks nothing; on, a container goes the sweep after it was named, and saved work is in the account", async () => {
+  const b = books({ now: () => 9 * DAY, dataDir: dir });
+  const asked: object[] = [];
+  const box = { id: "c1", name: "db", task: "t1", bytes: GB };
+  const ops = { leftTidy: async (a: object) => (asked.push(a), { would: [], gone: [], kept: {}, boxes: (a as { boxes?: string[] }).boxes?.length ? [] : [box] }) };
+  for (const mode of ["off", "plan", "plan", "on", "on"] as const) await b.left("w", "box", ops, [], mode);
+  expect(asked).toEqual([
+    { files: [], ended: [], plan: true },
+    { files: [], ended: [], plan: true },
+    { files: [], ended: [], boxes: [] },
+    { files: [], ended: [], boxes: ["c1"] },
+  ]);
+  const from = new Date(90 * DAY).toISOString();
+  const a = await b.account({ device: "w", name: "box", sizes: [], copies: { looked: 1, gone: [], kept: {}, bytes: 0, savedBytes: 2 * GB, savedGoes: { n: 3, bytes: GB, from } } as never, rows: [] });
+  expect([a.saved, a.goes]).toEqual([2 * GB, [{ what: "saved", n: 3, bytes: GB, from }]]);
 });
