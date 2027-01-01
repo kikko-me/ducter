@@ -9,8 +9,9 @@ import { Btn, LinkBtn, StepNumber } from "./controls.tsx";
 import { AliveLine } from "./alive.tsx";
 import { Coin } from "./coin.tsx";
 import { harnessName } from "./format.ts";
+import { CopyLine } from "./lend.tsx";
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
-import { agentRowLook, failedDetailWords, troubleWords } from "./agent-setup-view.ts";
+import { agentRowLook, failedDetailWords, grokInstallLine, troubleWords } from "./agent-setup-view.ts";
 import { HARNESSES, isHarnessId } from "@ducter/protocol";
 
 /** D416: an agent Ducter can sign out with its own sign-out (Antigravity). */
@@ -299,6 +300,8 @@ export function AgentRow({ dv, h, pick, quiet, hint }: { dv: DeviceView; h: Devi
       {(look === "install" || look === "queued") && h.harness === "cursor" && <div class="ag-detail">{t("ag.cursor.where")}</div>}
       {/* D600: where an agent Ducter doesn't install comes from, and the terms before its sign-in. */}
       {(look === "missing" || (h.harness !== "grok" && (look === "signin" || (look === "login" && h.login?.state !== "done")))) && manualWhereKey(h.harness) && <div class="ag-detail">{t(manualWhereKey(h.harness)!)}</div>}
+      {/* D1299: the line for this kind of computer, whole, with its own Copy. */}
+      {look === "missing" && h.harness === "grok" && <CopyLine text={grokInstallLine(dv.platform)} kind="line" />}
       {(look === "signin" || (look === "login" && h.login?.state !== "done")) && termsKey(h.harness) && <div class="ag-detail">{t(termsKey(h.harness)!)}</div>}
       {look === "login" && <LoginPanel dv={dv} h={h} />}
     </div>

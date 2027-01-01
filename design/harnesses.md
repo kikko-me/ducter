@@ -335,7 +335,7 @@ Grok's own docs.
 - **Compaction** when asked for (`/compact`, while idle); its own automatic one isn't reported.
 - **Its own turns:** when a background shell or subagent ends, Grok starts a turn; OAR takes it on.
 - **Never the partner.** Tool denial and leaving the person's setup out are refused; no one-shot, no
-  web look, no web task.
+  web look; a web task only after the person's switch (D868).
 - **Sign-in.** `grok login --device-auth` prints an accounts.x.ai link with its code in it; nothing
   is pasted back. It opens a browser unless `BROWSER` names a command, so Ducter passes `true`
   (not on Windows). `grok models` is the check. `XAI_API_KEY` works; a saved sign-in wins over it.

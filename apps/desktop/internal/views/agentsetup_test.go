@@ -366,6 +366,11 @@ func TestOlderGrokSaysWhatItIs(t *testing.T) {
 	if w, b := app.agentTrouble(old); !strings.Contains(w, "Cursor") || strings.Contains(w, "1.0.106") || b != "update" {
 		t.Errorf("Cursor's older command line: %q, %q", w, b)
 	}
+	// New task's list says the same, never "not installed".
+	app.Receive(protocol.ServerFrame{T: "devices", Devices: []protocol.DeviceView{haswell(old)}})
+	if got := app.candReason(protocol.Candidate{Harness: "grok", Device: "hw1", Blocked: "not_installed"}); !strings.Contains(got, "Cursor") {
+		t.Errorf("New task's row for an older copy: %q", got)
+	}
 }
 
 // D630: an old Node is Node's, not Ducter's: the card offers to update that Node and says
@@ -393,5 +398,55 @@ func TestNodeOldCardOffersNodeOnly(t *testing.T) {
 	}
 	if _, ok := tt.Find(L.T("ag.trouble.root.why", "Cursor")); ok {
 		t.Errorf("a Node too old must not be said as root trouble")
+	}
+}
+
+// D1299: Grok Build on a computer's card. Missing, it gives that computer's own line whole, and
+// nothing under it says where Ducter would put it. DUCTER_SHOTS=1 also saves each state.
+func TestGrokBuildCard(t *testing.T) {
+	old := func(from string) *protocol.AgentTrouble {
+		return &protocol.AgentTrouble{Kind: "too_old", Need: "2.0.5", From: from}
+	}
+	for _, st := range []struct {
+		name, find string
+		h          protocol.DeviceHarness
+	}{
+		{"missing", "curl -fsSL https://x.ai/cli/unified/install.sh | bash", protocol.DeviceHarness{}},
+		{"old", "", protocol.DeviceHarness{Version: "1.0.106", Installable: true, Trouble: old("")}},
+		{"cursor", "", protocol.DeviceHarness{Version: "2026.03.20", Installable: true, Trouble: old("cursor")}},
+		{"signedout", "", protocol.DeviceHarness{Installed: true, Version: "2.0.21"}},
+		{"ready", "", protocol.DeviceHarness{Installed: true, LoggedIn: true, Version: "2.0.21"}},
+	} {
+		app, _ := iaApp(t, i18n.ZH)
+		app.Now = func() time.Time { return lendNow }
+		st.h.Harness = "grok"
+		base := protocol.DeviceHarness{Harness: "claude-code", Installed: true, LoggedIn: true, Version: "2.1.322", How: "npm", CanBePartner: true}
+		app.Receive(protocol.ServerFrame{T: "devices", Devices: []protocol.DeviceView{entryHome(), haswell(base, st.h)}})
+		app.Route = RouteDevices
+		app.devState().sel = "hw1"
+		open := "+"
+		if st.h.Installed {
+			open = "grok"
+		}
+		app.devState().card.sheet.coin = coinKey("hw1", open)
+		tt := ui.NewTesterWith(app.View, 1150, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.Frame()
+		tt.Frame()
+		if _, ok := tt.Find(st.find); st.find != "" && !ok {
+			t.Errorf("%s: the card should show %q", st.name, st.find)
+		}
+		if _, ok := tt.Find(i18n.New(i18n.ZH).T("ag.where")); ok {
+			t.Errorf("%s: Grok Build never goes in Ducter's own folder", st.name)
+		}
+		if os.Getenv("DUCTER_SHOTS") != "" {
+			f, err := os.Create(filepath.Join(shotsDir(t), "mac-"+st.name+"-zh.png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
+		}
 	}
 }

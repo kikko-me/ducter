@@ -835,13 +835,14 @@ func (a *App) socketDetail(c *ui.Context, dv *protocol.DeviceView, idx int, ws [
 				continue
 			}
 			// D625: a coming agent has nothing to do on that computer; its own row says so.
-			if h.Trouble == nil || h.Trouble.Kind != "coming" {
+			// D1299: Grok Build's row and the older Cursor's each say where they come from themselves.
+			if h.Harness != "grok" && h.Harness != "cursor" && (h.Trouble == nil || h.Trouble.Kind != "coming") {
 				other = true
 			}
 			// D363: Ducter puts it there itself (the Mac this app runs Ducter on keeps its own sheet).
 			if !a.manageAccount(dv, h) {
 				// D416: agy goes to ~/.local/bin, not Ducter's folder (its own row says so).
-				installable = installable || (h.Installable && h.Harness != "antigravity")
+				installable = installable || (h.Installable && h.Harness != "antigravity" && h.Harness != "grok" && h.Harness != "cursor")
 				agyOnly = agyOnly || (h.Installable && h.Harness == "antigravity")
 				a.agentRow(c, dv, h, nil)
 				continue

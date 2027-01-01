@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { DeviceHarness } from "@ducter/protocol";
-import { agentRowLook, anyInstalling, anyReady, failedDetailWords, offerable, troubleWords } from "../src/agent-setup-view.ts";
+import { grokInstallLine, agentRowLook, anyInstalling, anyReady, failedDetailWords, offerable, troubleWords } from "../src/agent-setup-view.ts";
 import { loginSteps, loginTrouble, manualWhereKey, minutesLeft, shortUrl, terminalKey, termsKey } from "../src/agent-setup.tsx";
 import { agentSetupWords } from "../src/i18n-agentsetup.ts";
 
@@ -135,6 +135,8 @@ test("D600: the four new agents' terminal, manual-install and terms lines", () =
   expect(loginSteps("grok")).toEqual({ open: "ag.login.grok.1", code: "ag.login.grok.2" });
   expect(manualWhereKey("grok")).toBe("ag.grok.where");
   expect(agentSetupWords.en["ag.grok.where"]).toStartWith("Formerly Cursor.");
+  expect(grokInstallLine("linux-x64")).toBe("curl -fsSL https://x.ai/cli/unified/install.sh | bash");
+  expect(grokInstallLine("win32-x64")).toBe("irm https://x.ai/cli/unified/install.ps1 | iex");
   expect(troubleWords({ version: "1.4.1", trouble: { kind: "too_old", need: "1.5.3" } })).toEqual({ word: "ag.trouble.too_old", args: ["1.4.1", "1.5.3"], button: "update" });
   expect(troubleWords({ trouble: { kind: "too_old", need: "2.0.5", from: "cursor" } })).toEqual({ word: "ag.trouble.from_cursor", args: [], button: "update" });
   expect(manualWhereKey("opencode")).toBeUndefined();

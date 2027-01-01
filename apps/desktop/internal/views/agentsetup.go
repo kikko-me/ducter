@@ -351,6 +351,10 @@ func (a *App) agentRow(c *ui.Context, dv *protocol.DeviceView, h protocol.Device
 				uiText(c, a.L.T(k)).FontSize(t.XS).TextColor(t.InkSoft).LineHeight(1.4)
 			}
 		}
+		// D1299: the line for this kind of computer, whole, with its own Copy.
+		if look == "missing" && h.Harness == "grok" {
+			a.commandBoxSized(c, grokInstallLine(dv.Platform), t.SM)
+		}
 		if (look == "signin" || (look == "login" && h.Login != nil && h.Login.State != "done")) && termsKey(h.Harness) != "" {
 			uiText(c, a.L.T(termsKey(h.Harness))).FontSize(t.XS).TextColor(t.InkSoft).LineHeight(1.4)
 		}
@@ -530,6 +534,14 @@ func terminalKey(harness string) string {
 		return "ag.login.bub"
 	}
 	return "ag.login.pi"
+}
+
+// grokInstallLine is Grok Build's own install line, for the kind of computer it is for.
+func grokInstallLine(platform string) string {
+	if winPlatform(platform) {
+		return "irm https://x.ai/cli/unified/install.ps1 | iex"
+	}
+	return "curl -fsSL https://x.ai/cli/unified/install.sh | bash"
 }
 
 // manualWhereKey is D600: where an agent Ducter doesn't install comes from.

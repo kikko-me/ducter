@@ -75,3 +75,8 @@ export function failedDetailWords(s: DeviceHarness["setup"], device: string): { 
   if (s.node) return { key: "ag.no_answer.node", args: [s.node.need, device, s.node.have] };
   return s.detail ? { text: s.detail } : { key: "ag.no_answer.silent", args: [] };
 }
+
+/** D1299: Grok Build's own install line, for the kind of computer it is for. */
+export function grokInstallLine(platform = ""): string {
+  return /^win/i.test(platform) ? "irm https://x.ai/cli/unified/install.ps1 | iex" : "curl -fsSL https://x.ai/cli/unified/install.sh | bash";
+}
