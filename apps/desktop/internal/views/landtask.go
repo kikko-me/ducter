@@ -22,6 +22,7 @@ type landTask struct {
 	at    time.Time // when that began
 	swap  time.Time // when another house was pressed
 	bench bool      // its workbench was open when it came
+	came  bool      // it became the page by itself, for its list: one press in, so one out
 
 	lean, leanWas float32 // how far the map stands aside, and where it came from
 	leanAt        time.Time
@@ -81,7 +82,7 @@ func (a *App) landTakes() {
 	k := &a.land.task
 	wasPage := a.Route == RouteTask && k.page
 	k.over = a.landShown() && a.land.scene != nil && a.land.whole // what isn't there yet has nothing to stand over
-	k.page = !k.over && wasPage
+	k.page, k.came = !k.over && wasPage, false
 }
 
 // landWhole makes the opened task the page at once; landPageUp does it as one motion.
@@ -102,6 +103,10 @@ func (a *App) landPageUp(now time.Time, still bool) {
 // landBackTo leads from the page back into the panel over the map.
 func (a *App) landBackTo() {
 	k := &a.land.task
+	if k.came {
+		k.page, k.came, a.Route = false, false, RouteOnHand
+		return
+	}
 	k.over, k.page = true, false
 	k.id, k.phase = a.TaskID, panelFromPage
 	k.at = a.Now()
@@ -307,6 +312,7 @@ func (a *App) landTaskPanel(c *ui.Context, w, h float32, now time.Time, still bo
 	if k.phase == panelStands && a.landOver() {
 		// Its workbench needs the room of the whole page.
 		if open := a.benchShown(task); open && !k.bench {
+			k.came = !a.bench.open || a.bench.owner != task.ID
 			a.landPageUp(now, still)
 			c.Invalidate()
 		} else {

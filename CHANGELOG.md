@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.409 - 2027-01-02
+
+<!-- whats-new
+zh: Mac 上打开任务后，「回到地图」又能点了
+en: Back to the map works again from a task's page on the Mac
+-->
+
+**Back to the map works again on the Mac**
+
+- With a task open as a whole page, *Back to the map* did nothing. It now always takes you to the map.
+- A task with a list opens as a whole page right away. One press now takes you straight back to the map.
+- The map is there at once when you come back to it from another page.
+
 ## 0.1.408 - 2027-01-02
 
 <!-- whats-new
