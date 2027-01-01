@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { grokRuntime } from "@botiverse/oar/runtimes/grok";
 import { createCursorRuntime } from "@botiverse/oar/runtimes/cursor";
 import { devinRuntime } from "@botiverse/oar/runtimes/devin";
 import { kimiRuntime } from "@botiverse/oar/runtimes/kimi";
@@ -76,6 +77,21 @@ test("OpenCode: its prompt and appended instructions are native; tool denial is 
   expect(a.preamble).toBeUndefined();
   expect(a.options.disallowedTools).toBeUndefined();
   expect(a.options.mcpServers).toEqual([{ name: "ducter", type: "http", url: ducterMcp.url, headers: ducterMcp.headers }]);
+});
+
+test("D1299: Grok Build's prompt channels are native, sent once: a resume sends no appended instructions again", () => {
+  const refused = grokRuntime.refusedSessionOptions as Record<string, string>;
+  // What keeps it a task agent: no tool denial, no clean setup.
+  for (const k of ["disallowedTools", "userConfiguration"]) expect(k in refused).toBe(true);
+  const a = adaptSpec(spec("grok", { disallowedTools: ["WebFetch"] }), { dataDir: dir, refused });
+  expect(a.options.appendSystemPrompt).toBe("Brief: fix the flaky test.");
+  expect(a.preamble).toBeUndefined();
+  expect(a.options.disallowedTools).toBeUndefined();
+  expect(a.options.mcpServers).toEqual([{ name: "ducter", type: "http", url: ducterMcp.url, headers: ducterMcp.headers }]);
+  const again = adaptSpec(spec("grok", { resumeSessionId: "s1" }), { dataDir: dir, refused });
+  expect(again.options.resume).toBe("s1");
+  expect(again.options.appendSystemPrompt).toBeUndefined();
+  expect(again.preamble).toBeUndefined();
 });
 
 test("Cursor: subprocess mode takes the D102 env; both prompts move to the first message and the clean setup is native", () => {

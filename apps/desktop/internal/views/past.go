@@ -37,7 +37,7 @@ const (
 )
 
 // pastHarnesses are the agents Continue with another agent offers.
-var pastHarnesses = []string{"claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "devin", "kimi", "opencode", "dim", "bub"}
+var pastHarnesses = []string{"claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "devin", "kimi", "opencode", "dim", "bub", "grok"}
 
 // pastFilter is the chip chosen: "" (all), starred, project, harness, tag.
 type pastFilter struct{ kind, value string }

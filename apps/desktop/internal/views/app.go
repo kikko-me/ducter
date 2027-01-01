@@ -1966,6 +1966,8 @@ func harnessName(h string) string {
 		return "Dim"
 	case "bub":
 		return "Bub"
+	case "grok":
+		return "Grok Build"
 	}
 	if n := acpAgentNames[h]; n != "" {
 		return n
@@ -1995,6 +1997,8 @@ func harnessBadge(h string) string {
 		return "dm"
 	case "bub":
 		return "bb"
+	case "grok":
+		return "gk"
 	}
 	if len(h) >= 2 {
 		return h[:2]

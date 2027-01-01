@@ -41,6 +41,8 @@ export function agentRowLook(h: Pick<DeviceHarness, "installed" | "loggedIn" | "
 export function troubleWords(h: Pick<DeviceHarness, "trouble" | "version">): { word: string; args: string[]; button: "install" | "update" | "reinstall" } | undefined {
   const tr = h.trouble;
   if (!tr) return undefined;
+  // D1299: Cursor's older command line: updating turns it into Grok Build.
+  if (tr.kind === "too_old" && tr.from === "cursor") return { word: "ag.trouble.from_cursor", args: [], button: "update" };
   if (tr.kind === "too_old") return { word: "ag.trouble.too_old", args: [h.version ?? "?", tr.need], button: "update" };
   if (tr.kind === "broken") return { word: "ag.trouble.broken", args: [], button: "reinstall" };
   if (tr.kind === "root") return undefined; // D549: its own look ("cant"), not an install
@@ -51,7 +53,7 @@ export function troubleWords(h: Pick<DeviceHarness, "trouble" | "version">): { w
 
 /** The agents the lend sheet offers to install, and which start checked (Codex and Claude Code; D371: DeepSeek Harness offered, not checked; D416: Antigravity last, not checked). */
 export function offerable(hs: readonly DeviceHarness[]): { harness: string; checked: boolean }[] {
-  const order = ["codex", "claude-code", "deepseek-harness", "pi", "antigravity", "opencode", "devin", "kimi", "cursor", "dim", "bub"];
+  const order = ["codex", "claude-code", "deepseek-harness", "pi", "antigravity", "opencode", "grok", "devin", "kimi", "cursor", "dim", "bub"];
   return order
     .map((id) => hs.find((h) => h.harness === id))
     .filter((h): h is DeviceHarness => !!h && !h.installed && !!h.installable)

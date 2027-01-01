@@ -957,7 +957,7 @@ export const HARNESS_FACTS: Record<HarnessId, HarnessFacts> = {
     toolSchema: { value: ["anthropic", "openai", "gemini"], evidence: { kind: "INFERRED", why: "the SDK passes tools through whichever model family the catalog selection names (private research, 2026-11-26 §2.3)" } },
     // Ducter reports the pinned SDK's version, never the person's CLI: `agent` is a separate product.
     version: { command: ["agent", "--version"], pattern: /(\d+\.\d+\.\d+)/ },
-    verified: { from: "1.4.1", to: "1.4.1" },
+    verified: { from: "1.5.3", to: "1.5.3" },
     models: { value: {}, evidence: { kind: "DOCUMENTED", source: "OAR 0.124.0 runtimes/cursor/list-models.js: Cursor.models.list(), in the SDK's order, `default` is Auto (private research, 2026-11-26 §2.3)" } },
     windowKnob: { value: { via: "none", key: "", note: "the model's own window; OAR reports tokens only, never a window" }, evidence: { kind: "DOCUMENTED", source: "OAR 0.124.0 runtimes/cursor: contextUsage {tokens:true, contextWindow:false}" } },
     compactAtKnob: { value: { via: "none", key: "", note: "Cursor compacts by itself; the SDK exposes no setting Ducter can pass" }, evidence: { kind: "DOCUMENTED", source: "OAR 0.124.0 runtimes/cursor/index.js: no compaction knob and no compaction events" } },
@@ -987,9 +987,9 @@ export const HARNESS_FACTS: Record<HarnessId, HarnessFacts> = {
     },
     channels: {
       // The person's Cursor CLI is not what Ducter runs; Ducter installs the pinned SDK itself
-      // (@cursor/sdk 1.4.1, npm, in <data>/tools/node), so there is no CLI copy to update (private research, 2026-11-26).
+      // (CURSOR_SDK_VERSION, npm, in <data>/tools/node), so there is no CLI copy to update (private research, 2026-11-26).
       value: {},
-      evidence: { kind: "DOCUMENTED", source: "docs/runtimes/cursor.md at v0.137.0: the host installs @cursor/sdk 1.4.1 and passes sdkModule; OAR sdk-version.js" },
+      evidence: { kind: "DOCUMENTED", source: "docs/runtimes/cursor.md: the host installs @cursor/sdk and passes sdkModule; OAR 0.161.0 sdk-version.js pins 1.5.3" },
     },
   },
   // D600: Devin CLI over ACP, OAR 0.124 (runtimes/devin). Never run by Ducter yet: its facts are
@@ -1191,6 +1191,47 @@ export const HARNESS_FACTS: Record<HarnessId, HarnessFacts> = {
     channels: {
       value: {},
       evidence: { kind: "DOCUMENTED", source: "OAR 0.148.0 community/bub/install.js: Bub's own script installer (https://bub.build/install.sh --preset acp) into ~/.bub/.venv, linked at ~/.local/bin/bub; Ducter runs no updater for it" },
+    },
+  },
+  // D1299: Grok Build (formerly Cursor) over ACP, OAR 0.161 (runtimes/grok). Never run by Ducter yet:
+  // its facts are OAR's declarations, OAR's notes on real runs and Grok's own docs (read 2027-01-01).
+  grok: {
+    harness: "grok",
+    root: { value: { as: "runs" }, evidence: { kind: "INFERRED", why: "no root check is documented; OAR's runtime has none" } },
+    toolSchema: { value: ["openai"], evidence: { kind: "INFERRED", why: "xAI's own API is OpenAI-shaped; how 2.x passes an MCP tool's schema on is not documented" } },
+    version: { command: ["grok", "--version"], pattern: /^grok\s+(\d+\.\d+\.\d+)/im },
+    verified: { from: "2.0.21", to: "2.0.21" },
+    models: { value: {}, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/list-models.js: `_x.ai/models/list`, ids only, no windows" } },
+    windowKnob: { value: { via: "none", key: "", note: "the model's own window; OAR reports tokens only, never a window" }, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/index.js: contextUsage tokens without a window" } },
+    compactAtKnob: { value: { via: "none", key: "", note: "Grok compacts by itself; OAR has no per-session setting for when" }, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/options.js, compaction.js: no knob" } },
+    defaultCompactAt: { value: "Grok's own (unknown)", evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/compaction.js: only a compaction asked for is seen" } },
+    preCompactHook: { value: { supported: false }, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/index.js: no hook channel" } },
+    compactionEvents: { value: { started: false, ended: true }, evidence: { kind: "DOCUMENTED", source: "OAR docs/runtimes/grok.md Compaction: compaction_ended for Ducter's own request; Grok's automatic one is not reported" } },
+    contextReport: { value: "tokens of the last request (OAR contextUsage); no window", evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/index.js sessionCapabilities.contextUsage" } },
+    toolSearch: { value: "HTTP MCP with headers, and stdio, passed on new and resume; the model reaches them through its own search_tool and use_tool (`<server>__<tool>`); a running session keeps its tool list", evidence: { kind: "DOCUMENTED", source: "OAR docs/runtimes/grok.md Session MCP servers; runtimes/grok/index.js mcpToolsListChanged none" } },
+    resume: { value: { supported: true, how: "ACP session/resume by id in the same folder, no replay; MCP entries are passed again, appended instructions stay as saved and can't be sent again" }, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/session.js; OAR docs/runtimes/grok.md Resume" } },
+    browser: { value: "none Ducter uses; OAR maps no browser", evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/index.js: no browser mapping" } },
+    nativeCommands: {
+      value: { discover: ["skills"], skillForm: "/{name}", fixed: ["compact", "model", "effort"], hidden: [], how: "OAR reads `grok inspect --json` for skills and MCP servers; it has no command or tool inventory. /compact is its manual compaction, while it is idle" },
+      evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/{inventory,compaction}.js; OAR docs/runtimes/grok.md" },
+    },
+    background: { value: { ownTurn: "yes", how: "when a background shell or subagent ends, Grok starts a turn of its own; OAR takes it on (subagent-completed-*, bash-completed-*, and 2.x's remote-turn-*)" }, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/native-turns.js; OAR docs/runtimes/grok.md (Grok 2.0.21)" } },
+    noTools: { value: { args: [] }, evidence: { kind: "INFERRED", why: "OAR 0.161.0 runtimes/grok/options.js: disallowedTools refused; it is never a one-shot" } },
+    noWeb: { value: { how: "not offered: tool denial is refused, so it is never the partner", deny: [], args: [], rows: [] }, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/options.js: disallowedTools refused before launch" } },
+    webLook: { value: { supported: false, how: "not offered: no session can be held to its web tools alone", args: [], rows: [] }, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/options.js: disallowedTools and userConfiguration refused" } },
+    readOnly: { value: { how: "not possible: tool denial and leaving the person's setup out are refused, so it never carries the partner", tools: [] }, evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/options.js: disallowedTools, userConfiguration" } },
+    effort: {
+      value: { levels: ["low", "medium", "high", "xhigh"], how: "its `reasoning_effort` config option (thought_level), per model (grok-4.7 to xhigh, grok-4.5 to high)", perModel: true, defaultListed: true },
+      evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/list-models.js; OAR docs/runtimes/grok.md Models and effort" },
+    },
+    session: {
+      value: { steer: true, stopTask: false, queue: "volatile", attribution: "per-task" },
+      evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/index.js: capabilities { queue: { durable: false }, attribution: nested }, steer through _x.ai/interject, no task stop" },
+    },
+    channels: {
+      // It updates itself, and no page gives its latest version at an address Ducter could read.
+      value: {},
+      evidence: { kind: "DOCUMENTED", source: "https://docs.grok.com/build/overview: https://x.ai/cli/unified/install.sh and `grok update`; OAR 0.161.0 runtimes/grok/update.js asks `grok update --check --json`; no published address for the latest version was found" },
     },
   },
 };
@@ -1508,4 +1549,5 @@ export const MCP_CALL_WAIT: Record<HarnessId, Fact<number>> = {
   // a tool call's, so the same 50 s bound as the other agents.
   dim: { value: 50_000, evidence: { kind: "INFERRED", why: "no documented MCP call limit; kept under the shortest known (Codex's 60 s)" } },  // D996: the same: Bub documents no MCP call limit.
   bub: { value: 50_000, evidence: { kind: "INFERRED", why: "no documented MCP call limit; kept under the shortest known (Codex's 60 s)" } },
+  grok: { value: 50_000, evidence: { kind: "INFERRED", why: "no documented MCP call limit; kept under the shortest known (Codex's 60 s)" } },
 };

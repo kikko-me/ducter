@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -321,9 +322,9 @@ func TestCursorSetupShots(t *testing.T) {
 		dv   protocol.DeviceView
 	}{
 		{"install", with(protocol.DeviceHarness{Harness: "cursor", Installable: true})},
-		{"signin", with(protocol.DeviceHarness{Harness: "cursor", Installed: true, Version: "1.4.1", How: "ducter", Login: &protocol.AgentLoginState{State: "waiting", URL: "https://cursor.com/login?challenge=abc"}})},
-		{"node-old", with(protocol.DeviceHarness{Harness: "cursor", Installed: true, Version: "1.4.1", How: "ducter", Trouble: &protocol.AgentTrouble{Kind: "node_old", Need: "22.13.0", Have: "20.11.0", Via: "ducter"}})},
-		{"ready", with(protocol.DeviceHarness{Harness: "cursor", Installed: true, LoggedIn: true, Version: "1.4.1", How: "ducter"})},
+		{"signin", with(protocol.DeviceHarness{Harness: "cursor", Installed: true, Version: "1.5.3", How: "ducter", Login: &protocol.AgentLoginState{State: "waiting", URL: "https://cursor.com/login?challenge=abc"}})},
+		{"node-old", with(protocol.DeviceHarness{Harness: "cursor", Installed: true, Version: "1.5.3", How: "ducter", Trouble: &protocol.AgentTrouble{Kind: "node_old", Need: "22.13.0", Have: "20.11.0", Via: "ducter"}})},
+		{"ready", with(protocol.DeviceHarness{Harness: "cursor", Installed: true, LoggedIn: true, Version: "1.5.3", How: "ducter"})},
 	}
 	for _, dark := range []bool{false, true} {
 		mode := "light"
@@ -354,12 +355,25 @@ func TestCursorSetupShots(t *testing.T) {
 	}
 }
 
+// D1299: an older copy is said as what it is, with one button that updates it.
+func TestOlderGrokSaysWhatItIs(t *testing.T) {
+	app, _ := iaApp(t, i18n.EN)
+	old := protocol.DeviceHarness{Harness: "grok", Version: "1.0.106", Installable: true, Trouble: &protocol.AgentTrouble{Kind: "too_old", Need: "2.0.5"}}
+	if w, b := app.agentTrouble(old); w != "Version 1.0.106 is too old; it needs 2.0.5" || b != "update" {
+		t.Errorf("an older grok: %q, %q", w, b)
+	}
+	old.Trouble.From = "cursor"
+	if w, b := app.agentTrouble(old); !strings.Contains(w, "Cursor") || strings.Contains(w, "1.0.106") || b != "update" {
+		t.Errorf("Cursor's older command line: %q, %q", w, b)
+	}
+}
+
 // D630: an old Node is Node's, not Ducter's: the card offers to update that Node and says
 // nothing about updating Ducter, and promises no sign-in while Cursor cannot run.
 func TestNodeOldCardOffersNodeOnly(t *testing.T) {
 	app, _ := iaApp(t, i18n.ZH)
 	app.Now = func() time.Time { return lendNow }
-	dv := haswell(protocol.DeviceHarness{Harness: "cursor", Installed: true, Version: "1.4.1", How: "ducter", Trouble: &protocol.AgentTrouble{Kind: "node_old", Need: "22.13.0", Have: "20.11.0", Via: "ducter"}})
+	dv := haswell(protocol.DeviceHarness{Harness: "cursor", Installed: true, Version: "1.5.3", How: "ducter", Trouble: &protocol.AgentTrouble{Kind: "node_old", Need: "22.13.0", Have: "20.11.0", Via: "ducter"}})
 	app.Receive(protocol.ServerFrame{T: "devices", Devices: []protocol.DeviceView{entryHome(), dv}})
 	app.Route = RouteDevices
 	app.devState().sel = "hw1"

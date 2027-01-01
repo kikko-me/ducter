@@ -42,6 +42,7 @@ test("a machine with all four: logins read from their own commands and files", a
     { harness: "dim", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false },
     // D996/OAR 0.148.0: Bub the same way (its own installer script; Ducter never runs it).
     { harness: "bub", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false },
+    { harness: "grok", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false },
   ]);
 });
 
@@ -149,10 +150,10 @@ test("D600: the four new agents are read where their own installers put them, an
     read: () => undefined,
     exists: (p) => p === "/h/.kimi-code/credentials/kimi-code.json" || p === "/h/.kimi-code/bin/kimi" || p === "/h/.opencode/bin/opencode",
     only: ["cursor", "devin", "kimi", "opencode"],
-    cursorBundled: () => "1.4.1",
+    cursorBundled: () => "1.5.3",
   });
   expect(rows).toEqual([
-    { harness: "cursor", installed: true, noWebTasks: true, loggedIn: false, canBePartner: false, version: "1.4.1", how: "ducter" },
+    { harness: "cursor", installed: true, noWebTasks: true, loggedIn: false, canBePartner: false, version: "1.5.3", how: "ducter" },
     { harness: "devin", installed: true, noWebTasks: true, loggedIn: true, canBePartner: false, billing: "plan", version: "3000.14.30821", how: "unknown" },
     { harness: "kimi", installed: true, noWebTasks: true, loggedIn: true, canBePartner: false, billing: "plan", version: "2.6.3", how: "unknown" },
     { harness: "opencode", installed: true, noWebTasks: true, loggedIn: true, canBePartner: false, billing: "usage", version: "2.3.0", how: "unknown" },
@@ -198,19 +199,19 @@ test("D630: Cursor is installed only when Ducter's pinned SDK is there, and says
   try {
     // Missing: the card offers 安装 (decorate adds installable); the probe itself says not there.
     expect((await probeHarnesses({ ...base, exists: () => false }))[0]).toEqual({ harness: "cursor", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false });
-    sdk("1.4.1");
+    sdk("1.5.3");
     // Ready, signed out: the SDK is there; no credential file and no key.
-    expect((await probeHarnesses({ ...base, exists: () => false }))[0]).toEqual({ harness: "cursor", installed: true, noWebTasks: true, loggedIn: false, canBePartner: false, version: "1.4.1", how: "ducter" });
+    expect((await probeHarnesses({ ...base, exists: () => false }))[0]).toEqual({ harness: "cursor", installed: true, noWebTasks: true, loggedIn: false, canBePartner: false, version: "1.5.3", how: "ducter" });
     // Signed in by the SDK's own store, or by CURSOR_API_KEY in keys.env.
     expect((await probeHarnesses({ ...base, exists: (p: string) => p === "/h/.cursor/sdk/auth.json" }))[0]).toMatchObject({ installed: true, loggedIn: true });
     expect((await probeHarnesses({ ...base, exists: () => false, read: files({ [`${dir}/keys.env`]: "CURSOR_API_KEY=key_x\n" }) }))[0]).toMatchObject({ installed: true, loggedIn: true });
     // Node below OAR's 22.13 floor: said with the version and the need, never an install button.
-    expect((await probeHarnesses({ ...base, exists: () => false, cursorNode: () => ({ version: "20.11.0", via: "ducter" }) }))[0]).toMatchObject({ installed: true, version: "1.4.1", trouble: { kind: "node_old", need: "22.13.0", have: "20.11.0", via: "ducter" } });
+    expect((await probeHarnesses({ ...base, exists: () => false, cursorNode: () => ({ version: "20.11.0", via: "ducter" }) }))[0]).toMatchObject({ installed: true, version: "1.5.3", trouble: { kind: "node_old", need: "22.13.0", have: "20.11.0", via: "ducter" } });
     // The system's Node is still Ducter's to avoid: the card says so and offers Ducter's own.
     expect((await probeHarnesses({ ...base, exists: () => false, cursorNode: () => ({ version: "20.11.0", via: "system" }) }))[0]).toMatchObject({ installed: true, trouble: { kind: "node_old", via: "system" } });
-    // OAR pins the SDK exactly: another version is not runnable here.
-    sdk("1.4.0");
-    expect((await probeHarnesses({ ...base, exists: () => false }))[0]).toEqual({ harness: "cursor", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false });
+    // OAR pins the SDK exactly: an older one is not runnable here, and is said as older, not as never there (D1299).
+    sdk("1.4.1");
+    expect((await probeHarnesses({ ...base, exists: () => false }))[0]).toEqual({ harness: "cursor", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false, version: "1.4.1", trouble: { kind: "too_old", need: "1.5.3" } });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -362,4 +363,28 @@ test("D1247: the kept answers: a row that isn't whole is as none, the others sta
   writeFileSync(join(dataDir, "agents-answered.json"), '{"codex":5,"pi":{"harness":"pi","installed":true,"loggedIn":true}}');
   expect([agentsLast(dataDir).get("codex"), agentsLast(dataDir).get("pi")?.installed]).toEqual([undefined, true]);
   rmSync(dataDir, { recursive: true, force: true });
+});
+
+test("D1299: Grok Build is 2.x; an older grok or Cursor's older command line is said as that, never run", async () => {
+  const look = async (bins: Record<string, string>, models = "", o: { env?: Record<string, string>; exists?: (p: string) => boolean } = {}) => {
+    const ran: string[][] = [];
+    const exec = async (argv: string[]) => (ran.push(argv), { code: 0, out: argv[1] === "--version" ? (bins[argv[0]!.split("/").pop()!] ?? "") : models });
+    const r = await probeHarnesses({ which: (c) => (c in bins ? `/bin/${c}` : null), exec, env: o.env ?? {}, home: "/h", dataDir: "/d", read: () => undefined, exists: o.exists ?? (() => false), only: ["grok"] });
+    return { row: r[0], ran };
+  };
+  const two = { grok: "grok 2.0.21 (f5c6f2a85b5a)\n" };
+  expect((await look(two, "You are logged in with grok.com.\n")).row).toMatchObject({ installed: true, loggedIn: true, canBePartner: false, version: "2.0.21", billing: "plan" });
+  expect((await look(two, "You are not authenticated.\n", { exists: () => true })).row).toMatchObject({ installed: true, loggedIn: false });
+  expect((await look(two, "You are not authenticated.\n", { env: { XAI_API_KEY: "x" } })).row).toMatchObject({ loggedIn: true, billing: "usage" });
+  // It said neither: its sign-in file being there does.
+  expect((await look(two, "", { exists: (p) => p === "/h/.grok/auth.json" })).row).toMatchObject({ loggedIn: true });
+  const old = await look({ grok: "grok 1.0.106 (f5c6f2a85b5a)\n" });
+  expect(old.row).toMatchObject({ installed: false, version: "1.0.106", trouble: { kind: "too_old", need: "2.0.5" } });
+  expect(old.ran.every((a) => a[1] === "--version")).toBe(true);
+  const cursor = await look({ "cursor-agent": "2026.03.20-44cb435\n" });
+  expect(cursor.row).toMatchObject({ installed: false, trouble: { kind: "too_old", need: "2.0.5", from: "cursor" } });
+  expect(cursor.ran).toEqual([["/bin/cursor-agent", "--version"]]);
+  // The 2.x installer's own `cursor-agent` is no older copy.
+  expect((await look({ ...two, "cursor-agent": two.grok }, "You are logged in with grok.com.\n")).row).toMatchObject({ installed: true });
+  expect((await look({ "cursor-agent": two.grok })).row?.trouble).toBeUndefined();
 });

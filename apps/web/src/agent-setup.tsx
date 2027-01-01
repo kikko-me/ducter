@@ -107,7 +107,7 @@ export function LoginPanel({ dv, h }: { dv: DeviceView; h: DeviceHarness }) {
         </li>
         )}
       </ol>
-      <LiveLine harness={h.harness} text={checking ? t("ag.login.confirming", harnessName(h.harness)) : t(l.paste ? "ag.login.wait.paste" : h.harness === "cursor" ? "ag.login.wait.cursor" : "ag.login.wait.self")} checking={checking} left={checking ? undefined : l.until} />
+      <LiveLine harness={h.harness} text={checking ? t("ag.login.confirming", harnessName(h.harness)) : t(l.paste ? "ag.login.wait.paste" : h.harness === "cursor" ? "ag.login.wait.cursor" : h.harness === "grok" ? "ag.login.wait.grok" : "ag.login.wait.self")} checking={checking} left={checking ? undefined : l.until} />
       <div class="ag-acts">
         <Btn kind="text" size="sm" label={t("ag.login.cancel")} about={harnessName(h.harness)} onClick={() => A.agentSetup(dv.id, "cancel", { harness: h.harness, ...slotOf(h) })} />
       </div>
@@ -126,7 +126,7 @@ export function loginTrouble(l: { state: string; reason?: string }): string {
 
 /** D518: each agent's two steps, in its own words. */
 export function loginSteps(harness: string): { open: string; code: string } {
-  const k = harness === "codex" ? "codex" : harness === "antigravity" ? "agy" : harness === "kimi" ? "kimi" : harness === "cursor" ? "cursor" : "claude";
+  const k = harness === "codex" ? "codex" : harness === "antigravity" ? "agy" : harness === "kimi" ? "kimi" : harness === "cursor" ? "cursor" : harness === "grok" ? "grok" : "claude";
   return { open: `ag.login.${k}.1`, code: `ag.login.${k}.2` };
 }
 
@@ -137,7 +137,7 @@ export function terminalKey(harness: string): string {
 
 /** D600: what the card says where an agent isn't there yet and Ducter can't install it (its own installer). */
 export function manualWhereKey(harness: string): string | undefined {
-  return harness === "cursor" ? "ag.cursor.where" : harness === "devin" ? "ag.devin.where" : harness === "kimi" ? "ag.kimi.where" : harness === "dim" ? "ag.dim.where" : harness === "bub" ? "ag.bub.where" : undefined;
+  return harness === "cursor" ? "ag.cursor.where" : harness === "devin" ? "ag.devin.where" : harness === "kimi" ? "ag.kimi.where" : harness === "dim" ? "ag.dim.where" : harness === "bub" ? "ag.bub.where" : harness === "grok" ? "ag.grok.where" : undefined;
 }
 
 /** D600: the terms line said before the person signs in with their own account or key. */
@@ -298,7 +298,7 @@ export function AgentRow({ dv, h, pick, quiet, hint }: { dv: DeviceView; h: Devi
       {/* D630: Cursor's SDK goes in Ducter's own folder; no command line is involved. */}
       {(look === "install" || look === "queued") && h.harness === "cursor" && <div class="ag-detail">{t("ag.cursor.where")}</div>}
       {/* D600: where an agent Ducter doesn't install comes from, and the terms before its sign-in. */}
-      {(look === "missing" || look === "signin" || (look === "login" && h.login?.state !== "done")) && manualWhereKey(h.harness) && <div class="ag-detail">{t(manualWhereKey(h.harness)!)}</div>}
+      {(look === "missing" || (h.harness !== "grok" && (look === "signin" || (look === "login" && h.login?.state !== "done")))) && manualWhereKey(h.harness) && <div class="ag-detail">{t(manualWhereKey(h.harness)!)}</div>}
       {(look === "signin" || (look === "login" && h.login?.state !== "done")) && termsKey(h.harness) && <div class="ag-detail">{t(termsKey(h.harness)!)}</div>}
       {look === "login" && <LoginPanel dv={dv} h={h} />}
     </div>

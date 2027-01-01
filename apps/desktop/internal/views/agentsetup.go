@@ -60,7 +60,7 @@ func agentRowLook(h protocol.DeviceHarness) string {
 }
 
 // installOrder is the order the lend sheet offers them in.
-var installOrder = []string{"codex", "claude-code", "deepseek-harness", "pi", "antigravity", "opencode", "devin", "kimi", "cursor", "dim", "bub"}
+var installOrder = []string{"codex", "claude-code", "deepseek-harness", "pi", "antigravity", "opencode", "grok", "devin", "kimi", "cursor", "dim", "bub"}
 
 // agentTrouble is what the row says of an agent partly there (D416), and
 // what its one button does then: install, update (its own updater) or
@@ -71,6 +71,9 @@ func (a *App) agentTrouble(h protocol.DeviceHarness) (word, button string) {
 	}
 	switch h.Trouble.Kind {
 	case "too_old":
+		if h.Trouble.From == "cursor" { // D1299
+			return a.L.T("ag.trouble.from_cursor"), "update"
+		}
 		v := h.Version
 		if v == "" {
 			v = "?"
@@ -343,7 +346,7 @@ func (a *App) agentRow(c *ui.Context, dv *protocol.DeviceView, h protocol.Device
 		if (look == "install" || look == "queued") && h.Harness == "cursor" {
 			uiText(c, a.L.T("ag.cursor.where")).FontSize(t.XS).TextColor(t.InkSoft).LineHeight(1.4)
 		}
-		if look == "missing" || look == "signin" || (look == "login" && h.Login != nil && h.Login.State != "done") {
+		if look == "missing" || (h.Harness != "grok" && (look == "signin" || (look == "login" && h.Login != nil && h.Login.State != "done"))) {
 			if k := manualWhereKey(h.Harness); k != "" {
 				uiText(c, a.L.T(k)).FontSize(t.XS).TextColor(t.InkSoft).LineHeight(1.4)
 			}
@@ -462,6 +465,8 @@ func (a *App) agentLoginPanel(c *ui.Context, dv *protocol.DeviceView, h protocol
 				k = "ag.login.wait.paste"
 			} else if h.Harness == "cursor" {
 				k = "ag.login.wait.cursor"
+			} else if h.Harness == "grok" {
+				k = "ag.login.wait.grok"
 			}
 			a.loginLive(c, key, h.Harness, a.L.T(k), l.Until)
 		}
@@ -506,6 +511,8 @@ func loginSteps(harness string) (open, code string) {
 		k = "kimi"
 	case "cursor":
 		k = "cursor"
+	case "grok":
+		k = "grok"
 	}
 	return "ag.login." + k + ".1", "ag.login." + k + ".2"
 }
@@ -538,6 +545,8 @@ func manualWhereKey(harness string) string {
 		return "ag.dim.where"
 	case "bub":
 		return "ag.bub.where"
+	case "grok":
+		return "ag.grok.where"
 	}
 	return ""
 }
@@ -562,7 +571,7 @@ func termsKey(harness string) string {
 // agentCanSignOut is D416/D600: the agent has its own sign-out Ducter can run.
 func agentCanSignOut(harness string) bool {
 	switch harness {
-	case "antigravity", "cursor", "kimi":
+	case "antigravity", "cursor", "kimi", "grok":
 		return true
 	}
 	return false

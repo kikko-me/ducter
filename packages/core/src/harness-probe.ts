@@ -23,9 +23,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CLAUDE_TOKEN_ENV, DSH_KEY_ENV, HARNESS_KEYS, deviceHarness, type AgentHow, type DeviceHarness } from "@ducter/protocol";
 import { ANTIGRAVITY, HARNESS_FACTS } from "@ducter/protocol/src/harness-facts.ts";
-import type { HarnessId } from "@ducter/protocol/src/harnesses.ts";
+import { GROK_MIN, type HarnessId } from "@ducter/protocol/src/harnesses.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
-import { CURSOR_MIN_NODE_VERSION, cursorSdkReady, cursorSdkVersion } from "@ducter/protocol/src/cursor.ts";
+import { CURSOR_MIN_NODE_VERSION, CURSOR_SDK_VERSION, cursorSdkReady, cursorSdkVersion } from "@ducter/protocol/src/cursor.ts";
 import { piOwnCommand } from "@ducter/protocol/src/pi.ts";
 import { dshCredentialsFile, dshOwnBin, dshSignIns } from "@ducter/protocol/src/dsh.ts";
 import { toolsNodeBin } from "./agent-path.ts";
@@ -211,7 +211,7 @@ export function agentPaths(
   const exists = o.exists ?? existsSync;
   const add = (p: string | undefined | null) => (p && exists(p) ? p : undefined);
   if (h === "antigravity") return agyPaths(o);
-  const pinned: string | undefined = { cursor: env.OAR_CURSOR_BIN, devin: env.OAR_DEVIN_BIN, kimi: env.OAR_KIMI_BIN, opencode: env.OAR_OPENCODE_BIN, dim: env.OAR_DIM_BIN, bub: env.OAR_BUB_BIN }[h as "cursor" | "devin" | "kimi" | "opencode" | "dim" | "bub"];
+  const pinned: string | undefined = { cursor: env.OAR_CURSOR_BIN, devin: env.OAR_DEVIN_BIN, kimi: env.OAR_KIMI_BIN, opencode: env.OAR_OPENCODE_BIN, dim: env.OAR_DIM_BIN, bub: env.OAR_BUB_BIN, grok: env.OAR_GROK_BIN }[h as "cursor" | "devin" | "kimi" | "opencode" | "dim" | "bub" | "grok"];
   if (pinned) return [pinned];
   const cmd = HARNESS_FACTS[h].version.command[0]!;
   const onPath = o.which(cmd);
@@ -230,6 +230,9 @@ export function agentPaths(
     // D996: Bub's installer links ~/.local/bin/bub, which a service's PATH may not have.
     case "bub":
       return [...new Set([onPath, add(join(home, ".local", "bin", "bub"))].filter((p): p is string => !!p))];
+    // D1299: OAR's order (runtimes/grok/installation.js).
+    case "grok":
+      return [...new Set([onPath, add(env.GROK_BIN_DIR && join(env.GROK_BIN_DIR, "grok")), add(env.GROK_HOME && join(env.GROK_HOME, "bin", "grok")), add(join(home, ".grok", "bin", "grok"))].filter((p): p is string => !!p))];
     default:
       return [...new Set([onPath].filter((p): p is string => !!p))];
   }
@@ -333,6 +336,27 @@ export async function detectAgent(h: HarnessId, o: Pick<HarnessProbeEnv, "exec" 
   const version = r.code === 0 ? versionIn(r.out) : undefined;
   const real = (o.realpath ?? realpathSafe)(path);
   return { ...(version ? { version } : {}), ...agentHow(h, real, o.exists), path };
+}
+
+/**
+ * D1299: the Grok Build OAR would run, or the older program there instead: a `grok` from before it
+ * took in Cursor (1.x), or Cursor's own command line, whose version is a date (2026.03.20-44cb435).
+ * Each carries the line that moves it over (https://grok.com/product/build/changelog, 2.0.5). The 2.x
+ * installer makes a `cursor-agent` of its own, so the name alone says nothing: its version does.
+ */
+export async function pickGrok(o: { exec: ProbeExec; which: (cmd: string) => string | null; env?: Record<string, string | undefined>; home?: string; exists?: (p: string) => boolean }): Promise<{ bin?: string; version?: string; old?: { version: string; from?: "cursor"; update: string[] } }> {
+  const bin = agentPaths("grok", o)[0];
+  if (bin) {
+    const v = await o.exec([bin, "--version"], 15_000);
+    if (v.timedOut) return { bin };
+    const version = v.code === 0 ? HARNESS_FACTS.grok.version.pattern.exec(v.out)?.[1] : undefined;
+    if (version && (compareVersions(version, GROK_MIN) ?? -1) >= 0) return { bin, version };
+    if (version) return { old: { version, update: [bin, "update", "--channel", "unified"] } };
+  }
+  const cursor = o.which("cursor-agent");
+  const v = cursor ? await o.exec([cursor, "--version"], 15_000) : undefined;
+  const version = v?.code === 0 ? /^(20\d\d\.\d\d\.\d\d)/.exec(v.out.trim())?.[1] : undefined;
+  return cursor && version ? { old: { version, from: "cursor", update: [cursor, "update", "--channel", "grok"] } } : {};
 }
 
 /** OAR's floor for DeepSeek Harness (runtimes/dsh/version.ts). */
@@ -560,10 +584,12 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
   // No SDK in this build: not installed, never a row that offers a sign-in Ducter can't keep.
   const cursor = async (o: HarnessProbeEnv): Promise<Found> => {
     // D630: the pinned SDK lives in Ducter's tools folder, installed on demand. A copy with
-    // another version is not handed to OAR (it pins exactly 1.4.1), so it is not "installed" here.
+    // another version is not handed to OAR (it pins one exactly), so it is not "installed" here.
     const version = (o.cursorBundled ?? (() => bundledCursorVersion(dataDir)))();
     const ready = o.cursorBundled ? !!version : cursorSdkReady(dataDir);
-    if (!version || !ready) return { harness: "cursor", installed: false, loggedIn: false };
+    if (!version) return { harness: "cursor", installed: false, loggedIn: false };
+    // An SDK from before OAR moved its pin: there, and one tap from the one it needs (D1299).
+    if (!ready) return { harness: "cursor", installed: false, loggedIn: false, version, ...((compareVersions(version, CURSOR_SDK_VERSION) ?? 0) < 0 ? { trouble: { kind: "too_old" as const, need: CURSOR_SDK_VERSION } } : {}) };
     // OAR's cursor runtime needs Node 22.13+. Read the Node Ducter can actually own (its tools
     // folder) before the system's; if it is old, the card offers to update that Node itself.
     const node = await (o.cursorNode ?? (() => cursorNodeHere({ dataDir, exec: o.exec, which: o.which, exists: o.exists ?? existsSync })))();
@@ -649,6 +675,18 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
     if (!acp.timedOut && (acp.code !== 0 || !/ACP agent/i.test(acp.out))) return { harness: "bub", installed: false, loggedIn: false };
     return { harness: "bub", installed: true, loggedIn: true };
   };
+  // D1299: Grok Build 2.x. Its own `grok models` says whether it is signed in (a remote call); when
+  // that says neither, its sign-in file being there does (presence only, never read).
+  const grok = async (o: HarnessProbeEnv): Promise<Found> => {
+    const pick = await pickGrok({ exec: o.exec, which: o.which, env, home, ...(o.exists ? { exists: o.exists } : {}) });
+    if (!pick.bin) return { harness: "grok", installed: false, loggedIn: false, ...(pick.old ? { version: pick.old.version, trouble: { kind: "too_old", need: GROK_MIN, ...(pick.old.from ? { from: pick.old.from } : {}) } } : {}) };
+    const r = await o.exec([pick.bin, "models"], 30_000);
+    const said = `${r.out}\n${r.err ?? ""}`;
+    if (/^You are logged in with /m.test(said)) return { harness: "grok", installed: true, loggedIn: true, said: true };
+    if (has("XAI_API_KEY")) return { harness: "grok", installed: true, loggedIn: true, billing: "usage" };
+    const out = /You are not authenticated\./.test(said);
+    return { harness: "grok", installed: true, loggedIn: !out && !r.timedOut && (o.exists ?? existsSync)(join(env.GROK_HOME || join(home, ".grok"), "auth.json")) };
+  };
   const probes: [string, (o: HarnessProbeEnv) => Promise<Found>][] = [
     ["claude-code", claude],
     ["codex", codex],
@@ -661,6 +699,7 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
     ["opencode", opencode],
     ["dim", dim],
     ["bub", bub],
+    ["grok", grok],
   ];
   // D549 (research/225): an agent that refuses to run as root, on a computer where Ducter runs as
   // root, is there and may be signed in, but can't take a task here: said as trouble "root".
