@@ -1058,6 +1058,13 @@ func (a *App) decideRowLead(c *ui.Context, d *store.DecisionState, about string,
 func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, height float32, bg ui.Color, after, under, lead func()) {
 	t := a.T
 	id := d.DecisionID
+	var fold askFold
+	if a.foldNow.id == id {
+		fold = a.foldNow.f
+	}
+	opens := a.foldNow.open
+	a.foldNow.id, a.foldNow.open = "", nil
+	goWords, does, offered := a.goOffered(d, fold)
 	// D601 (D61 GQ4): said go to this kind twice here: the offer leads, in one line.
 	if d.Always != nil && d.Always.Often && !a.replyOpen[id] {
 		uiText(c, a.L.T("always.often")).FontSize(t.SM).FontWeight(700).TextColor(t.NeedsYou.Ink).LineHeight(1.45)
@@ -1090,56 +1097,93 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 			a.laterToggle(c, d, about, height, bg)
 		})
 	} else {
+		named := (lead == nil || d.Form != nil) && d.Key == nil // its Go's own words, not another way in
+		first := !offered && named
+		if opens == nil {
+			opens = func() {
+				if a.open == nil {
+					a.open = map[string]bool{}
+				}
+				a.open["ask-whole:"+id] = true
+				a.asksAt.turned, a.asksAt.turnedAt = id, a.Now()
+				c.Invalidate()
+			}
+		}
+		a.foldNow.go_ = goWords
+		if first { // D1292 (2): why there is no Go yet
+			uiText(c.Key("ask-first"), autospace(a.L.T("ask.rest.first"))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
+		}
+		if does != "" && named { // D1292 (2): more than the button holds, whole
+			uiText(c.Key("ask-does"), autospace(a.L.T("ask.rest.does", does))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
+		}
 		ui.Row(c.Key("decide:" + id)).Gap(t.S1).Wrap().AlignItems(ui.Center).Children(func() {
-			if lead != nil {
+			if first {
+				if a.buttonFor(c, a.L.T("ask.rest.open"), about, btnPrimary, height, bg) {
+					opens()
+				}
+				ui.Box(c).Width(t.S2).Shrink(0)
+			} else if lead != nil {
 				lead()
 				ui.Box(c).Width(t.S2).Shrink(0)
-			} else if d.Key == nil {
+			} else if d.Key == nil && offered {
 				// D233: a key card's Go is its own, carrying the key; a plain Go
 				// here could only be refused by the home and hide the card.
-				if a.buttonFor(c, a.goLabel(d), about, goKind, height, bg) {
+				if a.buttonFor(c, goWords, about, goKind, height, bg) {
 					a.giveAnswer(id, "go", "")
 				}
 				ui.Box(c).Width(t.S2).Shrink(0)
 			}
 			// D601: 以后这类直接做 / Always do this, the second choice beside Go
 			// (secondary, never the default): Go now and from now on.
-			if (d.Always != nil || d.HandFrom != nil) && lead == nil && d.Key == nil {
+			if (d.Always != nil || d.HandFrom != nil) && offered && lead == nil && d.Key == nil {
 				if a.buttonFor(c, a.alwaysLabel(d), about, btnSecondary, height, bg) {
 					a.DecideAlways(id)
 				}
 				ui.Box(c).Width(t.S2).Shrink(0)
 			}
-			if d.Asker != nil && d.Asker.Other != "" {
-				// X1 (D170): the asking agent's second option, answered in its own
-				// words (a reply), never Hold.
-				if a.buttonFor(c, d.Asker.Other, about, btnText, height, bg) {
-					a.giveAnswer(id, "reply", d.Asker.Other)
-				}
-			} else if a.buttonFor(c, a.holdLabel(d), about, holdKind, height, bg) {
-				a.giveAnswer(id, "hold", "")
-			}
-			if d.Deploys != nil {
-				ui.Box(c).Width(t.S2).Shrink(0)
-			}
-			// D650: the stall ask's third choice: change when it ends, on its page.
-			if d.Keep != nil && d.Keep.Ask == "stall" {
-				if a.buttonFor(c, a.L.T("keep.ask.changeEnd"), about, btnText, height, bg) {
-					a.openKeepEdit(d.Keep.ID, "until")
+			// D493: the quiet ways are one group: beside the Go, or under it with the first word at the card's edge.
+			quiet := func(draw func()) { draw() }
+			if d.Deploys == nil {
+				quiet = func(draw func()) {
+					pad := a.textPad(height)
+					if lead != nil || d.Key == nil && (offered || first) {
+						ui.Box(c).Width(pad - t.S1).Shrink(0)
+					}
+					ui.Row(c.Key("quiet")).Gap(t.S1).Wrap().AlignItems(ui.Center).MinWidth(0).MarginStart(-pad).Children(draw)
 				}
 			}
-			// D650: a Keep's own ask (stall, budget) has its own choices; no Reply or Ask me later
-			// on it (the page is where the person says more).
-			if d.Keep == nil && d.Budget == nil {
-				if a.buttonFor(c, a.L.T("decision.reply"), about, btnText, height, bg) {
-					a.replyOpen[id] = true
-					delete(a.laterOpen, id)
+			quiet(func() {
+				if d.Asker != nil && d.Asker.Other != "" {
+					// X1 (D170): the asking agent's second option, answered in its own
+					// words (a reply), never Hold.
+					if a.buttonFor(c, d.Asker.Other, about, btnText, height, bg) {
+						a.giveAnswer(id, "reply", d.Asker.Other)
+					}
+				} else if a.buttonFor(c, a.holdLabel(d), about, holdKind, height, bg) {
+					a.giveAnswer(id, "hold", "")
 				}
-				a.laterToggle(c, d, about, height, bg)
-			}
-			if after != nil {
-				after()
-			}
+				if d.Deploys != nil {
+					ui.Box(c).Width(t.S2).Shrink(0)
+				}
+				// D650: the stall ask's third choice: change when it ends, on its page.
+				if d.Keep != nil && d.Keep.Ask == "stall" {
+					if a.buttonFor(c, a.L.T("keep.ask.changeEnd"), about, btnText, height, bg) {
+						a.openKeepEdit(d.Keep.ID, "until")
+					}
+				}
+				// D650: a Keep's own ask (stall, budget) has its own choices; no Reply or Ask me later
+				// on it (the page is where the person says more).
+				if d.Keep == nil && d.Budget == nil {
+					if a.buttonFor(c, a.L.T("decision.reply"), about, btnText, height, bg) {
+						a.replyOpen[id] = true
+						delete(a.laterOpen, id)
+					}
+					a.laterToggle(c, d, about, height, bg)
+				}
+				if after != nil {
+					after()
+				}
+			})
 		})
 	}
 	if d.Asker != nil && d.Asker.Suggests {
@@ -1326,6 +1370,9 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	}
 	if d.Phone != nil && d.Phone.Kind == "user" && d.Phone.On != nil {
 		return a.L.T("handset.user.done") // D238: their own step on their own phone: 好了 / Done
+	}
+	if d.Form != nil && d.GoLabel != "" {
+		return d.GoLabel // D1077: its send, as the card named it
 	}
 	return a.shortGo(d.GoLabel)
 }

@@ -1,0 +1,82 @@
+[
+ {
+  "text": "表单少了两步。要现在上线，还是等今晚 11 点人少的时候？另外还有 214 封信没寄，我可以先寄完，再切过去。",
+  "asked": "要现在上线，还是等今晚 11 点人少的时候？"
+ },
+ {
+  "text": "It is done. Publish now, or tonight at 11 when it is quiet? There are also 214 letters to send first.",
+  "asked": "Publish now, or tonight at 11 when it is quiet?"
+ },
+ {
+  "text": "Keep the old one? I think not. Shall I drop it?",
+  "asked": "Shall I drop it?"
+ },
+ {
+  "text": "Everything is ready. I will publish it at 11.",
+  "asked": ""
+ },
+ {
+  "text": "The page is at https://example.com/new?from=poster and it works. I will switch at 11.",
+  "asked": ""
+ },
+ {
+  "text": "新页在 https://example.com/new?from=poster，能打开。今晚切换。",
+  "asked": ""
+ },
+ {
+  "text": "I ran `is it up?` and it was. I go on now.",
+  "asked": ""
+ },
+ {
+  "text": "Log:\n```\nready? yes\n```\nI go on now.",
+  "asked": ""
+ },
+ {
+  "text": "林老师问「现在能报名吗？」，我回了能。今晚切换。",
+  "asked": ""
+ },
+ {
+  "text": "Lin wrote \"is it open yet?\" and I said yes. I switch tonight.",
+  "asked": ""
+ },
+ {
+  "text": "> Is it open yet?\nI said yes, and switch tonight.",
+  "asked": ""
+ },
+ {
+  "text": "I switch tonight (or is tomorrow better?) and then watch it.",
+  "asked": ""
+ },
+ {
+  "text": "All is set. Should Dr. Lin get the letter now? I wait.",
+  "asked": "Should Dr. Lin get the letter now?"
+ },
+ {
+  "text": "Two ways are left.\n- Move to v1.2 now?\n- Stay as it is",
+  "asked": "Move to v1.2 now?"
+ },
+ {
+  "text": "Use the name \"Sign-up\"? It is on the posters.",
+  "asked": "Use the name \"Sign-up\"?"
+ },
+ {
+  "text": "Done. **Publish now?** It takes a minute.",
+  "asked": "**Publish now?**"
+ },
+ {
+  "text": "Done. Really publish?! It takes a minute.",
+  "asked": "Really publish?!"
+ },
+ {
+  "text": "The address is a.example?x=1 and it works. I go on.",
+  "asked": ""
+ },
+ {
+  "text": "Done. ？ I go on.",
+  "asked": ""
+ },
+ {
+  "text": "Done. Should the new page also keep the old posters, the old posters, the old posters, the old posters, the old posters, the old posters, the old posters, the old posters, the old posters, the old posters, the old posters, the old posters? I wait.",
+  "asked": ""
+ }
+]

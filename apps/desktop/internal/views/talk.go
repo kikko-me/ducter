@@ -23,6 +23,7 @@ import (
 
 type talkCard struct {
 	id, question string
+	does         string // what a yes does, when its label says it
 	floor        bool
 }
 
@@ -296,6 +297,9 @@ func (a *App) talkFeed(c *ui.Context) {
 			q = strings.TrimSpace(d.Question)
 		}
 		tk.card = &talkCard{id: d.DecisionID, question: q, floor: floor != ""}
+		if !onlyAgrees(d.GoLabel) {
+			tk.card.does = strings.TrimSpace(d.GoLabel)
+		}
 		a.talkDispatch(voice.TalkEvent{K: "ask", ID: d.DecisionID, Question: q, Floor: floor, At: a.nowMS()})
 	}
 	if tk.card != nil {
@@ -495,6 +499,9 @@ func (a *App) talkPanel(c *ui.Context) {
 			a.askStandsAt(card, a.S.Decisions[cd.id], t.RadiusMD)
 			card.Children(func() {
 				uiText(c, autospace(cd.question)).FontSize(t.MD).FontWeight(600).LineHeight(1.45).TextColor(t.Ink)
+				if cd.does != "" && !cd.floor {
+					uiText(c, autospace(a.L.T("talk.does", cd.does))).FontSize(t.SM).FontWeight(600).LineHeight(1.45).TextColor(t.Ink)
+				}
 				ui.Row(c).Gap(t.S2).AlignItems(ui.Center).Children(func() {
 					if cd.floor {
 						uiText(c, a.L.T("talk.floor")).FontSize(t.SM).TextColor(t.InkSoft).Grow(1)

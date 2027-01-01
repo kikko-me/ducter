@@ -172,6 +172,10 @@ func (a *App) TrayDecisions(max int) []TrayDecision {
 		if d.Where != nil { // D157: the where ask in the user's words
 			td.GoLabel = a.goLabel(d)
 		}
+		// D1292: a menu cuts what doesn't fit, so its Go is there only where what it does can be read whole.
+		if whole := strings.TrimSpace(d.GoLabel); d.Where == nil && (onlyAgrees(whole) && td.Question != strings.TrimSpace(a.questionOf(d)) || td.GoLabel != whole) {
+			td.InWindow = true
+		}
 		if d.Key != nil || d.CopyKey != nil || (d.Pay != nil && d.Pay.NeedsCvc) {
 			td.InWindow = true
 		}

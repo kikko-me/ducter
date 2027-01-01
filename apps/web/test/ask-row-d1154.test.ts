@@ -14,7 +14,8 @@ beforeEach(() => {
 test("the button says the choice in its own words; a sentence is no button", () => {
   const says = (lang: "zh" | "en", goLabel: string) => ((A.L = strings(lang)), askGo(ask("d", { goLabel })));
   expect(says("en", "Keep it")).toBe("Keep it");
-  expect(says("en", "Keep the old iterator for one more release")).toBe("Keep the old iterator for…");
+  expect(says("en", "Keep the old iterator for one more release")).toBe(""); // D1292: never a part of it
+  for (const l of ["Go", "OK", "好"]) expect(says("zh", l)).toBe("");
   expect(says("en", "Wait for you to sign in, then continue.")).toBe("");
   expect(says("zh", "先留着")).toBe("好，先留着");
   expect(says("zh", "等待你完成登录后继续。")).toBe("");

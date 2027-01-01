@@ -10,6 +10,7 @@
 // The turn-taking is the shared reducer (packages/protocol/src/talk.ts, the Mac passes the same
 // fixture); this file runs its effects on the page's engines (voice-engine.ts: the app's, the
 // browser's, or the fakes under `?voice-fake` and in tests). The home never receives sound.
+import { onlyAgrees } from "@ducter/protocol/src/ask-text.ts";
 import { useEffect } from "preact/hooks";
 import { readLang, speechLocale, type VoiceWhere, type VoiceWhy } from "@ducter/protocol/src/voice.ts";
 import { talkFloor, talkShown, talkStart, talkStep, type TalkEffect, type TalkEvent, type TalkState, type TalkWords } from "@ducter/protocol/src/talk.ts";
@@ -77,7 +78,7 @@ export class TalkCtl {
   /** Where the recognizer turns sound into words, for the first-use card's privacy line. */
   where?: VoiceWhere;
   /** The last card asked aloud, shown with its two buttons while it waits. */
-  card?: { id: string; question: string; floor: boolean };
+  card?: { id: string; question: string; /** What a yes does, when its label says it. */ does?: string; floor: boolean };
   /** A passing line after it ended by itself (a quiet minute). */
   note?: string;
   level = 0;
@@ -330,7 +331,7 @@ export class TalkCtl {
       this.asked.add(d.decisionId);
       const floor = talkFloor(d);
       const question = (d.said ?? d.question).trim();
-      this.card = { id: d.decisionId, question, floor: !!floor };
+      this.card = { id: d.decisionId, question, ...(onlyAgrees(d.goLabel) ? {} : { does: d.goLabel.trim() }), floor: !!floor };
       this.dispatch({ k: "ask", id: d.decisionId, question, floor, at: this.host.now() });
     }
     if (this.card && !open.some((d) => d.decisionId === this.card!.id)) {
@@ -520,6 +521,7 @@ export function TalkPanel() {
             </div>
           ) : (
             <div class="btns">
+              {card.does && <p class="talk-does" dir="auto">{t("talk.does", card.does)}</p>}
               <button type="button" class="btn primary" onClick={() => c.answer("go")}>
                 {t("talk.yes")}
               </button>

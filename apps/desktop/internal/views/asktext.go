@@ -346,7 +346,7 @@ func (a *App) deviceSignInTitle(s *protocol.DeviceSignInAsk) string {
 // lines (On hand's card).
 func (a *App) askWords(c *ui.Context, d *store.DecisionState, q string, lines int) {
 	t := a.T
-	if q == d.Question && askHasPieces(q) {
+	if q == d.Question && lines == 0 && askHasPieces(q) {
 		a.askText(c, "q:"+d.DecisionID, q, t.AskSize, t.AskWeight, t.Ink)
 		return
 	}
@@ -359,8 +359,12 @@ func (a *App) askWords(c *ui.Context, d *store.DecisionState, q string, lines in
 // partnerAskWords is an ask in the partner's bubble (D599): as partnerWords, but a link or a code
 // in it is real, and the card's one kind mark leads its words (D642). A calendar card answers
 // kind "" — its date leaf is the mark.
-func (a *App) partnerAskWords(c *ui.Context, key, text, kind string) {
+func (a *App) partnerAskWords(c *ui.Context, key, text, kind string, f askFold) {
 	t := a.T
+	whole := text
+	if said := firstNonEmpty(f.words, f.asked); said != "" {
+		text = said
+	}
 	// The mark sits on the first line's middle, not its top: a line is the size times its leading
 	// (1.75 with Chinese), taller than the 16-point mark (the author's nit, 2026-12-06).
 	mark := func() {
@@ -371,8 +375,8 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string) {
 			})
 		}
 	}
-	if !askHasPieces(text) {
-		if kind == "" {
+	if f.cut() || !askHasPieces(text) {
+		if kind == "" && !f.cut() {
 			a.partnerWords(c, text)
 			return
 		}
@@ -381,9 +385,19 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string) {
 		a.partnerBubble(c, a.takeJoin(), func() {
 			ui.Row(c.Key("ask-mark")).Gap(t.S2).AlignItems(ui.Start).Children(func() {
 				mark()
+				if f.ends() { // D1292: its two ends; links and codes are live once it is opened whole
+					a.askEnds(c, t.PartnerSize*leadingFor(text, 1.5), f.head, func(lines int) {
+						w := uiText(c, autospace(text)).Selectable().CopyData(autospaceCopy).FontSize(t.PartnerSize).
+							LineHeight(leadingFor(text, 1.5)).TextColor(t.OnPartnerBubble).MinWidth(0)
+						if lines > 0 {
+							a.replyMenu(c, w.MaxLines(lines), rt, whole)
+						}
+					})
+					return
+				}
 				w := uiText(c, autospace(text)).Selectable().CopyData(autospaceCopy).FontSize(t.PartnerSize).
 					LineHeight(leadingFor(text, 1.5)).TextColor(t.OnPartnerBubble).Grow(1).Basis(0).MinWidth(0)
-				a.replyMenu(c, w, rt, text)
+				a.replyMenu(c, w, rt, whole)
 			})
 		})
 		return
@@ -402,4 +416,72 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string) {
 			})
 		})
 	})
+}
+
+// What isn't the writer asking: code, a link's address, words quoted from somebody, and an aside in brackets.
+var notAsking = []*regexp.Regexp{
+	regexp.MustCompile("(?s)```.*?(?:```|$)"), regexp.MustCompile("`[^`\n]*`"), regexp.MustCompile(`\]\([^)\n]*\)`),
+	regexp.MustCompile(`https?://[^\s"'<>()\[\]{}「」『』（），。、；：！？]+`), regexp.MustCompile(`(?:^|\n)[ \t]*>[^\n]*`),
+	regexp.MustCompile(`“[^”]*”|「[^」]*」|『[^』]*』|«[^»]*»|"[^"\n]*"`), regexp.MustCompile(`\([^()\n]*\)|（[^（）\n]*）`),
+}
+
+var (
+	sentenceEnd  = regexp.MustCompile(`[。！？!?…]+|\.(?:\s|$)|\n`)
+	shortened    = regexp.MustCompile(`(?:^|[^A-Za-z])(?:Dr|Mr|Mrs|Ms|Prof|St|No|vs|etc|approx|Inc|Ltd|e\.g|i\.e|[A-Za-z])$`)
+	asciiMarks   = regexp.MustCompile(`^[!?]+$`)
+	inName       = regexp.MustCompile(`^[A-Za-z0-9=&/]`)
+	endMarks     = regexp.MustCompile(`^[”」』)）*_"'’]*`)
+	listMark     = regexp.MustCompile(`^[\s#]*(?:[-*\x{2022}][ \t]+|\d+[.)][ \t]+)?`)
+	someWords    = regexp.MustCompile(`(?s)\p{L}.*\p{L}`)
+	questionMark = "?？"
+)
+
+// questionMax is how many half-width letters a question may take to stand for the whole of what is asked.
+const questionMax = 160
+
+// lastQuestion is the last whole sentence of an ask that ends in a question mark, word for word, or "" (D1292): which of the
+// writer's own sentences a short card shows. It is display alone and never says what a Go does. The web's is in ask-text.ts;
+// packages/protocol/test/ask-question-cases.json holds both.
+func lastQuestion(s string) string {
+	m := s
+	for _, re := range notAsking {
+		m = re.ReplaceAllStringFunc(m, func(x string) string { return strings.Repeat("\x00", len(x)) })
+	}
+	from, found := 0, ""
+	for _, e := range sentenceEnd.FindAllStringIndex(m, -1) {
+		at, to := e[0], e[1]
+		if m[at] == '.' {
+			if to = at + 1; shortened.MatchString(s[from:at]) {
+				continue
+			}
+		}
+		run := s[at:to]
+		if asciiMarks.MatchString(run) && inName.MatchString(s[to:]) {
+			continue // inside a name or an address
+		}
+		to += len(endMarks.FindString(s[to:]))
+		if strings.ContainsAny(run, questionMark) {
+			q := s[from:to]
+			found = strings.TrimSpace(q[len(listMark.FindString(q)):])
+		}
+		from = to
+	}
+	w := 0
+	for _, r := range found {
+		if w++; r >= 0x2e80 {
+			w++
+		}
+	}
+	if w > questionMax || !someWords.MatchString(found) {
+		return ""
+	}
+	return found
+}
+
+var agreeing = regexp.MustCompile(`(?i)^(?:go|go ahead|ok|okay|yes|yep|sure|do it|confirm|proceed|continue|approve|好|好的|好了|可以|行|是|是的|对|嗯|确认|同意|继续|没问题)?$`)
+
+// onlyAgrees: a Go's label that only agrees: it doesn't say what the press does, so the question has to (D1292). The web's is in
+// ask-text.ts.
+func onlyAgrees(label string) bool {
+	return agreeing.MatchString(strings.TrimRight(strings.TrimSpace(label), " .。!！~"))
 }
