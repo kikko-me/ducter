@@ -126,6 +126,15 @@
   --land-dawn: linear-gradient(#f6cfa0, #c9b48e);
   --land-sun: radial-gradient(ellipse 75% 80% at 26% 18%, rgb(255 226 150 / 0.34), rgb(255 226 150 / 0.1) 55%, transparent 80%), radial-gradient(ellipse 85% 90% at 50% 52%, transparent 55%, rgb(74 58 30 / 0.2));
   --land-night: #191925;
+  /* D1295: the light a name is written in, by the ground it stands on. */
+  --name-meadow: #e9f2d3;
+  --name-sand: #fff4d6;
+  --name-lawn: #e6f2c6;
+  --name-earth: #f6e6d2;
+  --name-lavender: #efe6f9;
+  --name-stone: #f5f1e8;
+  --land-air: #dbe7c3;
+  --land-air-night: #2b3857;
   --land-first: linear-gradient(#f3eee3, #b0ce99 14%); /* the ground and its light, before any picture */
   --land-first-night: linear-gradient(#262b3e, #406473 14%);
   --land-lamp: radial-gradient(ellipse 62% 60% at 50% 54%, rgb(255 176 84 / 0.13), transparent 85%), radial-gradient(ellipse 80% 85% at 50% 52%, transparent 45%, rgb(8 14 34 / 0.46));
@@ -31842,11 +31851,18 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  isolation: isolate;
   background: var(--sky);
   --sky: var(--bg);
-  --t-near: 620ms;
+  --bar: 0px; /* the page's own bar, where it lies in the sky */
+  /* What moves across the land does so by one curve and one length (slide.ts has the same two); what a finger does is answered in 70. */
+  --land-ease: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --t-land: 420ms;
+  /* The light a name is written in: the ground under it, paler by day and deeper by night. */
+  --name-light: color-mix(in srgb, var(--name-meadow) 72%, transparent);
 }
 .land[data-sky="night"] {
+  --name-light: color-mix(in srgb, var(--land-night) 56%, transparent);
   --sky: var(--land-night); /* the top of the night picture, which has no paper in it */
 }
 .land:not(.ready) {
@@ -31872,6 +31888,96 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land-in {
   position: relative;
   overflow: hidden;
+  transform-origin: 0 0;
+}
+.land-roll:has(> [data-trip]) {
+  overflow: hidden;
+}
+.land-in[data-trip],
+.land-ghost > * {
+  overflow: visible;
+}
+.land-in[data-trip],
+.land-ghost > * {
+  will-change: transform, opacity;
+}
+.land-face {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+/* The other of the two drawings while a place opens or closes: the further one lies under, the nearer over. */
+.land-ghost {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.land-ghost.over {
+  z-index: 0;
+}
+.land-ghost > * {
+  transform-origin: 0 0;
+}
+/* Past both ends. The hills go on behind the first ones, paler, and the meadow under the last thing. */
+.land-beyond {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  background: linear-gradient(var(--sky), var(--land-air) 220px);
+}
+.land-beyond i {
+  position: absolute;
+  background-repeat: no-repeat;
+}
+.land[data-sky="night"] .land-beyond {
+  background: linear-gradient(var(--sky), var(--land-air-night) 220px);
+}
+.lb-hills {
+  inset: calc(var(--bar) - 10px) 0 auto;
+  height: 300px;
+  background-size: 210% auto;
+  background-position: 70% 0;
+  opacity: 0.62;
+  --ends: linear-gradient(transparent, black 50px, black 180px, transparent);
+  -webkit-mask-image: var(--ends);
+  mask-image: var(--ends);
+}
+.lb-meadow {
+  inset: 50% -2% 0;
+  background-size: 100% auto;
+  background-position: 0 100%;
+}
+.land-mist {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--bar) + 14px);
+  z-index: 4; /* over all that goes under it, the page's own first words too */
+  background: linear-gradient(color-mix(in srgb, var(--sky) 97%, transparent) 62%, color-mix(in srgb, var(--sky) 70%, transparent) 82%, transparent);
+  pointer-events: none;
+}
+.land-world .lay.soil {
+  --ends: linear-gradient(transparent calc(var(--bar) - 14px), black calc(var(--bar) + 34px), black calc(100% - 90px), transparent);
+  overflow: hidden;
+  -webkit-mask-image: var(--ends);
+  mask-image: var(--ends);
+}
+.land.near .land-world .lay.soil {
+  --ends: linear-gradient(transparent, black calc(var(--bar) * 0.7), black calc(100% - 90px), transparent);
+}
+.land:not(.narrow) .land-world .lay.soil {
+  --ends: linear-gradient(transparent, black calc(var(--bar) * 0.7));
+}
+.land-in[data-trip="near"] .soil {
+  visibility: hidden; /* it stands on the further one's meadow until it has come */
+}
+.land.near .lb-hills {
+  display: none;
+}
+.land.near .lb-meadow {
+  inset: 0 -2%;
 }
 .land-world,
 .land-world .lay {
@@ -31888,7 +31994,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   transition: opacity var(--t-med) var(--ease);
 }
 .land.ready.moving:not(.narrow) .land-world {
-  transition: transform var(--t-near) cubic-bezier(0.3, 0, 0.1, 1);
+  transition: transform var(--t-land) var(--land-ease);
 }
 .land-world .lay {
   isolation: isolate;
@@ -31897,7 +32003,13 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   position: absolute;
   display: block;
   background-repeat: no-repeat;
-  transition: opacity 500ms;
+  transition: opacity var(--t-land), scale 220ms var(--land-ease), translate 220ms var(--land-ease);
+}
+/* The thing itself gives under a finger, its name with it. */
+.land .pressed {
+  scale: 0.94;
+  translate: 0 3px;
+  transition: scale 70ms, translate 70ms !important;
 }
 .land-world i.tile {
   background-size: 100% 100%;
@@ -31912,33 +32024,42 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land[data-sky="night"] .land-world i.rest {
   filter: saturate(0.72) brightness(0.88);
 }
-.land.ready:not(.moving) .land-world i.puffs {
-  animation: land-puff 3.4s ease-in-out infinite;
+.land.ready .land-world i.puffs {
+  animation: land-puff 8s ease-in-out infinite; /* its own length and start, by its name (land.tsx, beat) */
 }
-.land.ready:not(.moving) .land-world i.busy {
+.land.ready .land-world i.busy {
   transform-origin: 50% 96%;
-  animation: land-busy 1.5s ease-in-out infinite;
+  animation: land-busy 5s ease-in-out infinite;
 }
+/* One slow breath of smoke, then a clear sky. */
 @keyframes land-puff {
   0% {
     opacity: 0;
-    transform: translateY(16%) scale(0.86);
+    transform: translateY(12%) scale(0.84);
   }
-  35% {
-    opacity: 1;
+  22% {
+    opacity: 0.9;
   }
+  62%,
   100% {
     opacity: 0;
-    transform: translateY(-22%) scale(1.12);
+    transform: translateY(-20%) scale(1.1);
   }
 }
+/* Three strokes, then a rest. */
 @keyframes land-busy {
   0%,
+  46%,
   100% {
-    transform: rotate(-2.5deg);
+    transform: none;
   }
-  50% {
-    transform: rotate(3deg) translateY(-4%);
+  8%,
+  24% {
+    transform: rotate(-2.4deg);
+  }
+  16%,
+  32% {
+    transform: rotate(2.6deg) translateY(-3%);
   }
 }
 /* What has come late sharpens where it stands: over its own shape out of focus, which goes once it is covered. */
@@ -31965,15 +32086,25 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land-list {
   transition: opacity 220ms;
 }
-.land:not(.ready) :is(.land-words, .land-card, .land-list),
-.land.moving :is(.land-words, .land-card) {
+.land:not(.ready) :is(.land-words, .land-card, .land-list) {
   opacity: 0;
 }
 .land-words {
   position: absolute;
   inset: 0;
+  z-index: 2; /* over the list: a key's ring goes round the thing, never through its name */
   pointer-events: none;
-  z-index: 1;
+}
+.land-over {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.land-over i {
+  position: absolute;
+  display: block;
+  background-repeat: no-repeat;
 }
 .land-list {
   position: absolute;
@@ -31982,7 +32113,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   padding: 0;
   list-style: none;
   pointer-events: none;
-  z-index: 2;
+  z-index: 1;
 }
 .land-spot {
   position: absolute;
@@ -32060,6 +32191,12 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   font-size: var(--t20);
   line-height: 1.3;
 }
+.land.narrow .land-sign.big {
+  padding: 2px 10px 4px;
+}
+.land .land-sign.snug b {
+  font-size: var(--sm);
+}
 .land-tag {
   transform: translateX(-50%);
   padding: 0 7px 1px;
@@ -32067,6 +32204,14 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   text-align: center;
   font-size: var(--sm);
   line-height: 1.23;
+}
+/* A name is written on the ground, in a patch of light with no edge. Only a place's name, what asks and what is pointed at have a plate. */
+.land-tag:not(.asks, .tip, .cause) {
+  --pad: 3px;
+  padding: 0 3px 1px;
+  background: var(--name-light);
+  box-shadow: 0 0 9px 4px var(--name-light);
+  border-radius: 12px;
 }
 .land-tag:not(.tip) {
   width: max-content;
@@ -32089,7 +32234,11 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   line-height: 1.2;
 }
 .land-tag.two {
+  --pad: 8px;
   padding: 1px 8px 2px;
+}
+.land-tag.asks.snug {
+  font-size: var(--xs);
 }
 .land.tiny .land-sign {
   padding: 0 6px 1px;
@@ -32109,13 +32258,34 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land:not(.near) .land-tag.two .lt-s {
   -webkit-line-clamp: 1;
 }
+.land[data-sky="day"] :is([data-ground="sand"], [data-ground="straw"]) {
+  --name-light: color-mix(in srgb, var(--name-sand) 72%, transparent);
+}
+.land[data-sky="day"] [data-ground="lawn"] {
+  --name-light: color-mix(in srgb, var(--name-lawn) 72%, transparent);
+}
+.land[data-sky="day"] :is([data-ground="earth"], [data-ground="pebble"]) {
+  --name-light: color-mix(in srgb, var(--name-earth) 76%, transparent);
+}
+.land[data-sky="day"] [data-ground="lavender"] {
+  --name-light: color-mix(in srgb, var(--name-lavender) 78%, transparent);
+}
+.land[data-sky="day"] :is([data-ground="stone"], [data-ground="snow"]) {
+  --name-light: color-mix(in srgb, var(--name-stone) 76%, transparent);
+}
+.land[data-sky="night"] .land-tag:not(.asks, .tip, .cause) {
+  box-shadow: 0 0 14px 7px var(--name-light);
+  border-radius: 16px;
+}
+/* How it stands is told apart by its weight and size, not by a paler ink: it is read in the sun. */
+.land-tag:not(.asks, .tip, .cause) .lt-s {
+  color: var(--ink-soft);
+}
 /* A name at work is as strong as any; one that waits is read, not called out. */
 .land-tag.rests:not(.tip) {
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
   color: var(--ink-soft);
   font-family: var(--font);
   font-weight: 500;
-  box-shadow: none;
 }
 .land :is(.land-sign, .land-tag).asks {
   background: var(--accent);
@@ -32159,6 +32329,32 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   inset: 0 auto auto 0;
   clip-path: inset(-200px -400px 0 -100px);
 }
+/* On a tray it goes down behind the edge while a name or what asks is under it. */
+.land-peek .lp {
+  position: absolute;
+  top: 0;
+}
+.land.narrow .land-peek .lp {
+  translate: 0 130px;
+  transition: translate 220ms var(--land-ease);
+}
+.land.narrow .land-peek .lp.up {
+  translate: 0 0;
+}
+/* Its first line goes on where it can't be seen. */
+.lc-dots {
+  position: absolute;
+  z-index: 2;
+  background: var(--surface);
+  color: var(--ink);
+  font-style: normal;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+.folded > .lc-dots {
+  opacity: 1;
+}
 .land-peek i {
   position: absolute;
   background-repeat: no-repeat;
@@ -32176,6 +32372,14 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   padding: 0 18px var(--s4); /* a button's own edge is drawn whole */
   overflow: hidden auto;
   overscroll-behavior: contain;
+  scroll-padding-top: 2em;
+}
+/* Whose question it is stays over a long one that scrolls. */
+.land-card.pinned .lc-who {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
 }
 /* The task's own card, on the ground of this one, which says whose it is. */
 .land-card .decision {
@@ -32188,19 +32392,63 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land-card .decision .q {
   font-size: var(--body);
 }
+.land-card .decision > .ask-rest {
+  margin-block: -6px -8px;
+}
 .land-card .keep-ask {
   display: none;
 }
-/* A phone: up from the lower edge; its buttons answer once it stands. */
+/* A phone: a tray at the lower edge, up or down to its first line; it follows the finger (slide.ts). Its buttons answer once it stands. */
 .land.narrow .land-in {
-  transition: height 320ms var(--ease); /* folding the card at the land's end settles the land, never jumps it */
+  transition: height var(--t-land) var(--land-ease); /* folding the card at the land's end settles the land, never jumps it */
 }
 .land.narrow .land-card.pinned {
-  right: 50%;
-  bottom: calc(12px + var(--safe-bottom));
+  right: auto;
+  bottom: 0;
   padding-top: var(--s5);
-  translate: 50% 0;
-  animation: land-rise 460ms var(--spring-soft), land-hold 520ms;
+  padding-bottom: calc(var(--s4) + var(--safe-bottom));
+  --foot: var(--safe-bottom);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--floating);
+  touch-action: pan-x;
+  animation: land-rise var(--t-land) var(--land-ease), land-hold 520ms;
+}
+.land.narrow .land-card.pinned::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  background: var(--surface);
+  height: 80px; /* pulled past its place, the tray goes on under the page's edge */
+}
+.land-card .lc-in {
+  transition: opacity 160ms;
+}
+/* Down, it ends with the first line: no slice of the next one stands at the page's edge. */
+.land.narrow .land-card.pinned::before {
+  content: "";
+  position: absolute;
+  inset: var(--first, 100%) 0 0;
+  z-index: 2;
+  background: var(--surface);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+.land.narrow .land-card.folded::before {
+  opacity: 1;
+}
+.land-raise {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  cursor: pointer;
+}
+.land-raise:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -4px;
 }
 @keyframes land-rise {
   from {
@@ -32216,7 +32464,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 /* What happened, in one line: over the land for a few seconds, and for a reader. */
 .land-told {
   position: absolute;
-  top: var(--s4);
+  top: calc(var(--s4) + var(--bar));
   left: 50%;
   z-index: 8;
   box-sizing: border-box;
@@ -32256,7 +32504,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   font-size: var(--md);
 }
 .land.narrow.near .land-told {
-  top: 72px;
+  top: calc(72px + var(--bar));
 }
 .ls-told {
   display: -webkit-box;
@@ -32311,10 +32559,11 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   position: absolute;
   inset: -8px 0; /* a finger's room */
 }
-.land-grip::after {
+.land-grip::after,
+.land-raise::after {
   content: "";
   position: absolute;
-  left: 30px;
+  left: calc(50% - 18px);
   top: 8px;
   width: 36px;
   height: 4px;
@@ -32411,6 +32660,15 @@ button.lc-name span {
   background: radial-gradient(ellipse 480px 110px at 0 0, color-mix(in srgb, var(--sky) 88%, transparent) 30%, transparent 100%);
   pointer-events: none;
 }
+.land-face > .land-veil {
+  inset: -34px 0 auto;
+  height: 150px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--name-meadow) 80%, transparent) 40%, color-mix(in srgb, var(--name-meadow) 80%, transparent) 62%, transparent);
+  mask-image: linear-gradient(to right, black 50%, transparent);
+}
+.land[data-sky="night"] .land-face > .land-veil {
+  background: linear-gradient(transparent, color-mix(in srgb, var(--land-night) 52%, transparent) 40%, color-mix(in srgb, var(--land-night) 52%, transparent) 62%, transparent);
+}
 .land-head {
   position: absolute;
   top: var(--s4);
@@ -32422,17 +32680,18 @@ button.lc-name span {
   align-items: center;
   pointer-events: none;
 }
+/* It comes when the page's first words, which stood here, are gone. */
+.land > .land-head {
+  z-index: 5;
+  top: calc(var(--s2) + var(--bar));
+  animation: fade 200ms 130ms var(--land-ease) both;
+}
 .land.narrow .land-head {
   left: var(--s4);
   right: var(--s4);
-  transition: left 200ms var(--ease) 320ms; /* once the partner that rested there has gone down to the question */
-}
-.land.narrow.rests .land-veil {
-  background: radial-gradient(ellipse 190px 56px at 200px 40px, color-mix(in srgb, var(--sky) 80%, transparent) 40%, transparent 100%);
 }
 .land.narrow.rests .land-head {
-  left: 104px; /* the partner rests there */
-  transition: none;
+  right: 104px; /* the partner rests there */
 }
 .land-at {
   min-width: 0;
@@ -32524,7 +32783,7 @@ button.lc-name span {
   text-overflow: ellipsis;
 }
 .land-edge.up {
-  top: var(--s4);
+  top: calc(var(--s4) + var(--bar));
 }
 .land-edge.down {
   bottom: calc(18px + var(--safe-bottom));
@@ -32548,8 +32807,8 @@ button.lc-name span {
   }
   .land-world i.in,
   .land-world i.p-thing.in,
-  .land.ready:not(.moving) .land-world i.puffs,
-  .land.ready:not(.moving) .land-world i.busy,
+  .land.ready .land-world i.puffs,
+  .land.ready .land-world i.busy,
   .land.narrow .land-card.pinned {
     animation: none;
   }
@@ -32559,7 +32818,17 @@ button.lc-name span {
   width: 100%;
   margin: 0;
 }
+/* Its bar lies in the land's own sky. */
+#app:has(> .land) {
+  position: relative;
+}
 #app:has(> .land) > .top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  background: none;
+  border: 0;
+  box-shadow: none;
   padding-left: max(var(--s4), var(--safe-left));
   padding-right: max(var(--s4), var(--safe-right));
 }

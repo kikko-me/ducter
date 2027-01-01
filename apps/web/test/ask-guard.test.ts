@@ -103,7 +103,9 @@ describe.if(!!CHROME)("in the real client", () => {
         await until(tab, "two more", `/3/.test(${more})`);
         expect(await tab.probe<unknown[]>(`[document.activeElement.value, document.querySelector(".land-card")?.getAttribute("aria-label")]`)).toEqual(["half a thought", was]);
         await click(tab, await steady(tab, "Cancel"));
-        const p = await steady(tab, go);
+        // It comes back to where it was; on a phone the tray takes a moment to settle.
+        let p = await steady(tab, go);
+        for (let i = 0; i < 60 && Math.abs(p.x - at.x) + Math.abs(p.y - at.y) >= 2; i++) await sleep(50), (p = await steady(tab, go));
         expect(Math.abs(p.x - at.x) + Math.abs(p.y - at.y)).toBeLessThan(2);
         // Answered elsewhere: the next one takes its place, and what was aimed at the first answers neither.
         await mouse(tab, "mousePressed", p);
@@ -112,7 +114,9 @@ describe.if(!!CHROME)("in the real client", () => {
         await mouse(tab, "mouseReleased", p);
         for (let i = 0; i < 4; i++) await click(tab, p);
         expect(await decides(tab)).toEqual([]);
-        if (await tab.probe<boolean>(`!document.querySelector(".land-card")`)) return; // with a hand on it, a phone shows it as a line
+        // With a hand on it, a phone keeps the next one down to its first line; a press calls it up.
+        const raise = await tab.probe<{ x: number; y: number } | null>(`(() => { const r = document.querySelector(".land-raise")?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + 30 } : null; })()`);
+        if (raise) await click(tab, raise), await until(tab, "it is up", `!document.querySelector(".land-raise")`), expect(await decides(tab)).toEqual([]);
         await sleep(STANDS + 500);
         const next = await tab.probe<{ x: number; y: number; s: string }>(`(() => { const b = document.querySelector(".land-card .dk-acts button"), r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, s: ${words}(b) }; })()`);
         await click(tab, next);

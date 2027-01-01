@@ -150,15 +150,20 @@ export class Moments {
         return { offset: t, transform: T0(px + x * (1 - e), py + y * (1 - e) - hop * 9 - lift, i === hops * 6 ? 0 : (Math.floor(t * hops) % 2 ? -4 : 4) * hop, s * (1 + soft), s * (1 - soft * 1.6)) };
       });
     const F = (x: number, y: number, r: number, sx: number, sy: number, ms: number) => ({ transform: T0(x, y, r, sx, sy), offset: ms / total });
-    const z = n.style.zIndex;
-    n.style.zIndex = "210001";
-    this.#later(land + 60, () => (n.style.zIndex = z));
-    this.#act(n, [
+    // What is carried goes over the names it passes, not under them.
+    const over = document.createElement("div"), borne = n.cloneNode(true) as HTMLElement;
+    over.className = "land-over";
+    borne.style.zIndex = "210001";
+    over.append(borne);
+    o.world.after(over);
+    this.#later(total + 1900, () => over.remove());
+    this.#act(n, [{ opacity: 0 }, { opacity: 0 }], total);
+    this.#act(borne, [
       F(dx, dy, 0, k, k, 0), F(dx, dy, 0, k * 1.07, k * 0.9, take * 0.1), F(dx, dy - S * 0.75, -5, k * 0.97, k * 1.06, take * 0.2), F(dx, dy, 0, k * 1.05, k * 0.94, take * 0.33), F(dx, dy, 0, k, k, take * 0.42), F(dx, dy, 0, k, k, take * 0.8),
       ...walk(up).map((f) => ({ ...f, offset: (take + f.offset * T) / total })), F(0, 0, 0, 1.08, 0.9, land + 150), { transform: "none", offset: 1 },
-    ], total);
+    ], total, 0, "linear", "none", true);
     this.#act(el(`${o.id}/t/shade`), [{ opacity: 0 }, { opacity: 0, offset: 0.8 }, { opacity: 1 }], total);
-    const pic = (piece: string, x: number, y: number, sc: number, zz: number) => this.#pic({ ...o, S }, n.parentElement!, piece, x, y, sc, zz);
+    const pic = (piece: string, x: number, y: number, sc: number, zz: number) => this.#pic({ ...o, S }, over, piece, x, y, sc, zz);
     const fx = foot[0] - S * 0.05, fy = foot[1] + S * 0.1, small = was.h - to.h * k; // its feet, as it stood
     for (const [n2, piece] of ["fx/lift0", "fx/lift1"].entries())
       this.#act(pic(piece, fx, fy, 0.92, 210000), walk(0, was.w / 2 - to.w / 2, was.h - to.h + small).map((f, j, all) => ({ ...f, opacity: (j === all.length - 1 ? 0 : Math.floor(j / 6) % 2) === n2 ? 1 : 0 })), T, take, "linear", "none", true);
@@ -174,7 +179,7 @@ export class Moments {
   }
 
   /** A question: the thing leaps into the partner's hand, the partner gets up, and only then the card opens beside it. At the page's edge the partner comes up with the card. */
-  ask(o: { id: string; was: ReadonlyMap<string, Sprite>; now: Scene; pack: Pack; env: Env; world: HTMLElement; card: HTMLElement; roll: HTMLElement; then: () => void }) {
+  ask(o: { id: string; was: ReadonlyMap<string, Sprite>; now: Scene; pack: Pack; env: Env; world: HTMLElement; card: HTMLElement; roll: HTMLElement; sky: number; then: () => void }) {
     const { S } = o.now, from = o.was.get(`${o.id}/t/body`), el = (k: string) => o.world.querySelector<HTMLElement>(`[data-k="${CSS.escape(k)}"]`);
     const leap = (dx: number, dy: number, k: number, tall: number): Keyframe[] => Array.from({ length: 23 }, (_, i) => ((t, e) => ({ offset: t * 0.84, transformOrigin: "0 0", transform: T0(dx * (1 - e), dy * (1 - e) - Math.sin(t * Math.PI) * tall, Math.sin(t * Math.PI) * 12, k + (1 - k) * e) }))(i / 22, ease(i / 22)));
     const settle = [{ offset: 0.91, transformOrigin: "0 0", transform: T0(0, S * 0.14, 0, 1.05, 0.95) }, { offset: 1, transformOrigin: "0 0", transform: "none" }];
@@ -188,7 +193,7 @@ export class Moments {
       if (held && from && peek) {
         // It flies in the page's own px, over everything: the hand it lands in is on the card.
         const to = o.now.peek.find((s) => s.key === `held/${o.id}`)!, base = peek.getBoundingClientRect(), r = o.roll.getBoundingClientRect(), m = new DOMMatrix(getComputedStyle(o.card).transform);
-        const x = base.left - r.left - m.m41 + to.x, y = base.top - r.top - m.m42 + to.y, sy = from.y - o.roll.scrollTop;
+        const x = base.left - r.left - m.m41 + to.x, y = base.top - r.top - m.m42 + to.y, sy = from.y - o.roll.scrollTop + o.sky;
         if (sy > 40 && sy < o.roll.clientHeight - 40) {
           const fly = held.cloneNode(true) as HTMLElement;
           fly.style.cssText += `;position:absolute;left:${x}px;top:${y}px;z-index:9;pointer-events:none;background-repeat:no-repeat`;

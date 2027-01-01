@@ -14,6 +14,8 @@ import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
 import { openPast } from "../past.tsx";
 import { needsStops } from "../sidebar.tsx";
 import type { DecisionState } from "../store.ts";
+import { ASK_SHARE, askOpened } from "../ask-fold.tsx";
+import { EASE, give, MOVE, slide, type Slide } from "../slide.ts";
 import { navMove } from "../nav.ts";
 import { rootScale } from "../text-scale.ts";
 import { currentMode } from "../theme.ts";
@@ -162,15 +164,18 @@ const winNow = (room: string) => `${room}/${innerWidth}/${innerHeight}`;
 const BUSY = 1500;
 const taskOf = (x: ThingView) => x.asks?.find((a) => a.taskId)?.taskId ?? x.main ?? x.tasks[0];
 
-function useSize(ref: { current: HTMLElement | null }): [number, number] {
-  const [size, set] = useState<[number, number]>([0, 0]);
+/** Its size under the page's bar, and how high the bar is: on a phone it lies in the land's own sky. */
+function useSize(ref: { current: HTMLElement | null }): [number, number, number] {
+  const [size, set] = useState<[number, number, number]>([0, 0, 0]);
   useLayoutEffect(() => {
     const el = ref.current!;
-    const read = () => set((was) => (was[0] === el.clientWidth && was[1] === el.clientHeight ? was : [el.clientWidth, el.clientHeight]));
+    const bar = el.parentElement?.querySelector<HTMLElement>(":scope > .top");
+    const read = () => set((was) => ((sky) => (was[0] === el.clientWidth && was[1] === el.clientHeight - sky ? was : [el.clientWidth, el.clientHeight - sky, sky]))(bar && getComputedStyle(bar).position === "absolute" ? bar.offsetHeight : 0));
     read();
     if (typeof ResizeObserver !== "function") return;
     const o = new ResizeObserver(read);
     o.observe(el);
+    if (bar) o.observe(bar);
     return () => o.disconnect();
   }, []);
   return size;
@@ -192,6 +197,8 @@ function useEnv(): Env {
 const css = (n: number) => `${n.toFixed(2)}px`;
 
 /** What moves by itself: the smoke, and who works. */
+/** Its own beat: no two chimneys, and no two helpers, keep the same one. */
+const beat = (key: string) => ((h) => ({ animationDuration: `${(key.endsWith("/smoke/body") ? 7 : 4.2) + (h % 7) * 0.5}s`, animationDelay: `${-(h % 53) / 7}s` }))([...key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7));
 const alive = (key: string) => (key.endsWith("/smoke/body") ? " puffs" : /\/(hammer|paint|read|carry)\/body$/.test(key) ? " busy" : "");
 
 /** One picture. It is the same element for as long as it stands, so that it can walk. */
@@ -203,7 +210,7 @@ const Pic = memo(function Pic({ s, pack, here, sharp, far, fresh, late = false }
       data-k={s.key}
       class={`p-${s.kind}${s.rest ? " rest" : ""}${alive(s.key)}${far ? " far" : ""}${late ? " late" : fresh ? " in" : ""}`}
       style={{
-        left: css(s.x), top: css(s.y), width: css(s.w), height: css(s.h), zIndex: s.z,
+        left: css(s.x), top: css(s.y), width: css(s.w), height: css(s.h), zIndex: s.z, ...(alive(s.key) ? beat(s.key) : {}),
         ...(here ? { backgroundImage: `url(${fileOf(sheet.f)})`, backgroundSize: `${css(sheet.w * r)} ${css(sheet.h * r)}`, backgroundPosition: `${css(-e.u * r)} ${css(-e.v * r)}` } : {}),
       }}
     />
@@ -231,10 +238,10 @@ const FOCUS = 700;
 /** Tasks as the land. `room`: the whole screen, beside the conversation, or a phone. */
 export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const box = useRef<HTMLElement>(null), roll = useRef<HTMLDivElement>(null), world = useRef<HTMLDivElement>(null);
-  const [w, h] = useSize(box);
+  const [w, h, sky] = useSize(box);
   // The sky follows the theme and nothing else. When it turns, the land goes dark first and is drawn anew under it.
-  const want = useEnv(), sky = useRef(want), [env, setEnv] = useState(want), tint = useRef<HTMLDivElement>(null);
-  sky.current = want;
+  const want = useEnv(), wanted = useRef(want), [env, setEnv] = useState(want), tint = useRef<HTMLDivElement>(null);
+  wanted.current = want;
   const plays = useRef<Moments>(), M = (plays.current ??= new Moments());
   const [line, setLine] = useState<{ said: string; on: boolean }>({ said: "", on: false });
   const [pack, setPack] = useState(packNow);
@@ -244,7 +251,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const [cam, setCam] = useState<Cam>(back.current?.cam ?? { x: 0, y: 0, k: 1 });
   const [moving, setMoving] = useState(false);
   const [tip, setTip] = useState<string>();
-  const [top, setTop] = useState(0);
+  const top = useRef(back.current?.top ?? 0);
   const land = A.S.onHand?.land, list = A.S.onHand?.things?.list;
 
   useEffect(() => {
@@ -314,22 +321,23 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const [cardH, setCardH] = useState(kept0?.cardH ?? 210);
   const tallest = useRef(0), roomH = (tallest.current = Math.max(tallest.current, cardH));
   // Swiped down, near a place, or come while the page is in somebody's hands: the question is a line at the edge.
-  const [down, setDown] = useState(false);
+  const [down, setDown] = useState(false), [upNear, setUpNear] = useState(false);
   const touched = useRef(-BUSY);
   const firstKey = asks[0]?.key;
   const turned = useRef(false), was = useRef<DecisionState>(), since = useRef(-Infinity);
-  if (firstKey !== up.current) {
+  // "" is none: one that comes to a quiet land comes like any other; only what stood when the page opened is up at once.
+  if (land && (firstKey ?? "") !== up.current) {
     // Answered here, the next one comes up; else, with a hand on the page or on a card, it is a line.
     const busy = !was.current?.pending && performance.now() - touched.current < BUSY;
-    if (!turned.current && (up.current !== undefined || firstKey === undefined)) if (down !== (busy && !!firstKey)) setDown(!down);
-    up.current = firstKey;
+    if (!turned.current && up.current !== undefined) if (down !== (busy && !!firstKey)) setDown(!down);
+    up.current = firstKey ?? "";
     since.current = performance.now();
     turned.current = false;
   }
   was.current = asks[0]?.d;
   const hand = () => void (touched.current = performance.now());
   const edgeCard = w < NARROW_LAND;
-  const folded = edgeCard && (down || !!near);
+  const folded = edgeCard && (near ? !upNear : down);
   const now = useMemo(() => {
     if (!pack || !land || !w || !h) return undefined;
     const narrow = w < NARROW_LAND, key = `${w}/${h}/${text}`;
@@ -343,12 +351,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     }
     fitted.current = { w, h, rows: same ? f.rows : rows, plan: p, held: same ? f.held : heldRows(land) };
     if (p) kept.set(key, p);
-    return scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: fitted.current.rows, held: fitted.current.held, folded, cardH, roomH, ...(p ? { plan: p } : {}) });
-  }, [pack, land, things, autos, env, w, h, near, askIds, !!cause, text, folded, cardH]);
+    return scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: fitted.current.rows, held: fitted.current.held, folded, cardH, roomH, sky, ...(p ? { plan: p } : {}) });
+  }, [pack, land, things, autos, env, w, h, near, askIds, !!cause, text, folded, cardH, sky]);
   // The place that was open has nothing left: back to the whole land.
   useEffect(() => {
     if (near && land && !land.places.some((p) => placeKey(p) === near)) home();
   }, [land]);
+  const words = useRef<HTMLDivElement>(null);
   const left = useRef(0);
   const sized = useRef("");
   useLayoutEffect(() => {
@@ -365,7 +374,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     back.current = undefined;
   }, [!!now]);
   const leave = useRef<() => void>();
-  leave.current = () => void (A.landOn && stays.set(winNow(room), { near, cam, top, left: left.current, cardH, fit: fitted.current }));
+  leave.current = () => void (A.landOn && stays.set(winNow(room), { near, cam, top: top.current, left: left.current, cardH, fit: fitted.current }));
   useLayoutEffect(() => () => leave.current!(), []);
 
   // ---------- pictures: drawn once they are all there, and later ones when they come
@@ -387,8 +396,8 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     (seen.current = true), (toldLost = false);
   }
   need = soft ? [soft] : files;
-  const lately = (f: string) => cameAt(f) > upAt.current;
-  const blur = (f: string) => !!soft && hasFile(soft) && (!hasFile(f) || (lately(f) && performance.now() - cameAt(f) < FOCUS));
+  const lately = (f: string) => cameAt(f) > upAt.current && performance.now() - cameAt(f) < FOCUS;
+  const blur = (f: string) => !!soft && hasFile(soft) && (!hasFile(f) || lately(f));
   useEffect(() => {
     if (ready) return;
     const late = setTimeout(giveUp, PATIENCE);
@@ -402,13 +411,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const other = useRef<(e: Env) => string[]>();
   other.current = (e) => {
     if (!now || !pack || !land) return [];
-    const f = fitted.current!, s = scene({ land, things, pack, env: e, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: f.rows, held: f.held, folded, cardH, roomH, ...(f.plan ? { plan: f.plan } : {}) });
+    const f = fitted.current!, s = scene({ land, things, pack, env: e, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: f.rows, held: f.held, folded, cardH, roomH, sky, ...(f.plan ? { plan: f.plan } : {}) });
     return [...new Set([...s.tiles.map((x) => x.f), ...[...s.sprites, ...s.peek].map((x) => pack.sheets[x.e.s]!.f)])];
   };
   useEffect(() => {
     if (want === env) return;
     let gone = false;
-    const swap = () => flushSync(() => setEnv(sky.current)); // as it is by then: a theme can turn back
+    const swap = () => flushSync(() => setEnv(wanted.current)); // as it is by then: a theme can turn back
     if (!ready) return swap();
     void Promise.all(other.current!(want).map(getFile)).then(() => {
       if (gone) return;
@@ -504,6 +513,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   }, []);
 
   // ---------- what changed walks from where it stood
+  const named = useRef<ReturnType<typeof placed>>(new Map());
   const stood = useRef<{ at: Map<string, Sprite>; near?: string; w: number; env: Env }>();
   const fresh = (k: string) => !!stood.current && stood.current.w === w && stood.current.near === near && !stood.current.at.has(k);
   useLayoutEffect(() => {
@@ -527,30 +537,119 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     else if (lead) {
       if (M.playing) M.stop();
       const o = { id: lead.id, now, pack: pack!, env, world: world.current, then: settled };
-      if (lead.kind === "ask") M.ask({ ...o, was: was.at, card: card!, roll: roll.current! });
+      if (lead.kind === "ask") edgeCard && look("left", true), M.ask({ ...o, was: was.at, card: card!, roll: roll.current!, sky });
       else if (!M.done({ ...o, was: was.at.get(`${lead.id}/t/body`)!, view: [roll.current!.scrollTop, h] })) settles.delete(lead.id);
       tell(l, l.length > 1 ? 3600 : 2600);
     } else if (l.length) tell(l, l.length > 1 ? 3600 : 2600);
-    if (still() || M.playing || (was.near !== near && !now.narrow)) return; // while a moment plays, all else settles
+    if (still() || M.playing || was.near !== near) return; // while a moment plays, all else settles; near and back have their own
+    const walk = (el: HTMLElement, x: number, y: number, k = 1) => (Math.abs(x) > 0.5 || Math.abs(y) > 0.5 || Math.abs(k - 1) > 0.01) && el.animate([{ transformOrigin: "0 0", transform: `translate(${x}px,${y}px) scale(${k})` }, { transformOrigin: "0 0", transform: "none" }], { duration: MOVE, easing: EASE });
     for (const el of world.current.querySelectorAll<HTMLElement>("i[data-k]")) {
       const s = stood.current.at.get(el.dataset.k!), p = was.at.get(el.dataset.k!);
-      if (s?.id && settles.has(s.id)) continue; // where it belongs, at once
-      if (!s || !p || (Math.abs(p.x - s.x) < 0.5 && Math.abs(p.y - s.y + slip) < 0.5 && Math.abs(p.w - s.w) < 0.5)) continue;
-      el.animate([{ transformOrigin: "0 0", transform: `translate(${p.x - s.x}px,${p.y - s.y + slip}px) scale(${p.w / s.w})` }, { transformOrigin: "0 0", transform: "none" }], { duration: 420, easing: "cubic-bezier(.3,0,.2,1)" });
+      if (s && p && !(s.id && settles.has(s.id))) walk(el, p.x - s.x, p.y - s.y + slip, p.w / s.w); // what a moment showed is where it belongs, at once
+    }
+    // Its name goes with it: from where that stood, by the same curve.
+    for (const [k, n] of placed(words.current)) {
+      const p = named.current.get(k);
+      if (!p) n.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: EASE });
+      else if (Math.abs(p.x - n.x) > 0.5 || Math.abs(p.y - n.y + slip) > 0.5) n.el.animate([{ translate: `${p.x - n.x}px ${p.y - n.y + slip}px` }, { translate: "0 0" }], { duration: MOVE, easing: EASE });
     }
   }, [now, ready, front]);
 
   // ---------- near, and back
   const focus = useRef<string>();
+  const trip = useRef<Trip>(), aim = useRef<Cam>();
+  if (now?.aim) aim.current = now.aim;
+  /** Both drawings stand under one camera, the nearer over the further: `c` is how near it is. */
+  const arrive = (t: Trip, at: 0 | 1) => {
+    if (trip.current !== t) return;
+    if ((at === 1) === t.toNear) return endTrip();
+    // Turned round: what it left comes back in, in the very same place.
+    t.back = true;
+    setNear(at ? t.place : undefined);
+  };
+  const endTrip = () => {
+    const t = trip.current;
+    trip.current = undefined;
+    if (!t) return;
+    t.run?.forEach((a) => a.cancel());
+    t.ghost.remove();
+    inner.current?.removeAttribute("data-trip");
+    if (!inner.current) return setMoving(false);
+    for (const n of [inner.current, ...fading(t, inner.current).map(([n]) => n)]) n.style.transform = n.style.opacity = "";
+    setMoving(false);
+  };
+  const inner = useRef<HTMLDivElement>(null);
+  const setOff = (place: string, toNear: boolean, held?: true) => {
+    if (trip.current && trip.current.place !== place) endTrip();
+    const was = trip.current, el = inner.current!, c = was ? depth(was) : toNear ? 0 : 1;
+    was?.run?.forEach((a) => a.cancel());
+    const ghost = document.createElement("div"), copy = el.cloneNode(true) as HTMLElement, from = roll.current!.scrollTop;
+    copy.style.cssText += `;position:absolute;left:0;right:0;top:${-from}px;transform:none;opacity:1`;
+    copy.removeAttribute("data-trip");
+    copy.querySelector(".land-list")?.remove();
+    for (const n of copy.querySelectorAll(".late, .in")) n.classList.remove("late", "in"); // it stands there already, and comes no second time
+    ghost.className = `land-ghost${toNear ? "" : " over"}`;
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.append(copy);
+    was?.ghost.remove();
+    box.current!.append(ghost);
+    // Its smoke goes on where it was.
+    const beats = (n: HTMLElement) => n.getAnimations({ subtree: true }).filter((a) => a instanceof CSSAnimation && /^land-(puff|busy)$/.test(a.animationName));
+    const going = new Map(beats(el).map((a) => [((a.effect as KeyframeEffect).target as HTMLElement).dataset.k, a.startTime]));
+    for (const a of beats(copy)) ((t) => t != null && (a.startTime = t))(going.get(((a.effect as KeyframeEffect).target as HTMLElement).dataset.k));
+    look(""); // the ground under it is about to go: it comes up again where the land has come to rest
+    trip.current = { place, toNear, c, ghost, copy, k: 1, x: 0, y: 0, far: toNear ? from : left.current, near: toNear ? 0 : from, ...(held ? { held } : {}) };
+    setMoving(true);
+  };
+  useLayoutEffect(() => {
+    const t = trip.current, el = inner.current;
+    if (!t || !el || !roll.current || !now) return;
+    if (t.back || (near === t.place) !== t.toNear) {
+      roll.current.scrollTop = near ? t.near : t.far;
+      return endTrip();
+    }
+    if (t.set) return;
+    const a = aim.current!;
+    t.set = true;
+    roll.current.scrollTop = t.toNear ? 0 : t.far;
+    if (!t.toNear) t.far = roll.current.scrollTop;
+    (t.k = a.k), (t.x = a.x), (t.y = a.y + sky - t.near + a.k * (t.far - sky));
+    el.dataset.trip = t.toNear ? "near" : "far";
+    t.copy.dataset.trip = t.toNear ? "far" : "near";
+    if (t.held) pose(t, el, t.c);
+    else travel(t, el, t.toNear ? 1 : 0, () => arrive(t, t.toNear ? 1 : 0));
+  }, [near, now]);
+  // A wide page is gone nearer to by one move of the whole land: its words go with it, each from where its thing was.
+  const camWas = useRef<{ cam: Cam; near?: string; copy?: HTMLElement }>({ cam });
+  useLayoutEffect(() => {
+    const was = camWas.current, el = words.current;
+    camWas.current = { cam, near };
+    if (was.near === near || !el || now?.narrow || still()) return void was.copy?.remove();
+    const here = placed(el), to = (p: { x: number; y: number }, a: Cam, b: Cam) => ({ x: b.x + ((p.x - a.x) / a.k) * b.k, y: b.y + ((p.y - a.y) / a.k) * b.k });
+    for (const [k, n] of here) {
+      const p = named.current.get(k), from = p ?? to(n, cam, was.cam);
+      n.el.animate([{ translate: `${from.x - n.x}px ${from.y - n.y}px` }, { translate: "0 0" }], { duration: MOVE, easing: EASE });
+      if (!p) n.el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1, offset: 0.7 }, { opacity: 1 }], { duration: MOVE });
+    }
+    if (!was.copy) return;
+    el.after(was.copy);
+    for (const [k, n] of placed(was.copy)) {
+      if (here.has(k)) { n.el.remove(); continue; }
+      const p = to(n, was.cam, cam);
+      n.el.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, offset: 0.45 }, { opacity: 0, translate: `${p.x - n.x}px ${p.y - n.y}px` }], { duration: MOVE, easing: EASE, fill: "forwards" });
+    }
+    setTimeout(() => was.copy!.remove(), MOVE);
+  }, [near, cam]);
   const settle = useCallback((c: Cam) => {
+    if (words.current && !still()) camWas.current.copy = words.current.cloneNode(true) as HTMLElement;
     setCam(c);
     setTip(undefined);
     if (still()) return;
     setMoving(true);
   }, []);
   useEffect(() => {
-    if (!moving) return;
-    const x = setTimeout(() => setMoving(false), now?.narrow ? 430 : 640);
+    if (!moving || now?.narrow) return;
+    const x = setTimeout(() => setMoving(false), MOVE + 20);
     return () => clearTimeout(x);
   }, [moving, near]);
   useEffect(() => {
@@ -563,24 +662,32 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     if (near && !box.current?.querySelector(".land-spot:focus")) box.current?.querySelector<HTMLElement>(".land-spot, .land-back")?.focus({ preventScroll: true });
     focus.current = undefined;
   }, [moving, near]);
-  const go = (p: string, key?: string) => {
-    if (!now) return;
-    left.current = roll.current?.scrollTop ?? 0;
+  const go = (p: string, key?: string, held?: true) => {
+    if (!now || (trip.current?.held && !held)) return;
+    if (!trip.current) left.current = roll.current?.scrollTop ?? 0;
     focus.current = key;
-    setNear(p);
+    setUpNear(false);
+    setTip(undefined);
     if (now.narrow) {
-      if (roll.current) roll.current.scrollTop = 0;
-      return settle({ x: 0, y: 0, k: 1 });
+      if (still()) roll.current && (roll.current.scrollTop = 0);
+      else setOff(p, true, held);
+      return setNear(p);
     }
+    setNear(p);
     const b = now.boxes.get(p);
     if (b) settle(camFor(b, now.S, w, h, left.current, p.startsWith("auto:")));
   };
-  const home = useCallback(() => {
-    if (!near) return;
+  const home = useCallback((held?: true) => {
+    if (!near || (trip.current?.held && held !== true)) return;
     focus.current = near;
+    const y = left.current;
+    if (nowRef.current?.narrow) {
+      if (still()) requestAnimationFrame(() => roll.current && (roll.current.scrollTop = y));
+      else setOff(near, false, held === true || undefined);
+      return setNear(undefined);
+    }
     setNear(undefined);
     settle({ x: 0, y: 0, k: 1 });
-    const y = left.current;
     requestAnimationFrame(() => roll.current && (roll.current.scrollTop = y));
   }, [near]);
   useEffect(() => {
@@ -594,6 +701,100 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     addEventListener("keydown", key, true);
     return () => removeEventListener("keydown", key, true);
   }, [home]);
+  // ---------- what a hand tries on a map: two fingers apart, or two taps on open ground, go near; together, or two taps, back
+  const under = (x: number, y: number) => {
+    const r = roll.current!.getBoundingClientRect(), px = x - r.left, py = y - r.top - sky + roll.current!.scrollTop;
+    return [...(now?.boxes ?? [])].find(([, b]) => px >= b.x - 8 && px <= b.x + b.w + 8 && py >= b.y - 8 && py <= b.y + b.h + 8)?.[0];
+  };
+  const hands = useRef<{ under: typeof under; go: typeof go; home: typeof home; near?: string; narrow: boolean }>();
+  hands.current = { under, go, home, ...(near ? { near } : {}), narrow: !!now?.narrow };
+  useEffect(() => {
+    const el = roll.current;
+    if (!el) return;
+    let two: { d: number; x: number; y: number; place?: string; on?: boolean; s: number; v: number; t: number } | undefined;
+    const span = (e: TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY);
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      if (e.cancelable) e.preventDefault();
+      const t = trip.current, x = (e.touches[0]!.clientX + e.touches[1]!.clientX) / 2, y = (e.touches[0]!.clientY + e.touches[1]!.clientY) / 2;
+      // One that is on its way is taken in hand where it is.
+      if (t?.set && !t.held) (t.c = depth(t)), t.run?.forEach((a) => a.cancel()), (t.run = undefined), (t.held = true), pose(t, inner.current!, t.c);
+      const place = hands.current!.near ?? hands.current!.under(x, y);
+      two = { d: span(e) || 1, x, y, s: 1, v: 0, t: performance.now(), ...(place ? { place } : {}), ...(t ? { on: true } : {}) };
+      el.addEventListener("touchmove", move, { passive: false });
+    };
+    let base = 0;
+    const move = (e: TouchEvent) => {
+      if (!two || e.touches.length < 2) return;
+      if (e.cancelable) e.preventDefault();
+      const s = span(e) / two.d, now = performance.now();
+      two.v = two.v * 0.5 + ((s - two.s) / Math.max(8, now - two.t)) * 0.5;
+      (two.s = s), (two.t = now);
+      const h = hands.current!;
+      if (!h.narrow) {
+        // The whole land gives a little under the fingers; let go, it goes there or springs back.
+        const k = 1 + give(s - 1, 0.6), r = el.getBoundingClientRect(), n = inner.current!;
+        n.style.transformOrigin = `${two.x - r.left}px ${two.y - r.top + el.scrollTop}px`;
+        n.style.transform = `scale(${k.toFixed(4)})`;
+        return;
+      }
+      if (!two.on) {
+        if (!two.place || Math.abs(s - 1) < 0.03 || (h.near ? s > 1 : s < 1)) return;
+        two.on = true;
+        two.d = span(e);
+        flushSync(() => (h.near ? h.home(true) : h.go(two!.place!, undefined, true)));
+        base = trip.current?.c ?? 0;
+        return;
+      }
+      const t = trip.current;
+      if (!t?.set) return;
+      const from = 1 + (t.k - 1) * base, c = (from * s - 1) / (t.k - 1);
+      pose(t, inner.current!, c < 0 ? give(c, 0.3) : c > 1 ? 1 + give(c - 1, 0.3) : c);
+    };
+    const end = (e: TouchEvent) => {
+      if (!two || e.touches.length > 1) return;
+      const h = hands.current!, { s, v, place, x, y } = two, t = trip.current;
+      two = undefined;
+      el.removeEventListener("touchmove", move);
+      if (!h.narrow) {
+        const n = inner.current!, k = n.style.transform;
+        n.style.transform = "";
+        if (k && !still()) n.animate([{ transform: k }, { transform: "scale(1)" }], { duration: MOVE, easing: EASE });
+        if (h.near ? s < 0.88 : s > 1.12) h.near ? h.home() : ((p) => p && h.go(p))(place ?? h.under(x, y));
+        return;
+      }
+      if (!t?.held) return;
+      delete t.held;
+      const at = Math.abs(v) > 0.0012 ? (v > 0 ? 1 : 0) : t.c > 0.45 ? 1 : 0;
+      travel(t, inner.current!, at, () => arrive(t, at));
+    };
+    el.addEventListener("touchstart", start, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+    return () => (el.removeEventListener("touchstart", start), el.removeEventListener("touchmove", move), el.removeEventListener("touchend", end), el.removeEventListener("touchcancel", end));
+  }, []);
+  const tapped = useRef({ t: -1e9, x: 0, y: 0 });
+  const onGround = (e: MouseEvent) => {
+    if ((e.target as Element).closest("button, a, .land-card")) return void (tapped.current.t = -1e9);
+    const was = tapped.current, t = performance.now();
+    tapped.current = { t, x: e.clientX, y: e.clientY };
+    if (t - was.t > 340 || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 28) return;
+    tapped.current.t = -1e9;
+    if (near) return home();
+    const p = under(e.clientX, e.clientY);
+    if (p) go(p);
+  };
+  // The thing itself gives under the finger, its name with it, in the frame it is touched.
+  const give0 = useRef<HTMLElement[]>([]);
+  const press = (e: PointerEvent) => {
+    const k = (e.target as Element).closest<HTMLElement>(".land-spot")?.dataset.spot;
+    if (!k || !world.current || (e.pointerType === "mouse" && e.button)) return;
+    const [kind, ...id] = k.split("/"), of = kind === "thing" || kind === "auto" ? id.join("/") : k, q = CSS.escape(of);
+    give0.current = [...world.current.querySelectorAll<HTMLElement>(kind === "thing" ? `[data-k^="${q}/"]:not([data-k^="${q}/pad"])` : kind === "auto" ? `[data-k^="auto/${q}/"]` : `[data-k^="mark/${q}/"]`), ...(words.current?.querySelectorAll<HTMLElement>(`[data-w="${q}"]`) ?? [])];
+    for (const n of give0.current) n.classList.add("pressed");
+  };
+  const release = () => (give0.current.forEach((n) => n.classList.remove("pressed")), (give0.current = []));
+
   // An open place larger than the window is moved by hand.
   const drag = useRef<{ x: number; y: number; id: number }>();
   const pan = (dx: number, dy: number) => near && now && !now.narrow && !moving && setCam((c) => ((b) => (b ? panned(c, b, w, h, left.current, dx, dy) : c))(now.boxes.get(near)));
@@ -608,59 +809,115 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     waiting: stands.filter((x) => x.state === "waiting" || (x.state === "stopped" && !x.left)).length,
     failed: stands.filter((x) => x.state === "failed").length,
   };
-  const say = asks.length ? t("land.say.needs", asks.length) : list?.length || land?.slope.length ? t("land.say.none") : t("land.say.empty");
+  const say = asks.length ? A.L.n("land.say.needs", asks.length, asks.length) : list?.length || land?.slope.length ? t("land.say.none") : t("land.say.empty");
   // The link is down: what stands here is the last that was known, and says so in the list's own words.
   const cut = ["back", "restarting", "lost"].includes(A.link()) ? A.summary() : "";
   // On a phone what happened is said in the place of the counts, over no roof; further down the page, on a plate of its own.
-  const inHead = line.on && !!now?.narrow && !near && top < 60;
+  const inHead = line.on && !!now?.narrow && !near && top.current < 60;
   const at = (x: number, y: number) => ({ left: css(cam.x + x * cam.k), top: css(cam.y + y * cam.k) });
   const first = asks[0];
   const pinned = !!now?.card.pinned && !!first && !(near && !edgeCard);
 
   // What asks out of sight is said at the edge, by name; a press goes there.
-  const edges = { up: [] as [Ask, number][], down: [] as [Ask, number][] };
-  if (now && !near && !edgeCard) {
+  type Edges = { up: [Ask, number][]; down: [Ask, number][]; beside: number };
+  const edgesAt = (top: number): Edges => {
+    const l: Edges = { up: [], down: [], beside: 0 };
+    if (!now || near || edgeCard) return l;
     const cardSeen = pinned || (now.card.y < top + h - 80 && now.card.y + 200 > top);
     for (const a of asks) {
       if (a === first && cardSeen) continue;
       const s = now.spots.find((s) => (a.keep ? (s.kind === "auto" && s.id === a.keep) || (s.kind === "place" && s.id === `auto:${a.keep}`) : s.kind === "thing" && s.id === a.id));
       if (!s) continue;
-      if (s.y + s.h < top + 40) edges.up.push([a, s.y]);
-      else if (s.y + s.h * 0.6 > top + h) edges.down.push([a, s.y]);
+      if (s.y + s.h < top + 40) l.up.push([a, s.y]);
+      else if (s.y + s.h * 0.6 > top + h) l.down.push([a, s.y]);
     }
-  }
-
-  // The words at the edge keep clear of the card: beside it, in the middle of what is left.
-  const beside = !first || edgeCard || near || !now ? 0 : pinned ? w - now.card.w - 36 : now.card.y < top + h && now.card.y + cardH > top + h - 90 ? now.card.x : 0;
+    // The words at the edge keep clear of the card: beside it, in the middle of what is left.
+    l.beside = !first ? 0 : pinned ? w - now.card.w - 36 : now.card.y < top + h && now.card.y + cardH > top + h - 90 ? now.card.x : 0;
+    return l;
+  };
+  const edges = edgesAt(top.current), beside = edges.beside;
+  // Drawn anew only when what the edges say changes: a finger moves the land, and nothing is worked out for it.
+  const says = (e: Edges, y: number) => `${e.up.map(([a]) => a.key)}|${e.down.map(([a]) => a.key)}|${e.beside}|${line.on && y < 60}`;
+  const scrolled = useRef<(y: number) => void>();
+  scrolled.current = (y) => ((was) => ((top.current = y), says(edgesAt(y), y) !== was && again(0)))(says(edges, top.current));
 
   // The question can be answered on its card: today's own answers, where the list offers them; else only the way to it.
   const cardBox = useRef<HTMLDivElement>(null);
+  // At a phone's edge the card is a tray with two places: up, and down to its name and the first line of what it asks.
+  const isTray = edgeCard && pinned, tray = useRef<Slide>(), rests = useRef({ n: 0, h: 0 }), foldTo = useRef<(n: number) => void>();
+  const judged = useRef<string>();
+  const fold = (n: number) => (near ? setUpNear(!n) : setDown(!!n));
+  foldTo.current = (n) => ((rests.current.n = n), fold(n)); // a finger let go: it is on its way there already
   useLayoutEffect(() => {
-    const n = cardBox.current?.offsetHeight;
+    const el = cardBox.current;
+    if (!isTray || !el) return;
+    const s = (tray.current = slide(el, { rest: () => [0, el.offsetHeight - firstLine(el)], to: (n) => foldTo.current!(n) }));
+    rests.current = { n: folded ? 1 : 0, h: el.offsetHeight };
+    s.glide(rests.current.n, { now: true });
+    return () => (s.end(), (tray.current = undefined));
+  }, [isTray]);
+  useLayoutEffect(() => {
+    const n = cardBox.current?.offsetHeight, r = rests.current;
     if (n && Math.abs(n - cardH) > 2) setCardH(n);
+    if (!tray.current || !n) return;
+    // One that would leave the land less than half of what the bar leaves comes down to its first line; the land is what was opened.
+    // (Measured at the frame: a long question has been said short by then.)
+    if (judged.current !== firstKey && !near) (judged.current = firstKey), requestAnimationFrame(() => h - (cardBox.current?.offsetHeight ?? 0) < h / 2 && !folded && setDown(true));
+    firstLine(cardBox.current!);
+    const to = folded ? 1 : 0, by = r.h ? n - r.h : 0;
+    r.h = n;
+    if (folded) cardBox.current!.querySelector(".lc-in")!.scrollTop = 0; // down, it is its first line
+    if (r.n !== to) (r.n = to), tray.current.glide(to);
+    else if (by) tray.current.glide(to, to ? { now: true } : { by });
   });
-  const pull = useRef<number>();
+  // ---------- the partner over the tray's edge: where the ground is open, at the left or the right; never before a name or what asks
+  const peeks = useRef<{ at: "" | "left" | "right"; busy: number[][]; t?: ReturnType<typeof setTimeout> }>({ at: "", busy: [] });
+  const hides = (at: "left" | "right") => {
+    const l = now!.peek, x0 = Math.min(...l.map((s) => s.x)), x1 = Math.max(...l.map((s) => s.x + s.w)), y0 = Math.min(...l.map((s) => s.y)), el = cardBox.current!;
+    const dx = at === "left" ? 0 : now!.card.w - x1 - x0, edge = h - (folded ? firstLine(el) : el.offsetHeight), y = roll.current!.scrollTop, left = now!.card.x + dx;
+    return { dx, by: peeks.current.busy.some(([a, b, c, d]) => a! < left + x1 && b! > left + x0 && c! - y < edge && d! - y > edge + y0) };
+  };
+  const look = (at: "" | "left" | "right", atOnce = false): void => {
+    const el = cardBox.current?.querySelector<HTMLElement>(".lp"), p = peeks.current;
+    if (!el || (p.at === at && el.classList.contains("up") === !!at)) return;
+    if (at && p.at && p.at !== at) return look(""), lookSoon(240); // it goes down here before it comes up there
+    p.at = at;
+    if (at) el.style.left = css(hides(at).dx);
+    if (atOnce) (el.style.transition = "none"), el.classList.toggle("up", !!at), el.offsetTop, (el.style.transition = "");
+    else el.classList.toggle("up", !!at);
+  };
+  const choose = useRef<() => void>();
+  choose.current = () => {
+    if (!isTray || !now || !ready || !cardBox.current || !words.current) return;
+    if (M.playing || moving) return lookSoon(300);
+    const o = words.current.getBoundingClientRect();
+    peeks.current.busy = [
+      ...[...words.current.querySelectorAll("[data-w]")].map((n) => n.getBoundingClientRect()).map((r) => [r.left - o.left, r.right - o.left, r.top - o.top, r.bottom - o.top]),
+      ...now.spots.filter((s) => s.kind === "thing" && things.get(s.id)?.state === "needs_you").map((s) => [s.x, s.x + s.w, s.y, s.y + s.h]),
+    ];
+    look((["left", "right"] as const).find((at) => !hides(at).by) ?? "");
+  };
+  const lookSoon = (ms: number): void => void (clearTimeout(peeks.current.t), (peeks.current.t = setTimeout(() => choose.current!(), ms)));
+  useEffect(() => (lookSoon(MOVE + 40), () => clearTimeout(peeks.current.t)), [now, folded, ready, moving, isTray]);
+  const glanced = useRef<() => void>();
+  glanced.current = () => (peeks.current.at && isTray && !M.playing && hides(peeks.current.at).by && look(""), lookSoon(180));
+  // Last of all: where every name stands, for whatever moves next.
+  useLayoutEffect(() => void (named.current = placed(words.current)));
   const card = first && now && pack && (pinned || (!near && !edgeCard)) && (
-    <div ref={cardBox} key={`${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}`} style={pinned ? { width: css(now.card.w) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
+    <div ref={cardBox} key={isTray ? "tray" : `${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}${folded ? " folded" : ""}`} style={pinned ? { width: css(now.card.w), ...(isTray ? { left: css(now.card.x) } : {}) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
       {pinned && cardH < h - 110 && (
         <div class="land-peek" aria-hidden="true">
-          {now.peek.map((s) => (
-            <Pic key={s.key} s={s} pack={pack} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={false} far={false} fresh={false} />
-          ))}
+          <div class="lp">
+            {now.peek.map((s) => (
+              <Pic key={s.key} s={s} pack={pack} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={false} far={false} fresh={false} />
+            ))}
+          </div>
         </div>
       )}
-      {edgeCard && (
-        <button
-          type="button"
-          class="land-grip"
-          aria-label={t("land.fold")}
-          onClick={() => setDown(true)}
-          onPointerDown={(e) => ((pull.current = e.clientY), e.currentTarget.setPointerCapture(e.pointerId))}
-          onPointerMove={(e) => pull.current !== undefined && e.clientY - pull.current > 30 && ((pull.current = undefined), setDown(true))}
-          onPointerUp={() => (pull.current = undefined)}
-        />
-      )}
-      <div class="lc-in" style={{ maxHeight: css(h < 430 ? h - 60 : h * 0.66) }}>
+      {isTray && !folded && <button type="button" class="land-grip" aria-label={t("land.fold")} onClick={() => fold(1)} />}
+      {folded && <button type="button" class="land-raise" aria-label={spoken(A.L, t("land.asks", first.name), first.ask)} onClick={() => fold(0)} />}
+      {isTray && <i class="lc-dots" aria-hidden="true" hidden>…</i>}
+      <div class="lc-in" key={first.key} inert={folded} style={{ maxHeight: css(h < 430 ? h - 60 : h * 0.66) }}>
         <p class="lc-who">
           {first.d ? (
             <button type="button" class="lc-name" onClick={first.open}>
@@ -676,19 +933,25 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
         </p>
         {/* It has only just come: by time, whatever moves. ask-guard.ts sees to one question in another's place. */}
         <div class="lc-body" onClickCapture={(e) => performance.now() - since.current < STANDS && (e.preventDefault(), e.stopPropagation(), pressRefused(e.currentTarget.closest(".land-card")))}>
-          <AskBody a={first} />
+          <AskBody a={first} most={Math.round(h * ASK_SHARE)} />
         </div>
       </div>
     </div>
   );
 
   return (
-    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}`} data-sky={env} aria-label={t("land.name")} inert={!ready} onPointerDownCapture={hand} onTouchMove={hand} onInputCapture={hand}>
+    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}`} data-sky={env} aria-label={t("land.name")} inert={!ready} onPointerDownCapture={hand} onTouchMove={hand} onInputCapture={hand} style={{ "--bar": css(sky) }}>
+      {now && pack && <Beyond pack={pack} env={env} />}
       <div
         class="land-roll"
         ref={roll}
-        onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+        onScroll={(e) => (scrolled.current!(e.currentTarget.scrollTop), isTray && glanced.current!())}
         onWheel={(e) => ((touched.current = performance.now()), near) && pan(-e.deltaX, -e.deltaY)}
+        onClick={onGround}
+        onPointerDownCapture={press}
+        onPointerUpCapture={release}
+        onPointerCancelCapture={release}
+        onPointerLeave={release}
         onPointerDown={(e) => near && !now?.narrow && e.isPrimary && (drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId })}
         onPointerMove={(e) => {
           const d = drag.current;
@@ -699,17 +962,18 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
         onPointerUp={() => (drag.current = undefined)}
       >
         {now && pack && (
-          <div class="land-in" style={{ height: css(now.height) }}>
+          <div class="land-in" ref={inner} style={{ height: css(now.height + sky) }}>
+           <div class="land-face" style={{ top: css(sky), height: css(now.height) }}>
             <div class="land-world" ref={world} aria-hidden="true" style={{ transform: cam.k === 1 ? undefined : `translate(${css(cam.x)},${css(cam.y)}) scale(${cam.k.toFixed(4)})` }}>
-              <div class="lay">
+              <div class="lay soil" style={{ top: css(-sky), width: css(w), height: css(now.height + sky) }}>
                 {now.tiles.map((x, n) => {
                   const g = blur(x.f) ? Object.values(pack.ground).find((g) => g[env] === x.f) : undefined, o = pack.soft;
                   if (!g?.q || !o) return null;
                   const kx = x.w / g.q[2], ky = x.h / g.q[3];
-                  return <i key={`soft${n}`} class={`tile soft${hasFile(x.f) ? " gone" : ""}`} style={{ left: css(x.x), top: css(x.y), width: css(x.w), height: css(x.h), backgroundImage: `url(${fileOf(o[env].f)})`, backgroundSize: `${css(o[env].W * kx)} ${css(o[env].H * ky)}`, backgroundPosition: `${css(-g.q[0] * kx)} ${css(-g.q[1] * ky)}` }} />;
+                  return <i key={`soft${n}`} class={`tile soft${hasFile(x.f) ? " gone" : ""}`} style={{ left: css(x.x), top: css(x.y + sky), width: css(x.w), height: css(x.h), backgroundImage: `url(${fileOf(o[env].f)})`, backgroundSize: `${css(o[env].W * kx)} ${css(o[env].H * ky)}`, backgroundPosition: `${css(-g.q[0] * kx)} ${css(-g.q[1] * ky)}` }} />;
                 })}
                 {now.tiles.map((x, n) => (
-                  <i key={`tile${n}`} class={`tile${lately(x.f) && hasFile(x.f) ? " late" : ""}`} style={{ left: css(x.x), top: css(x.y), width: css(x.w), height: css(x.h), ...(hasFile(x.f) ? { backgroundImage: `url(${fileOf(x.f)})` } : {}) }} />
+                  <i key={`tile${n}`} class={`tile${lately(x.f) && hasFile(x.f) ? " late" : ""}`} style={{ left: css(x.x), top: css(x.y + sky), width: css(x.w), height: css(x.h), ...(hasFile(x.f) ? { backgroundImage: `url(${fileOf(x.f)})` } : {}) }} />
                 ))}
               </div>
               {(["ground", "shade", "body"] as const).map((l) => (
@@ -721,8 +985,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 </div>
               ))}
             </div>
-            <Words now={now} at={at} k={cam.k} near={near} names={names} things={things} inPlace={inPlace} autosAsk={autosAsk} tip={tip} states={autos} cause={cause && { words: causeWords(cause), n: cause.tasks.length }} />
-            <ul class="land-list" role="list">
+            <Words box={words} now={now} at={at} k={cam.k} near={near} names={names} things={things} inPlace={inPlace} tip={tip} states={autos} cause={cause && { words: causeWords(cause), n: cause.tasks.length }} />
+            <ul
+              class="land-list"
+              role="list"
+              // Meant for the question that stood here a moment ago: it opens nothing under it either.
+              onClickCapture={(e) => e.detail > 0 && isTray && performance.now() - since.current < STANDS && e.clientY > (cardBox.current?.parentElement?.getBoundingClientRect().bottom ?? innerHeight) - cardH && (e.stopPropagation(), e.preventDefault())}
+            >
               {now.spots.map((s) => {
                 const key = `${s.kind}/${s.id}`;
                 if (near && (s.kind !== "thing" || s.place !== near)) return null;
@@ -780,15 +1049,17 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 </p>
               </header>
             )}
+           </div>
           </div>
         )}
       </div>
+      <div class="land-mist" aria-hidden="true" />
       <div class={`land-light${near ? " on" : ""}`} aria-hidden="true" />
       <div ref={tint} class={`land-dusk${want === "day" ? " dawn" : ""}`} aria-hidden="true" />
       <p class={`land-told${line.on && ready && !inHead ? " on" : ""}${w < 1060 && w >= NARROW_LAND ? " aside" : ""}`} role="status">{line.on ? line.said : <span aria-hidden="true">{line.said}</span>}</p>
       {near && (
         <header class="land-head">
-          <button type="button" class="land-back" onClick={home}>
+          <button type="button" class="land-back" onClick={() => home()}>
             <BackGlyph />
             {t("land.back")}
           </button>
@@ -807,12 +1078,6 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
         </div>
       )}
       {pinned && card}
-      {folded && first && (
-        <button type="button" class="land-edge down" onClick={() => (near && home(), setDown(false))}>
-          {t("land.asks", "\n").split("\n").flatMap((x, n) => [...(n ? [<b>{first.name}</b>] : []), <span>{x}</span>])}
-          {asks.length > 1 && <span class="le-more">{t("land.more", asks.length - 1)}</span>}
-        </button>
-      )}
       {(["up", "down"] as const).map((d) => {
         const l = edges[d];
         return l.length ? (
@@ -826,9 +1091,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
 }
 
 /** The task's own card, whole: what it asks and every way to answer it, a field for a key included. What asks without a question (a step only they can take) has the way to it, as its row in the list. */
-export const AskBody = ({ a }: { a: Pick<Ask, "d" | "ask" | "name" | "open"> }) =>
+export const AskBody = ({ a, most }: { a: Pick<Ask, "d" | "ask" | "name" | "open">; /** How tall a question may stand before it is said short. */ most?: number }) =>
   a.d ? (
-    <div class="decision" {...askMark(a.d)}><DecisionBody d={a.d} taskId={a.d.taskId} sm /></div>
+    <div class="decision" {...askMark(a.d, askOpened(a.d.decisionId))}><DecisionBody d={a.d} taskId={a.d.taskId} sm {...(most ? { most } : {})} /></div>
   ) : (
     <>
       <p class="lc-ask">{a.ask}</p>
@@ -842,7 +1107,98 @@ const placeSays = (l: ThingView[]) => {
   return [...(asks ? [t("land.sign.asks", asks)] : []), ...(work ? [t("land.sign.working", work)] : []), ...(rest ? [t("land.sign.waiting", rest)] : [])];
 };
 
+/** Going near on a phone, and back: the drawing that is left, over or under the one that comes. */
+interface Trip extends Cam {
+  place: string;
+  toNear: boolean;
+  /** How near it is now: 0 the whole land, 1 the place. */
+  c: number;
+  ghost: HTMLElement;
+  copy: HTMLElement;
+  /** How far each of the two is scrolled. */
+  far: number;
+  near: number;
+  held?: true;
+  set?: boolean;
+  back?: boolean;
+  run?: Animation[];
+  to?: number;
+}
+const soft = (c: number, from: number, to: number) => ((x) => x * x * (3 - 2 * x))(Math.max(0, Math.min(1, (c - from) / (to - from))));
+/** The meadow is the further one's all the way: the nearer brings only what stands on it, and is whole before that goes. */
+const shows = (c: number) => soft(c, 0.05, 0.2);
+/** What fades by itself on the way, and how. Words go first and come last, so that none is there twice or drawn at a size between. */
+const fading = (t: Trip, live: HTMLElement): [HTMLElement, (c: number) => string][] => {
+  const [far, near] = t.toNear ? [t.copy, live] : [live, t.copy];
+  const all = (el: HTMLElement, q: string, f: (c: number) => number) => [...el.querySelectorAll<HTMLElement>(q)].map((n): [HTMLElement, (c: number) => string] => [n, (c) => f(c).toFixed(3)]);
+  return [
+    ...all(far, ".lay:not(.soil), .land-none", (c) => 1 - soft(c, 0.42, 0.94)),
+    ...all(far, ".land-head, .land-words", (c) => 1 - soft(c, 0, 0.12)),
+    ...all(near, ".land-words", (c) => soft(c, 0.85, 0.95)),
+  ];
+};
+/** Where each of the two stands at `c`: one camera for both. */
+const stance = (t: Trip, c: number, near: boolean): { transform: string; opacity: string } => {
+  const K = 1 + (t.k - 1) * c, s = near ? K / t.k : K, o = -(near ? t.near : t.far);
+  const x = near ? t.x * c - s * t.x : t.x * c, y = (near ? s * (o - t.y) + t.y * c : K * o + t.y * c) - o;
+  return { transform: `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${s.toFixed(5)})`, opacity: near ? shows(c).toFixed(3) : "1" };
+};
+const depth = (t: Trip) => (t.run ? t.c + (t.to! - t.c) * (t.run[0]!.effect!.getComputedTiming().progress ?? 1) : t.c);
+function pose(t: Trip, live: HTMLElement, c: number) {
+  t.c = c;
+  Object.assign(live.style, stance(t, c, t.toNear));
+  Object.assign(t.copy.style, stance(t, c, !t.toNear));
+  for (const [n, f] of fading(t, live)) n.style.opacity = f(c);
+}
+function travel(t: Trip, live: HTMLElement, to: 0 | 1, then: () => void) {
+  t.to = to;
+  live.style.transform = live.style.opacity = "";
+  const l = Array.from({ length: 13 }, (_, i) => t.c + (to - t.c) * (i / 12));
+  const how: KeyframeAnimationOptions = { duration: MOVE, easing: EASE, fill: "both" };
+  t.run = [...[live, t.copy].map((el, n) => el.animate(l.map((c) => stance(t, c, (n === 0) === t.toNear)), how)), ...fading(t, live).map(([n, f]) => ((n.style.opacity = ""), n.animate(l.map((c) => ({ opacity: f(c) })), how)))];
+  const run = t.run[0];
+  run.onfinish = () => t.run?.[0] === run && then();
+}
+/** Every word that stands on the land, by what it names, and where. */
+const placed = (el: HTMLElement | null) => new Map([...(el?.querySelectorAll<HTMLElement>("[data-w]") ?? [])].map((n) => [n.dataset.w!, { el: n, x: n.offsetLeft, y: n.offsetTop }]));
+/** How much of the question's card shows when it is down: its name, and the first line of what it asks. */
+const firstLine = (card: HTMLElement) => {
+  const q = card.querySelector<HTMLElement>(".decision .q, .lc-ask") ?? card.querySelector<HTMLElement>(".lc-who"), top = card.getBoundingClientRect().top;
+  const first = (q ? q.getBoundingClientRect().top - top + Number.parseFloat(getComputedStyle(q).lineHeight || "24") : 60) + 1;
+  card.style.setProperty("--first", css(first)); // what comes after it is covered while the card is down
+  // And where more comes after it, it says so, at a word's end.
+  const dots = card.querySelector<HTMLElement>(".lc-dots"), words: [Text, number][] = [];
+  if (q && dots) {
+    const box = card.getBoundingClientRect(), r = q.getBoundingClientRect(), t = document.createRange(), walk = document.createTreeWalker(q, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) for (let i = 0; i < n.length; i++) words.push([n, i]);
+    const said = words.map(([n, i]) => n.data[i]!), at = (k: number) => (t.setStart(...words[k]!), t.setEnd(words[k]![0], words[k]![1] + 1), t.getBoundingClientRect());
+    let n = 0, x = r.left;
+    while (n < said.length && at(n).top < top + first - 6) n++;
+    dots.hidden = n === said.length;
+    const ends = (k: number) => /[\s\u200b\p{Script=Han}]/u.test(said[k] ?? " ") || /\p{Script=Han}/u.test(said[k - 1]!);
+    if (!dots.hidden) for (let k = n; k > 1; k--) if (!/[\s\u200b\u2060\p{P}]/u.test(said[k - 1]!) && ends(k) && (x = at(k - 1).right) + 20 < r.right) break;
+    dots.style.left = css(x - box.left);
+    dots.style.width = css(r.right - x + 8); // over what is left of the line
+    dots.style.top = css(r.top - top);
+    dots.style.font = getComputedStyle(q).font;
+  }
+  return first + Number.parseFloat(getComputedStyle(card).getPropertyValue("--foot") || "0");
+};
+
+/** What lies past both ends, seen when they are pulled: further hills in the mist above, more meadow below. It stands still, so
+ *  the land comes away from it. */
+const Beyond = memo(function Beyond({ pack, env }: { pack: Pack; env: Env }) {
+  const art = (name: string) => ((f) => (f && hasFile(f) ? { backgroundImage: `url(${fileOf(f)})` } : {}))(pack.ground[name]?.[env]);
+  return (
+    <div class="land-beyond" aria-hidden="true">
+      <i class="lb-hills" style={art("phone")} />
+      <i class="lb-meadow" style={art("phonemore")} />
+    </div>
+  );
+}, (a, b) => a.pack === b.pack && a.env === b.env && false);
+
 interface WordsIn {
+  box: { current: HTMLDivElement | null };
   now: Scene;
   at: (x: number, y: number) => { left: string; top: string };
   k: number;
@@ -850,7 +1206,6 @@ interface WordsIn {
   names: Map<string, string>;
   things: ReadonlyMap<string, ThingView>;
   inPlace: (key: string) => ThingView[];
-  autosAsk: ReadonlySet<string>;
   tip?: string;
   states: ReadonlyMap<string, "needs_you" | "working">;
   cause?: { words: string; n: number };
@@ -889,13 +1244,16 @@ function cutToFit(el: HTMLElement, name: string) {
 }
 
 /** What is written on the land: at its own size, never scaled. The list over it says the same to a reader. */
-function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states, cause }: WordsIn) {
-  const ref = useRef<HTMLDivElement>(null);
+function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states, cause }: WordsIn) {
   const autos = A.S.onHand?.keeps ?? [];
+  // With every name written out, what stands there says how it is: a place says only which one it is.
+  const spelt = now.spots.some((s) => s.named) || (!!near && now.narrow);
   // A sign stands at its landmark and keeps to its own ground; a question that would lie over other words isn't drawn: the sign says it.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const tagged = [...el.querySelectorAll<HTMLElement>(".land-tag.two:not(.tip)")];
+    for (const n of tagged) (n.style.width = n.style.marginLeft = ""), n.classList.remove("snug"), n.dataset.room && (n.style.maxWidth = n.dataset.room);
     for (const n of el.querySelectorAll<HTMLElement>(".two [data-cut]")) cutToFit(n, n.dataset.cut!);
     // A place's name is the widest on the land and takes two lines: up to the words that stand beside it.
     const tags = [...el.querySelectorAll(".land-tag:not(.tip)")].map((x) => x.getBoundingClientRect()), edge = el.getBoundingClientRect().left;
@@ -906,7 +1264,18 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
         const y = s.getBoundingClientRect().top;
         for (const x of tags) if (x.left - edge > m && x.top < y + 44 && x.bottom > y) r = Math.min(r, x.left - edge - 6);
         s.style.maxWidth = css(r - l);
+        s.style.width = "";
+        // A long word is said smaller before it is ever broken in two.
+        s.classList.remove("snug");
+        name.style.overflowWrap = "normal";
+        name.textContent = name.dataset.name!;
+        s.classList.toggle("snug", name.scrollWidth > name.clientWidth + 1);
+        name.style.overflowWrap = "";
         cutToFit(name, name.dataset.name!);
+        const t = document.createRange();
+        name.firstChild && t.selectNode(name.firstChild);
+        const lines = [...t.getClientRects()].filter((x) => x.width > 1);
+        if (lines.length > 1) s.style.width = `calc(${Math.ceil(Math.max(...lines.map((x) => x.right)) - Math.min(...lines.map((x) => x.left)))}px + 22px)`;
       }
       const w = s.offsetWidth;
       s.style.left = css(Math.max(l, Math.min(m - w / 2, r - w)));
@@ -915,6 +1284,8 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
     const next = el.querySelector<HTMLElement>("[data-next]"), head = el.closest(".land")?.querySelector(".land-say");
     if (next && head) {
       next.style.display = "";
+      const name = next.parentElement!.querySelector("b")!;
+      if (name.scrollWidth > name.clientWidth + 1 || next.scrollWidth > next.clientWidth + 1) next.style.display = "none"; // its name first
       const n = next.parentElement!.getBoundingClientRect();
       const words = document.createRange();
       words.selectNodeContents(head);
@@ -922,14 +1293,49 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
     }
     // A line cut short says nothing: then only how it stands.
     for (const n of el.querySelectorAll<HTMLElement>(".lt-s[data-state]:not([data-state=''])")) ((n.textContent = n.dataset.says!), (n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 1) && (n.textContent = n.dataset.state!));
+    // Its light is as wide as its words, not as its room.
+    const span = (n: HTMLElement) => {
+      const l = [...n.children].flatMap((x) => {
+        const r = document.createRange();
+        x.firstChild && r.selectNode(x.firstChild);
+        return [...r.getClientRects()].filter((x) => x.width > 1);
+      });
+      return l.length ? Math.ceil(Math.max(...l.map((x) => x.right)) - Math.min(...l.map((x) => x.left))) : 0;
+    };
+    const wide = tagged.map(span);
+    tagged.forEach((n, i) => wide[i] && (n.style.width = `calc(${wide[i]}px + 2 * var(--pad))`));
+    // What asks is the last thing to be cut: it takes the ground its neighbours leave, then a smaller letter.
+    const edges = el.getBoundingClientRect();
+    for (const n of tagged) {
+      const name = n.querySelector<HTMLElement>("[data-cut]"), cut = () => !!name && name.textContent!.endsWith("…") && name.textContent !== name.dataset.cut;
+      if (!n.classList.contains("asks") || !cut()) continue;
+      const own = n.getBoundingClientRect(), mid = (own.left + own.right) / 2;
+      let [a, b] = [edges.left + 6, edges.right - 6];
+      for (const x of el.querySelectorAll(".land-sign, .land-tag:not(.tip)")) {
+        const o = x.getBoundingClientRect();
+        if (x === n || o.top >= own.bottom + 16 || o.bottom <= own.top) continue; // it may come to have a second line
+        if (o.right <= own.left + 1) a = Math.max(a, o.right + 6);
+        else if (o.left >= own.right - 1) b = Math.min(b, o.left - 6);
+      }
+      n.style.width = "";
+      n.style.maxWidth = css(Math.max(own.width, Math.min(b - a, 1.6 * Number.parseFloat(n.dataset.room!))));
+      cutToFit(name!, name!.dataset.cut!);
+      const said = name!.textContent!;
+      if (cut()) n.classList.add("snug"), cutToFit(name!, name!.dataset.cut!);
+      if (cut() && name!.textContent!.length <= said.length) n.classList.remove("snug"), cutToFit(name!, name!.dataset.cut!); // smaller only where it says more
+      n.style.width = `calc(${span(n)}px + 2 * var(--pad))`;
+      const w = n.offsetWidth;
+      n.style.marginLeft = css(Math.max(a, Math.min(mid - w / 2, b - w)) - (mid - w / 2));
+    }
     const words = [...el.querySelectorAll(".land-sign,.land-tag:not(.tip)"), ...(el.parentElement?.querySelectorAll(".land-card") ?? [])].map((x) => x.getBoundingClientRect());
     for (const b of el.querySelectorAll<HTMLElement>(".land-q")) {
       const q = b.getBoundingClientRect();
       b.classList.toggle("off", words.some((x) => x.left < q.right && x.right > q.left && x.top < q.bottom + 2 && x.bottom > q.top - 2));
     }
   });
-  const tag = (key: string, x: number, y: number, room: number, name: string, says: string, cls = "", state = "") => (
-    <div key={key} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
+  const ground = new Map((A.S.onHand?.land?.places ?? []).map((p) => [placeKey(p), p.ground]));
+  const tag = (key: string, x: number, y: number, room: number, name: string, says: string, cls = "", state = "", place?: string) => (
+    <div key={key} data-w={key} data-ground={place && ground.get(place)} data-room={css(room)} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
       <span class="lt-n" data-cut={name}>{name}</span>
       {says && <span class="lt-s" data-says={says} data-state={state}>{says}</span>}
     </div>
@@ -941,11 +1347,11 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
     <div class="land-words" ref={ref} aria-hidden="true">
       {now.signs.map((s) => {
         if (near && !s.big) return null;
-        const l = inPlace(s.place), name = names.get(s.place) ?? "", asks = l.some((x) => x.state === "needs_you") || autosAsk.has(s.place.slice(5));
+        const l = inPlace(s.place), name = names.get(s.place) ?? "";
         return (
-          <div key={s.place} class={`land-sign${s.big ? " big" : ""}${asks && !near ? " asks" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.y), maxWidth: css(s.right - s.left) }}>
-            <b data-name={s.big ? undefined : name}>{name}</b>
-            {s.two && (
+          <div key={s.place} data-w={s.place} class={`land-sign${s.big ? " big" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.y), maxWidth: css(s.right - s.left) }}>
+            <b data-name={name}>{name}</b>
+            {s.two && !spelt && !now.narrow && (
               <small>
                 {placeSays(l).map((x) => (
                   <span key={x}>{x}</span>
@@ -959,12 +1365,12 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
         const x = s.kind === "thing" && !s.done ? things.get(s.id) : undefined;
         if (!x) return null;
         const cls = x.state === "needs_you" ? "asks" : x.state === "working" ? "works" : x.state === "failed" ? "" : "rests", state = stateWord(x);
-        if (near) return s.place === near ? tag(s.id, s.mid, s.foot, s.room * k, nameOf(x), thingSays(x), `two ${cls}`, state) : null;
-        if (s.named) return tag(s.id, s.mid, s.foot, s.room, nameOf(x), s.named === "line" ? thingSays(x) : "", `two ${cls}`, state);
-        return s.lone ? <div key={s.id} class={`land-tag ${cls}${s.two ? " two" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n" data-cut={s.two ? nameOf(x) : undefined}>{nameOf(x)}</span></div> : null;
+        if (near) return s.place === near ? tag(s.id, s.mid, s.foot, s.room * k, nameOf(x), thingSays(x), `two ${cls}`, state, s.place) : null;
+        if (s.named) return tag(s.id, s.mid, s.foot, s.room, nameOf(x), s.named === "line" ? thingSays(x) : "", `two ${cls}`, state, s.place);
+        return s.lone ? <div key={s.id} data-w={s.id} class={`land-tag ${cls}${s.two ? " two" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n" data-cut={s.two ? nameOf(x) : undefined}>{nameOf(x)}</span></div> : null;
       })}
       {!near && now.autos && (
-        <div class="land-sign mid" style={{ ...at(now.autos.x, now.autos.y), maxWidth: css(now.autos.x - 6) }}>
+        <div class="land-sign mid" data-w="~auto" style={{ ...at(now.autos.x, now.autos.y), maxWidth: css(now.autos.x - 6) }}>
           <b>Auto</b>
           {now.autos.more && <small>{A.S.onHand?.land?.slope.length}</small>}
           {next && !now.autos.more && now.autos.x > 170 && <small data-next>{t("land.next", when(A.L, next))}</small>}
@@ -972,7 +1378,7 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
       )}
       {!near && now.cause && cause && tag("cause", now.cause.x, now.cause.y, 240, cause.words, t("land.held", cause.n), "two cause")}
       {!near && now.bubbles.map((b) => (
-        <span key={`q/${b.id}`} class="land-q" style={{ left: css(b.x - b.size / 2), top: css(b.y - b.size * 1.21 - 3), width: css(b.size), height: css(b.size), fontSize: css(b.size * 0.66) }}>
+        <span key={`q/${b.id}`} class="land-q" data-w={`q/${b.id}`} style={{ left: css(b.x - b.size / 2), top: css(b.y - b.size * 1.21 - 3), width: css(b.size), height: css(b.size), fontSize: css(b.size * 0.66) }}>
           <span>{((n) => (n > 1 ? n : "?"))(things.get(b.id)?.asks?.length ?? 1)}</span>
         </span>
       ))}

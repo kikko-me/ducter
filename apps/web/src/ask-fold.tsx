@@ -75,9 +75,11 @@ export const seatOf = (room: number, height: number) => Math.max(room - height -
 export function seatAsk(root: HTMLElement, opens: boolean) {
   const sc = scrollerOf(root);
   if (!sc) return;
+  // Where the scroller's own first line stays over what scrolls (the map's tray), the question's stays under that.
+  const air = Math.max(AIR, Number.parseFloat(getComputedStyle(sc).scrollPaddingTop) || 0);
   const r = root.getBoundingClientRect(), b = sc.getBoundingClientRect(), top = r.top - b.top, over = r.bottom - b.bottom + AIR;
   // Closed from far down it: the card is up out of sight; else it stays where it is.
-  const by = opens ? Math.min(over, top - AIR) : top < 0 ? top - seatOf(b.height, r.height) : 0;
+  const by = opens ? Math.min(over, top - air) : top < 0 ? top - seatOf(b.height, r.height) : 0;
   if (opens ? by > 1 : by < 0) sc.scrollTo({ top: sc.scrollTop + by, behavior: still() ? "auto" : "smooth" });
 }
 
