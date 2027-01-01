@@ -106,10 +106,12 @@ export async function asideMayGo(dataDir: string, task: string, at: string, name
       if (id.startsWith(`${task}-`) && !id.endsWith(".new") && (await isThere(join(savedDir(dataDir), id, "copy.json")))) saves.push({ ...(JSON.parse(await readFile(join(savedDir(dataDir), id, "copy.json"), "utf8")) as Saved), id });
     // One moved aside by an older Ducter doesn't say which: then all of its task's have to be good.
     const its = saves.filter((s) => asideName(task, s.id) === name);
-    const ask = its.length ? its : saves;
+    // A newer one says it, and that save isn't there: another save of its task is no proof of this copy.
+    const ask = its.length || /^[0-9a-f]{10}(_[0-9a-z]+)?$/.test(name.slice(task.length + 1)) ? its : saves;
     for (const s of ask) if ((await unreadable(dataDir, s)).length) return false;
     // No save any more: its time was up, and so is this one's.
-    return ask.length > 0 || Date.now() - (await lstat(at)).mtimeMs > SAVED_KEEP_MS + 24 * 3600_000;
+    const { mtimeMs, ctimeMs } = await lstat(at); // moved here, a folder keeps the day it was last written in
+    return ask.length > 0 || Date.now() - Math.max(mtimeMs, ctimeMs) > SAVED_KEEP_MS + 24 * 3600_000;
   } catch {
     return false;
   }

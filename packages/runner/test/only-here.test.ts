@@ -5,11 +5,11 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { copiesBack, copiesNote, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
+import { copiesBack, copiesNote, plainUrl, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
 import { archiveWorktree, copyFacts } from "../src/integrate.ts";
 import { mountsIn, removeTree } from "../src/remove-tree.ts";
 import { sh } from "../src/run-git.ts";
-import { holdsAll } from "../src/save-store.ts";
+import { asideMayGo, asideName, holdsAll } from "../src/save-store.ts";
 import { tidyScratch } from "../src/scratch-tidy.ts";
 
 const HOUR = 3600_000;
@@ -685,3 +685,20 @@ posix("never asked for in its month: its task hears once that it is gone", async
   expect((await go()).gone.map((x) => x.path)).toEqual([built]);
   expect(readdirSync(join(data, "scratch/.going"))).toEqual([]);
 }, 30_000);
+
+test("an address is told without the key in it, whatever the key looks like", () => {
+  expect(
+    ["https://u:a@b@host/x.git", "https://host/x.git?private_token=k", "ssh://git:p@q@host/x", "ssh://git@host/x", "git@host:me/x.git", "/disk/what?/x"].map(plainUrl),
+  ).toEqual(["https://host/x.git", "https://host/x.git", "ssh://git@host/x", "ssh://git@host/x", "git@host:me/x.git", "/disk/what?/x"]);
+});
+
+test("a copy lying aside whose own save is gone stays, beside another good save of its task and however old its files are", async () => {
+  const at = clone("t1", "app");
+  commit(at, "n.txt");
+  expect((await go()).gone.length).toBe(1);
+  const [good] = await savedCopies(data, "t1");
+  const aside = join(data, "aside");
+  mkdirSync(join(aside, ".git"), { recursive: true });
+  utimesSync(aside, new Date(0), new Date(0));
+  expect([await asideMayGo(data, "t1", aside, asideName("t1", good!.id)), await asideMayGo(data, "t1", aside, "t1-0123456789"), await asideMayGo(data, "t1", aside, "t1-0123456789_mjx1abc2")]).toEqual([true, false, false]);
+});
