@@ -6,8 +6,9 @@
 //   - something is: that is saved first, and it goes after three days;
 //   - a nearly full disk: after six hours, the longest untouched first, until there is room.
 //
-// The one rule (D1304): everything in a copy is made again by a build, or at its remote, or in the save and compared with it. What
-// the usual save doesn't carry (only-here.ts), and what git can't read, is saved as the folder it is after a week (D1303,
+// The one rule (D1304): everything in a copy is made again by a build, or in the save and compared with it. No answer from a remote
+// is ever proof, neither by number nor by branch: the branch may go the day after (D1303). Partial clones, copies with submodules
+// and whatever else the usual save doesn't carry (only-here.ts), and what git can't read, is saved as the folder it is after a week (D1303,
 // folder-save.ts). What is still left (in use, another one leans on it, git data elsewhere, more than can be saved) is said with
 // its reason and since when, tried again at growing waits, and after a week comes before whoever can do something.
 //
@@ -20,9 +21,9 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
 import { buildFolder, type FolderLook, lookFolder, printFolder, saveFolder, saveMost } from "./folder-save.ts";
-import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, strays, survey } from "./only-here.ts";
+import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, survey } from "./only-here.ts";
 import { ownedByOther, mountsIn, removeTree } from "./remove-tree.ts";
-import { each, git, gitAt, inTime, isThere, must, names, none, packs, sh, told, unpacks, Unsure, within, words, zs } from "./run-git.ts";
+import { each, git, inTime, isThere, must, names, none, packs, sh, told, unpacks, Unsure, within, words, zs } from "./run-git.ts";
 import { asideMayGo, asideName, diskFree, forget, holdsAll, isShallow, NoRoom, objectBytes, pickStore, savedDir, SAVED_KEEP_MS, sharedStores, storeOf, sumsOf, synced, unreadable, wouldAdd } from "./save-store.ts";
 import type { SavedTidied } from "./saved-tidy.ts";
 import { goingDir, scratchInHand } from "./scratch-tidy.ts";
@@ -139,7 +140,7 @@ async function findCopies(dir: string, depth = 0, out: string[] = []): Promise<s
   return out;
 }
 /** How git's own record of a copy (its reflog) begins the line of a commit made there; one that was fetched, pulled or checked out begins otherwise. */
-const MADE_HERE = /^commit\b|^(revert|am): |^cherry-pick: (?!fast-forward$)|^(rebase|pull)\b.*?\((pick|reword|edit|squash|fixup|continue|merge)\): |^(merge|pull)\b.*: Merge made by /;
+export const MADE_HERE = /^commit\b|^(revert|am): |^cherry-pick: (?!fast-forward$)|^(rebase|pull)\b.*?\((pick|reword|edit|squash|fixup|continue|merge)\): |^(merge|pull)\b.*: Merge made by /;
 /**
  * D1227: the commits made in a task's own copies: where it works, the worktrees inside that, and what it cloned into
  * its scratch, by the repository each is a copy of. `since` (seconds): in a folder it shares with others, only from then on.
@@ -178,45 +179,6 @@ async function innerRepos(copy: string, dir = copy, depth = 0, out: string[] = [
 
 /** From `git remote -v`: a remote that is a folder here says nothing about a commit being anywhere else. */
 const elsewhere = (remotes: string) => /\S/.test(remotes) && !remotes.split("\n").filter(Boolean).some((l) => /^(\/|~|\.|file:)/.test(l.split("\t")[1] ?? ""));
-
-/**
- * A submodule this copy checked out and nothing more: its files are its commit's, and
- * `git submodule update` makes it again. D1196: one a task cloned by hand into its place counts too
- * (27 GB of copies stayed on one computer for it), at the very commit the copy names, as long as a
- * branch of its remote holds that: what a server gives by its number alone may be gone from there tomorrow.
- * Anything else inside (a clone someone put there, work in a submodule) is not ours to judge.
- */
-async function plainSubmodule(copy: string, at: string, common: string): Promise<boolean> {
-  const dirs = await gitDirs(at);
-  if (!dirs) return false;
-  const byGit = within(dirs.own, join(common, "modules"));
-  const top = (await git(at, ["rev-parse", "--show-superproject-working-tree"])).out.trim();
-  if (!top || (!byGit && dirs.own !== dirs.common)) return false;
-  const [st, link, stash, remotes, tip, hid, flags] = await Promise.all([
-    git(at, ["status", "--porcelain", "-z", "--untracked-files=all"]),
-    git(top, ["ls-files", "-s", "--", at]),
-    git(at, ["rev-parse", "-q", "--verify", "refs/stash"]),
-    git(at, ["remote", "-v"]),
-    git(at, ["rev-parse", "-q", "--verify", "HEAD"]),
-    git(at, ["ls-files", "-o", "-i", "--exclude-standard", "-z"]),
-    git(at, ["ls-files", "-v"]),
-  ]);
-  const named = /^160000 ([0-9a-f]{40,64}) /.exec(link.out)?.[1];
-  const head = tip.out.trim();
-  if (!st.ok || st.out || !named || stash.ok || !remotes.ok || !head) return false;
-  if (!byGit && head !== named) return false;
-  const own = async (...revs: string[]) => {
-    const n = await git(at, ["rev-list", "--count", ...revs]);
-    return n.ok && n.out.trim() === "0";
-  };
-  if (!(await own("--branches", "--not", "--remotes", head))) return false;
-  // D1304: nothing of a submodule is saved, so a file it ignores, a hidden change, a tag or a commit only its reflog names keeps the copy.
-  const made = madeAgain(at);
-  for (const f of zs(hid.out)) if (!(await made(f))) return false;
-  if (!hid.ok || hid.err || !flags.ok || flags.out.split("\n").some((l) => /^([a-z]|S) /.test(l))) return false;
-  if (await strays(dirs.common, { saved: false, has: [head], elsewhere: elsewhere(remotes.out) })) return false;
-  return elsewhere(remotes.out) && (await own(head, "--not", "--remotes"));
-}
 
 /** A copy's own git folder and the one it shares with its worktrees. Only when git answers for this very folder: a broken one is passed over for a repository around it, and one may be told its files are elsewhere. */
 async function gitDirs(copy: string): Promise<{ own: string; common: string } | undefined> {
@@ -307,7 +269,8 @@ async function look(task: string, copy: string, now: number, bigAfter = COPY_FOL
   // Marked so status hides its changes, or a repository of its own inside: not ours to judge.
   const sparse = (await told(copy, ["config", "--bool", "core.sparseCheckout"])) === "true";
   if (flags.out.split("\n").some((l) => /^[a-z] /.test(l) || (!sparse && l.startsWith("S ")))) return { ...base, keep: "cant_tell" };
-  for (const at of base.inner) if (!(await plainSubmodule(copy, at, dirs.common))) return { ...base, keep: "cant_tell" };
+  // A submodule's commits are in no save but the one of the folder as it is: that its remote has them says nothing of tomorrow.
+  if (base.inner.length) return { ...base, keep: "cant_tell" };
   base.tip = (await told(copy, ["rev-parse", "-q", "--verify", "HEAD"])) ?? "";
   if (!base.tip) {
     // "No commit yet" is believed of a branch that isn't there, and of nothing else: a cut-off one reads the same.
@@ -381,6 +344,7 @@ async function onlyHere(c: Facts): Promise<OnlyHere | undefined> {
   // One that lies too deep for the search above was never asked about.
   if (all.repos.some((r) => !c.inner.includes(r))) return "inner_repo";
   if (c.linked && c.idleMs < COPY_FOLDER_MS && (await isThere(join(c.own, "locked")))) return "locked"; // D1303: for a week, as anything of its own
+  if (await partialClone(c.path)) return "partial";
   if (!c.tip && !c.linked && (await must(c.path, ["for-each-ref", "--count=1", "refs/heads", "refs/stash"]))) return "unborn";
   const links = await git(c.path, ["ls-files", "-s", "-z"]);
   if (!links.ok) return "no_answer";
@@ -394,20 +358,11 @@ async function onlyHere(c: Facts): Promise<OnlyHere | undefined> {
   // The last stash is saved as it always was; those before it are the older ones.
   c.more = { ...more, stashes: more.stashes.slice(0, -1), ...(more.stashes.length > 1 ? { last: more.stashes.at(-1)!.words } : {}) };
   if (!c.tip && (c.staged || more.left.length || more.refs.length)) return "unborn";
-  if ((c.staged || more.left.length || more.refs.length || more.stashes.length > 1) && (await partialClone(c.path))) return "partial";
-  // Submodules checked out now were looked at where they are; one that isn't any more keeps its work in the copy's git folder.
-  const open = new Set<string>();
-  for (const x of await each(c.inner, 4, gitDirs)) {
-    if (!x) return "no_answer";
-    open.add(x.own);
-  }
-  for (const m of await modulesIn(c.linked ? c.own : c.common)) {
-    if (open.has(await realpath(m).catch(() => m))) continue;
-    if (await strays(m, { saved: false, elsewhere: elsewhere((await gitAt(m, ["remote", "-v"])).out) })) return "submodule";
-  }
+  // A submodule that isn't checked out any more keeps its history in the copy's git folder, or in the one of a worktree deleted since.
+  for (const at of c.linked ? [c.own] : [c.common, ...(await names(join(c.common, "worktrees"))).map((w) => join(c.common, "worktrees", w))]) if ((await modulesIn(at)).length) return "submodule";
   if (c.linked) return undefined;
   // What Git LFS and git-annex keep outside git's own history.
-  if ((c.commits && (await names(join(c.common, "lfs/objects"))).length) || (await names(join(c.common, "annex/objects"))).length) return "big_files";
+  if ((await names(join(c.common, "lfs/objects"))).length || (await names(join(c.common, "annex/objects"))).length) return "big_files";
   return undefined;
 }
 /** The same copy, with nothing in it changed meanwhile. */
@@ -454,25 +409,6 @@ const savedId = (c: { task: string; path: string }) => `${c.task}-${createHash("
 /** A clone made with --filter: git fetches the rest from its remote when it needs it. */
 async function partialClone(dir: string): Promise<boolean> {
   return !!(await told(dir, ["config", "--get-regexp", "^remote\\..*\\.(promisor|partialclonefilter)$"]));
-}
-
-/**
- * D1177: a partial clone can't be fetched whole out of: it never had it all. What its remote has now (asked, never
- * remembered: a merged branch is gone there) stays there; every commit after that goes into one bundle.
- */
-async function savePartial(c: Facts, revs: string[], to: string): Promise<boolean> {
-  const listed = await git(c.path, ["ls-remote", "origin"], 2 * 60_000);
-  const mine = await git(c.path, ["rev-list", ...revs, "--remotes=origin"], 2 * 60_000);
-  if (!listed.ok || !mine.ok) return false;
-  const here = new Set(mine.out.split("\n").filter(Boolean));
-  const there = [...new Set(listed.out.split("\n").map((l) => l.split("\t")[0]!))].filter((x) => here.has(x));
-  if (!there.length) return false;
-  const not = there.map((x) => `^${x}`).join("\n");
-  const n = await git(c.path, ["rev-list", "--count", ...revs, "--stdin"], 2 * 60_000, not);
-  if (!n.ok) return false;
-  if (Number(n.out.trim()) === 0) return true;
-  const file = join(to, "work.bundle");
-  return (await git(c.path, ["bundle", "create", "-q", file, ...revs, "--stdin"], 10 * 60_000, not)).ok && (await git(c.path, ["bundle", "verify", "-q", file], 5 * 60_000)).ok;
 }
 
 /**
@@ -559,7 +495,7 @@ async function unsave(dataDir: string, id: string) {
 /** An address as it may be said: a key in it stays in the save's own copy of the settings. */
 export const plainUrl = (url: string) =>
   /^[a-z][a-z+]*:\/\//i.test(url) ? url.replace(/[?#].*$/s, "").replace(/^([a-z+]+:\/\/)[^/]*@/i, (_, p: string) => (/^ssh/i.test(p) ? _ : p)).replace(/^(ssh:\/\/[^/@:]*):[^/]*@/i, "$1@") : url;
-/** Of a copy whose every commit is at some remote: where HEAD's is, when that isn't origin, and every address one of them needs. */
+/** Of a copy whose every commit was at some remote when it last heard from it (the save has them all the same): where HEAD's was, when that isn't origin, and every address one of them needs. */
 async function whereItIs(c: Facts): Promise<{ on?: string; also?: string[] }> {
   const revs = ["HEAD", ...(c.linked ? [] : ["--branches"])];
   const left = async (what: string[], at: string[]) => Number(await must(c.path, ["rev-list", "--count", ...what, "--not", ...at.map((r) => `--remotes=${r}`)]));
@@ -582,13 +518,9 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
   if (tip !== c.tip || !c.more) not("it isn't the copy that was looked at");
   const branch = await told(c.path, ["symbolic-ref", "-q", "--short", "HEAD"]);
   const url = await told(c.path, ["config", "--get", "remote.origin.url"]);
-  const stash = !c.linked && !!(await told(c.path, ["rev-parse", "-q", "--verify", "refs/stash"]));
-  const partial = !!tip && (await partialClone(c.path));
   const more = c.more!;
   let repo: string | undefined;
-  if (partial) {
-    if (!(await savePartial(c, ["HEAD", ...(c.linked ? [] : ["--branches"]), ...(stash ? ["refs/stash"] : [])], tmp))) not("its remote doesn't answer");
-  } else if (tip) {
+  if (tip) {
     const x = await gather(c, tmp);
     const to = await pickStore(dataDir, tmp, await isShallow(c.path));
     repo = to.repo;
@@ -611,10 +543,8 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
   if (c.loose.length && !(await sh(["tar", ...(await packs()), "-C", c.path, "--null", "-T", "-", "-czf", join(tmp, "files.tgz")], { ms: 60 * 60_000, input: c.loose.map((x) => `./${x}`).join("\0") })).ok) not("its files can't be packed");
   await copyFile(join(c.common, "config"), join(tmp, "config"));
   await chmod(join(tmp, "config"), 0o600); // an address in it may hold a key
-  const heads = partial && !c.linked ? Object.fromEntries((await must(c.path, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"])).split("\n").filter(Boolean).map((l) => l.split(" ") as [string, string])) : undefined;
-  const also = [more.stashes.length, more.left.length, more.refs.length, c.staged].some(Boolean);
+  const also = !!more.stashes.length || more.own || c.staged;
   const j: Omit<SavedCopy, "id"> & { savedAt: string } = {
-    ...(partial ? { partial, heads, ...(stash ? { stash: (await told(c.path, ["rev-parse", "refs/stash"]))! } : {}) } : {}),
     ...(repo ? { repo } : {}), ...(await ownSettings(c.path) ? { settings: true as const } : {}), ...(tip && !c.commits ? await whereItIs(c) : {}),
     ...(also ? { more: { stashes: more.stashes.map((s) => s.words), ...(more.last ? { last: more.last } : {}), left: more.left, refs: more.refs.map((r) => r.name), ...(c.staged ? { staged: true as const } : {}) } } : {}),
     ...saidAt(c, now), ...(url ? { url: plainUrl(url) } : {}), ...(branch ? { branch } : {}), ...(tip ? { tip } : {}), commits: c.commits, files: c.files, sums: await sumsOf(tmp),
@@ -691,18 +621,18 @@ export function waitsFor(c: { folder?: boolean; commits: number; files: number }
 const WORDS: Record<string, string> = {
   in_use: "a program, a container or its task is using it",
   mid_operation: "git is halfway through something in it",
-  cant_tell: "git can't read all of it, or a repository inside it has something of its own",
+  cant_tell: "git can't read all of it, or it has a submodule or another repository inside",
   too_big: "it holds more in files no build is known to make again than can be saved",
   not_saved: "its work couldn't be saved",
   not_removed: "Ducter's user can't move or remove all of it",
   mount: "a disk or another folder is mounted in it",
   unreadable: "something in it can't be read by Ducter's user",
-  no_answer: "its remote or git gave no answer",
-  partial: "it is a partial clone with more than its branches",
+  no_answer: "git gave no answer",
+  partial: "it is a partial clone",
   unborn: "it has branches beside one that was just begun",
-  submodule: "a submodule of it has work of its own",
+  submodule: "the history of a submodule is in it",
   inner_repo: "it has another repository inside",
-  big_files: "it keeps Git LFS or git-annex files beside work of its own",
+  big_files: "it keeps Git LFS or git-annex files",
   locked: "the worktree is locked",
 };
 /** What a removal couldn't take (a container's files), once it has lain there a day: tried again, and said. */
@@ -988,7 +918,7 @@ export interface CopiesBack {
 }
 /** `git stash list` reads its own record, which a ref alone doesn't make. */
 const stashBack = async (dir: string, commit: string, as = "put back by Ducter") => (await git(dir, ["stash", "store", "-m", as, (await git(dir, ["rev-parse", commit])).out.trim()])).ok;
-/** D1177: a partial clone again, with the commits only the bundle has, and its branches where they were. */
+/** D1177: a partial clone again, with the commits only the bundle has, and its branches where they were: as an earlier Ducter saved it. */
 async function partialBack(s: SavedCopy, to: string, bundle: string): Promise<boolean> {
   if (!s.url || !(await sh(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", s.url, to], { ms: 15 * 60_000 })).ok) return false;
   if (await stat(bundle).catch(() => undefined)) {
@@ -1132,7 +1062,7 @@ const where = (c: SavedCopy) => c.whole ? `saved-work/${c.id} (the whole folder,
 export function copiesNote(r: CopiesBack): string | undefined {
   const lines = [
     ...r.back.map((c) => c.whole ? `- ${c.path}: put back as the folder it was, its repository with it${c.branch ? `, on ${c.branch}` : ""}; what a build or an install made is not there, so run it again.` : `- ${c.path}: put back as it was${c.branch ? ` on ${c.branch}` : ""}, with its commits and uncommitted files${c.more?.left.length ? ` (commits that were on no branch are under refs/ducter/left/)` : ""}; what a build or an install made is not there, so run it again, and its submodules are empty (git submodule update --init). Fetch before you compare with origin.${c.cut ? " Its history ends where the saved one did: git fetch --unshallow brings the rest." : ""}`),
-    ...r.clean.map((c) => `- ${c.path}: removed, with nothing in it that isn't on ${[c.on ?? c.url ?? "its remote", ...(c.also ?? [])].join(" or ")}${c.branch ? ` (it was on ${c.branch}${c.tip ? ` at ${c.tip.slice(0, 12)}` : ""}${c.on ? `, which is on ${c.on}` : ""})` : ""}. Clone it again${c.on ? ` from ${c.on}` : ""} if you need it, with its submodules if it has any.${c.settings ? ` Its own git settings and remotes are in this Ducter's data folder, saved-work/${c.id}/config, for at least 30 days after it was saved (${c.at.slice(0, 10)}).` : ""}`),
+    ...r.clean.map((c) => `- ${c.path}: removed, with nothing of its own beyond what was on ${[c.on ?? c.url ?? "its remote", ...(c.also ?? [])].join(" or ")}${c.branch ? ` (it was on ${c.branch}${c.tip ? ` at ${c.tip.slice(0, 12)}` : ""}${c.on ? `, which is on ${c.on}` : ""})` : ""}. Clone it again${c.on ? ` from ${c.on}` : ""} if you need it, with its submodules if it has any.${c.tip && !c.partial ? ` What isn't there any more is in this Ducter's data folder, ${where(c)}, for at least 30 days after it was saved (${c.at.slice(0, 10)}).` : ""}${c.settings ? ` Its own git settings and remotes are in this Ducter's data folder, saved-work/${c.id}/config, for at least 30 days after it was saved (${c.at.slice(0, 10)}).` : ""}`),
     ...r.failed.map((c) =>
       c.bad
         ? `- ${c.path}: couldn't be put back. Part of its save can't be read (${c.bad.join(", ")}); what is left of it is in this Ducter's data folder, ${where(c)}.${c.aside ? ` The copy itself, or what is left of it, still lies in ${c.aside}: take what you need from there.` : ""}`

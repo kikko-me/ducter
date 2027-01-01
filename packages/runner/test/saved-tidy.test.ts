@@ -39,7 +39,7 @@ async function saved(task: string, day: number, mb = 1, committed = false, seen 
 const ROOM = { free: 500 * GB, total: 1000 * GB };
 const ALL = ["t1", "t2", "t3", "t4"];
 let last: number | undefined;
-const pass = (day: number, o: SavedAsk = {}) => ((last = day), tidySaved(data, { now: T0 + day * DAY, open: [], disk: async () => ROOM, ...o }));
+const pass = (day: number, o: SavedAsk = {}) => ((last = day), tidySaved(data, { now: T0 + day * DAY, open: [], known: ALL, disk: async () => ROOM, ...o }));
 /** The days up to `day`, while every task still goes on: nothing is written down. */
 async function fill(day: number) {
   for (let t = last === undefined ? day - 0.5 : last + 1; t < day; t += 1) await pass(t, { open: ALL });
@@ -161,6 +161,7 @@ posix("what stays: a task that goes on or is held, a home that doesn't say, an a
   const disk = async () => ({ free: 0, total: 1000 * GB });
   expect(await twice({ open: ["t1"], disk })).toBeTruthy();
   expect(await twice({ open: undefined, disk })).toBeTruthy();
+  expect(await twice({ known: undefined, disk })).toBeTruthy(); // a home from before says who goes on, not whom it knows
   for (const text of [was.replace(/"savedAt":"[^"]*"/, '"savedAt":"some day"'), was.replace(/"(at|savedAt)":"[^"]*",?/g, "").replace(/,}$/, "}"), was.replace(/"savedAt":"[^"]*"/, `"savedAt":"${new Date(60_000).toISOString()}"`), was.replace(/"savedAt":"[^"]*"/, `"savedAt":"${new Date(T0 + 500 * DAY).toISOString()}"`), "{"]) {
     writeFileSync(file, text);
     expect(await twice({ disk })).toBeTruthy();

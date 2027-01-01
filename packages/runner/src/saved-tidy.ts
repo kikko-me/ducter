@@ -38,7 +38,7 @@ export interface SavedTidied {
 export interface SavedAsk {
   /** Every task that isn't over, or that something holds: its saved work stays. Unknown (an older home): all stays. */
   open?: string[];
-  /** Every task this home has: saved work of another stays too. */
+  /** Every task this home has: saved work of another stays too. Unknown (an older home): all stays. */
   known?: string[];
   plan?: boolean;
   now?: number;
@@ -70,9 +70,9 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
   const look = ({ s, at }: { s: SavedCopy; at: number }, bytes: number): SavedLook => ({ task: s.task, path: s.path, at: s.at, goes: new Date(at + SAVED_KEEP_MS).toISOString(), bytes });
 
   if (!o.plan) await book(dataDir, (b) => readClock(b, now));
-  if (o.open) {
+  if (o.open && o.known) {
     const open = new Set(o.open);
-    const known = o.known && new Set(o.known);
+    const known = new Set(o.known);
     const every = (await savedCopies(dataDir)).map((s) => ({ s, at: Date.parse(s.at) }));
     // Its days count from the later of its own date and the first time a clock that is believed saw it: one saved while the clock was behind isn't old.
     const saw = await book(dataDir, (b) => {
@@ -81,7 +81,7 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
       b.saw = Object.fromEntries(every.flatMap((x) => (was[x.s.id] !== undefined && was[x.s.id]! <= now ? [[x.s.id, was[x.s.id]!]] : believed ? [[x.s.id, now]] : [])));
       return b.saw;
     });
-    const all = every.filter(({ s }) => !open.has(s.task) && (!known || known.has(s.task)));
+    const all = every.filter(({ s }) => !open.has(s.task) && known.has(s.task));
     for (const x of all) x.at = !(x.at >= FIRST && x.at <= now) ? x.at : Math.max(x.at, saw[x.s.id] ?? now);
     const { due, spare } = savedOrder(all, now);
     const sizes = new Map<string, number>();

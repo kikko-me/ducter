@@ -64,9 +64,9 @@ export async function removeTree(path: string): Promise<boolean> {
 }
 
 /** D1303: whether another user's folders in here (a container's) are what stops Ducter; then who they would have to belong to. */
-export async function ownedByOther(path: string, me = process.getuid?.()): Promise<string | undefined> {
+export async function ownedByOther(path: string, me = process.getuid?.(), mounted = mountsIn): Promise<string | undefined> {
   if (!me) return undefined; // root may do all of it, Windows has none of this
-  if ((await mountsIn(path))?.length !== 0) return undefined; // never a line that would reach into a disk mounted there
+  if ((await mounted(path))?.length !== 0) return undefined; // never a line that would reach into a disk mounted there
   const dev = (await lstat(path).catch(() => undefined))?.dev;
   const other = async (d: string): Promise<boolean> => {
     const s = await lstat(d).catch(() => undefined);

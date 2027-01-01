@@ -350,6 +350,8 @@ What the partner can still only answer with "open it and press". Each needs a do
   over half of it under 50 MB, on the home 40% of that a project's files without git; of the ones over 50 MB not one was named by nothing. Ways: what a task
   long over left loose is saved as one packed folder and then kept like saved work (loses nothing for 90 days, and costs: at half its size the home is still short); only
   what was told to the person keeps a file, not every word of the task's agent; or both end a week on without a save. The simulation needs the whole of it, big and small.
+- [ ] **A clone and the worktrees hanging on it, saved as one folder (D1303).** A worktree of a partial clone, or one with submodules, can't be saved alone, so both stay: 33 GB on
+  a worker on 2027-01-01, nearly half of its copies. They lie in the scratch of one task, so one save could hold them all and put each back in its place. Trigger: due, before the shallow saves below.
 - [ ] **A shallow clone's save carries a history of its own (D1304, D1303)**, about 140 MB each and some 35 a day on a worker, where the shared repository had taken them
   for nearly nothing. Not by leaving out what the remote gives when asked: that was built and taken out, since a commit served by its number is held by no branch and may be gone
   the day after the copy. What may work: shallow saves of one project cut at the same commit share one repository. Trigger: due, with the above.

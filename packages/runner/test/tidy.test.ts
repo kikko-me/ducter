@@ -422,6 +422,21 @@ test("unpushedCommits: counts what no remote and no base holds; a folder gone le
   expect(list).toContain(stale);
 });
 
+test("D1303: a commit made on no branch and pushed stays in the repository when its worktree goes, whatever the remote does with its branch", async () => {
+  const repo = repoWithOrigin();
+  const data = join(dir, "data");
+  const place = (name: string) => ({ kind: "repo" as const, device: "local", repoPath: repo, worktree: join(data, "worktrees/repo", name), branch: `ducter/${name}`, baseBranch: "main" });
+  const [made, looked] = ["made", "looked"].map(place);
+  for (const p of [made!, looked!]) sh(repo, "worktree", "add", "-q", p.worktree, "-b", p.branch, "main"), sh(p.worktree, "checkout", "-q", "--detach");
+  writeFileSync(join(made!.worktree, "c.txt"), "c\n");
+  sh(made!.worktree, "add", ".");
+  sh(made!.worktree, "commit", "-qm", "c");
+  sh(made!.worktree, "push", "-q", "origin", "HEAD:refs/heads/fix");
+  const tip = (await git(made!.worktree, ["rev-parse", "HEAD"])).out.trim();
+  for (const p of [made!, looked!]) expect(await archiveWorktree(p, data)).toMatchObject({ removed: true });
+  expect((await git(repo, ["for-each-ref", "--format=%(objectname)", "refs/ducter/left"])).out.trim()).toBe(tip);
+});
+
 test("what git status doesn't say: a rebase halfway, another branch, hidden changes, a repository in an ignored folder", async () => {
   const repo = repoWithOrigin();
   const data = join(dir, "data");

@@ -99,7 +99,7 @@ posix("git's own beside the branches goes into the save and comes back: several 
   expect(Bun.spawnSync(["git", "-C", at, "cat-file", "-e", detached]).success).toBe(false); // its one reflog was deleted before: nothing named it
 }, 60_000);
 
-posix("a tag the remote has is neither saved nor a reason; one it doesn't have is saved", async () => {
+posix("a tag is saved whether its remote has it or not; only one it doesn't have brings the copy back unasked", async () => {
   g(seed, "tag", "-am", "one", "v1");
   g(seed, "push", "-q", origin, "v1");
   const at = clone("t1", "app");
@@ -108,12 +108,39 @@ posix("a tag the remote has is neither saved nor a reason; one it doesn't have i
   Object.assign(process.env, env);
   try {
     g(at, "remote", "set-url", "origin", `ssh://example.com${origin}`);
-    g(at, "tag", "mine");
     expect((await go()).gone.length).toBe(1);
-    expect((await savedCopies(data, "t1"))[0]!.more?.refs).toEqual(["refs/tags/mine"]);
+    const s = (await savedCopies(data, "t1"))[0]!;
+    expect([s.more, g(join(data, "saved-work/copies.git"), "rev-parse", `refs/keep/${s.id}/refs/tags/v1`)]).toEqual([undefined, g(seed, "rev-parse", "v1")]);
+    const back = (await copiesBack(data, "t1"))!;
+    expect([back.clean.length, copiesNote(back)!.includes(`refs/keep/${s.id}/`)]).toEqual([1, true]);
+    const b = clone("t1", "b");
+    g(b, "remote", "set-url", "origin", `ssh://example.com${origin}`);
+    g(b, "tag", "mine");
+    expect((await go()).gone.length).toBe(1);
+    expect((await savedCopies(data, "t1")).find((x) => x.path === b)!.more?.refs).toEqual(["refs/tags/mine", "refs/tags/v1"]);
   } finally {
     for (const k of Object.keys(env)) delete process.env[k];
   }
+}, 30_000);
+
+posix("a commit only a remote's branch names, since this copy pushed it, is in the save; what others pushed isn't taken for its own", async () => {
+  g(seed, "checkout", "-q", "-b", "theirs");
+  const theirs = commit(seed, "t.txt");
+  g(seed, "push", "-q", origin, "theirs");
+  g(seed, "checkout", "-q", "main");
+  const at = clone("t1", "app");
+  g(at, "remote", "set-url", "origin", origin);
+  const wt = join(d, "wt"); // made in a worktree since removed, so no record of a HEAD has it
+  g(at, "worktree", "add", "-q", "-b", "fix", wt);
+  const mine = commit(wt, "n.txt");
+  g(wt, "push", "-q", "origin", "fix");
+  g(at, "worktree", "remove", wt);
+  g(at, "branch", "-q", "-D", "fix");
+  g(at, "remote", "set-url", "origin", "https://127.0.0.1:9/acme/site.git");
+  expect((await go()).gone.length).toBe(1);
+  const s = (await savedCopies(data, "t1"))[0]!;
+  const refs = g(join(data, "saved-work/copies.git"), "for-each-ref", "--format=%(objectname)", `refs/keep/${s.id}/`);
+  expect([refs.includes(mine), refs.includes(theirs), s.more]).toEqual([true, false, undefined]);
 }, 30_000);
 
 posix("a branch begun from nothing, with commits on another", async () => {
@@ -136,27 +163,20 @@ const withLib = () => {
   g(seed, "push", "-q", origin, "main");
   return lib;
 };
-posix("a submodule: work kept in the copy's git folder after it was put away; an ignored file, a tag, a commit left behind in one", async () => {
+posix("a submodule: one checked out, and its history in the copy's git folder after it was put away, or after its worktree was deleted, keep the copy from the usual save", async () => {
   withLib();
   const at = clone("t1", "app");
   g(at, "submodule", "--quiet", "update", "--init");
-  g(join(at, "lib"), "remote", "set-url", "origin", "https://example.com/acme/lib.git");
-  expect((await go(100, { plan: true })).gone.length).toBe(1);
-  g(join(at, "lib"), "checkout", "-q", "-b", "fix");
-  commit(join(at, "lib"), "fix.txt");
+  expect((await go()).kept).toEqual({ cant_tell: 1 });
   g(at, "submodule", "--quiet", "deinit", "-f", "lib");
   await stays(at, "submodule");
-  for (const [n, f] of Object.entries({
-    env: (l: string) => put(l, ".env", "KEY=x\n"),
-    tag: (l: string) => g(l, "tag", "mine"),
-    left: (l: string) => (commit(l, "x.txt"), g(l, "checkout", "-q", "--detach", "HEAD~1")),
-  })) {
-    const c = clone("t2", n);
-    g(c, "submodule", "--quiet", "update", "--init");
-    f(join(c, "lib"));
-  }
-  const r = await go();
-  expect([r.gone, r.kept]).toEqual([[], { only_here: 1, cant_tell: 3 }]);
+  rmSync(at, { recursive: true });
+  const b = clone("t1", "b");
+  const wt = join(d, "wt");
+  g(b, "worktree", "add", "-q", "--detach", wt);
+  g(wt, "submodule", "--quiet", "update", "--init");
+  rmSync(wt, { recursive: true });
+  await stays(b, "submodule");
 }, 60_000);
 
 posix("files: ignored ones and ones in a folder named like a build's come back; what a tool marked doesn't; over 200 MB it stays", async () => {
@@ -188,9 +208,11 @@ posix("a repository too deep to find, a folder that can't be read, what git-anne
   if (process.getuid?.() !== 0) expect([s.gone, s.kept]).toEqual([[], { cant_tell: 1 }]);
   expect(existsSync(join(b, "shut/only.txt"))).toBe(true);
   rmSync(join(b, "shut"), { recursive: true });
-  put(b, ".git/annex/objects/aa/big", "film");
-  await stays(b, "big_files");
-  rmSync(join(b, ".git/annex"), { recursive: true });
+  for (const x of ["annex", "lfs"]) {
+    put(b, `.git/${x}/objects/aa/big`, "film");
+    await stays(b, "big_files");
+    rmSync(join(b, ".git", x), { recursive: true });
+  }
   const other = join(d, "other");
   for (const f of ["a.txt", ".gitignore"]) put(other, f, readFileSync(join(b, f), "utf8"));
   g(b, "config", "core.worktree", other);
@@ -286,6 +308,7 @@ posix("an error is never a no: git failing at any one of its answers loses nothi
   const stash = g(at, "rev-parse", "stash@{1}");
   let went = 0;
   for (let n = 1; n < asked + 60; n += 3) {
+    rmSync(join(data, "tidy-book.json"), { force: true }); // one that came to nothing would rest, and the next round never look
     const count = join(d, "count");
     writeFileSync(count, "");
     await wrapped(`echo x >> ${count}; [ "$(wc -l < ${count} | tr -d ' ')" = ${n} ] && exit 128`, () => go());
@@ -445,6 +468,16 @@ test("what is mounted in a folder, as Linux and a Mac say it: a folder bound ont
   expect((await says(`/dev/disk3s1 on / (apfs)\n/dev/disk9 on ${at}/drive (hfs, local)\n/dev/disk8 on ${at}-other (hfs)`, "darwin"))?.length).toBe(1);
   for (const p of ["linux", "darwin"]) expect([await says(undefined, p), await says(line("/"), p)]).toEqual([undefined, []]);
   expect(await mountsIn(join(d, "not there"))).toBeUndefined();
+});
+
+posix("whose folder stands in the way is never said of a copy a disk is mounted in, even one the walk would pass", async () => {
+  const at = clone("t1", "app");
+  put(at, "target/db/x"), chmodSync(join(at, "target/db"), 0);
+  const else_ = process.getuid!() + 1;
+  if (!process.getuid!()) return;
+  expect(await ownedByOther(at, else_)).toBeTruthy();
+  for (const says of [[join(at, "drive")], undefined]) expect(await ownedByOther(at, else_, async () => says)).toBeUndefined(); // a folder bound onto another has the same device
+  chmodSync(join(at, "target/db"), 0o755);
 });
 
 test.skipIf(process.platform !== "darwin")("a disk mounted inside a copy, a build folder or a worktree keeps its files, and removing never enters it", async () => {
@@ -616,7 +649,7 @@ posix("a clean copy whose branch only another remote has: its task is told which
   g(at, "update-ref", "refs/remotes/fork/feat", "HEAD");
   expect((await go()).gone.length).toBe(1);
   const note = copiesNote((await copiesBack(data, "t1"))!)!;
-  expect(note).toContain("isn't on https://127.0.0.1:9/me/site.git (it was on feat");
+  expect(note).toContain("beyond what was on https://127.0.0.1:9/me/site.git (it was on feat");
   expect(note).toContain("Clone it again from https://127.0.0.1:9/me/site.git");
 }, 30_000);
 

@@ -190,20 +190,24 @@ its own.**
 container mounts; one another copy leans on (borrowed objects, a worktree hanging on it), until that one is gone. A computer that
 can't say what is in use (Windows) keeps all of them. Everything is read again right before a copy goes, and a save that can't be checked
 keeps it. Where `<data>/scratch` is a link out of the data folder, none goes (D1248), and the day's line says so: what is there may be the
-person's. A plain submodule (nothing of its own, its commit on a branch of its remote, D1196) goes along.
+person's.
 
 **Accounted for** (D1304, asked only of a copy whose time has come): each thing in a copy is made again by a build (proven by the mark its tool leaves, not
-by the folder's name), or at its remote, or in the save and compared. Anything else keeps it from that save, counted in the home's log by its word, and a week on it is saved as the folder it is (below):
+by the folder's name), or in the save and compared. Anything else keeps it from that save, counted in the home's log by its word, and a week on it is saved as the folder it is (below).
+
+**No answer from a remote is ever proof, neither by number nor by branch (D1303).** A commit a server gives by its number may be held by no branch there; a branch that has it today
+may be merged and deleted the day after the copy went; and what the copy itself remembers of its remote (`refs/remotes/…`) is older still. Only saved history is. So everything is saved, pushed or not.
+What a remote says decides two other things only: how long a copy waits (a day when its own record says every commit was pushed), and whether its task gets it back unasked or is told where to clone it and where the save is.
 
 | In the log | What is only there, and not saved |
 |---|---|
-| `submodule`, `inner_repo` | work in a submodule's git folder after it was put away; a repository that is no submodule, or too deep for the search |
-| `partial` | a partial clone with stashes, tags, staged files or commits beside its branches |
+| `cant_tell`, `submodule`, `inner_repo` | a submodule, checked out or put away: its history is in no save but this one; any other repository inside, or one too deep for the search |
+| `partial` | a partial clone (`--filter`): it never had everything, so nothing can be fetched whole out of it |
 | `unborn` | branches beside one begun from nothing |
-| `big_files`, `locked` | Git LFS files beside commits of its own, git-annex's; a locked worktree |
+| `big_files`, `locked` | Git LFS's and git-annex's files; a locked worktree |
 | `mount` | a disk, a share or another folder mounted inside. Checked again right before removing, which never enters another device; so too for build folders, Bazel's output and D514's worktrees |
 | `odd_name` | a file, a branch or a tag whose name isn't UTF-8, unless a build made it: read as text it is another name |
-| `no_answer`, `unreadable`, `not_compared` | git or a remote that didn't say; a folder that can't be read; a save that isn't the same as the copy |
+| `no_answer`, `unreadable`, `not_compared` | git that didn't say; a folder that can't be read; a save that isn't the same as the copy |
 
 An error is never a no: only git's own "there is none" counts as one. The save is put together again beside the copy and compared byte for byte; then what is
 in use is asked, and the copy is read once more and must be as it was. It is moved aside in one step, then removed: a removal that is cut off never leaves half
@@ -227,8 +231,8 @@ it and nothing in it being older than the checkout were weighed as proof; a rele
 the folder up, not that all in it was made there. So it costs room for a while: one app's build output packed to 133 of 200 MB.
 
 **Saved work** is `<data>/saved-work`: one bare repository per computer, so ten copies of a project cost one, with
-`refs/keep/<id>/HEAD`, `/heads/*`, `/stash`, and since D1304 `/stashes/*`, `/left/*` (commits only a reflog named), `/staged` and the refs its remote doesn't
-have; and beside it per copy the uncommitted changes, the untracked files and the
+`refs/keep/<id>/HEAD`, `/heads/*`, `/stash`, and since D1304 `/stashes/*`, `/left/*` (commits only a reflog named, or only a remote's branch this copy pushed), `/staged`, and every tag, note
+and other ref; and beside it per copy the uncommitted changes, the untracked files and the
 ignored ones no build makes (an `.env`), the hooks and `info/` files somebody wrote, and its `config`, readable by its owner only. One save never takes another's place, and each is put back once. A remote that is a folder on the same disk
 doesn't count as elsewhere: its commits are saved.
 
@@ -260,9 +264,7 @@ copy added 209 MB, the next one nothing, a shallow one 122 MB of its own each. T
 with twice what it adds free; what a pass gave back is counted less what its saves took, in either repository; and on a low disk a copy isn't saved before its ordinary time if
 its save would take as much as it gives. Letting the second borrow from the first was not taken: a cut history would be offered as whole.
 
-**What its remote has is saved all the same (D1303).** Leaving a clean copy's history out of its save when the remote gives its commits was built and taken out: a commit a
-server gives by its number is held by no branch there, and a branch may be deleted the day after the copy went. Only a saved history is safe. Where the shared repository has
-it already it costs nothing, so such a copy goes even from a full disk; else it waits for room.
+**A clean copy is saved like any other.** Where the shared repository has its history already it costs nothing, so such a copy goes even from a full disk; else it waits for room.
 
 **On the disk first.** A save is begun with room free for twice its size, compared, synced with its folder, and only then named (its refs in one file: 3,000 tags synced one by one took a minute); `copy.json` has each file's SHA-256.
 What a pass gave back is the copy less its save, so a low disk isn't thought better than it is. A copy left aside is removed with its task's next tidying only while
@@ -271,9 +273,10 @@ its save can be read, commits and all; without one it stays as long as the save 
 **The settings** (`config`) hold its remotes, the name it commits under, and maybe a key in an address. They go back into the copy before its files do. What is said to a
 task, in `copy.json` or in a log has no key. Not saved: what git keeps for one worktree alone (`config.worktree` of a linked one), and extended attributes.
 
-**A partial clone** (`--filter`, D1177) never had everything, so nothing can be fetched whole out of it. Its remote is
-asked what its branches and tags are now; when one of them is in the copy, every commit after it goes into one small `work.bundle`, and the copy comes back as a partial
-clone with it. One that doesn't answer, or whose branches have all moved on: the copy is saved as the folder it is, a week on.
+**Partial clones and submodules** go as the folder they are, a week on. A bundle of what came after the remote's own branches (D1177) rested on those branches, and a submodule
+that went along because its remote had its commit (D1196) was lost when that branch was; a bundle an earlier Ducter made is still put back. *What it costs* (two computers, 2027-01-01): a
+partial clone's save is about half its size (1.5 of 3.0 GB) where the bundle was next to nothing. And a **worktree** of a partial clone, or one with submodules, has its git data in the clone it hangs on: it can't be saved alone, so it stays
+and its clone with it. On the worker that is 24 worktrees with 25 GB and at least seven clones with 8, nearly half of all its copies; on the home one with 1.4 GB (`todo.md`).
 
 **Carrying on** puts back every copy that held work, where it was: its branch, commits, stash, uncommitted files. The
 task hears that, which clean ones went and from where to clone them: the remote that has its branch, when that isn't origin (one with an `.env` or the like of its own is put back, D1304), and where the work is if one couldn't be put back.

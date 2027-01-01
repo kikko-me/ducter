@@ -287,7 +287,42 @@ const answers = async (f: (url: string) => Promise<void>) => {
   }
 };
 
-posix("a partial clone whose branch moved on at its remote: no branch there ends where it stands, so it is saved as the folder it is", async () => {
+/** A branch is merged and deleted at its remote, which then throws away what nothing names, as a server does some day. */
+const forgets = (at: string, branch: string) => {
+  Bun.spawnSync(["git", "-C", at, "update-ref", "-d", `refs/heads/${branch}`]);
+  g(at, "reflog", "expire", "--expire=now", "--all");
+  g(at, "gc", "-q", "--prune=now");
+};
+posix("no answer of a remote is proof: a pushed branch it deletes after the copy went is still there, of a partial clone and of a submodule", () => answers(async (url) => {
+  const lib = join(d, "lib.git");
+  g(d, "clone", "-q", "--bare", seed, lib);
+  const [cut, whole] = [partial("cut"), clone("t1", "whole")];
+  g(whole, "submodule", "--quiet", "add", lib, "lib");
+  const tips = ([[cut, url], [join(whole, "lib"), url.replace(origin, lib)]] as const).map(([x, at]) => {
+    g(x, "remote", "set-url", "origin", at);
+    g(x, "checkout", "-q", "-b", "fix");
+    put(x, "n.txt", "mine\n");
+    g(x, "add", "n.txt");
+    g(x, "commit", "-qm", "pushed");
+    g(x, "push", "-q", "origin", "fix");
+    return g(x, "rev-parse", "HEAD");
+  });
+  put(cut, "u.txt", "only here\n");
+  g(whole, "add", "lib");
+  g(whole, "commit", "-qm", "names it");
+  await twice(8 * DAY);
+  expect([existsSync(cut), existsSync(whole)]).toEqual([false, false]);
+  put(seed, "later.txt");
+  g(seed, "add", ".");
+  g(seed, "commit", "-qm", "moved on");
+  g(seed, "push", "-q", origin, "main");
+  for (const x of [origin, lib]) forgets(x, "fix");
+  expect(Bun.spawnSync(["git", "--git-dir", lib, "cat-file", "-e", tips[1]!]).success).toBe(false);
+  expect((await restoreCopies(data, "t1")).failed).toEqual([]);
+  expect([cut, join(whole, "lib")].map((x) => [g(x, "rev-parse", "HEAD"), read(x, "n.txt")])).toEqual(tips.map((t) => [t, "mine\n"]));
+}), 30_000);
+
+posix("a partial clone whose branch moved on at its remote is saved as the folder it is", async () => {
   const clean = partial("clean", "--single-branch", "--no-tags");
   const work = partial("work", "--single-branch", "--no-tags");
   put(work, "b.txt", "mine\n");
@@ -312,10 +347,19 @@ posix("a partial clone whose remote is gone is kept whole", async () => {
   const at = partial("a");
   g(at, "remote", "set-url", "origin", "https://127.0.0.1:9/none.git");
   put(at, "b.txt", "mine\n");
-  expect((await go(4 * DAY)).kept).toEqual({ not_saved: 1 });
+  const r = await go(4 * DAY);
+  expect([r.gone, r.kept, r.why]).toEqual([[], { only_here: 1 }, { partial: 1 }]);
   await ends(at);
   expect(read(at, "b.txt")).toBe("mine\n");
   expect(g(at, "log", "--format=%s")).toBe("first");
+});
+
+posix("a worktree of a partial clone has its history in the clone, so neither can be saved alone: both stay, and say why", async () => {
+  const at = partial("a");
+  g(at, "worktree", "add", "-q", "-b", "side", join(data, "scratch/t1/side"));
+  const r = await twice(8 * DAY);
+  expect([r.gone, r.planned ?? [], r.kept]).toEqual([[], [], { only_here: 1, depended_on: 1 }]);
+  expect(r.stays?.map((s) => s.why).join()).toContain("somewhere else");
 });
 
 posix("a clone whose worktree lies deeper than the look goes, or in a folder reached by a link, is not held by it for good", async () => {

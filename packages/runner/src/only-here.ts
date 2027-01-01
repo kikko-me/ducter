@@ -1,22 +1,22 @@
-// D1304: what is only in a working copy, before it is removed. The rule: everything in a copy is made again by a build, or its
-// remote has it, or the save has it and was compared with the copy, byte for byte. Anything else keeps the copy, and so does
-// every question git or the disk didn't answer. This file finds what is beside the branches and the files, and says what keeps it.
+// D1304: what is only in a working copy, before it is removed. The rule: everything in a copy is made again by a build, or the
+// save has it and was compared with the copy, byte for byte. No answer from a remote is proof, neither by number nor by branch:
+// the branch may go the day after (D1303). Anything else keeps the copy, and so does every question git or the disk didn't
+// answer. This file finds what is beside the branches and the files, and says what keeps it.
 //
-// What the save (copy-tidy.ts) holds: HEAD, every branch, every stash, tags and notes its remote doesn't have, commits only a
-// reflog names, what is staged; the files that differ from HEAD as they are on disk, and the ones git doesn't have, ignored ones
+// What the save (copy-tidy.ts) holds: HEAD, every branch, every stash, tags and notes, commits only a reflog names or only a
+// remote's branch as this copy pushed it, what is staged; the files that differ from HEAD as they are on disk, and the ones git doesn't have, ignored ones
 // too, as long as they aren't made by a build and take 200 MB at most.
 import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, open, readFile, readdir, readlink, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { rebuildable } from "./scratch-tidy.ts";
-import { git, gitAt, isThere, must, names, type Ran, told, unpacks, Unsure, words, zs } from "./run-git.ts";
+import { git, isThere, must, names, type Ran, told, unpacks, Unsure, words, zs } from "./run-git.ts";
 
 /** Why a copy stays: a word for the count in the home's log. */
 export type OnlyHere =
-  | "mount" | "unreadable" | "no_answer" // its remote, or git
-  | "partial" // a partial clone with more than its branches: it can't be fetched out of
+  | "mount" | "unreadable" | "no_answer" // git's
+  | "partial" // a partial clone: it can't be fetched out of
   | "unborn" | "submodule" | "inner_repo" | "big_files" | "locked"
-  | "older_stash" | "tag_or_note" | "left_commit" // in a submodule
   | "odd_name" // a name that isn't UTF-8, which can't be asked for again
   | "no_room" // for the save
   | "not_compared"; // the save isn't the same as the copy
@@ -75,7 +75,7 @@ export async function logged(logs: string, own = false): Promise<Set<string>> {
 }
 
 const answers = new Map<string, { at: number; said: Promise<Map<string, string> | undefined> }>();
-/** What an address says it has now, by name; undefined: no answer. Asked once in ten minutes, however many copies are of it. */
+/** What an address says it has now, by name, which is no proof of anything (only whether a copy is worth putting back unasked); undefined: no answer. Asked once in ten minutes, however many copies are of it. */
 export function advertised(url: string, ask: (args: string[], ms: number) => Promise<Ran>): Promise<Map<string, string> | undefined> {
   const was = answers.get(url);
   if (was && Date.now() - was.at < 10 * 60_000) return was.said;
@@ -84,63 +84,18 @@ export function advertised(url: string, ask: (args: string[], ms: number) => Pro
   return said;
 }
 
-/**
- * What a repository has that neither the save nor its remotes do. `saved`: the save takes HEAD, the branches and the last stash.
- * `linked`: a worktree's own git folder, when only that goes: its repository keeps all but this HEAD and what its reflog names.
- * `has`: commits known to be at the remote. `elsewhere`: its remotes are not folders on this disk.
- */
-export async function strays(gitDir: string, o: { saved: boolean; linked?: string; has?: string[]; elsewhere: boolean }): Promise<OnlyHere | undefined> {
-  const run = (args: string[], ms?: number, input?: string) => gitAt(o.linked ?? gitDir, args, ms, input);
-  if (await there(join(gitDir, "reftable"))) return "unreadable"; // its reflogs aren't files
-  const listed = await run(["for-each-ref", "--format=%(objectname) %(refname)"]);
-  if (!listed.ok) return "no_answer";
-  const refs = listed.out.split("\n").filter(Boolean).map((l) => ({ id: l.slice(0, l.indexOf(" ")), name: l.slice(l.indexOf(" ") + 1) }));
-  const kind = (n: string) => (n.startsWith("refs/heads/") ? "head" : n.startsWith("refs/remotes/") ? "remote" : n === "refs/stash" ? "stash" : "other");
-  const head = (await run(["rev-parse", "-q", "--verify", "HEAD"])).out.trim();
-  let want: Set<string>;
-  try {
-    want = await logged(join(o.linked ?? gitDir, "logs"), !!o.linked);
-    // A worktree whose folder somebody deleted: what its HEAD was on is still here.
-    if (!o.linked) for (const w of await readdir(join(gitDir, "worktrees")).catch(() => [] as string[])) for (const id of await logged(join(gitDir, "worktrees", w, "logs"), true)) want.add(id);
-  } catch {
-    return "unreadable";
-  }
-  if (!o.linked && o.saved) {
-    const stashes = await readFile(join(gitDir, "logs/refs/stash"), "utf8").catch(() => "");
-    if (stashes.split("\n").filter(Boolean).length > 1) return "older_stash";
-  }
-  const not = new Set([...(o.has ?? []), ...refs.filter((r) => (o.linked ? true : (o.saved && kind(r.name) !== "other" && kind(r.name) !== "remote") || (o.elsewhere && kind(r.name) === "remote"))).map((r) => r.id), ...(o.saved && head ? [head] : [])]);
-  const others = o.linked ? [] : refs.filter((r) => kind(r.name) === "other");
-  if (!o.linked) for (const r of refs) if (kind(r.name) !== "remote") want.add(r.id);
-  if (!o.linked && head) want.add(head);
-  for (const id of not) want.delete(id);
-  // One its reflog names and git has long thrown away is nowhere, here or elsewhere.
-  const asked = [...want];
-  const known = asked.length ? await run(["cat-file", "--batch-check=%(objectname) %(objecttype)"], 60_000, `${asked.join("\n")}\n`) : undefined;
-  if (known && !known.ok) return "no_answer";
-  const have = (known?.out ?? "").split("\n").filter((l) => / (commit|tag)$/.test(l)).map((l) => l.split(" ")[0]!);
-  /** How many commits are only here; undefined: git doesn't say. */
-  const only = async (more: string[]): Promise<number | undefined> => {
-    if (!have.length) return 0;
-    const n = await run(["rev-list", "--count", "--stdin"], 2 * 60_000, `${[...have, ...[...not, ...more].map((x) => `^${x}`)].join("\n")}\n`);
-    return n.ok && /^\d+$/.test(n.out.trim()) ? Number(n.out) : undefined;
+/** What this copy itself put on a remote's branch, as its own record says: commits made here, whose own branch may be gone since. */
+async function pushed(logs: string): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (d: string): Promise<void> => {
+    for (const n of await names(d)) {
+      const at = join(d, n);
+      if ((await lstat(at)).isDirectory()) await walk(at);
+      else for (const l of (await words(at)).split("\n")) if (l.endsWith("\tupdate by push")) out.push(l.split(" ")[1]!);
+    }
   };
-  const first = await only([]);
-  if (first === undefined) return "no_answer";
-  if (!others.length && !first) return undefined;
-  const gaveUp: OnlyHere = others.length ? "tag_or_note" : "left_commit";
-  if (!o.elsewhere) return gaveUp;
-  // The remote is asked, never remembered: a tag that came with the clone is there; one made here isn't.
-  const urls = [...new Set((await run(["remote", "-v"])).out.split("\n").map((l) => /^\S+\t(.*) \(fetch\)$/.exec(l)?.[1]).filter((u): u is string => !!u && !u.startsWith("-")))].slice(0, 5);
-  const said = (await Promise.all(urls.map((u) => advertised(u, run)))).filter((m) => m !== undefined);
-  if (!said.length) return gaveUp;
-  if (others.some((r) => !said.some((m) => m.get(r.name) === r.id || (!r.name.startsWith("refs/tags/") && [...m.values()].includes(r.id))))) return "tag_or_note";
-  if (!first) return undefined;
-  const ids = new Set(said.flatMap((m) => [...m.values()]));
-  const mine = await run(["rev-list", "--stdin"], 2 * 60_000, `${have.join("\n")}\n`);
-  if (!mine.ok) return "no_answer";
-  const left = await only([...mine.out.split("\n"), ...have].filter((x) => ids.has(x)));
-  return left === undefined ? "no_answer" : left ? "left_commit" : undefined;
+  await walk(join(logs, "refs/remotes"));
+  return out;
 }
 
 /** What tools begin their own hooks with, and write again. Its very line: the name alone may stand in anybody's hook. */
@@ -173,8 +128,10 @@ export interface Extras {
   stashes: { id: string; words: string }[];
   last?: string;
   refs: { id: string; name: string }[];
-  /** Commits nothing names but a reflog: the last of each line of them. */
+  /** Commits no branch or tag here names, only a reflog or a remote's branch: the last of each line of them. */
   left: string[];
+  /** Whether any of it is more than its remotes say they have, too: then the copy is put back for its task, and else only named. All of it is saved either way. */
+  own: boolean;
 }
 /**
  * Finds them. `linked`: a worktree's own git folder: its repository stays, with all but this HEAD and what its reflog names.
@@ -190,26 +147,35 @@ export async function extras(copy: string, common: string, o: { linked?: string;
   const ours = /^refs\/ducter\/(?!left\/)/;
   const named = more.filter((r) => ours.test(r.name)).map((r) => r.id);
   more = more.filter((r) => !ours.test(r.name));
-  if (!o.linked && o.elsewhere && more.length) {
-    // The remote is asked, never remembered: a tag that came with the clone is there; one made here isn't. No answer: all are saved.
+  let own = more.length > 0;
+  if (!o.linked && o.elsewhere && own) {
     const urls = [...new Set([...(await must(copy, ["remote", "-v"])).matchAll(/^\S+\t(.*) \(fetch\)$/gm)].map((m) => m[1]!).filter((u) => !u.startsWith("-")))].slice(0, 5);
     const said = (await Promise.all(urls.map((u) => advertised(u, (a, ms) => git(copy, a, ms))))).filter((m) => m !== undefined);
-    more = more.filter((r) => !said.some((m) => m.get(r.name) === r.id));
+    own = more.some((r) => !said.some((m) => m.get(r.name) === r.id));
   }
   const stashes = o.linked ? [] : (await words(join(common, "logs/refs/stash"))).split("\n").filter(Boolean).map((l) => ({ id: l.split(" ")[1]!, words: l.slice(l.indexOf("\t") + 1) }));
   const head = await told(copy, ["rev-parse", "-q", "--verify", "HEAD"]);
-  const not = [...refs.filter((r) => (r.name.startsWith("refs/remotes/") ? o.elsewhere || !!o.linked : plain.test(r.name))), ...more, ...stashes].map((r) => r.id).concat(head ? [head] : []);
+  const theirs = refs.filter((r) => r.name.startsWith("refs/remotes/")).map((r) => r.id);
+  const not = [...refs.filter((r) => plain.test(r.name) && !r.name.startsWith("refs/remotes/")), ...more, ...stashes].map((r) => r.id).concat(head ? [head] : []);
   const ids = [...(await logged(join(o.linked ?? common, "logs"), !!o.linked)), ...named];
-  // A worktree whose folder somebody deleted: what its HEAD was on is still here.
-  if (!o.linked) for (const w of await names(join(common, "worktrees"))) ids.push(...(await logged(join(common, "worktrees", w, "logs"), true)));
+  if (!o.linked) {
+    ids.push(...(await pushed(join(common, "logs"))));
+    // No record of what was done here: then nothing tells a commit made here from one that was fetched.
+    if ((await told(copy, ["config", "--bool", "core.logAllRefUpdates"])) === "false") ids.push(...theirs);
+    // A worktree whose folder somebody deleted: what its HEAD was on is still here.
+    for (const w of await names(join(common, "worktrees"))) ids.push(...(await logged(join(common, "worktrees", w, "logs"), true)));
+  }
   const asked = [...new Set(ids)].filter((x) => !not.includes(x));
-  if (!asked.length) return { stashes, refs: more, left: [] };
+  if (!asked.length) return { stashes, refs: more, left: [], own };
   // One its reflog names and git has long thrown away is nowhere, here or elsewhere.
   const have = (await must(copy, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], 60_000, `${asked.join("\n")}\n`)).split("\n").filter((l) => l.endsWith(" commit")).map((l) => l.split(" ")[0]!);
-  if (!have.length) return { stashes, refs: more, left: [] };
-  const only = (await must(copy, ["rev-list", "--parents", "--stdin"], 2 * 60_000, `${[...have, ...new Set(not.map((x) => `^${x}`))].join("\n")}\n`)).split("\n").filter(Boolean).map((l) => l.split(" "));
+  if (!have.length) return { stashes, refs: more, left: [], own };
+  const beyond = (args: string[], what: string[], less: string[]) => must(copy, ["rev-list", ...args, "--stdin"], 2 * 60_000, `${[...what, ...new Set(less.map((x) => `^${x}`))].join("\n")}\n`);
+  const only = (await beyond(["--parents"], have, not)).split("\n").filter(Boolean).map((l) => l.split(" "));
   const before = new Set(only.flatMap((l) => l.slice(1)));
-  return { stashes, refs: more, left: only.map((l) => l[0]!).filter((x) => !before.has(x)) };
+  const left = only.map((l) => l[0]!).filter((x) => !before.has(x));
+  if (left.length && !own) own = !o.elsewhere || (await beyond(["--count"], left, [...not, ...theirs])).trim() !== "0";
+  return { stashes, refs: more, left, own };
 }
 
 /** Whether a tool is known to make a file again: some folder it is in, inside the copy, carries the mark of the tool that made it. `untracked`: git would take it, so only an install's or Python's own count. */

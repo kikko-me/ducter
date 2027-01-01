@@ -47,6 +47,11 @@ function word(w: string, x: string): boolean {
   return false;
 }
 const escape = (s: string) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+/** Whether words name anything that lies in a thing's folder. */
+function besideOf(t: Thing): (w: string) => boolean {
+  const others = (t.beside ?? []).map((x) => plain(x).split("\n")[0]!).filter((x) => x.length > 1).map((x) => [x, x.replace(/(\.tar)?\.[^.]+$/, "")] as const);
+  return (w) => others.some(([n, s]) => w.includes(n) || (s && word(w, s)));
+}
 const FOLDER = /folder|director(y|ies)|\bscratch\b|文件夹|目录/;
 /**
  * Whether words (as `plain` gives them) speak of it: its name, with or without its ending; any folder on its way, as a word;
@@ -54,20 +59,19 @@ const FOLDER = /folder|director(y|ies)|\bscratch\b|文件夹|目录/;
  * name that task. Those keep it already when they have any one word of its name, or the name of anything else in its folder: a
  * list, a range or "the parts" can be written in more ways than anybody can read for.
  */
-export function speaksOf(t: Thing): (w: string, near: boolean) => boolean {
+export function speaksOf(t: Thing, others = besideOf(t)): (w: string, near: boolean) => boolean {
   const parts = plain(t.name).split("/");
   const name = parts.at(-1)!;
   const stem = t.id ? "" : name.replace(/(\.tar)?\.[^.]+$/, "");
   const folders = parts.slice(0, -1).filter((x, i) => x && !(i === 0 && x === "tmp")); // its TMPDIR, which Ducter names
   // Chinese has no spaces: any two signs beside each other are a word there.
   const own = t.id ? [] : [...new Set(name.match(/[a-z\u00c0-\u024f]{2,}|[^\P{L}a-z\u00c0-\u024f]{2,}/gu) ?? [])].flatMap((x): (RegExp | string)[] => (/^[a-z\u00c0-\u024f]/.test(x) ? [new RegExp(`(?<![a-z\\u00c0-\\u024f])${x}(?![a-z\\u00c0-\\u024f])`)] : Array.from({ length: x.length - 1 }, (_, i) => x.slice(i, i + 2))));
-  const others = (t.beside ?? []).map((x) => plain(x).split("\n")[0]!).filter((x) => x.length > 1).map((x) => [x, x.replace(/(\.tar)?\.[^.]+$/, "")] as const);
   const id = t.task.toLowerCase();
   const at = new RegExp(`(?<!from )scratch(?![\\w-])(/${escape(id)}(?![\\w-]))?(/+[^\\s"'\`)\\]>*,;:.]|/+\\.[\\w])?`, "g");
   return (w, near) => {
     if (w.includes(name) || (stem && word(w, stem)) || folders.some((f) => word(w, f)) || (t.id && word(w, t.id.slice(0, 12)))) return true;
     if (t.id) return false;
-    if (near && (!own.length || own.some((x) => (typeof x === "string" ? w.includes(x) : x.test(w))) || others.some(([n, s]) => w.includes(n) || (s && word(w, s))))) return true;
+    if (near && (!own.length || own.some((x) => (typeof x === "string" ? w.includes(x) : x.test(w))) || others(w))) return true;
     if (w.includes("scratch")) for (const m of w.matchAll(at)) if (!m[2] && (m[1] || near)) return true;
     if (/[*?]/.test(w))
       for (const [g] of w.matchAll(/[^\s"'`()<>,;:/]{0,200}[*?][^\s"'`()<>,;:/]{0,200}/g))
@@ -77,6 +81,8 @@ export function speaksOf(t: Thing): (w: string, near: boolean) => boolean {
 }
 
 const STRETCH = 1000;
+/** The longest it reads without letting the home do something else. */
+const TURN_MS = 50;
 /** The home goes on with its own work between two reads. */
 const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
 /** Which tasks' agents worked in another task's scratch, by that other task, and how far the Log was read for it. */
@@ -91,10 +97,27 @@ export interface Visits {
 export async function readNames(log: LogStore, things: Asked[], visits: Visits, known: (task: string) => boolean): Promise<boolean> {
   if (!log.words) return false;
   const end = log.head() + 1;
-  const open = things.filter((t) => !t.named).map((t) => ({ t, says: speaksOf(t), id: t.task.toLowerCase() }));
+  // What lies in one folder is looked for once in the same words, however many big files are in it.
+  const folders = new Map<string, (w: string) => boolean>();
+  const once = (t: Asked) => {
+    const key = JSON.stringify([t.task, t.name.slice(0, t.name.lastIndexOf("/") + 1), t.beside]);
+    const at = folders.get(key);
+    if (at || t.id) return at;
+    const says = besideOf(t);
+    let last: string | undefined, was = false;
+    const one = (w: string) => (w === last ? was : ((last = w), (was = says(w))));
+    return folders.set(key, one), one;
+  };
+  const open = things.filter((t) => !t.named).map((t) => ({ t, says: speaksOf(t, once(t)), id: t.task.toLowerCase() }));
+  let since = performance.now();
+  const turn = async () => {
+    await breathe();
+    since = performance.now();
+  };
   for (let at = Math.min(visits.upto, ...open.map((o) => o.t.upto)); at < end; at += STRETCH) {
     const upto = Math.min(end, at + STRETCH);
     for (const e of log.words(at, upto, upto > visits.upto)) {
+      if (performance.now() - since > TURN_MS) await turn();
       const of = e.stream.startsWith("task:") ? e.stream.slice(5) : undefined;
       if (e.step) {
         if (e.seq >= visits.upto) for (const [, id] of e.text.matchAll(/scratch\/([A-Za-z0-9_-]+)/g)) if (id !== of && of && known(id!) && !visits.by[id!]?.includes(of)) (visits.by[id!] ??= []).push(of);
@@ -103,12 +126,13 @@ export async function readNames(log: LogStore, things: Asked[], visits: Visits, 
       let w: string | undefined;
       for (const { t, says, id } of open) {
         if (t.named || e.seq < t.upto) continue;
+        if (performance.now() - since > TURN_MS) await turn();
         w ??= plain(e.text);
         // Another task was sent to this folder.
         if ((of !== undefined && of !== t.task && w.includes(`scratch/${id}`)) || says(w, of === t.task || of === undefined || w.includes(id))) t.named = true;
       }
     }
-    await breathe();
+    await turn();
   }
   visits.upto = Math.max(visits.upto, end);
   for (const { t } of open) t.upto = Math.max(t.upto, end);

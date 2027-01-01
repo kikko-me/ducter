@@ -108,6 +108,31 @@ test("named once is named for good, whatever its inode is now; another file in i
   expect(asks.at(-1)!.files).toEqual([]);
 });
 
+test("one big file that is named keeps the others in its folder, and a folder too full to ask about keeps all of its", async () => {
+  task("t1", {}, "task_open");
+  said("film-a.iso is the one.", "t2");
+  const asks: string[][] = [];
+  const ops = { leftTidy: async (a: { files: { path: string }[] }) => (asks.push(a.files.map((f) => f.path)), { would: [], gone: [], kept: {}, boxes: [] }) };
+  const b = createDiskBooks({ dataDir: d, log: log as LogStore, now: () => Date.now() + 9 * DAY, over: () => true, ended: () => ["t1"], going: () => false, endedAt: () => Date.now(), went: () => {} });
+  let ino = 1;
+  const file = (path: string, beside?: string[]) => ({ path, bytes: 60 * MB, size: 60 * MB, mtimeMs: 1, idleMs: 9 * DAY, ino: ino++, beside });
+  await b.left("local", "here", ops as never, [{ task: "t1", bytes: 1, big: [file("x/film-a.iso", ["zq.bin"]), file("x/zq.bin", ["film-a.iso"]), file("y/zq1.bin"), file("y/zq2.bin", []), file("z/zq3.bin", [])] }] as never, "on");
+  expect(asks).toEqual([["z/zq3.bin"]]);
+});
+
+// About 3 s: 150 files with 199 names beside each. What it catches: names compared for each file, in one go, stood the home still for seconds.
+test("a folder full of names is compared once for all its files, and the home goes on every 50 ms", async () => {
+  for (let i = 0; i < 1000; i++) said(`${i} we looked at it and wrote more, with a path like src/index.ts and numbers 12 34 `.repeat(8));
+  const beside = Array.from({ length: 199 }, (_, i) => `frame-capture-${i}.qoi`);
+  const things: Asked[] = Array.from({ length: 150 }, (_, i) => ({ task: "t1", name: `out/zq${i}.qoi`, beside, upto: 1 }));
+  let worst = 0, last = performance.now();
+  const seen = setInterval(() => ((worst = Math.max(worst, performance.now() - last)), (last = performance.now())), 1);
+  await readNames(log as LogStore, things, visits(), () => true);
+  clearInterval(seen);
+  expect(things.every((t) => !t.named)).toBe(true);
+  expect(worst).toBeLessThan(1000);
+});
+
 // About 2 s: 60,000 events of 2 KB. What it catches: a read of the whole Log in one go holds up every screen and every task.
 test("a long Log is read in short stretches: the home goes on in between", async () => {
   const pad = "lorem ipsum dolor sit amet ".repeat(75);

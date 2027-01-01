@@ -15,6 +15,7 @@ import { forkPoint } from "./fork-point.ts";
 import { ghWithin as run, gitWithin, homeLimit, TooLong, type Limit } from "./long-git.ts";
 import { addressOf, nameOf, sendBranch, type Sent } from "./one-push.ts";
 import { expandHome, git } from "./places.ts";
+import { MADE_HERE } from "./copy-tidy.ts";
 import { mountsIn } from "./remove-tree.ts";
 
 // Kept where callers have always found it (integrate's own stats and branchChanges); the one
@@ -731,6 +732,13 @@ export async function archiveWorktree(place: Place, dataDir: string, o: { unstar
   const bytes = await sizeOnDisk(wt);
   // D1304: git removes what is under it, another disk's files too.
   if ((await mountsIn(wt))?.length !== 0) return { ok: false, removed: false, message: `Kept the worktree ${wt}: a disk or another folder is mounted inside it.` };
+  // D1303: a commit made here on no branch, pushed or not: the record that names it goes with the worktree, and a remote's branch may go any day.
+  if (g.detached) {
+    const [head, log, far] = await Promise.all([git(wt, ["rev-parse", "HEAD"]), git(wt, ["log", "-g", "--format=%H %gs", "HEAD"]), git(wt, ["rev-list", "HEAD", "--not", "--branches", "--tags"])]);
+    const only = new Set(far.out.split("\n"));
+    const mine = log.out.split("\n").some((l) => only.has(l.split(" ")[0]!) && MADE_HERE.test(l.slice(l.indexOf(" ") + 1)));
+    if (!head.ok || !log.ok || !far.ok || (mine && !(await git(p.repoPath, ["update-ref", `refs/ducter/left/${head.out.trim().slice(0, 12)}`, head.out.trim()])).ok)) return { ok: false, removed: false, message: `Kept the worktree ${wt}: git couldn't keep the commits made in it on no branch.` };
+  }
   const removed = await git(p.repoPath, ["worktree", "remove", wt]);
   if (!removed.ok) return { ok: false, removed: false, message: `Kept the worktree ${wt}: ${removed.err.split("\n")[0]}` };
   // D198: <worktrees>/<repo>/<slug>: the repo's folder goes once it holds nothing.
