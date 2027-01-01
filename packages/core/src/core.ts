@@ -43,7 +43,7 @@ import { createStandIn } from "./stand-in.ts";
 import { createStandInAgent } from "./stand-in-agent.ts";
 import { standInSame, standInSamePrompt } from "@ducter/protocol";
 import { createLiving, type Living } from "./living.ts";
-import { openLog, type SqliteLog } from "./log.ts";
+import { openLog, refuseNewerLog, type SqliteLog } from "./log.ts";
 import { createMcpHub, type CoreMcpHub } from "./mcp.ts";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
 import { DEFAULT_IDENTITY, otherIdentity, type Persona } from "./persona.ts";
@@ -950,6 +950,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   settleMove(dataDir); // what was let in beside it takes its place first (D1211)
   const why = cantRun(dataDir);
   if (why) throw new Error(why);
+  refuseNewerLog(join(dataDir, "ducter.db")); // D1300: an older Ducter leaves the folder as it is
   // D1212: what Try again found goes in now, with nothing open. It never keeps Ducter from starting.
   try {
     settleAgain(dataDir);

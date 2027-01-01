@@ -41,6 +41,7 @@ import { agentLabel, executeUninstall, formatPlan, planUninstall } from "./unins
 import { moveStand, settleMove } from "@ducter/core/src/move-state.ts";
 import { cmdBackup } from "./backup-cmd.ts";
 import { bundleItem, cmdMove, planMove, standText } from "./move.ts";
+import { EXIT_OLDER, NewerLog } from "@ducter/core/src/log.ts";
 import { pidAlive } from "@ducter/core/src/move-state.ts";
 import { readAlive } from "@ducter/core/src/update.ts";
 import { cmdImport, isExportPath } from "./import.ts";
@@ -1103,6 +1104,10 @@ async function checkCmd(argv: string[]): Promise<number> {
 }
 
 if (import.meta.main) {
-  const code = await run(process.argv.slice(2));
+  const code = await run(process.argv.slice(2)).catch((err) => {
+    if (!(err instanceof NewerLog)) throw err;
+    console.error(err.message);
+    return EXIT_OLDER;
+  });
   if (code !== "running") process.exit(code);
 }

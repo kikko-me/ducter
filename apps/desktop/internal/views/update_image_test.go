@@ -59,6 +59,27 @@ func imageSaysTheLine(t *testing.T, lg i18n.Lang, newImage bool, why string) {
 	}
 }
 
+// D1300: a version that didn't run in the container: Try again, and the image's line beside it.
+func TestTriedInContainerSaysTheLineToo(t *testing.T) {
+	for _, lg := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		app, _ := iaApp(t, lg)
+		app.Receive(protocol.ServerFrame{T: "devices",
+			Devices: []protocol.DeviceView{{ID: "local", Name: "NAS", Kind: "server", Home: true, State: protocol.DeviceAwake, Version: "0.1.400",
+				Update: &protocol.DeviceUpdate{Current: "0.1.400", Latest: "0.1.401", Available: true, How: "self", Tried: true, Phase: "failed", From: "0.1.400", To: "0.1.401", Reason: "health", RolledBack: true}}}})
+		app.Receive(protocol.ServerFrame{T: "settings", Settings: &protocol.Settings{}})
+		app.OpenDevices()
+		app.devState().sel = "local"
+		tt := ui.NewTesterWith(app.View, 1280, 1800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.Frame()
+		tt.Frame()
+		for _, w := range []string{app.L.T("devup.retry"), keepClauses(app.L.T("devup.tried")), updateLineImage} {
+			if !hasText(tt, w) {
+				t.Errorf("%s: no %q in %q", lg, w, tt.Texts())
+			}
+		}
+	}
+}
+
 // D1232: with an updater beside the container, it says it updates itself at night and when it last
 // looked, with nothing owed; the line is behind a tap, and open with why after some nights without.
 func TestImageUpdatesAtNight(t *testing.T) {

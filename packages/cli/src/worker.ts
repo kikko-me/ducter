@@ -39,7 +39,7 @@ import { isCompiled } from "./doctor.ts";
 import { beginHolder, holderOn, holdersRoot } from "./hold.ts";
 import { createWorkerUpdater, lastOutcome, outcomeOnWelcome, selfReportAfterRestart, type WorkerUpdater } from "./update.ts";
 import { inImage } from "@ducter/protocol/src/image.ts";
-import { boxOf, boxSays, settlePrograms } from "@ducter/core/src/box-program.ts";
+import { askCan, boxOf, boxSays, settlePrograms } from "@ducter/core/src/box-program.ts";
 import { EXIT_UPDATE, realSys, updateHow, writeAlive } from "@ducter/core/src/update.ts";
 import { createWorkerBrowse } from "@ducter/core/src/worker-browse.ts";
 import { createPhoneHost } from "@ducter/core/src/android/host.ts";
@@ -355,7 +355,10 @@ export async function cmdWorker(o: {
   });
   // D1300: in its container. A newer one that didn't run here is said like any update that failed.
   const box = isCompiled() ? boxOf(o.dataDir) : undefined;
-  if (box) settlePrograms(box, pkg.version);
+  if (box) {
+    settlePrograms(box, pkg.version);
+    await askCan(box, realSys).catch(() => {});
+  }
   const hello = {
     t: "hello",
     name: saved.name,

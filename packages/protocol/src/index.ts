@@ -4060,7 +4060,7 @@ export type UpdateHow = "self" | "app" | "source" | "image" | "manual"; // manua
 export type UpdatePhase = "downloading" | "verifying" | "waiting" | "restarting" | "done" | "failed";
 /**
  * Why an update didn't happen. network: GitHub couldn't be reached; no_release: nothing newer is
- * published; noexec: a container's folder is mounted so that no program in it can run; no_asset: the release has no file for this machine; checksum: the download doesn't
+ * published; noexec: no program can run from a container's folder; under_image: asked for a version older than the container's image; no_asset: the release has no file for this machine; checksum: the download doesn't
  * match SHA256SUMS.txt; disk: too little free space; selfcheck: the new ducter didn't start;
  * busy: a merge or an undo kept running; health: the new one didn't come up (rolled back);
  * downgrade: older than this one without an explicit version; not_writable: its folder can't be
@@ -4070,7 +4070,7 @@ export type UpdatePhase = "downloading" | "verifying" | "waiting" | "restarting"
  * was started); app_password = Ducter.app there was installed by an administrator, so its password
  * is needed once, at that Mac.
  */
-export type UpdateReason = "network" | "no_release" | "no_asset" | "checksum" | "disk" | "noexec" | "selfcheck" | "busy" | "health" | "downgrade" | "not_writable" | "app" | "source" | "image" | "manual" | "offline" | "running" | "failed" | "app_closed" | "app_password";
+export type UpdateReason = "network" | "no_release" | "no_asset" | "checksum" | "disk" | "noexec" | "under_image" | "selfcheck" | "busy" | "health" | "downgrade" | "not_writable" | "app" | "source" | "image" | "manual" | "offline" | "running" | "failed" | "app_closed" | "app_password";
 
 export interface DeviceUpdate {
   current: string;
@@ -4092,7 +4092,7 @@ export interface DeviceUpdate {
   nightly?: import("./updater.ts").NightUpdater;
   /** D1300: how "image": this version needs something the container's image hasn't got. */
   newImage?: true;
-  /** D1300: the latest one didn't run in that container: a tap tries it again, a night doesn't. */
+  /** D1300: the latest one didn't run in that container: a tap tries it again, a night doesn't, and the image's line stands beside it. */
   tried?: true;
   /** An update under way or just finished; absent when idle. */
   phase?: UpdatePhase;

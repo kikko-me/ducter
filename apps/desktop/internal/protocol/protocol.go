@@ -4235,6 +4235,8 @@ type DeviceUpdate struct {
 	Nightly *NightUpdater `json:"nightly,omitempty"`
 	// NewImage (D1300, how "image"): this version needs something the container's image hasn't got.
 	NewImage bool `json:"newImage,omitempty"`
+	// Tried (D1300): the latest one didn't run in that container: the image's line stands beside Try again.
+	Tried bool `json:"tried,omitempty"`
 }
 
 // NightUpdater is when the updater beside a Ducter in a container last looked, and the nights a newer

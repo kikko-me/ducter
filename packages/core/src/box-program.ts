@@ -5,9 +5,9 @@
 //                                                 /bad      it didn't run here, and why (docker/keep.py); not told yet
 //                                                 /no       never chosen again by itself: told, or put aside for an older one
 //
-// The folder's own names say everything, so there is no record to read: docker/keep.py picks the newest without a mark
-// that is newer than the image, and only under the image it was put over. Another image, newer or older, finds
-// nothing under its own version: what the person does with the image always counts.
+// The folder's own names say everything, so there is no record to read. One rule, docker/keep.py's: the newest runs, of
+// the image's own and those here without a mark. Only what was put in over a newer image than this one is passed over:
+// an image goes back only when the person names an older one.
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
@@ -31,6 +31,8 @@ export interface Box {
   kept: boolean;
   /** How docker/keep.py is asked which program starts next. */
   pick: string[];
+  /** No program can run from the folder (askCan): the image's line stands in Update's place. */
+  cant?: boolean;
 }
 
 /** This Ducter's container, when its image can run a newer program from the folder. */
@@ -41,37 +43,42 @@ export function boxOf(dataDir: string, env: Record<string, string | undefined> =
 }
 
 /** What a worker says of its container (WorkerHello.box). */
-export const boxSays = (b: Box): BoxHello => ({ gives: b.gives, tried: triedIn(b) });
+export const boxSays = (b: Box): BoxHello => ({ gives: b.gives, tried: triedIn(b), ...(b.cant ? { cant: true as const } : {}) });
 /** The same, as the home reads it from another computer's word. */
 export function boxHeard(x: unknown): BoxHello | undefined {
-  const b = x as { gives?: unknown; tried?: unknown } | undefined;
+  const b = x as { gives?: unknown; tried?: unknown; cant?: unknown } | undefined;
   if (typeof b?.gives !== "number") return undefined;
-  return { gives: b.gives, tried: Array.isArray(b.tried) ? b.tried.filter((v): v is string => typeof v === "string").slice(0, 50) : [] };
+  return { gives: b.gives, tried: Array.isArray(b.tried) ? b.tried.filter((v): v is string => typeof v === "string").slice(0, 50) : [], ...(b.cant === true ? { cant: true as const } : {}) };
 }
 
 const root = (b: Box) => join(b.dataDir, "program");
 const over = (b: Box) => join(root(b), b.image);
-export const programOf = (b: Box, version: string) => join(over(b), version, "ducter");
-const has = (b: Box, version: string, name: string) => existsSync(join(over(b), version, name));
-/** What is in our two folders, and never what a link in their place leads to. */
-const names = (b: Box, dir: string): string[] => {
+const isLink = (d: string) => lstatSync(d, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+/** What is in our folder, or in one image's part of it, and never what a link in their place leads to. */
+const names = (b: Box, image = "."): string[] => {
   try {
-    return [root(b), over(b)].every((d) => !lstatSync(d, { throwIfNoEntry: false })?.isSymbolicLink()) ? readdirSync(dir) : [];
+    return [root(b), join(root(b), image)].some(isLink) ? [] : readdirSync(join(root(b), image));
   } catch {
     return [];
   }
 };
+const newestFirst = (x: string, y: string) => compareVersions(y, x);
+/** The images whose programs count: this one and older ones. */
+const images = (b: Box) => names(b).filter((n) => isVersion(n) && compareVersions(n, b.image) <= 0).sort(newestFirst);
+const dirOf = (b: Box, version: string) => join(root(b), images(b).find((i) => names(b, i).includes(version)) ?? b.image, version);
+export const programOf = (b: Box, version: string) => join(dirOf(b, version), "ducter");
+const has = (b: Box, version: string, name: string) => existsSync(join(dirOf(b, version), name));
 /** Newest first. */
-const versions = (b: Box) => names(b, over(b)).filter(isVersion).sort((x, y) => compareVersions(y, x));
+const versions = (b: Box) => [...new Set(images(b).flatMap((i) => names(b, i)))].filter((v) => isVersion(v) && compareVersions(v, b.image) > 0).sort(newestFirst);
 const good = (b: Box, v: string) => has(b, v, "ducter") && !has(b, v, "bad") && !has(b, v, "no");
 
 /** A version that didn't run here: only a person has it tried again. */
 export const triedIn = (b: Box): string[] => versions(b).filter((v) => has(b, v, "bad") || has(b, v, "no"));
 
 function mark(b: Box, v: string, name: "no") {
-  const file = join(over(b), v, name);
-  writeFileSync(file, "", { mode: 0o600 });
-  syncDir(join(over(b), v));
+  const dir = dirOf(b, v);
+  writeFileSync(join(dir, name), "", { mode: 0o600 });
+  syncDir(dir);
 }
 
 /** Newer ones than `version` are put aside, so that it is the one chosen: going back is a person's own word. */
@@ -84,7 +91,7 @@ export const isHere = (b: Box, version: string) => good(b, version);
 
 /** A checked program goes in by one rename: a kill anywhere leaves the choice as it was, or made. */
 export function putIn(b: Box, staged: string, version: string): void {
-  for (const d of [root(b), over(b)]) if (lstatSync(d, { throwIfNoEntry: false })?.isSymbolicLink()) rmSync(d);
+  for (const d of [root(b), over(b)]) if (isLink(d)) rmSync(d);
   const dir = join(over(b), version);
   const [next, old] = [`${dir}.new`, `${dir}.old`];
   for (const d of [next, old]) rmSync(d, { recursive: true, force: true });
@@ -101,6 +108,15 @@ export function putIn(b: Box, staged: string, version: string): void {
   renameSync(next, dir);
   syncDir(over(b));
   rmSync(old, { recursive: true, force: true });
+  for (const i of images(b)) if (i !== b.image) rmSync(join(root(b), i, version), { recursive: true, force: true }); // and its marks there
+}
+
+/** Whether a program could run from the folder, before one is downloaded: docker/keep.py tries a tiny one. */
+export async function askCan(b: Box, sys: Pick<UpdateSys, "run">): Promise<boolean> {
+  if (!b.pick.length) return true;
+  const r = await sys.run(b.pick.map((x) => (x === "--pick" ? "--can" : x)), { timeoutMs: 20_000 });
+  b.cant = r.code === 0 && r.out.trim() === "no";
+  return !b.cant;
 }
 
 /** What would start next, as docker/keep.py itself sees it; undefined: it can't be asked. */
@@ -117,29 +133,40 @@ export function settlePrograms(b: Box, version: string): void {
   try {
     const bad = versions(b).filter((v) => has(b, v, "bad"));
     if (bad[0]) {
-      const why = readFileSync(join(over(b), bad[0], "bad"), "utf8").replace(/[^\x20-\x7e]/g, "").slice(0, 200);
+      const why = readFileSync(join(dirOf(b, bad[0]), "bad"), "utf8").replace(/[^\x20-\x7e]/g, "").slice(0, 200);
       writeResult(b.dataDir, { from: version, to: bad[0], ok: false, rolledBack: true, reason: "health", ...(why ? { detail: why } : {}), at: new Date().toISOString() });
     } else {
-      // Put in place, and then the image was changed or the start never came: it is over, and nothing failed.
       const r = readResult(b.dataDir);
-      if (r?.ok && !r.reported && judgeResult(r, version) === "pending") writeResult(b.dataDir, { ...r, reported: true });
+      if (r?.ok && !r.reported && judgeResult(r, version) === "pending")
+        // Going back, and the older one couldn't open the conversation: this one went on. Else the image was changed, or
+        // the start never came: it is over, and nothing failed.
+        writeResult(b.dataDir, compareVersions(r.to, version) < 0 ? { ...r, ok: false, rolledBack: true, reason: "health", detail: `${r.to} is too old for what is in the folder` } : { ...r, reported: true });
     }
-    for (const v of bad) renameSync(join(over(b), v, "bad"), join(over(b), v, "no"));
+    for (const v of bad) {
+      const dir = dirOf(b, v);
+      renameSync(join(dir, "bad"), join(dir, "no"));
+    }
   } catch (err) {
     console.warn("[update] could not read the programs in the folder:", (err as Error).message);
   }
   (setTimeout(() => tidyPrograms(b, version), TIDY_MS) as { unref?: () => void }).unref?.();
 }
 
-/** The one that runs and the one before it stay; of one that is marked only the mark does; what was for another image goes. */
+/** The one that runs and the one before it stay; of one that is marked only the mark does. */
 export function tidyPrograms(b: Box, version: string): void {
   try {
-    for (const n of names(b, root(b))) if (n !== b.image) rmSync(join(root(b), n), { recursive: true, force: true });
+    const gone = (...p: string[]) => rmSync(join(root(b), ...p), { recursive: true, force: true });
     const keep = new Set(versions(b).filter((v) => good(b, v) && compareVersions(v, version) <= 0).slice(0, 2));
-    for (const n of names(b, over(b))) {
-      if (!isVersion(n)) rmSync(join(over(b), n), { recursive: true, force: true });
-      else if (has(b, n, "bad") || has(b, n, "no")) rmSync(join(over(b), n, "ducter"), { force: true });
-      else if (!keep.has(n) && compareVersions(n, version) < 0) rmSync(join(over(b), n), { recursive: true, force: true });
+    const count = images(b);
+    for (const i of names(b)) {
+      if (!count.includes(i)) gone(i); // the person went back to an older image
+      for (const v of names(b, i)) {
+        const dir = join(root(b), i, v);
+        if (!isVersion(v) || compareVersions(v, b.image) <= 0 || dir !== dirOf(b, v)) gone(i, v);
+        else if (!good(b, v)) rmSync(join(dir, "ducter"), { force: true });
+        else if (!keep.has(v) && compareVersions(v, version) < 0) gone(i, v);
+      }
+      if (i !== b.image && !names(b, i).length) gone(i);
     }
   } catch (err) {
     console.warn("[update] could not tidy older programs:", (err as Error).message);

@@ -84,8 +84,7 @@ runs "$a"
 was="$(state .Id) $(state .State.StartedAt) $(state .RestartCount)"
 docker exec $name ducter update --yes >"$work/said" 2>&1 || fail "ducter update: $(cat "$work/said")"
 runs "$good"; same
-for _ in $(seq 20); do [ -e "$prog/$good/ok" ] && break; sleep 1; done
-[ -e "$prog/$good/ok" ] || fail "it is up, and not marked so"
+[ "$(ls -A "$prog/$good")" = ducter ] || fail "a mark on one that is up, and hasn't run for ten minutes: $(ls -A "$prog/$good")"
 ok "$a to $good in the same container, read-only, with no second one and no socket"
 
 # 2. One that dies: back on the one before it, said once, not chosen again after a restart.
@@ -144,13 +143,14 @@ runs "$next"
 rm -rf "$home/.local" "$home/.curlrc" "$home/ran" "$prog/99.0.0" "$prog/98.0.0" "$home/.ducter/updater.json"
 ok "nothing of the folder's runs as root"
 
-# 6. The image changed, to a newer or an older one: the image's own program, whatever is in the folder; and back again.
-for v in 0.0.1-other 0.0.0-a; do
-  printf '%s\n1\n' "$v" >"$work/mark"
-  start -v "$work/mark:/etc/ducter-image:ro"; runs "$a"
-done
+# 6. An older image, which only a person names: its own program, whatever is in the folder. A newer one that is still
+# older than what is in the folder: that stays.
+printf '0.0.0-a\n1\n' >"$work/mark"
+start -v "$work/mark:/etc/ducter-image:ro"; runs "$a"
+printf '%s\n1\n' "${a%.*}.99999" >"$work/mark"
+start -v "$work/mark:/etc/ducter-image:ro"; runs "$next"
 start; runs "$next"
-ok "the image the person names always counts"
+ok "an older image counts, and a pull never goes back"
 
 # 7. A folder no program may run in: nothing changes, and why.
 newest "$after"
@@ -159,9 +159,25 @@ docker run -d --name $name --health-interval 2s -e DUCTER_MEMORY=off -e DUCTER_U
   --tmpfs /data:rw,noexec,size=1500m,mode=755 -v "$rel:/rel:ro" "$image" >/dev/null
 up; serve; sleep 1
 if docker exec $name ducter update --yes >"$work/said" 2>&1; then fail "it updated where no program can run"; fi
-grep noexec "$work/said" >/dev/null || fail "what it says where no program can run: $(cat "$work/said")"
+grep -F -- "--force-recreate" "$work/said" >/dev/null || fail "what it says where no program can run: $(cat "$work/said")"
+[ "$(ask '|[.how,.phase]|map(tostring)|join(" ")')" = "image null" ] || fail "an Update that can't work is offered: $(ask '')"
+docker exec $name sh -c '[ ! -e /data/.ducter/updates ] || [ -z "$(find /data/.ducter/updates -name "*.gz")" ]' || fail "it was downloaded"
 runs "$a"
 ok "a folder mounted noexec says so, and $a runs on"
+
+# 7b. A conversation a newer Ducter brought further: refused, untouched, said on the page; well again, it goes on.
+rm -rf "$work/older"; mkdir "$work/older"
+docker rm -f $name >/dev/null
+docker run -d --name $name -p "127.0.0.1:$port:7777" --health-interval 2s -e DUCTER_MEMORY=off -v "$work/older:/data" "$image" >/dev/null
+up; docker stop $name >/dev/null
+schema() { python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); v=d.execute('pragma user_version').fetchone()[0]; len(sys.argv)>2 and d.execute('pragma user_version='+sys.argv[2]); d.commit(); print(v)" "$work/older/.ducter/ducter.db" "$@"; }
+v=$(schema 9999); docker start $name >/dev/null
+for _ in $(seq 60); do curl -s "http://127.0.0.1:$port/" | grep "older than the one that ran here" >/dev/null && break; sleep 1; done
+curl -s "http://127.0.0.1:$port/" | grep "older than the one that ran here" >/dev/null || fail "the page for a newer conversation"
+docker logs $name 2>&1 | grep "nothing was changed" >/dev/null || fail "the log for a newer conversation"
+[ "$(schema "$v")" = 9999 ] || fail "the conversation of a newer one was changed"
+docker restart $name >/dev/null; up
+ok "a conversation from a newer Ducter is left as it is"
 
 # 8. A container that does tasks for that one: Update all takes the home first, and then it, from there.
 start; runs "$next"

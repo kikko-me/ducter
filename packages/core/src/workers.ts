@@ -39,6 +39,8 @@ export class WorkerInterruptedError extends Error {
 export interface BoxHello {
   gives: number;
   tried: string[];
+  /** No program can run from its folder. */
+  cant?: true;
 }
 
 export interface WorkerHello {

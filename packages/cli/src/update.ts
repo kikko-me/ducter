@@ -324,7 +324,9 @@ async function viaHome(c: UpdateCtx, conn: Conn, say: (s: string) => void, targe
   // D224: --all is the home's one plan (a home from before it has no updateAll: the old way below).
   if (args.all && !args.to && first.updateAll) return updateAll(c, conn, say, target, first.updateAll);
   const to = args.to;
-  const targets = (args.all ? all.filter((r) => !r.home && (to ? r.online && r.update?.how === "self" : behind(r))) : []).concat(home);
+  // A container may not be able to put in the latest version, and still go to the one asked for: its Ducter says.
+  const itself = (u?: DeviceUpdate) => u?.how === "self" || Boolean(to && u?.how === "image");
+  const targets = (args.all ? all.filter((r) => !r.home && (to ? r.online && itself(r.update) : behind(r))) : []).concat(home);
   const homeNeeds = to ? compareVersions(to, home.update?.current ?? "0.0.0") !== 0 : Boolean(home.update?.available);
   if (!homeNeeds) targets.pop();
   if (!targets.length) {
@@ -332,7 +334,7 @@ async function viaHome(c: UpdateCtx, conn: Conn, say: (s: string) => void, targe
     else say(home.update?.how === "app" && home.update.available ? t("update.how.app") : t("update.nothing", { v: home.update?.latest ?? home.update?.current ?? "" }));
     return 0;
   }
-  if (!targets.every((r) => r.home ? home.update?.how === "self" : true) && !args.all) {
+  if (!targets.every((r) => r.home ? itself(home.update) : true) && !args.all) {
     const how = home.update?.how ?? "source";
     return say(t(home.update ? howKey(home.update) : `update.how.${how}`)), how === "self" ? 0 : 1;
   }
@@ -344,8 +346,8 @@ async function viaHome(c: UpdateCtx, conn: Conn, say: (s: string) => void, targe
   }
   const outcome: { name: string; ok: boolean; version?: string; reason?: UpdateReason; detail?: string }[] = [];
   for (const r of targets) {
-    if (r.home && r.update?.how !== "self") {
-      outcome.push({ name: r.name, ok: false, reason: r.update?.how ?? "source" });
+    if (r.home && !itself(r.update)) {
+      outcome.push({ name: r.name, ok: false, reason: (r.update?.how ?? "source") as UpdateReason });
       continue;
     }
     conn.send({ t: "device_update", device: r.id, ...(to ? { to } : {}) });

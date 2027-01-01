@@ -127,6 +127,13 @@ arm64 runner (the Go app is pure Go; the CLI uses the pinned darwin-x64 Bun, dow
 by `make-app.sh`). A separate `macos-15-intel` job would repeat the same signing and notarization
 steps and buy nothing; cross-compiling was tried first and works. The arm64 names are unchanged.
 
+### A release that changes the conversation's schema
+
+Two releases, never one (D1300). The first can open the new schema and still writes the old one (`OPENS_SCHEMA` in
+`packages/core/src/log.ts`). A later one brings conversations to it (`SCHEMA_VERSION`). When an update doesn't run, the version before takes
+over, on a server and in a container, and it can only do that if it opens what the new one may already have brought forward. An older
+Ducter than that refuses the conversation, changes nothing, and ends with code 78.
+
 ## The one-line installer (`curl -fsSL https://ducter.ai/install.sh | sh`)
 
 `apps/site/public/install.sh`, served from the site's root (`apps/site/vercel.json` sends it as

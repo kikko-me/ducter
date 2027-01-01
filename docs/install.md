@@ -424,8 +424,11 @@ the new one. Good to know:
   there. Run the line once.
 - **The same line brings Ducter back** when it isn't there, or doesn't start. If a page says that Ducter keeps stopping,
   that is the line to run. Everything of yours is still in your folder.
-- **To go back**, run `docker compose exec ducter ducter update --to <version>`. Or name the version in the file,
-  `image: ghcr.io/wey-gu/ducter:<version>`, and run `docker compose up -d`: what you name there is what runs.
+- **To go back**, run `docker compose exec ducter ducter update --to <version>`. Naming the version in the file isn't
+  enough by itself, because Ducter keeps the newest one it has put in its folder. If it answers that the version is older than
+  the container's image, then name it in the file, `image: ghcr.io/wey-gu/ducter:<version>`, and run `docker compose up -d`.
+- **For a command in the container**, write `docker compose exec ducter ducter …`. A plain `docker exec … bash` is a root shell with your folder
+  as its home: what you run there can leave files that Ducter can't change.
 - **If a Watchtower already updates Ducter at night**, it goes on doing that, and the card says when it last looked. You
   don't need it any more. To take it out, delete its part from the file and run
   `docker compose up -d --remove-orphans`; the **Update** button is there within four days.

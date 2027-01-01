@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHROME_PACKAGES } from "@ducter/core/src/browser/chrome.ts";
@@ -211,15 +211,19 @@ describe("which Ducter runs (D1300)", () => {
     ["an empty folder: the image's", () => {}, "own"],
     ["a newer one over this image", (b) => b.put("0.6.0"), "0.5.0/0.6.0/ducter"],
     ["the newest, by number and not by letter", (b) => ["0.6.0", "0.10.0", "0.9.9", "0.10.0-rc.1"].forEach((v) => b.put(v)), "0.5.0/0.10.0/ducter"],
-    ["the image changed, newer or older: what was put over another one is nothing", (b) => (b.put("0.9.0", { over: "0.4.0" }), b.put("0.9.0", { over: "0.6.0" })), "own"],
+    ["an older image than it was put over: the person named it, and it runs", (b) => b.put("0.9.0", { over: "0.6.0" }), "own"],
+    ["a newer image that is still older than what is here (`latest` isn't there yet): never back by itself", (b) => b.put("0.9.0", { over: "0.4.0" }), "0.4.0/0.9.0/ducter"],
+    ["a newer image that is newer than all of it", (b) => b.put("0.4.9", { over: "0.4.0" }), "own"],
+    ["the same image again: nobody can tell that from a pull, so the newest stays (docs/install.md says how to go back)", (b) => b.put("0.6.0", { marks: ["ok"] }), "0.5.0/0.6.0/ducter"],
+    ["the folder itself is the person's own link, to another disk", (b) => (b.put("0.6.0"), renameSync(b.data, join(b.d, "ssd")), symlinkSync(join(b.d, "ssd"), b.data)), "0.5.0/0.6.0/ducter"],
     ["the image's own version, or an older one, is the image's", (b) => (b.put("0.5.0"), b.put("0.4.9"), b.put("0.5.0-rc.9")), "own"],
     ["one that didn't run here: the one before it", (b) => (b.put("0.6.0"), b.put("0.7.0", { marks: ["bad"] }), b.put("0.8.0", { marks: ["ok", "no"] })), "0.5.0/0.6.0/ducter"],
     ["half put in", (b) => (b.put("0.6.0.new"), b.put("0.6.0.old"), mkdirSync(join(b.data, "program/0.5.0/0.7.0"))), "own"],
     ["empty, or not to be run", (b) => (b.put("0.6.0", { body: "" }), b.put("0.7.0", { mode: 0o644 })), "own"],
     ["a folder where the program should be", (b) => mkdirSync(join(b.data, "program/0.5.0/0.6.0/ducter"), { recursive: true }), "own"],
     ["a link for the program", (b) => (mkdirSync(join(b.data, "program/0.5.0/0.6.0"), { recursive: true }), symlinkSync("/bin/sh", join(b.data, "program/0.5.0/0.6.0/ducter"))), "own"],
-    ["a link for its folder", (b) => (b.put("0.6.0", { over: "0.1.0" }), mkdirSync(join(b.data, "program/0.5.0")), symlinkSync(join(b.data, "program/0.1.0/0.6.0"), join(b.data, "program/0.5.0/0.6.0"))), "own"],
-    ["a link for all of it", (b) => (b.put("0.6.0", { over: "0.1.0" }), symlinkSync("0.1.0", join(b.data, "program/0.5.0"))), "own"],
+    ["a link for its folder", (b) => (b.put("0.6.0", { over: "0.9.0" }), mkdirSync(join(b.data, "program/0.5.0")), symlinkSync(join(b.data, "program/0.9.0/0.6.0"), join(b.data, "program/0.5.0/0.6.0"))), "own"],
+    ["a link for all of it", (b) => (b.put("0.6.0", { over: "0.9.0" }), symlinkSync("0.9.0", join(b.data, "program/0.5.0"))), "own"],
     ["names that are no version", (b) => ["9", "9.9", "9.9.9 ", "9.9.9\n", " 9.9.9", "09.9.9", "9.9.9-", "9.9.9+x", "9.9.9-a b", "٩.٩.٩", "9999999999.0.0", "..."].forEach((v) => b.put(v)), "own"],
     ["a file where the folder should be", (b) => writeFileSync(join(b.data, "program"), "0.9.0"), "own"],
     ["an image that says no version, or something else", (b) => (b.put("0.6.0"), writeFileSync(b.mark, "../../x\n1\n")), "own"],
@@ -280,15 +284,19 @@ describe("a newer one that doesn't run here (D1300)", () => {
       b.put("0.6.0", { body: b.sh("trap '' TERM\necho 6\nwhile :; do sleep 0.02; done") });
       expect(runs(b, "up", 0.005).ran).toEqual(["6", "own"]);
       expect(marks(b, "0.6.0")).toEqual(["bad"]);
+      // It is good once it has run well for ten minutes, not by coming up once.
       b.put("0.7.0", { body: b.sh(`echo 7\nsleep 0.05\n${up(b)}\nsleep 0.8`) });
       expect(runs(b).ran).toEqual(["7"]);
+      expect(marks(b, "0.7.0")).toEqual([]);
+      b.put("0.7.0", { body: b.sh(`echo 7\n${up(b)}\nsleep 2.5`) });
+      expect(runs(b, "up", 0.003).ran).toEqual(["7"]);
       expect(marks(b, "0.7.0")).toEqual(["ok"]);
     } finally {
       b.clean();
     }
   });
 
-  test("75 with a newer one in place starts that one at once; 75 with nothing new is a death like any other", () => {
+  test("75 with a newer one in place starts that one at once; 75 with nothing new is the same one asked for again, and a death when it goes on", () => {
     const b = box();
     try {
       const next = b.put("0.6.0", { body: stays(b, "6"), marks: ["ok"] });
@@ -298,7 +306,9 @@ describe("a newer one that doesn't run here (D1300)", () => {
       expect(r).toMatchObject({ code: 0, ran: ["own", "6"] });
       expect(r.said).toBe("Ducter 0.6.0 is in place. Starting it.\n");
       b.put("0.7.0", { body: b.sh("echo 7\nexit 75") });
-      expect(runs(b).ran).toEqual(["7", "7", "7", "6"]);
+      expect(runs(b).ran).toEqual(["7", "7", "7", "7", "6"]);
+      b.put("0.8.0", { body: b.sh(`echo 8\n[ -e "${b.d}/once" ] || { : >"${b.d}/once"; exit 75; }\nsleep 0.8`), marks: ["ok"] });
+      expect(runs(b)).toMatchObject({ ran: ["8", "8"], said: "Ducter 0.8.0 is in place. Starting it.\n" });
     } finally {
       b.clean();
     }
@@ -312,6 +322,85 @@ describe("a newer one that doesn't run here (D1300)", () => {
       expect(runs(b, "worker")).toMatchObject({ code: 3, ran: ["6", "6", "6", "own"] });
       b.put("0.7.0", { body: b.sh("echo 7\nexit 3") });
       expect(runs(b, "worker")).toMatchObject({ code: 3, ran: ["7"] });
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("one that has run well is never given up for a passing trouble: held, and tried again", () => {
+    const b = box();
+    try {
+      writeFileSync(b.own, stays(b, "own"), { mode: 0o755 });
+      b.put("0.9.0", { body: b.sh(`echo 9\necho x >>"${b.d}/n"\n[ $(wc -l <"${b.d}/n") -gt 3 ] || exit 1\nsleep 0.8`), marks: ["ok"] });
+      expect(runs(b).ran).toEqual(["9", "9", "9", "9"]);
+      expect(marks(b, "0.9.0")).toEqual(["ok"]);
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("it serves, and only its word couldn't be written (a full disk): left running", async () => {
+    const b = box();
+    const port = 21000 + Math.floor(Math.random() * 20000);
+    try {
+      writeFileSync(b.own, stays(b, "own"), { mode: 0o755 });
+      const serve = `import http.server,threading\nclass H(http.server.BaseHTTPRequestHandler):\n  def do_GET(s): s.send_response(200); s.end_headers()\n  def log_message(*a): pass\nh=http.server.HTTPServer(("127.0.0.1",${port}),H)\nthreading.Timer(2.5,h.shutdown).start()\nh.serve_forever()\n`;
+      writeFileSync(join(b.d, "serve.py"), serve);
+      b.put("0.6.0", { body: b.sh(`echo 6\nexec python3 -I "${b.d}/serve.py"`) });
+      const r = spawnSync("python3", ["-IS", join(root, "docker/keep.py"), "--pace=0.005", `--data=${b.data}`, `--mark=${b.mark}`, b.own, "up"], { encoding: "utf8", env: { PATH: process.env.PATH!, DUCTER_PORT: String(port) } });
+      expect(r.stdout.trim().split("\n")).toEqual(["6"]);
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("older than what is in the folder: on with the newest that can open it, whatever its mark; none there, it waits and says so", async () => {
+    const b = box();
+    try {
+      writeFileSync(b.own, b.sh("echo own\nexit 78"), { mode: 0o755 });
+      b.put("0.6.0", { body: b.sh("echo 6\nexit 78"), marks: ["ok"] });
+      b.put("0.7.0", { body: stays(b, "7"), marks: ["ok", "no"] }); // put aside by `update --to 0.6.0`
+      const r = runs(b);
+      expect(r.ran).toEqual(["6", "7"]);
+      expect(r.said).toContain("Ducter 0.6.0 is older than what is in the folder. Going on with 0.7.0.");
+      expect([marks(b, "0.6.0"), marks(b, "0.7.0")]).toEqual([["ok"], ["ok"]]);
+      // A new one that dies, and the one before it is too old: nobody else can open the folder, so it is held, not lost.
+      b.put("0.8.0", { body: b.sh(`echo 8\necho x >>"${b.d}/n"\n[ $(wc -l <"${b.d}/n") -gt 6 ] || exit 1\nsleep 0.8`) });
+      rmSync(join(b.data, "program/0.5.0/0.7.0"), { recursive: true });
+      expect(runs(b).ran).toEqual(["8", "8", "8", "6", "8", "8", "8", "8"]);
+      rmSync(join(b.data, "program"), { recursive: true });
+      const p = Bun.spawn(["python3", "-IS", join(root, "docker/keep.py"), "--pace=0.01", `--data=${b.data}`, `--mark=${b.mark}`, b.own, "up"], { env: { PATH: process.env.PATH!, DUCTER_HOST: "127.0.0.1", DUCTER_PORT: "0" }, stderr: "pipe", stdout: "pipe" });
+      await Bun.sleep(1500);
+      p.kill();
+      expect([await new Response(p.stdout).text(), (await new Response(p.stderr).text()).split(".")[0]]).toEqual(["own\n", "Ducter is older than what is in its folder, and changed nothing"]);
+    } finally {
+      b.clean();
+    }
+  });
+
+  // Only Linux says what a process has done.
+  test.if(process.platform === "linux")("a start that is long and at work gets to its end; one that only waits doesn't", () => {
+    const b = box();
+    try {
+      writeFileSync(b.own, stays(b, "own"), { mode: 0o755 });
+      // Three times the five minutes, on the processor the whole while, saying nothing: a big conversation brought forward.
+      b.put("0.6.0", { body: b.sh(`echo 6\nend=$(($(date +%s) + 9))\nwhile [ $(date +%s) -lt $end ]; do i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; done\n${up(b)}\nsleep 0.8`) });
+      expect(runs(b).ran).toEqual(["6"]);
+      b.put("0.7.0", { body: b.sh("echo 7\nexec sleep 30") });
+      expect(runs(b).ran).toEqual(["7", "6"]);
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("whether a program could run from the folder is known before one is downloaded", () => {
+    const b = box();
+    try {
+      expect(b.keep("--can", b.own).stdout).toBe("yes\n");
+      expect(readdirSync(b.data)).toEqual([]);
+      // Its files show another owner (a network share that maps everyone to one user).
+      const as = `import os,sys,runpy\nme=os.geteuid()+1\nos.geteuid=lambda:me\nsys.argv=sys.argv[1:]\nrunpy.run_path(sys.argv[0],run_name="__main__")`;
+      expect(spawnSync("python3", ["-c", as, join(root, "docker/keep.py"), `--data=${b.data}`, `--mark=${b.mark}`, "--can", b.own], { encoding: "utf8" }).stdout).toBe("no\n");
     } finally {
       b.clean();
     }
@@ -382,7 +471,7 @@ describe("the files agree", () => {
     // Dockerfile's number), and containers ask for the new image. If an older image does as well, only put the new sum here.
     const sum = createHash("sha256");
     for (const f of ["Dockerfile", "ducter.sh", "keep.py", "fence.py"]) sum.update(read(`docker/${f}`));
-    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "124a5b4c844cce42" });
+    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "80941af5c8ec6d6f" });
   });
 
   test("a release says what it needs of the image, in its own list of sums", () => {

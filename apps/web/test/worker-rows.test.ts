@@ -65,7 +65,7 @@ describe("the one line to run on a computer that can't be updated from here", ()
     expect(installerLines([old("NAS"), old("Box")])[0]!.why).toBe("devup.how.newimage.many");
     // Two that need the same line for two reasons: the line once, and no reason that is wrong for one of them.
     expect(installerLines([old("NAS"), device({ id: "b", name: "Box", update: { ...at, how: "image" } })])).toEqual([{ line, names: ["NAS", "Box"], why: "" }]);
-    for (const lang of ["zh", "en"] as const) for (const k of ["devup.how.newimage", "devup.how.newimage.one", "devup.how.newimage.many", "devup.why.noexec"]) {
+    for (const lang of ["zh", "en"] as const) for (const k of ["devup.how.newimage", "devup.how.newimage.one", "devup.how.newimage.many", "devup.why.noexec", "devup.why.under_image", "devup.tried"]) {
       const said = (strings(lang).t as (k: string, ...a: string[]) => string)(k, "NAS");
       expect(said).not.toBe(k);
       expect(macDevup).toContain(said.replaceAll("NAS", "%s"));

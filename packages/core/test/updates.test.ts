@@ -451,6 +451,22 @@ test("where no program can run in its folder, the image's line comes with why", 
   expect(await homeCard(core, (u) => u.phase === "failed")).toMatchObject({ how: "image", reason: "noexec" });
 });
 
+test("where no program can run from the folder, the image's line stands in Update's place before a tap", async () => {
+  const core = boot({ box: { ...aBox, cant: true }, needs: 1 });
+  await core.release.check(true);
+  const u = await homeCard(core, (x) => x.how === "image");
+  expect([u.newImage, u.phase]).toEqual([undefined, undefined]);
+});
+
+test("asked for another version than the one that is out, its no says nothing about that one", async () => {
+  const core = boot({ box: aBox, needs: 1, run: async () => ({ ok: false, reason: "image" }) });
+  await core.release.check(true);
+  const c = await client(core.url);
+  c.send({ t: "device_update", device: "local", to: "0.0.2" });
+  const u = await homeCard(core, (x) => x.phase === "failed");
+  expect({ how: u.how, newImage: u.newImage }).toEqual({ how: "self", newImage: undefined });
+});
+
 test("an updater beside the container keeps the night, and the card, until it has missed some", async () => {
   const clock = new FakeClock(Date.parse("2026-12-29T02:00:00Z"));
   const core = boot({ box: aBox, needs: 1, clock });

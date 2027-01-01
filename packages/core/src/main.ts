@@ -1,5 +1,6 @@
 // `bun run up`: boots core, then runner and partner (stubs if they're missing or fail).
 import { EXIT_UPDATE } from "./update.ts";
+import { EXIT_OLDER, NewerLog } from "./log.ts";
 import { watchStart } from "./sampler.ts";
 import type { CoreApi, Partner, Runner } from "@ducter/protocol/src/internal.ts";
 import { startCore, type Core } from "./core.ts";
@@ -138,6 +139,10 @@ export async function main(mods: BootModules = {}) {
     // D204: the projects in this computer's Ducter folder are offered on the New task card (core.ts).
     core = startCore({ persona, firstWords: {}, ...(mods.self ? { self: mods.self } : {}) });
   } catch (err) {
+    if (err instanceof NewerLog) {
+      console.error(`[ducter] ${err.message}`);
+      process.exit(EXIT_OLDER);
+    }
     // A move's own reason is not a port clash (D621); say it alone.
     const received = /(from|to) another computer/.test((err as Error).message);
     console.error(`[ducter] failed to start core${received ? "" : ` (is port ${process.env.DUCTER_PORT || 7777} in use?)`}:`, (err as Error).message);

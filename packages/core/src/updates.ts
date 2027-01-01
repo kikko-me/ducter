@@ -8,7 +8,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { compareVersions, DUCTER_VERSION, isVersion } from "@ducter/protocol/src/version.ts";
 import { FRESH_MS, hasNotes, type Release, type ReleaseWatch } from "./release.ts";
 import { judgeResult, MIN_FREE_BYTES, readResult, resultFile, runUpdate, writeResult, type Fail, type RunInput, type UpdateResult, type UpdateSys } from "./update.ts";
-import { settlePrograms, triedIn, type Box } from "./box-program.ts";
+import { askCan, boxSays, settlePrograms, type Box } from "./box-program.ts";
 import { inQuiet } from "./push.ts";
 import { askApp } from "./app-update.ts";
 import type { BoxHello } from "./workers.ts";
@@ -210,7 +210,10 @@ export function createUpdates(d: UpdatesDeps): Updates {
     return p === "downloading" || p === "verifying" || p === "waiting" || p === "restarting";
   };
 
-  if (d.box) settlePrograms(d.box, version);
+  if (d.box) {
+    settlePrograms(d.box, version);
+    void askCan(d.box, d.sys).then((can) => can || changed(), () => {});
+  }
   absorb();
   const watchMs = d.resultWatchMs ?? 15 * 60_000;
   const watch = watchMs > 0 ? setInterval(absorb, 3000) : undefined;
@@ -286,7 +289,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
         });
       }
     }
-    const box = id === "local" ? d.box && { gives: d.box.gives, tried: triedIn(d.box) } : vo.box;
+    const box = id === "local" ? d.box && boxSays(d.box) : vo.box;
     if (box && out.how === "self") inBox(id, box, out);
     return out;
   }
@@ -296,9 +299,11 @@ export function createUpdates(d: UpdatesDeps): Updates {
   function inBox(id: string, box: BoxHello, out: DeviceUpdate) {
     if (id === "local" && d.leftToUpdater?.()) return void (out.how = "image");
     if (!out.available) return;
+    if (box.cant) return void (out.how = "image");
     if ((d.release.needs() ?? 0) > box.gives) return void ((out.how = "image"), (out.newImage = true));
     if (box.tried.includes(out.latest!)) out.tried = true;
-    if (out.phase !== "failed" || !out.reason || !BY_IMAGE.includes(out.reason)) return;
+    // What another version came to (a person's `--to`) says nothing about this one.
+    if (out.phase !== "failed" || out.to !== out.latest || !out.reason || !BY_IMAGE.includes(out.reason)) return;
     // Room again since: it can go in after all.
     if (out.reason === "disk" && id === "local" && (d.sys.freeBytes(d.dataDir) ?? 0) >= 2 * MIN_FREE_BYTES) return;
     out.how = "image";

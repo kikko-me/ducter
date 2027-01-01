@@ -26,7 +26,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { UpdateHow, UpdatePhase, UpdateReason } from "@ducter/protocol";
 import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
-import { isHere, nextProgram, programOf, putAside, putIn, type Box } from "./box-program.ts";
+import { askCan, isHere, nextProgram, programOf, putAside, putIn, type Box } from "./box-program.ts";
 import { REPO, type Fetch } from "./release.ts";
 import { downloadFile } from "./download.ts";
 import { readAhead } from "./log.ts";
@@ -786,7 +786,8 @@ async function runBox(sys: UpdateSys, i: RunInput, box: Box): Promise<RunOutcome
   const pre = precheck(i);
   if (pre) return pre;
   const back = compareVersions(i.to, box.image);
-  if (back < 0) return fail("image", `older than the image (${box.image}): name ${i.to} in compose.yaml`);
+  if (back < 0) return fail("under_image", `the image is ${box.image}`);
+  if (back > 0 && !(await askCan(box, sys))) return fail("noexec");
   let staged: { binary: string; dir: string } | undefined;
   if (back > 0 && !isHere(box, i.to)) {
     const s = await stage(sys, i);

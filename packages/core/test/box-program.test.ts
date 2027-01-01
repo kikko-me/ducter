@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { boxHeard, boxOf, programOf, settlePrograms, tidyPrograms, triedIn, type Box } from "../src/box-program.ts";
+import { boxHeard, boxOf, boxSays, programOf, settlePrograms, tidyPrograms, triedIn, type Box } from "../src/box-program.ts";
 import { assetName, imageNeeds, readResult, realSys, runUpdate, sumFor, updateHow, writeResult, type RunInput, type UpdateSys } from "../src/update.ts";
 
 const dirs: string[] = [];
@@ -100,6 +100,17 @@ describe("an update of a Ducter in its container", () => {
     expect(readResult(c.box.dataDir)).toBeUndefined();
   });
 
+  test("a folder no program can run from is known before anything is downloaded", async () => {
+    const c = container();
+    const run = c.sys.run;
+    c.sys.run = async (argv, o) => (argv.includes("--can") ? { code: 0, out: "no\n" } : run(argv, o));
+    expect(await c.update("0.6.0")).toMatchObject({ ok: false, reason: "noexec" });
+    expect([c.got, c.box.cant, boxSays(c.box)]).toEqual([[], true, { gives: 1, tried: [], cant: true }]);
+    c.sys.run = run;
+    expect(await c.update("0.6.0")).toMatchObject({ ok: true });
+    expect(c.box.cant).toBe(false);
+  });
+
   test("work that doesn't end: nothing is put in", async () => {
     const c = container();
     expect(await c.update("0.6.0", { settle: async () => ({ ok: false, reason: "busy" }) })).toMatchObject({ reason: "busy" });
@@ -118,7 +129,7 @@ describe("an update of a Ducter in its container", () => {
     expect(await c.update("0.5.0", { current: "0.6.0", explicit: true })).toMatchObject({ ok: true });
     expect(c.next()).toBe(c.own);
     expect(c.got).toEqual([]);
-    expect(await c.update("0.4.0", { explicit: true })).toMatchObject({ ok: false, reason: "image" });
+    expect(await c.update("0.4.0", { explicit: true })).toMatchObject({ ok: false, reason: "under_image" });
     // And forward again, by a tap: taken anew, its mark gone.
     expect(await c.update("0.7.0")).toMatchObject({ ok: true });
     expect(c.got).toEqual(["0.7.0"]);
@@ -164,11 +175,33 @@ describe("after a start", () => {
     expect(readResult(c.box.dataDir)).toMatchObject({ ok: true, reported: true });
   });
 
+  test("going back to one that can't open the conversation: this one went on, and the card says so", async () => {
+    const c = container();
+    await c.update("0.6.0");
+    await c.update("0.5.0", { current: "0.6.0", explicit: true });
+    settlePrograms(c.box, "0.6.0");
+    expect(readResult(c.box.dataDir)).toMatchObject({ from: "0.6.0", to: "0.5.0", ok: false, rolledBack: true, detail: "0.5.0 is too old for what is in the folder" });
+  });
+
+  test("a newer image that is older than what is here: it is kept, and the next one goes in over the new image", async () => {
+    const c = container();
+    await c.update("0.7.0");
+    writeFileSync(join(c.box.dataDir, "..", "mark"), "0.6.0\n1\n");
+    const box = { ...c.box, image: "0.6.0" };
+    expect(c.next()).toBe(programOf(box, "0.7.0"));
+    tidyPrograms(box, "0.7.0");
+    expect(c.next()).toEndWith("0.5.0/0.7.0/ducter");
+    writeFileSync(join(dirname(programOf(box, "0.7.0")), "no"), "");
+    expect(triedIn(box)).toEqual(["0.7.0"]);
+    expect(await c.update("0.7.0", { box, current: "0.6.0" })).toMatchObject({ ok: true });
+    expect([c.next().endsWith("0.6.0/0.7.0/ducter"), triedIn(box), existsSync(join(c.box.dataDir, "program/0.5.0/0.7.0"))]).toEqual([true, [], false]);
+  });
+
   test("the one that runs and the one before stay; of a marked one the mark; what was for another image goes", async () => {
     const c = container();
     for (const v of ["0.6.0", "0.7.0", "0.8.0", "0.9.0"]) await c.update(v);
     writeFileSync(join(dirname(c.is("0.9.0")), "no"), "");
-    for (const n of ["0.4.0/0.6.0", "0.5.0/0.9.1.new"]) mkdirSync(join(c.box.dataDir, "program", n), { recursive: true });
+    for (const n of ["0.4.0/0.6.0", "0.6.0/0.9.9", "0.5.0/0.9.1.new"]) mkdirSync(join(c.box.dataDir, "program", n), { recursive: true });
     tidyPrograms(c.box, "0.8.0");
     expect(readdirSync(join(c.box.dataDir, "program"))).toEqual(["0.5.0"]);
     expect(readdirSync(join(c.box.dataDir, "program/0.5.0")).sort()).toEqual(["0.7.0", "0.8.0", "0.9.0"]);
@@ -187,5 +220,6 @@ test("it updates itself only when what started it starts it again; the number is
   const list = `${"a".repeat(64)}  ducter-0.6.0-linux-x64.tar.gz\n# ducter-image 12\n`;
   expect([imageNeeds(list), imageNeeds("# ducter-image x\n"), sumFor(list, "ducter-0.6.0-linux-x64.tar.gz")]).toEqual([12, 0, "a".repeat(64)]);
   expect(boxHeard({ gives: 1, tried: ["0.6.0", 7] })).toEqual({ gives: 1, tried: ["0.6.0"] });
+  expect(boxHeard({ gives: 1, tried: [], cant: true })).toEqual({ gives: 1, tried: [], cant: true });
   expect(boxHeard({ gives: "1" })).toBeUndefined();
 });

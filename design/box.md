@@ -157,7 +157,7 @@ services:
   with the line that fixes it.
 - **It updates itself, and the image stays the floor** (D1300; "It updates itself" below). A new image does it too:
   `docker compose pull && docker compose up -d --force-recreate`, or the NAS's own update button. Tags: `latest`, `0.1`,
-  `0.1.330`; the one the person names always counts.
+  `0.1.330`.
 - **A replaced container loses no work.** Stop is SIGTERM: turns in flight are recorded, and the next start
   resumes every session by its id, told what was cut off (D1203). `ducter` is PID 1's only child under a tiny
   init; the image carries a `HEALTHCHECK` that asks `/health`; compose waits 30 s at a stop.
@@ -233,13 +233,17 @@ nothing at all: it was new in the morning. *How it starts:* it is there; the one
 
 **Where a newer program lives:** `/data/.ducter/program/<the image's version>/<version>/ducter` (`box-program.ts`). The path says
 over which image it was put there, so there is no record to trust or to lose. A mark beside it is a file's name:
-`ok` (it has been up here), `bad` (it didn't run here, not told yet), `no` (told, or put aside by going back). The one that
-runs and the one before it stay; older ones, and what was for another image, go five minutes after a start. A move and
-a backup leave the folder out, and it alone doesn't make a computer used.
+`ok` (it has run well here for ten minutes), `bad` (it didn't run here, not told yet), `no` (told, or put aside by going back). The one that
+runs and the one before it stay; older ones go five minutes after a start. A move and
+a backup leave the folder out, and it alone doesn't make a computer used. `.ducter` itself may be the person's own link to another disk.
 
-**Which one runs** is `docker/keep.py`'s choice, at every start and for every `docker compose exec ducter ducter …`:
-the newest without a mark that is newer than the image, under the image's own version; else the image's. So a pulled image, newer or
-older, wins by itself: nothing was put there over it.
+**Which one runs: the newest**, of the image's own and those in the folder without a mark, at every start and for every `docker compose
+exec ducter ducter …` (`docker/keep.py`). One exception: an image *older* than the one a program was put in over was named by a person, so it
+passes that program over. That is the whole rule, and what follows from it:
+
+- A pull never goes back. Where `latest` is still older than what Ducter put in by itself (its image comes minutes after the release, or its job failed), the folder's goes on.
+- Naming the version the image already is changes nothing that can be seen from inside: it is the same image again, as after any
+  `--force-recreate`. So going back is `ducter update --to <version>`, as far as the image's own, and the compose file for anything older.
 
 **Nothing of the folder is run, read or followed as root.** A task can write anything there. `ducter.sh` starts as root with the
 system's own PATH, drops to the folder's owner, and only then does `keep.py` choose: names match a strict pattern, no file's text is
@@ -252,19 +256,31 @@ wait for rest (`at-rest.ts`, below), the same steps on the card. Then, in place 
 is asked what would start, and only when that is the new one does Ducter end, with code 75, "choose again". The container goes on,
 and so do sessions in a process of their own (`ducter hold`). A kill anywhere leaves the old one chosen, or the new one whole.
 
-**Going back by itself.** A program from the folder that hasn't said it is up within five minutes (`updates/alive.json`; a NAS is slow),
-or dies three times in ten, is marked and the one before it starts: another from the folder, or the image's. The next start turns the mark into
-the failed update that a card on any computer shows, once. A night never tries that version again; a person's tap does, since what
-failed may have been the day. Only when the image's own program dies like that does the page of "When it keeps dying" come, and it
-ends as soon as a newer program is put in.
+**Before a download, `keep.py` tries a tiny program in the folder.** A folder mounted `noexec`, or whose files show another owner (a
+share that maps everyone to one user), gets the image's line and no Update, before a tap and before 100 MB.
+
+**Going back by itself.** A new program is *unproven* until it has run well for ten minutes. An unproven one is marked and the one before it starts, when it dies
+three times in ten minutes, or isn't up after five minutes *in which it did nothing either*: processor time or the disk count as work
+(`/proc`), since bringing a big conversation forward can be one long statement that can say nothing meanwhile. After two hours it is ended whatever it does. Up is
+its own word (`updates/alive.json`) or an answer on `/health`, which a full disk doesn't stop. The next start turns the mark into
+the failed update that a card on any computer shows, once, with Try again and the image's line. A night never tries that version again; a person's tap does, since what
+failed may have been the day.
+
+**A proven one is never given up.** What stops a program that ran for months is a full disk or too little memory, and an older one would
+meet the same, or open what a newer one wrote. It is held and tried again like the image's own ("When it keeps dying"), and the page ends as soon as another program is put in.
+
+**An older Ducter never writes a newer one's conversation.** Each knows the newest schema it can open (`OPENS_SCHEMA`, `log.ts`). Past that it
+changes nothing, says so in one line and ends with 78. `keep.py` doesn't count that as a crash: it goes on with the newest in the folder that is newer, marked or
+not, and with none it holds, its page saying that a newer version is needed. **So a schema takes two releases:** one that can open it, and a later one that
+writes it. Then the version before can always take over, on a server too. A test keeps the two numbers in order; the two releases are for whoever raises them (`release/README.md`).
 
 **What the image provides is one number** (`IMAGE_LEVEL` in `packages/protocol/src/image.ts`, the second line of
 `/etc/ducter-image`). A release says what it needs in a comment line of `SHA256SUMS.txt`, `# ducter-image N`. Needs more than the
 image has: nothing is downloaded, and the card shows the image's line and why. The sum of `docker/`'s files is
 held by a test, so whoever changes them decides whether the number goes up.
 
-**When it can't,** the image's line stands in Update's place, with why: a version for a newer image, a folder mounted
-`noexec`, a program that fails its check, too little room. An image from before this has no number and shows the line as ever: run
+**When it can't,** the image's line stands in Update's place, with why: a version for a newer image, a folder
+no program can run in, a program that fails its check, too little room. An image from before this has no number and shows the line as ever: run
 once, and from then on it updates itself.
 
 **An updater beside it keeps its night.** When one looked within three days and six hours (next section), the card, the
@@ -273,8 +289,7 @@ switch and the night are as they were with it. After three nights without the ne
 **A container that only does tasks for another Ducter** updates from its home like any computer that does. In Update all the home goes first and is back in seconds, so it gives the others a minute
 to be back before one counts as away.
 
-**Known limits.** To go back to the very version the image already is, `ducter update --to <version>` in the container: naming it in the
-compose file changes no image. Going back runs an older program on a newer Log, as on a server. For a second
+**Known limits.** Two releases in a row with a schema each can't go back past the first. For a second
 after the rename a line run in the container is already the new program while the old one ends. A computer that does
 tasks says it is up once it has reached its home: with the home away for the first five minutes, it goes back, as elsewhere. Where the folder's disk has no hard links, a
 session's own process runs from the program's file, which is kept one version long.

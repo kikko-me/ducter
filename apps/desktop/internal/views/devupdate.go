@@ -431,6 +431,15 @@ func (a *App) updateAction(c *ui.Context, dv *protocol.DeviceView) {
 	}
 }
 
+// triedLine (D1300): the latest version didn't run in that container: the image's line too, never only Try again.
+func (a *App) triedLine(c *ui.Context, dv *protocol.DeviceView) {
+	if !dv.Update.Tried {
+		return
+	}
+	a.note(c, a.L.T("devup.tried"))
+	a.lendCopy(c, "run:"+dv.ID, updateLineImage, "line")
+}
+
 // updatesAtNight: a Ducter in a container with an updater beside it. It updates itself at night, so nothing is
 // owed (its own row says when it last looked) until some nights went by without.
 func updatesAtNight(dv *protocol.DeviceView) bool {
@@ -915,6 +924,9 @@ func (a *App) versionRow(c *ui.Context, dv *protocol.DeviceView, home, whySaid b
 			}
 			if (act && !covered) || retry {
 				a.updateAction(c, dv)
+			}
+			if retry {
+				a.triedLine(c, dv)
 			}
 		}
 	}
