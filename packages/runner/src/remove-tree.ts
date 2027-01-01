@@ -1,7 +1,9 @@
 // D1304: a folder is removed on its own disk only. A disk, a share or another folder mounted inside one is somebody else's, and
 // a removal that walks into it empties it. So: what the computer says is mounted there (a folder bound onto another has the same
 // device number, so the number alone doesn't tell), and, folder by folder while removing, that it is still the same disk.
-import { chmod, lstat, readdir, readFile, realpath, rmdir, unlink } from "node:fs/promises";
+import { constants } from "node:fs";
+import { userInfo } from "node:os";
+import { access, chmod, lstat, readdir, readFile, realpath, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { each, sh, within } from "./run-git.ts";
 
@@ -59,4 +61,19 @@ export async function removeTree(path: string): Promise<boolean> {
     }
   };
   return (await folder(path)) && rmdir(path).then(() => true, () => false);
+}
+
+/** D1303: whether another user's folders in here (a container's) are what stops Ducter; then who they would have to belong to. */
+export async function ownedByOther(path: string, me = process.getuid?.(), mounted = mountsIn): Promise<string | undefined> {
+  if (!me) return undefined; // root may do all of it, Windows has none of this
+  if ((await mounted(path))?.length !== 0) return undefined; // never a line that would reach into a disk mounted there
+  const dev = (await lstat(path).catch(() => undefined))?.dev;
+  const other = async (d: string): Promise<boolean> => {
+    const s = await lstat(d).catch(() => undefined);
+    if (!s?.isDirectory() || s.dev !== dev) return false;
+    if (s.uid !== me && !(await access(d, constants.R_OK | constants.W_OK | constants.X_OK).then(() => true, () => false))) return true;
+    for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) if (e.isDirectory() && (await other(join(d, e.name)))) return true;
+    return false;
+  };
+  return (await other(path)) ? userInfo().username : undefined;
 }

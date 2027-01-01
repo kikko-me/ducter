@@ -6,8 +6,9 @@ export const HEAVY_FREE = 3 * 2 ** 30;
 export const HEAVY_PER = 8 * 2 ** 30;
 export const heavySlots = (total: number) => Math.max(1, Math.floor(total / HEAVY_PER));
 
-/** Whether a computer has room for heavy work now (its memory unknown: no opinion, yes). */
-export function roomFor(c: { mem?: { total: number; free: number }; heavyNow?: number }): boolean {
+/** Whether a computer has room for heavy work now: its memory (unknown: no opinion, yes), and D1303 its disk, once that is nearly gone. */
+export function roomFor(c: { mem?: { total: number; free: number }; heavyNow?: number; diskShort?: boolean }): boolean {
+  if (c.diskShort) return false;
   if (!c.mem) return true;
   return c.mem.free >= HEAVY_FREE && (c.heavyNow ?? 0) < heavySlots(c.mem.total);
 }
@@ -30,8 +31,11 @@ export const loadFull = (c?: CpuLook): boolean => (loadPer(c) ?? 0) >= 1;
 export const loadOver = (c?: CpuLook): boolean => (loadPer(c) ?? 0) >= 2;
 
 const GiB = 2 ** 30;
-/** D1174: the room every computer that runs tasks keeps on Ducter's disk: a tenth of it, 10 GB at least, 100 GB at most. */
-export const diskKeep = (total: number) => Math.max(10 * GiB, Math.min(100 * GiB, total * 0.1));
+/**
+ * D1174: the room every computer that runs tasks keeps on Ducter's disk: a tenth of it, 10 GB at least, 100 GB at most. D1303: on a
+ * small volume 10 GB would be most of it, or more than there is, and nothing could ever run there: a quarter at most.
+ */
+export const diskKeep = (total: number) => Math.max(total > 0 ? Math.min(10 * GiB, total / 4) : 10 * GiB, Math.min(100 * GiB, total * 0.1));
 /** Under that room (the disk unknown: no opinion, no). */
 export const diskLow = (r?: { diskFree?: number; diskTotal?: number }): boolean => r?.diskFree !== undefined && r.diskFree < diskKeep(r.diskTotal ?? 0);
 /** So little left that the person hears of it, once everything Ducter may clear is gone. */

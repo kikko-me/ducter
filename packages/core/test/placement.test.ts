@@ -69,6 +69,17 @@ describe("the ranking (candidates.ts)", () => {
     expect(p.waits).toBe("room");
   });
 
+  test("D1303: a disk with nearly nothing left takes no new heavy work, whatever its memory: elsewhere, and says it's the disk; nowhere else, it waits", () => {
+    const [hel, big] = fleet({ helFree: 6 });
+    const full = { ...hel!, diskShort: true as const };
+    expect(roomFor(full)).toBe(false);
+    const p = choose([full, big!], { work: { title: "跑测试" }, needs: { heavy: true } });
+    expect(p).toMatchObject({ device: "haswell" });
+    expect(p.why.where).toMatchObject({ kind: "disk", other: "hel" });
+    expect(choose([full], { work: { title: "跑测试" }, needs: { heavy: true } }).waits).toBe("room");
+    expect(choose([full], { work: { title: "查一下天气" } }).waits).toBeUndefined();
+  });
+
   test("the concurrency guard: hel's 7.6 GB takes one heavy task, haswell's 64 GB eight", () => {
     expect(heavySlots(7.6 * GB)).toBe(1);
     expect(heavySlots(64 * GB)).toBe(8);

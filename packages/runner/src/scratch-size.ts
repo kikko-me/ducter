@@ -2,25 +2,38 @@
 // working copy or build folder (built programs, disk images: 158 of haswell's 283 GB on 2026-12-26, which no
 // rule reached, since nothing on disk says whether a file can be made again). Reads only.
 import { lstat, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { bazelRoots, treeSizes } from "./tree-tidy.ts";
 
 export const BIG_FILE = 50 * 1024 * 1024;
 const TOP = 60;
+/** A folder with more names than this isn't asked about: everything in it stays. */
+const BESIDE = 200;
 const DEPTH = 7;
 const SKIP = new Set([".git", "node_modules", "target", ".next"]);
 
 export interface BigFile {
   /** From the task's scratch folder. */
   path: string;
+  /** What it takes on the disk; `size`: how long it is (a file with holes is longer). */
   bytes: number;
   idleMs: number;
+  /** D1303: what tells this very file from another put in its place. */
+  size: number;
+  mtimeMs: number;
+  /** The newest of its times: written, changed in any way, or come here (a copy keeps the old date of the writing). */
+  newest: number;
+  ino: number;
+  /** D1303: the other names in its folder: where words name one of them, it stays. None: too many to ask about. */
+  beside?: string[];
 }
 export interface ScratchSize {
   task: string;
   bytes: number;
   /** Of these, outside the folder: what Bazel built from copies in it (D1248). */
   outside?: number;
+  /** D1303: of these, every file outside a working copy and a build folder, big or small. */
+  loose: number;
   /** The biggest first, at most sixty. */
   big: BigFile[];
 }
@@ -39,11 +52,22 @@ async function sizes(root: string, names: string[]): Promise<Map<string, number>
   return out;
 }
 
-async function bigFiles(dir: string, now: number): Promise<BigFile[]> {
+/** When a file was last anything but left alone. */
+export const newestOf = (s: { mtimeMs: number; ctimeMs: number; birthtimeMs: number }) => Math.max(s.mtimeMs, s.ctimeMs, s.birthtimeMs);
+/** Something that keeps history or saved work: nothing in it is a loose file. A bare repository's packs are big, and have no `.git` beside them. */
+export async function store(dir: string, names: string[]): Promise<boolean> {
+  const has = (...xs: string[]) => xs.every((x) => names.includes(x));
+  if ([".git", ".hg", ".svn", ".jj", "copies.git", "copy.json"].some((x) => names.includes(x)) || /(\.git|^saved-work)$/.test(basename(dir))) return true;
+  return has("HEAD", "objects") || has("config", "data", "snapshots") || has("objects", "info", "pack") || (has("info", "pack") && basename(dir) === "objects");
+}
+
+async function looseFiles(dir: string, now: number): Promise<{ big: BigFile[]; loose: number }> {
   const out: BigFile[] = [];
+  let loose = 0;
   const walk = async (d: string, rel: string, depth: number): Promise<void> => {
     const es = await readdir(d, { withFileTypes: true }).catch(() => []);
-    if (depth > 0 && es.some((e) => e.name === ".git" || e.name === "CACHEDIR.TAG")) return;
+    const names = es.map((e) => e.name);
+    if (depth > 0 && (names.includes("CACHEDIR.TAG") || (await store(d, names)))) return;
     for (const e of es) {
       const at = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
@@ -51,12 +75,13 @@ async function bigFiles(dir: string, now: number): Promise<BigFile[]> {
       } else if (e.isFile()) {
         const s = await lstat(join(d, e.name)).catch(() => undefined);
         const bytes = s ? Math.min(s.size, s.blocks * 512) : 0;
-        if (s && bytes >= BIG_FILE) out.push({ path: at, bytes, idleMs: Math.max(0, now - s.mtimeMs) });
+        loose += bytes;
+        if (s && bytes >= BIG_FILE) out.push({ path: at, bytes, idleMs: Math.max(0, now - newestOf(s)), size: s.size, mtimeMs: s.mtimeMs, newest: newestOf(s), ino: s.ino, ...(names.length <= BESIDE ? { beside: names.filter((n) => n !== e.name && !(depth === 0 && n === "tmp")) } : {}) });
       }
     }
   };
   await walk(dir, "", 0);
-  return out.sort((a, b) => b.bytes - a.bytes).slice(0, TOP);
+  return { big: out.sort((a, b) => b.bytes - a.bytes).slice(0, TOP), loose };
 }
 
 /** Every task's scratch here of at least `min` bytes, the biggest first. */
@@ -70,7 +95,7 @@ export async function scratchSizes(dataDir: string, min: number, now = Date.now(
   for (const task of new Set([...own.keys(), ...trees.keys()])) {
     const outside = trees.get(task) ?? 0;
     const bytes = (own.get(task) ?? 0) + outside;
-    if (bytes >= min) out.push({ task, bytes, ...(outside ? { outside } : {}), big: await bigFiles(join(root, task), now) });
+    if (bytes >= min) out.push({ task, bytes, ...(outside ? { outside } : {}), ...(await looseFiles(join(root, task), now)) });
   }
   return out.sort((a, b) => b.bytes - a.bytes);
 }

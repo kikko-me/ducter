@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copiesBack, copiesNote, plainUrl, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
 import { archiveWorktree, copyFacts } from "../src/integrate.ts";
-import { mountsIn, removeTree } from "../src/remove-tree.ts";
+import { mountsIn, ownedByOther, removeTree } from "../src/remove-tree.ts";
 import { sh } from "../src/run-git.ts";
 import { asideMayGo, asideName, holdsAll } from "../src/save-store.ts";
 import { tidyScratch } from "../src/scratch-tidy.ts";
@@ -29,11 +29,12 @@ const clone = (task: string, name: string, ...o: string[]) => {
   return at;
 };
 const commit = (at: string, f: string) => (put(at, f), g(at, "add", "-f", f), g(at, "commit", "-qm", f), g(at, "rev-parse", "HEAD"));
-const go = (hours = 200, o: Parameters<typeof tidyCopies>[1] = {}) => tidyCopies(data, { now: Date.now() + hours * HOUR, used: async () => [], ...o });
+/** Four days on: what the usual save carries goes then. What it can't is saved as a folder after a week (copy-ends.test.ts). */
+const go = (hours = 100, o: Parameters<typeof tidyCopies>[1] = {}) => tidyCopies(data, { now: Date.now() + hours * HOUR, used: async () => [], ...o });
 /** It stays for this, through two passes; a plan says the same. */
 const stays = async (at: string, why: string, n = 1) => {
   for (const o of [{ plan: true }, {}, {}]) {
-    const r = await go(200, o);
+    const r = await go(100, o);
     expect([r.gone.map((c) => c.path), r.kept, r.why]).toEqual([[], { only_here: n }, { [why]: n }] as never);
   }
   expect(existsSync(at)).toBe(true);
@@ -60,7 +61,7 @@ afterEach(() => {
 const posix = process.platform === "win32" ? test.skip : test;
 
 /** It goes, and comes back with everything `state` says. */
-const comesBack = async (at: string, state: () => unknown, hours = 200) => {
+const comesBack = async (at: string, state: () => unknown, hours = 100) => {
   const was = state();
   const r = await go(hours);
   expect([r.gone.map((c) => c.path), r.kept]).toEqual([[at], {}]);
@@ -98,7 +99,7 @@ posix("git's own beside the branches goes into the save and comes back: several 
   expect(Bun.spawnSync(["git", "-C", at, "cat-file", "-e", detached]).success).toBe(false); // its one reflog was deleted before: nothing named it
 }, 60_000);
 
-posix("a tag the remote has is neither saved nor a reason; one it doesn't have is saved", async () => {
+posix("a tag is saved whether its remote has it or not; only one it doesn't have brings the copy back unasked", async () => {
   g(seed, "tag", "-am", "one", "v1");
   g(seed, "push", "-q", origin, "v1");
   const at = clone("t1", "app");
@@ -107,12 +108,39 @@ posix("a tag the remote has is neither saved nor a reason; one it doesn't have i
   Object.assign(process.env, env);
   try {
     g(at, "remote", "set-url", "origin", `ssh://example.com${origin}`);
-    g(at, "tag", "mine");
     expect((await go()).gone.length).toBe(1);
-    expect((await savedCopies(data, "t1"))[0]!.more?.refs).toEqual(["refs/tags/mine"]);
+    const s = (await savedCopies(data, "t1"))[0]!;
+    expect([s.more, g(join(data, "saved-work/copies.git"), "rev-parse", `refs/keep/${s.id}/refs/tags/v1`)]).toEqual([undefined, g(seed, "rev-parse", "v1")]);
+    const back = (await copiesBack(data, "t1"))!;
+    expect([back.clean.length, copiesNote(back)!.includes(`refs/keep/${s.id}/`)]).toEqual([1, true]);
+    const b = clone("t1", "b");
+    g(b, "remote", "set-url", "origin", `ssh://example.com${origin}`);
+    g(b, "tag", "mine");
+    expect((await go()).gone.length).toBe(1);
+    expect((await savedCopies(data, "t1")).find((x) => x.path === b)!.more?.refs).toEqual(["refs/tags/mine", "refs/tags/v1"]);
   } finally {
     for (const k of Object.keys(env)) delete process.env[k];
   }
+}, 30_000);
+
+posix("a commit only a remote's branch names, since this copy pushed it, is in the save; what others pushed isn't taken for its own", async () => {
+  g(seed, "checkout", "-q", "-b", "theirs");
+  const theirs = commit(seed, "t.txt");
+  g(seed, "push", "-q", origin, "theirs");
+  g(seed, "checkout", "-q", "main");
+  const at = clone("t1", "app");
+  g(at, "remote", "set-url", "origin", origin);
+  const wt = join(d, "wt"); // made in a worktree since removed, so no record of a HEAD has it
+  g(at, "worktree", "add", "-q", "-b", "fix", wt);
+  const mine = commit(wt, "n.txt");
+  g(wt, "push", "-q", "origin", "fix");
+  g(at, "worktree", "remove", wt);
+  g(at, "branch", "-q", "-D", "fix");
+  g(at, "remote", "set-url", "origin", "https://127.0.0.1:9/acme/site.git");
+  expect((await go()).gone.length).toBe(1);
+  const s = (await savedCopies(data, "t1"))[0]!;
+  const refs = g(join(data, "saved-work/copies.git"), "for-each-ref", "--format=%(objectname)", `refs/keep/${s.id}/`);
+  expect([refs.includes(mine), refs.includes(theirs), s.more]).toEqual([true, false, undefined]);
 }, 30_000);
 
 posix("a branch begun from nothing, with commits on another", async () => {
@@ -135,26 +163,20 @@ const withLib = () => {
   g(seed, "push", "-q", origin, "main");
   return lib;
 };
-posix("a submodule: work kept in the copy's git folder after it was put away; an ignored file, a tag, a commit left behind in one", async () => {
+posix("a submodule: one checked out, and its history in the copy's git folder after it was put away, or after its worktree was deleted, keep the copy from the usual save", async () => {
   withLib();
   const at = clone("t1", "app");
   g(at, "submodule", "--quiet", "update", "--init");
-  expect((await go(200, { plan: true })).gone.length).toBe(1);
-  g(join(at, "lib"), "checkout", "-q", "-b", "fix");
-  commit(join(at, "lib"), "fix.txt");
+  expect((await go()).kept).toEqual({ cant_tell: 1 });
   g(at, "submodule", "--quiet", "deinit", "-f", "lib");
   await stays(at, "submodule");
-  for (const [n, f] of Object.entries({
-    env: (l: string) => put(l, ".env", "KEY=x\n"),
-    tag: (l: string) => g(l, "tag", "mine"),
-    left: (l: string) => (commit(l, "x.txt"), g(l, "checkout", "-q", "--detach", "HEAD~1")),
-  })) {
-    const c = clone("t2", n);
-    g(c, "submodule", "--quiet", "update", "--init");
-    f(join(c, "lib"));
-  }
-  const r = await go();
-  expect([r.gone, r.kept]).toEqual([[], { only_here: 1, cant_tell: 3 }]);
+  rmSync(at, { recursive: true });
+  const b = clone("t1", "b");
+  const wt = join(d, "wt");
+  g(b, "worktree", "add", "-q", "--detach", wt);
+  g(wt, "submodule", "--quiet", "update", "--init");
+  rmSync(wt, { recursive: true });
+  await stays(b, "submodule");
 }, 60_000);
 
 posix("files: ignored ones and ones in a folder named like a build's come back; what a tool marked doesn't; over 200 MB it stays", async () => {
@@ -170,7 +192,7 @@ posix("files: ignored ones and ones in a folder named like a build's come back; 
   await comesBack(at, () => [["src/.cache/arm.ts", "node_modules/byhand/i.js"].map((f) => readFileSync(join(at, f), "utf8")), statSync(join(at, "local.db")).size, readdirSync(join(at, "n")).length]);
   expect([existsSync(join(at, "target")), existsSync(join(at, "pkg"))]).toEqual([false, false]);
   put(at, "film.db", Buffer.alloc(201 * 1024 ** 2));
-  expect((await go(400)).kept).toEqual({ too_big: 1 });
+  expect((await go(160)).kept).toEqual({ too_big: 1 });
 }, 60_000);
 
 posix("a repository too deep to find, a folder that can't be read, what git-annex keeps, files that are elsewhere, a broken .git with a repository around it: each stays", async () => {
@@ -186,9 +208,11 @@ posix("a repository too deep to find, a folder that can't be read, what git-anne
   if (process.getuid?.() !== 0) expect([s.gone, s.kept]).toEqual([[], { cant_tell: 1 }]);
   expect(existsSync(join(b, "shut/only.txt"))).toBe(true);
   rmSync(join(b, "shut"), { recursive: true });
-  put(b, ".git/annex/objects/aa/big", "film");
-  await stays(b, "big_files");
-  rmSync(join(b, ".git/annex"), { recursive: true });
+  for (const x of ["annex", "lfs"]) {
+    put(b, `.git/${x}/objects/aa/big`, "film");
+    await stays(b, "big_files");
+    rmSync(join(b, ".git", x), { recursive: true });
+  }
   const other = join(d, "other");
   for (const f of ["a.txt", ".gitignore"]) put(other, f, readFileSync(join(b, f), "utf8"));
   g(b, "config", "core.worktree", other);
@@ -278,12 +302,13 @@ posix("an error is never a no: git failing at any one of its answers loses nothi
   for (const n of ["first", "second"]) put(at, "a.txt", `${n}\n`), g(at, "stash");
   put(at, ".env", "KEY=x\n");
   const log = join(d, "asked");
-  await wrapped(`echo "\${@: -4}" >> ${log}`, () => go(200, { plan: true }));
+  await wrapped(`echo "\${@: -4}" >> ${log}`, () => go(100, { plan: true }));
   const asked = readFileSync(log, "utf8").split("\n").filter(Boolean).length;
   expect(asked).toBeGreaterThan(10);
   const stash = g(at, "rev-parse", "stash@{1}");
   let went = 0;
   for (let n = 1; n < asked + 60; n += 3) {
+    rmSync(join(data, "tidy-book.json"), { force: true }); // one that came to nothing would rest, and the next round never look
     const count = join(d, "count");
     writeFileSync(count, "");
     await wrapped(`echo x >> ${count}; [ "$(wc -l < ${count} | tr -d ' ')" = ${n} ] && exit 128`, () => go());
@@ -344,7 +369,7 @@ posix("changed while it is saved, in place, or its task goes on: it stays, and t
   put(at, ".env", "KEY=old\n");
   for (const f of [() => writeFileSync(join(at, ".env"), "KEY=new\n"), () => writeFileSync(join(at, "a.txt"), "edited\n"), () => copiesBack(data, "t1")]) {
     let n = 0;
-    const r = await go(200, { used: async () => (++n === 2 && (await f()), []) });
+    const r = await go(100, { used: async () => (++n === 2 && (await f()), []) });
     expect([r.gone, r.kept, n]).toEqual([[], { in_use: 1 }, 2]);
     expect(readdirSync(join(data, "saved-work"))).toEqual(["copies.git"]);
   }
@@ -390,7 +415,7 @@ posix("a save that isn't the same as the copy is no save: other bytes under the 
   mkdirSync(bin);
   put(fake, "n.bin", "xxxxxxxxxxxxxxxx");
   const tar = Bun.which("tar")!;
-  writeFileSync(join(bin, "tar"), `#!/bin/bash\nif [ "$1" = -C ] && [[ "$*" == *" -czf "* ]]; then shift 2; exec ${tar} -C "${fake}" "$@"; fi\nexec ${tar} "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "tar"), `#!/bin/bash\nif [[ "$*" == *" -czf "* ]]; then a=(); while [ $# -gt 0 ]; do a+=("$1"); [ "$1" = -C ] && { a+=("${fake}"); shift; }; shift; done; set -- "\${a[@]}"; fi\nexec ${tar} "$@"\n`, { mode: 0o755 });
   const was = process.env.PATH;
   process.env.PATH = `${bin}:${was}`;
   try {
@@ -415,7 +440,7 @@ posix("a submodule of a live copy borrows from a copy: that one stays", async ()
   g(lender, "remote", "set-url", "origin", "https://example.com/l.git");
   const live = clone("t2", "live");
   g(live, "submodule", "--quiet", "update", "--init", "--reference", lender);
-  expect(await go(200, { busy: ["t2"] })).toMatchObject({ gone: [], kept: { in_use: 1, depended_on: 1 } });
+  expect(await go(100, { busy: ["t2"] })).toMatchObject({ gone: [], kept: { in_use: 1, depended_on: 1 } });
 }, 30_000);
 
 posix("a remote that takes the call and says nothing holds up neither git nor the pass", async () => {
@@ -445,6 +470,16 @@ test("what is mounted in a folder, as Linux and a Mac say it: a folder bound ont
   expect(await mountsIn(join(d, "not there"))).toBeUndefined();
 });
 
+posix("whose folder stands in the way is never said of a copy a disk is mounted in, even one the walk would pass", async () => {
+  const at = clone("t1", "app");
+  put(at, "target/db/x"), chmodSync(join(at, "target/db"), 0);
+  const else_ = process.getuid!() + 1;
+  if (!process.getuid!()) return;
+  expect(await ownedByOther(at, else_)).toBeTruthy();
+  for (const says of [[join(at, "drive")], undefined]) expect(await ownedByOther(at, else_, async () => says)).toBeUndefined(); // a folder bound onto another has the same device
+  chmodSync(join(at, "target/db"), 0o755);
+});
+
 test.skipIf(process.platform !== "darwin")("a disk mounted inside a copy, a build folder or a worktree keeps its files, and removing never enters it", async () => {
   const img = join(d, "theirs.dmg");
   expect(Bun.spawnSync(["hdiutil", "create", "-size", "4m", "-fs", "HFS+", "-volname", "theirs", img]).exitCode).toBe(0);
@@ -453,13 +488,19 @@ test.skipIf(process.platform !== "darwin")("a disk mounted inside a copy, a buil
   const repo = clone("t2", "repo");
   g(repo, "worktree", "add", "-q", "-b", "w", wt);
   put(at, "target/CACHEDIR.TAG", TAG);
+  // Somebody else's folder in it: the line that hands it over, unless a disk is mounted in there too.
+  put(at, "target/db/x"), chmodSync(join(at, "target/db"), 0);
+  const else_ = process.getuid!() + 1;
+  expect(await ownedByOther(at, else_)).toBeTruthy();
   for (const mnt of [join(at, "target/drive"), join(wt, "target/drive")]) {
     mkdirSync(mnt, { recursive: true });
     expect(Bun.spawnSync(["hdiutil", "attach", img, "-nobrowse", "-mountpoint", mnt]).exitCode).toBe(0);
     try {
       writeFileSync(join(mnt, "photo.raw"), "theirs");
       if (mnt.startsWith(at)) {
-        const r = await go(200, { busy: ["t2"] });
+        expect(await ownedByOther(at, else_)).toBeUndefined();
+        chmodSync(join(at, "target/db"), 0o755);
+        const r = await go(100, { busy: ["t2"] });
         expect([r.gone, r.why]).toEqual([[], { mount: 1 }]);
         expect((await tidyScratch(data, "t1", undefined, Date.now() + 9 * HOUR)).removed).toEqual([]);
       } else expect(await archiveWorktree({ kind: "repo", device: "local", repoPath: repo, worktree: wt, branch: "w", baseBranch: "main" }, data)).toMatchObject({ removed: false, message: expect.stringContaining("mounted") });
@@ -560,9 +601,6 @@ posix("a computer whose shared repository is shallow already: full copies go who
   expect([g(at, "rev-list", "--count", "HEAD"), shallowHere(at), copiesNote(r)!.includes("--unshallow")]).toEqual(["7", "false", false]);
   const was = (await copiesBack(data, "t2"))!;
   expect([was.back.length, g(old, "rev-parse", "HEAD"), copiesNote(was)!.includes("git fetch --unshallow")]).toEqual([1, tip, true]);
-  // The first one's last save goes with its month; the second goes on.
-  await go(200 + 24 * 31);
-  expect((await savedCopies(data, "t3")).length).toBe(0);
   const again = clone("t4", "app");
   commit(again, "k.txt");
   await go();
@@ -611,7 +649,7 @@ posix("a clean copy whose branch only another remote has: its task is told which
   g(at, "update-ref", "refs/remotes/fork/feat", "HEAD");
   expect((await go()).gone.length).toBe(1);
   const note = copiesNote((await copiesBack(data, "t1"))!)!;
-  expect(note).toContain("isn't on https://127.0.0.1:9/me/site.git (it was on feat");
+  expect(note).toContain("beyond what was on https://127.0.0.1:9/me/site.git (it was on feat");
   expect(note).toContain("Clone it again from https://127.0.0.1:9/me/site.git");
 }, 30_000);
 
@@ -620,7 +658,7 @@ posix("no room for the save: it isn't begun and the copy stays; what was given b
   put(at, "s.db", randomBytes(8 * 1024 ** 2));
   const r = await go(200, { free: async () => 15 * 1024 ** 2 });
   expect([r.gone, r.kept, readdirSync(join(data, "saved-work"))]).toEqual([[], { not_saved: 1 }, []]);
-  const went = await go(200, { free: async () => 64 * 1024 ** 2 });
+  const went = await go(202, { free: async () => 64 * 1024 ** 2 });
   expect(went.gone[0]!.bytes).toBeGreaterThan(8 * 1024 ** 2);
   expect(went.bytes).toBeLessThan(1024 ** 2);
 }, 30_000);
@@ -657,14 +695,6 @@ posix("a save cut off with the power: what lies aside stays, and nobody is told 
   renameSync(aside, packs);
   await tidyScratch(data, "t1");
   expect([readdirSync(going), (await copiesBack(data, "t1"))!.back.length]).toEqual([[], 1]);
-}, 30_000);
-
-posix("never asked for in its month: its task hears once that it is gone", async () => {
-  commit(clone("t1", "app"), "n.txt");
-  await go();
-  await go(200 + 24 * 31);
-  expect(copiesNote((await copiesBack(data, "t1"))!)).toContain("nobody asked for it, and it is gone now");
-  expect([await copiesBack(data, "t1"), readdirSync(join(data, "saved-work"))]).toEqual([undefined, ["copies.git"]]);
 }, 30_000);
 
 // Only Linux takes such a name.

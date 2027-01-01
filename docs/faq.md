@@ -308,7 +308,7 @@ can't add folders or clone there.
 
 ### Do tasks' copies fill up my disk?
 
-No. Ducter tidies away the copies it made once nobody can need them: a few days after a task
+The copies don't. Ducter tidies away the copies it made once nobody can need them: a few days after a task
 finished, after a merge, or a week after you cancelled one. It never touches a copy with
 changes that aren't committed, commits that aren't pushed anywhere, a task that is still going
 or waiting, an open pull request, a task you starred, or any folder it didn't make. The branch
@@ -319,12 +319,21 @@ and when, and why the others stay. To keep one whatever its age, star the task, 
 
 Tasks also clone projects into a folder of their own. A copy with nothing in it that isn't on its
 remote goes after a day untouched. One with work in it goes after three, and that work is saved
-first, kept for 30 days, and put back if the task goes on. A copy holding something Ducter can't
-save whole, such as work inside a submodule, stays where it is.
+first and put back if the task goes on. What is harder to save, such as a merge halfway or very large files, is
+saved after a week as the whole folder. A copy Ducter can't save and check stays where it is.
 
-Ducter keeps about a tenth of each computer's disk free. When one runs low it clears sooner, and gives
+Saved work is kept for at least 90 days after it was saved, and as long as its task isn't over, then it is deleted for good.
+When that computer is short of room, the oldest goes first, never before 30 days. To get it back before then,
+go on with the task: Ducter puts the copies back where they were.
+
+A week after a task finished, files over 50 MB it left outside its copies are deleted for good, unless they, or
+anything else in the same folder, were mentioned to you or anywhere in your conversations. So are containers the task started with `docker run`
+or `docker create`, once they have been stopped for a day. Keep a task pinned, and its files stay.
+
+Ducter keeps about a tenth of each computer's disk free, 10 GB at least on all but very small disks. When one runs low it clears sooner, and gives
 new tasks to another computer that can do them. If that still isn't enough, your partner tells you once,
-with how much is left and how much of it is from tasks.
+with how much is left and how much of it is from tasks. This can happen on a computer that has run many tasks:
+small files they left, and any file that was mentioned, are not deleted by themselves. To make room, ask your partner what the largest ones are.
 
 ### What does uninstalling remove?
 

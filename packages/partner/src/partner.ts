@@ -71,7 +71,7 @@ import { CHECK_KINDS, type CheckKind, cleanName, sameName, TASK_NAME_ASK, TASK_N
 import { untrustedOf, type TaskUntrusted, type UntrustedFrom } from "../../protocol/src/untrusted.ts";
 import { answerWakesPartner } from "../../protocol/src/answer-wake.ts";
 import { reportMayWake } from "../../protocol/src/report-wake.ts";
-import { diskLow, loadFull, roomFor } from "../../protocol/src/room.ts";
+import { diskLow, diskShort, loadFull, roomFor } from "../../protocol/src/room.ts";
 import { inTables } from "../../protocol/src/said-in.ts";
 import type { DeviceResources } from "../../protocol/src/index.ts";
 import type { CoreApi, HarnessEvent, HarnessSession, OpenStep, Partner, Runner, SendImage, ToolHandler, TurnEnded, WebLookPort, WorkingMemoryView, WriteLook } from "../../protocol/src/internal.ts";
@@ -718,6 +718,7 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
   if (e.kind === "keep_stuck") return true; // D1182
   if (e.kind === "keep_words_failed") return true; // D1221
   if (e.kind === "letter_old") return true; // D1265
+  if (e.kind === "disk_kept") return true; // D1303
   if (e.kind === "next_step" || e.kind === "task_talk") return !!(e.body as { stuck?: unknown }).stuck; // D1214
   if (e.kind === "waiter") {
     const w = e.body as Bodies["waiter"];
@@ -4525,7 +4526,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     return told.length ? `[note] No AI could answer when this came due, so Ducter already told the user that it's time: ${told.join("; ")}. If it asks for work, do it now and tell them what came of it. If it only reminds them of something, they have it: say nothing more about it.` : "";
   };
   /** Ducter's own business: an agent's message, a task it looks into, a group's chatter it may stay silent on. */
-  const OWN_WAKES = new Set<EventKind>(["bridge_msg", "chat_other", "next_step", "task_talk", "keep_stuck", "letter_old"]);
+  const OWN_WAKES = new Set<EventKind>(["bridge_msg", "chat_other", "next_step", "task_talk", "keep_stuck", "letter_old", "disk_kept"]);
   /** Meant for the person, who hears at once why it waits. Its own wakes leave the reason owed. */
   const meant = (batch: LogEvent[]) => batch.some((e) => e.seq > 0 && !OWN_WAKES.has(e.kind));
   const theirs = (e: LogEvent) => e.seq > 0 && isTheirs(e);
@@ -4648,6 +4649,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       case "bridge_msg":
       case "letter_old":
         return { what: one(b.text) };
+      case "disk_kept":
+        return { what: one(b.computer) };
       default:
         return b.taskId ? { task: b.taskId } : {};
     }
@@ -10719,7 +10722,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // One said just now, being read whose it is by this same start of Ducter, comes by itself.
     const wanted = (e: LogEvent) => !core.straightHeld?.(e.seq) && isTrigger(e, (id) => ctx.decision(id)) && (!core.mine || core.mine.event(e));
     const missed = core.log
-      .read({ fromSeq: from, limit: 200, kinds: ["user_msg", "chat_other", "decision_resolved", "report", "waiter", "until", "routine", "bridge_msg", "web_look", "keep_stuck", "keep_words_failed", "letter_old"] })
+      .read({ fromSeq: from, limit: 200, kinds: ["user_msg", "chat_other", "decision_resolved", "report", "waiter", "until", "routine", "bridge_msg", "web_look", "keep_stuck", "keep_words_failed", "letter_old", "disk_kept"] })
       .filter(wanted);
     // #267: a staged write's outcome is read on its own, never in the one window of the person's
     // messages: a day of background connection reads can't crowd it out. Pages, so the outcome is
@@ -11056,7 +11059,7 @@ const GiB = 2 ** 30;
 const memWords = (r: DeviceResources | undefined, heavyNow = 0) => {
   if (!r) return "";
   const g = (n: number) => `${(n / GiB).toFixed(n < 10 * GiB ? 1 : 0)} GB`;
-  const room = roomFor({ mem: { total: r.memTotal, free: r.memFree }, heavyNow });
+  const room = roomFor({ mem: { total: r.memTotal, free: r.memFree }, heavyNow, diskShort: diskShort(r) });
   const stops = r.oom?.length ? `, ${r.oom.length} out-of-memory stop${r.oom.length > 1 ? "s" : ""} in the last day` : "";
   return `, memory ${g(r.memTotal)} (${g(r.memFree)} free now${room ? "" : ", no room for heavy work"}), ${r.cores} cores${loadFull(r) ? ", all busy now" : ""}${r.gpu ? `, ${r.gpu}` : ""}${stops}${diskLow(r) ? `, disk nearly full (${g(r.diskFree!)} free)` : ""}`;
 };

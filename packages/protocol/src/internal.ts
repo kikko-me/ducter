@@ -59,6 +59,9 @@ export interface LogStore {
    *  lines (D1242): of a task's events, only what was said to it (role user) or noted by Ducter (role system), and a review's report, never its agent's other steps: read from a place of their own, so a long task costs no more than a short one. A step that quotes such a line may come along. */
   read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string; lines?: boolean }): LogEvent[];
   /** D1279 (core's kept.ts): said by whoever answers a view from memory instead of reading this. */
+  /** D1303: one stretch of the Log read for who names what: every word in any stream but an agent's own steps, and with `steps`, of those
+   *  the ones that name a scratch folder. `text` is the body as it is kept. Ask for short stretches: each is one read of the store. */
+  words?(fromSeq: number, beforeSeq: number, steps: boolean): { seq: number; stream: string; kind: string; step: boolean; text: string }[];
   wouldRead?(opts: Parameters<LogStore["read"]>[0]): void;
   // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
   search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
@@ -586,6 +589,8 @@ export interface CoreApi {
    * tests and stubs (then only the task's state, the copy's git and the windows decide).
    */
   tidyHold?(taskId: string): import("./tidy.ts").TidyHold | undefined;
+  /** D1303: another task of the same piece of work isn't over, or waits its turn. */
+  tidyGroup?(taskId: string): boolean;
   /** D1161: the person has this task's session in their own terminal (or it is on its way there or back): nothing here opens it. */
   lent?(taskId: string): boolean;
   /** D1107: what a computer has and has free, as it last said ("local": the home); undefined when it is away or never said. */

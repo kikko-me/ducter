@@ -59,8 +59,8 @@ line.
 
 ## Clearing what tasks built (after D1248)
 
-- [ ] **A copies' pass refused because scratch is a link says nothing.** One line in the home's log. A link that stays inside
-  the data folder is refused too. Trigger: the first person whose copies stop being tidied.
+- [x] **A copies' pass refused because scratch is a link says nothing.** The day's `[disk]` line says it (D1303).
+- [ ] **A scratch that is a link inside the data folder** is refused too. Trigger: the first person whose copies stop being tidied.
 - [ ] **A container that mounts `/` isn't counted as above a build tree** (`within(path, "/")`); usually a monitor, and counting
   it would stop all clearing there. The words in `tidy.md` say "above it" without that exception.
 
@@ -337,11 +337,30 @@ What the partner can still only answer with "open it and press". Each needs a do
 
 ## A task's own copies (after D1140)
 
-- [ ] What is saved and until when, as a line in `ducter worktrees`; `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
-- [ ] **A finished task's big files** (D1174 counts them: `big files of finished tasks would go` in the home's log). Show
-  the author the list from both servers first; then clear them the way a copy goes, never one a report named.
-- [ ] **What D1304 keeps** (`only there:` in the home's log, by reason and size). Trigger: a week of it on both servers; save the kinds that
-  cost the most room, or leave them.
+- [ ] What is saved and until when, as a line in `ducter worktrees` (its size is in `--json` since D1303); `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
+- [x] **A finished task's big files** go a week on when nothing names them (D1303, `tidy.md` §12).
+- [ ] **Scratch of tasks this home no longer knows (D1303):** their builds and copies go, their loose files stay. Trigger: over a gigabyte on any computer.
+- [ ] **Containers, the rest (D1303).** Named volumes (`docker volume create`, or made by `-v name:` on the way) and images carry no
+  proof of whose they are: another program may use a volume by its name, and an image may be the person's own. Compose, Testcontainers and
+  kind make theirs through docker's socket, where a `docker` on the PATH sees nothing; a proxy for the socket could label them, and would
+  stand in the way of every container a task makes. Files a task writes to `/tmp` by that name have no mark at all; `TMPDIR` already leads to
+  its scratch. Trigger: unlabelled leftovers over 20 GB on one computer, made since D1303.
+- [ ] **A worktree with Git LFS files and work of its own** that hangs on a living repository stays, and is only said (D1303).
+- [ ] **It isn't enough yet (D1303): loose files of tasks long over need an end, the author's call.** Measured 2027-01-01 on two computers: 48 and about 71 GB,
+  over half of it under 50 MB, on the home 40% of that a project's files without git; of the ones over 50 MB not one was named by nothing. Ways: what a task
+  long over left loose is saved as one packed folder and then kept like saved work (loses nothing for 90 days, and costs: at half its size the home is still short); only
+  what was told to the person keeps a file, not every word of the task's agent; or both end a week on without a save. The simulation needs the whole of it, big and small.
+- [x] **A clone and the worktrees hanging on it, saved as one folder (D1303).** Built (`tidy.md`, A task's own copies).
+- [ ] **A worktree with submodules that hangs on the person's own repository (D1303)** stays: its submodules' history is in that repository's record of it. 2 with 2.6 GB on a worker on 2027-01-01, 1 on the home, all a
+  day old or less. The save would hold the worktree and that record, and putting back would write into the person's repository. Trigger: over 10 GB on one computer.
+- [ ] **Refs of commits no branch had (D1303),** `refs/ducter/left/…` in the person's repository, never end, and `git log --all` shows them; every rebase in a worktree leaves a line. Trigger: over 200 in one repository, or somebody asks what they are.
+- [ ] **A clone and its worktrees stopped on their way out, with something newer at one of their places (D1303):** the others go back, that one stays in `scratch/.going/….part` and nothing names it to anybody. Trigger: one seen on a real computer.
+- [ ] **A clock that creeps ahead** by under 36 hours at a time, again and again, makes saved work look older than it is (D1303): each step alone looks like a day that passed. Trigger: one seen on a real computer.
+- [ ] **A shallow clone's save carries a history of its own (D1304, D1303)**, about 140 MB each and some 35 a day on a worker, and so does every folder save, some 7 GB a day, where the shared repository had taken them
+  for nearly nothing. Not by leaving out what the remote gives when asked: that was built and taken out, since a commit served by its number is held by no branch and may be gone
+  the day after the copy. What may work: shallow saves of one project cut at the same commit share one repository. Trigger: due, with the above.
+- [ ] **What is still kept and only said (D1303, D1304)** (`only there:` in the home's log, by reason and size): git data outside the copy, and folders over a
+  hundredth of the disk. Trigger: a week of it on both servers.
 - [ ] **What git ignores in a worktree Ducter made** (an `.env`, a local database) still goes with it (D514). Trigger: the next change to `archiveWorktree`.
 - [ ] **Did a task clear up once it was told** what its scratch holds (D1174)? Compare the largest folders a week on.
 
@@ -2850,7 +2869,7 @@ SSH-tunnel paths, desktop connect card, worker enrollment, presence and task pla
       Bazel's server still up, so it would mostly stay, and nothing comes back for it; the archive answers within a minute, and
       a big one takes longer. It needs a short list of archived paths the hourly pass works through. Trigger: worktrees'
       output bases over 10 GB on one computer (0.6 GB on 2026-12-30).
-- [ ] **Scratch folders of tasks with no place** (`<data>/scratch/<id>`): never tidied; on hel
+- [ ] **Scratch folders of tasks with no place** (`<data>/scratch/<id>`; their builds, copies and big loose files go since D1000, D1140, D1303): on hel
       8.8 GB against 1.6 GB of worktrees (a live round task's 4.6 GB, a done one's 3.0 GB of a
       clone and a toolchain). They can hold what the task made for the person (D383), so a rule
       needs Made for you's guarantee first. Trigger: a computer low on disk, or the next look at hel.
@@ -5783,7 +5802,7 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **D1052 (2): a `pr_ready` gated step.** A marked task asks with step `pr_ready`; the person's Go (or an approver's yes in the thread, D1046 phase 2) has Ducter mark the PR ready. Trigger: next marked task that waits on a draft.
 - **D1052 (3): a hand-off whose taker failed.** A `taken` hand-off whose task is failed and not continued for an hour is given again to the helper (once), else said once to the person. Trigger: now (community #1221 sat 38 h).
 - **D1057 (web/phone words): "{home} 上的 Ducter 正在重启，马上回来" on the web and phone client.** They already dial every second after `going_away`; their header still says the plain reconnecting words. Trigger: the next pass over the web's link line (offline.md).
-- **A scratch line in `ducter worktrees` and on the computer's card (D1078).** What a task's scratch holds and what its tidy freed, beside the working copies. *Trigger:* the next tidy work, or a person asking where their disk went.
+- **A scratch line in `ducter worktrees` and on the computer's card (D1078).** What a task's scratch holds and what its tidy freed, beside the working copies (`ducter worktrees --json` has it per computer, D1303). *Trigger:* the next tidy work, or a person asking where their disk went.
 - **The board's sentence with only still-going tasks (D1099).** It can say 手上没有事 / Nothing on hand while 还没完的 / Still going lists one. Trigger: anyone notices, or the next pass over the headline.
 - **What an Auto's rounds were told again, on its page (D1130).** When the person already said what settles a stuck gate, its rounds hear those words; the page doesn't show it. Trigger: a person asks why a round did something, or a told line was the wrong one.
 - **The same rule added twice (D1130).** After a Go on a rule card the partner sometimes adds the same rule again in its own words. Trigger: the next pass over the partner's `keep_change`.

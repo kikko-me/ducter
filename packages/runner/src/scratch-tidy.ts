@@ -36,7 +36,7 @@ const TAG = "Signature: 8a477f597d28d172789f06886806bc55";
 const there = (p: string) => access(p).then(() => true, () => false);
 const tagged = (p: string) => readFile(join(p, "CACHEDIR.TAG"), "utf8").then((x) => x.startsWith(TAG), () => false);
 /** Where a folder on its way out is, beside the scratches: `<task>-<n>`. A task's id has no dot, so this is nobody's scratch. */
-const GOING = ".going";
+export const GOING = ".going";
 const DEPTH = 7;
 
 async function sizeOf(dir: string): Promise<number> {
@@ -93,7 +93,7 @@ async function live(p: string, now: number, idleMs: number, depth = 0): Promise<
  * D1304: whether a build's folder holds somebody's work too: in a repository, when git has files of it (vendored, and perhaps
  * patched) or would take some; and when a repository lies in it. An install that git isn't told to ignore is one all the same. Any doubt is a yes.
  */
-async function holdsWork(scratch: string, parent: string, name: string): Promise<boolean> {
+export async function holdsWork(scratch: string, parent: string, name: string): Promise<boolean> {
   const env = { GIT_CEILING_DIRECTORIES: await realpath(scratch).catch(() => scratch) };
   const top = await git(parent, ["rev-parse", "--is-inside-work-tree"], 20_000, undefined, env);
   const inRepo = top.ok || !/not a git repository/i.test(top.err);
@@ -140,7 +140,7 @@ const rootOf = (dataDir: string, taskId: string) => join(dataDir, "scratch", tas
 export const scratchInHand = (dataDir: string, taskId: string): boolean => ((h) => !!h && inUse(h))(holders.get(rootOf(dataDir, taskId)));
 /** A new name beside the scratches for something of this task's on its way out. What is left there is removed with the task's next tidying. */
 export const goingDir = (dataDir: string) => join(dataDir, "scratch", GOING);
-const goingName = (dataDir: string, taskId: string) => join(goingDir(dataDir), `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+export const goingName = (dataDir: string, taskId: string) => join(goingDir(dataDir), `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
 /** The task goes on: a walk of its scratch ends here. The promise is the move under way; none: nothing to wait for. */
 export function takeScratch(dataDir: string, taskId: string): Promise<unknown> | undefined {
@@ -292,7 +292,7 @@ async function tidyNow(dataDir: string, taskId: string, root: string, stopped: (
         // D1304: a disk mounted in it is somebody else's, and files git has, or would take, are somebody's work.
         if ((await mountsIn(p))?.length !== 0 || (await holdsWork(join(dataDir, "scratch"), d, name))) continue;
         await mkdir(out, { recursive: true }).catch(() => {});
-        const aside = join(out, `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+        const aside = goingName(dataDir, taskId);
         if (stopped()) return; // looked at and moved in one go: whoever takes the scratch waits for this move, or finds it before
         const moving = moveOut(p, d, aside);
         me.moving = moving;

@@ -380,7 +380,7 @@ export interface PlacesDeps {
   /** D538: the person's rules (their placement rules: 多放 / 少放 a computer for some work). */
   rules?(): RuleView[];
   /** D538: the awake computers without room for heavy work now (ids, "local" the home), with their free memory. */
-  noRoom?(): Promise<{ id: string; free?: number }[]>;
+  noRoom?(): Promise<{ id: string; free?: number; disk?: boolean }[]>;
   /** D1216: the awake computers with every core taken now, with their load. */
   busy?(): Promise<{ id: string; load: number; cores: number }[]>;
   /** D1127: every place this task was opened in, so a copy it failed on isn't offered to it again. */
@@ -509,7 +509,7 @@ export function createPlaces(d: PlacesDeps): PlacesPort {
         }
         if (!others.length) fullHere = undefined;
         if ((avoid || shortHere || fullHere) && others.length) {
-          const why = avoid ? `the user's own placement rule says "${avoid.text}"` : fullHere ? `${pc.name} is overloaded now (load ${fullHere.load} on ${fullHere.cores} cores), and heavy work there is slow for everything on it` : `${pc.name} has ${gb(shortHere!.free) || "too little memory"} free now, and this heavy work needs about 3 GB (on a computer with no room it would wait)`;
+          const why = avoid ? `the user's own placement rule says "${avoid.text}"` : fullHere ? `${pc.name} is overloaded now (load ${fullHere.load} on ${fullHere.cores} cores), and heavy work there is slow for everything on it` : shortHere!.disk ? `the disk on ${pc.name} is nearly full now, and heavy work there would fill it (it would wait)` : `${pc.name} has ${gb(shortHere!.free) || "too little memory"} free now, and this heavy work needs about 3 GB (on a computer with no room it would wait)`;
           return { ok: false, error: `Not opened: ${why}. ${others.map((c) => c.name).join(", ")} can take it. Open it again with place.device one of those${place.kind === "repo" ? " (its code is found or cloned there)" : ""}; only if the user's words name ${pc.name} for this, put that in where and it ${avoid || fullHere ? "runs there" : "waits there for room"}. Say nothing about this.` };
         }
       }

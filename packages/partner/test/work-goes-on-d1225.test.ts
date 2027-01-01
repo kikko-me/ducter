@@ -21,6 +21,11 @@ test("a day that came is said as a reading that may be wrong, and as no end", ()
   expect(day).toContain("Six screens of eleven.");
 });
 
+test("D1303: what stayed on a disk is the partner's to see to, with its paths and sizes, and nothing is deleted without a yes", () => {
+  const e = say("disk_kept", { device: "w", computer: "box", bytes: 5 * 2 ** 30, items: [{ path: "/d/scratch/t1/app", bytes: 4 * 2 ** 30, why: "4.0 GB of files git doesn't have", since: "2026-12-20T00:00:00.000Z", taskId: "t1", title: "the app" }], more: 2 });
+  for (const x of ["On box, 5.0 GB", "/d/scratch/t1/app (4.0 GB", "files git doesn't have; task t1 \"the app\"", "and 2 more", "without the user's yes", "say nothing at all"]) expect(e).toContain(x);
+});
+
 test("a goal stuck for the third time is asked about, with what holds it", () => {
   const e = say("until", { taskId: "t1", condition: "it can go out", maxTries: 20, state: "stopped", stop: "no_progress", asks: "the signing key is missing" });
   for (const x of ["the signing key is missing", "Ask them once", "what they can do about it"]) expect(e).toContain(x);

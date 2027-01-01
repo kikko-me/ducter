@@ -1054,7 +1054,7 @@ person's 少放 rule; then can it start now (room, for heavy work); then the per
 agent rule's computer, a 多放 rule's computer: D1061, the most specific 多放 rule for this work counts
 most, its words before its kind before heavy or web before all work, newest first within each, so two
 computers' rules never tie); then Ducter's own heuristics. A heavy task whose
-computer has no room waits (**在等 hel 腾出内存 / Waiting for room on hel**), looked at again every
+computer has no room, in memory or on a nearly full disk (D1303), waits (**在等 hel 腾出地方 / Waiting for room on hel**), looked at again every
 15 s, and starts by itself when there is room. When the partner itself names a computer that the
 person's 少放 rule excludes, or that has no room while another does, pre-flight gives it the facts and
 it places the work again; a computer the person named holds.
@@ -1092,7 +1092,7 @@ already did at its own timeout, and words are read then. Its end wakes the task 
 words sent at 14 s were answered while the command ran, and only at its end without the setting.
 
 **Said.** The reason on a task: **为什么在 haswell 上：hel 内存不够。**, **MacBook 现在很忙。** or **按你的规则「验证的活多放
-haswell」**. The card's row: **等它腾出内存再做 / Waits until it has room**.
+haswell」**. The card's row: **等它腾出地方再做 / Waits until it has room**.
 
 **关于这台 / About this computer** on every computer's card (Mac `views/aboutcomputer.go`, web
 `about-computer.tsx`, the facts from `protocol/src/about-computer.ts`): a fold, its summary **64 GB

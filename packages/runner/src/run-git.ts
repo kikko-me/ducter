@@ -86,3 +86,8 @@ export async function inTime<T>(p: Promise<T>, ms: number, or: T): Promise<T> {
   }
 }
 export const zs = (s: string) => s.split("\0").filter(Boolean);
+
+let gnu: Promise<string[]> | undefined;
+/** What else tar is told: a file's own attributes (a Mac's tar keeps them by itself), and to give back the very rights a file had. */
+export const packs = () => (gnu ??= sh(["tar", "--version"]).then((r) => (/GNU/.test(r.out) ? ["--xattrs"] : [])));
+export const unpacks = async () => [...(await packs()), "-p"];

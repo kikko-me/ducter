@@ -533,6 +533,11 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     read,
     wouldRead: (q) => reads.read(q),
 
+    words(fromSeq, beforeSeq, steps) {
+      const step = `(kind = 'task_event' AND instr(body, '"role":"tool"') > 0)`;
+      return (db.query(`SELECT seq, stream, kind, body AS text, ${step} AS step FROM events WHERE seq >= ? AND seq < ? AND (NOT ${step}${steps ? " OR instr(body, 'scratch/') > 0" : ""})`).all(fromSeq, beforeSeq) as { seq: number; stream: string; kind: string; step: number; text: string }[]).map((x) => ({ ...x, step: !!x.step }));
+    },
+
     search(query, { stream, limit = 20, beforeSeq } = {}) {
       const terms = query.trim().split(/\s+/).filter(Boolean);
       if (!terms.length) return [];

@@ -103,14 +103,14 @@ test("in use, a busy task, halfway through a merge, or a computer that can't tel
   const b = clone("t2", "b");
   const c = clone("t3", "c");
   writeFileSync(join(c, ".git/MERGE_HEAD"), g(c, "rev-parse", "HEAD"));
-  const r = await go(200, { busy: ["t2"], used: async () => [join(a, "sub/log.txt")] });
+  const r = await go(100, { busy: ["t2"], used: async () => [join(a, "sub/log.txt")] });
   expect(r.gone).toEqual([]);
   expect(r.kept).toEqual({ in_use: 2, mid_operation: 1 });
   expect(await go(200, { used: async () => undefined })).toMatchObject({ unknown: true, gone: [] });
   expect([a, b, c].every((x) => existsSync(x))).toBe(true);
 });
 
-test("a submodule as its copy names it goes with it; work inside one keeps the copy", async () => {
+test("a submodule is in no save but its whole folder's, whatever its remote has: untouched, edited or ahead (D1303)", async () => {
   const lib = join(d, "lib");
   mkdirSync(lib);
   g(lib, "init", "-q", "-b", "main");
@@ -124,50 +124,17 @@ test("a submodule as its copy names it goes with it; work inside one keeps the c
   const at = ["plain", "edited", "ahead"].map((n) => {
     const c = clone("t9", n);
     g(c, "submodule", "--quiet", "update", "--init");
+    g(join(c, "forks/lib"), "remote", "set-url", "origin", "https://example.com/acme/lib.git");
     return c;
   });
   writeFileSync(join(at[1]!, "forks/lib/new.txt"), "mine\n");
   g(join(at[2]!, "forks/lib"), "switch", "-qc", "side");
   g(join(at[2]!, "forks/lib"), "commit", "-q", "--allow-empty", "-m", "only here");
   g(join(at[2]!, "forks/lib"), "switch", "-q", "--detach", "HEAD~1");
-  const r = await go(100);
-  expect(r.gone.map((c) => c.path)).toEqual([at[0]!]);
-  expect(r.kept.cant_tell).toBe(2);
-});
-
-test("a submodule cloned by hand at the commit its copy names goes with it; a commit only here, or another one, keeps it (D1196)", async () => {
-  const lib = join(d, "lib");
-  mkdirSync(lib);
-  g(lib, "init", "-q", "-b", "main");
-  writeFileSync(join(lib, "l.txt"), "lib\n");
-  g(lib, "add", ".");
-  g(lib, "commit", "-qm", "lib");
-  const seed = join(d, "seed");
-  g(seed, "submodule", "--quiet", "add", lib, "forks/lib");
-  g(seed, "commit", "-qm", "with lib");
-  g(seed, "push", "-q", origin, "main");
-  const byHand = (name: string) => {
-    const c = clone("t9", name);
-    g(c, "clone", "-q", lib, "forks/lib");
-    return { c, inner: join(c, "forks/lib") };
-  };
-  const same = byHand("same");
-  const named = byHand("named"); // a commit made here, and named by a commit of the copy's own
-  g(named.inner, "commit", "-q", "--allow-empty", "-m", "only here");
-  g(named.c, "add", "forks/lib");
-  g(named.c, "commit", "-qm", "names it");
-  const other = byHand("other");
-  g(other.inner, "commit", "-q", "--allow-empty", "-m", "moved on");
-  const branch = byHand("branch");
-  g(branch.inner, "switch", "-qc", "side");
-  g(branch.inner, "commit", "-q", "--allow-empty", "-m", "on a side branch");
-  g(branch.inner, "switch", "-q", "main");
-  const stray = clone("t9", "stray"); // no place the copy names
-  g(stray, "clone", "-q", lib, "elsewhere");
-  const r = await go(100);
-  expect(r.gone.map((c) => c.path)).toEqual([same.c]);
-  expect(r.kept.cant_tell).toBe(4);
-  expect([named, other, branch].every((x) => existsSync(x.inner))).toBe(true);
+  expect((await go(100)).kept).toEqual({ cant_tell: 3 });
+  const r = await go(200);
+  expect(r.gone).toEqual([]);
+  expect(r.planned?.map((c) => c.path).sort()).toEqual([...at].sort()); // saved as the folder it is (copy-ends.test.ts)
 });
 
 test("a copy another leans on stays while that one does, and goes with it", async () => {
@@ -196,84 +163,39 @@ test("a nearly full disk takes the longest untouched first, from six hours, only
   expect(existsSync(newer)).toBe(true);
 });
 
-test("a save that fails keeps the copy, and saved work goes after a month", async () => {
+test("a save that fails keeps the copy", async () => {
   const a = clone("t1", "a");
   writeFileSync(join(data, "saved-work"), "a file where the folder belongs");
-  const r = await go(200);
+  await go(200);
+  const r = await go(201);
   expect(r).toMatchObject({ gone: [], kept: { not_saved: 1 } });
   expect(existsSync(a)).toBe(true);
   rmSync(join(data, "saved-work"));
-  await go(25);
+  expect((await go(201.5)).kept).toEqual({ not_saved: 1 }); // tried again after an hour, then two (D1303)
+  await go(203);
   expect((await savedCopies(data, "t1")).length).toBe(1);
-  await go(25 + 31 * 24);
-  expect(await savedCopies(data, "t1")).toEqual([]);
 });
 
-/** A clone without its files' text, whose origin answers as GitHub does (any commit it has, by name). */
-const partial = (task: string, name: string) => {
+test("a partial clone an earlier Ducter saved as a bundle beside what its remote has still comes back (D1177)", async () => {
   g(origin, "config", "uploadpack.allowFilter", "true");
   g(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
-  const at = join(data, "scratch", task, name);
-  mkdirSync(join(data, "scratch", task), { recursive: true });
+  const at = join(data, "scratch/t1/work");
+  mkdirSync(join(data, "scratch/t1"), { recursive: true });
   g(d, "clone", "-q", "--filter=blob:none", `file://${origin}`, at);
-  g(at, "remote", "set-url", "origin", "https://example.com/acme/site.git");
-  return at;
-};
-/** An address on the network that a script answers from the folder, for the code's own git too. */
-const answers = async (f: (url: string) => Promise<void>) => {
-  writeFileSync(join(d, "ssh"), '#!/bin/sh\nfor last; do :; done\neval "$last"\n', { mode: 0o755 });
-  const env = { GIT_SSH_COMMAND: join(d, "ssh"), GIT_SSH_VARIANT: "simple" };
-  Object.assign(process.env, env);
-  try {
-    await f(`ssh://example.com${origin}`);
-  } finally {
-    for (const k of Object.keys(env)) delete process.env[k];
-  }
-};
-
-test("a partial clone goes too: its own commits in a bundle, the rest from its remote (D1177)", async () => {
-  // History whose older text a partial clone never fetched.
-  const seed = join(d, "seed");
-  for (const v of ["two", "three"]) {
-    writeFileSync(join(seed, "a.txt"), `${v}\n`);
-    g(seed, "commit", "-qam", v);
-  }
-  g(seed, "switch", "-qc", "feature");
-  writeFileSync(join(seed, "f.txt"), "pushed\n");
-  g(seed, "add", ".");
-  g(seed, "commit", "-qm", "pushed");
-  g(seed, "push", "-q", origin, "main", "feature");
-  const clean = partial("t1", "clean");
-  const work = partial("t1", "work");
-  await answers(async (url) => {
-    for (const c of [clean, work]) g(c, "remote", "set-url", "origin", url);
-    g(work, "switch", "-q", "feature");
-    writeFileSync(join(work, "b.txt"), "mine\n");
-    g(work, "add", ".");
-    g(work, "commit", "-qm", "only here");
-    const tip = g(work, "rev-parse", "HEAD");
-    writeFileSync(join(work, "a.txt"), "stashed\n");
-    g(work, "stash", "-q");
-    g(work, "switch", "-q", "main");
-    writeFileSync(join(work, "a.txt"), "changed\n");
-    writeFileSync(join(work, "new.txt"), "untracked\n");
-    // Merged and deleted since: the copy still remembers it, the remote only has it in the pull request.
-    g(origin, "update-ref", "refs/pull/1/head", "refs/heads/feature");
-    g(origin, "branch", "-q", "-D", "feature");
-    expect((await go(73)).gone.map((c) => c.path).sort()).toEqual([clean, work]);
-    const r = await restoreCopies(data, "t1");
-    expect(r).toMatchObject({ back: [{ path: work }], clean: [{ path: clean }], failed: [] });
-    expect(g(work, "symbolic-ref", "--short", "HEAD")).toBe("main");
-    expect(g(work, "rev-parse", "feature")).toBe(tip);
-    expect(g(work, "show", "feature:b.txt")).toBe("mine");
-    expect(g(work, "show", "stash@{0}:a.txt")).toBe("stashed");
-    expect(["a.txt", "new.txt"].map((f) => readFileSync(join(work, f), "utf8"))).toEqual(["changed\n", "untracked\n"]);
-  });
-});
-
-test("a partial clone stays when its remote doesn't answer, or no longer has what it stands on (D1177)", async () => {
-  const at = partial("t1", "a");
-  Bun.spawnSync(["git", "-C", at, "remote", "set-url", "origin", "https://127.0.0.1:9/none.git"]);
-  expect(await go(100)).toMatchObject({ gone: [], kept: { not_saved: 1 } });
-  expect(existsSync(at)).toBe(true);
+  g(at, "switch", "-qc", "feature");
+  writeFileSync(join(at, "b.txt"), "mine\n");
+  g(at, "add", ".");
+  g(at, "commit", "-qm", "only here");
+  const tip = g(at, "rev-parse", "HEAD");
+  writeFileSync(join(at, "a.txt"), "stashed\n");
+  g(at, "stash", "-q");
+  const save = join(data, "saved-work/t1-old1");
+  mkdirSync(save, { recursive: true });
+  const of = (b: string) => g(at, "rev-parse", b);
+  g(at, "bundle", "create", "-q", join(save, "work.bundle"), "HEAD", "--branches", "refs/stash", "--not", "origin/main");
+  const when = new Date().toISOString();
+  writeFileSync(join(save, "copy.json"), JSON.stringify({ partial: true, heads: { main: of("main"), feature: tip }, stash: of("refs/stash"), task: "t1", path: at, at: when, savedAt: when, url: `file://${origin}`, branch: "feature", tip, commits: 1, files: 0 }));
+  rmSync(at, { recursive: true });
+  expect(await restoreCopies(data, "t1")).toMatchObject({ back: [{ path: at }], failed: [] });
+  expect([g(at, "symbolic-ref", "--short", "HEAD"), of("HEAD"), g(at, "show", "stash@{0}:a.txt"), readFileSync(join(at, "b.txt"), "utf8")]).toEqual(["feature", tip, "stashed", "mine\n"]);
 });

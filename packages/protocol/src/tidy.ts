@@ -216,6 +216,49 @@ export interface TidyRow {
 export interface TidyPlan {
   rows: TidyRow[];
   tidied: Record<string, { count: number; bytes: number }>;
+  /** D1303: what Ducter takes on each computer's disk, and the end of each part of it. */
+  disks?: DiskAccount[];
+}
+
+/** D1303: one computer's disk, as Ducter answers for it: what it takes there, what goes by itself and when, what stays and since when. */
+export interface DiskAccount {
+  device: string;
+  computer?: string;
+  at: string;
+  free?: number;
+  total?: number;
+  /** Tasks' scratch folders, and of them: working copies, loose files, what a build makes again. */
+  scratch: number;
+  copies: number;
+  loose: number;
+  builds: number;
+  /** Bazel's output of copies in scratch. */
+  trees: number;
+  /** Work saved out of copies that went, until it has been kept 90 days, 30 when room is short. */
+  saved: number;
+  /** Ducter's own worktrees for tasks. */
+  worktrees: number;
+  /** On the home: the Log, and the pictures and files kept with it. */
+  log?: number;
+  media?: number;
+  /** What goes by itself, and from when. */
+  goes: { what: "files" | "copies" | "containers" | "saved" | "worktrees"; n: number; bytes: number; from: string }[];
+  stays: DiskStay[];
+  /** The scratch folder is a link to somewhere else, so nothing in it is tidied. */
+  link?: true;
+}
+export interface DiskStay {
+  path: string;
+  bytes: number;
+  /** A copy's reason (copy-tidy.ts), or a worktree's (TidyKeep). */
+  keep: string;
+  why?: string;
+  since: string;
+  taskId?: string;
+  /** It waits only for another one in this list. */
+  follows?: true;
+  /** Another user's folders in it (a container's) are what stops Ducter; whom they would have to belong to. */
+  giveTo?: string;
 }
 
 /** The Log body of one removal (stream task:<id>): what went, where, how big, and why. */
