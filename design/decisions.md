@@ -8596,6 +8596,12 @@ before D1214) and stay flagged by their own words until they are.
 |---|---|---|
 | D1293 | **The editor in Files writes once per id and three ways, as an edit in Changes does.** *Who:* somebody who fixes a file by hand while the task is at work in it. *Before:* what they typed during a save was shown as saved and never written; a save whose answer was lost said the task had changed the file; Keep mine wrote over everything the task wrote since (each reproduced on 0.1.388). *After:* both hands' changes stay, and only the same lines are asked about, with both versions in view. **1.** The save carries the file as it was opened and its own id; the task's computer merges, and answers a repeat from its note. **2.** Lines that both changed are chosen one place at a time; nothing is written before the last. **3.** A note that can't be read means "look and say", never "write again", for an edit in place, too. **4.** Keep mine goes. **5.** Lines are compared by Ducter's own code, not `git diff`: with a git that fails (a licence not agreed to, a broken config) "no output" was read as "nothing changed" and called saved. **6.** A line that both put in beside each other is there once; partly the same is asked. **7.** A file the task took away can be put back with their words. *Alternatives:* refuse and reload, simplest, and it throws away their words; `git diff` with its exit code checked, which then can't save at all while git is broken. | built, Mac and web |
 
+## 2027-01-01: the map comes at once (D1294; amends D1288)
+
+| # | Decision | Status |
+|---|---|---|
+| D1294 | **The land stands in the frame that asks for it, and what isn't here yet stands there out of focus.** *Who:* the author, who pressed Show the map and waited, and waited again each time they came back from a task. *Before:* every picture was fetched one after the other and nothing was drawn until the last (17 s over a slow link, a second on each return), the list standing there without a word. *After:* the press answers with the land. **1. One small picture a sky** holds the whole set out of focus; places, names, states and the question need no picture and are there at once; each sharp picture comes softly over its own shape, from what asks first outward, and moves nothing. **2. The app brings the pictures**, so a first look waits for no link and works with an older or absent home; a request for many files at once was weighed and not needed. **3. Unpacked once:** kept on disk as they lie in memory and mapped, 400 MB at most. **4. Coming back is the same land at the same spot, in the first frame:** the Mac keeps it fifteen minutes, the web while the page lives. **5. For who has the map on,** its pictures are made ready in a quiet moment. **6. List and map are one motion:** the bar answers the press, what leaves is gone in 80 ms, then the other comes over the plain page, 300 ms in all; at once under reduced motion. Until its shapes are here the list stays whole and the button waits. The list stands in only when not even the small picture can be had. Numbers in `design/land.md`. | Built |
+
 ## 2027-01-01: a question answered without a card asks nothing any more (D1296; amends D712)
 
 | # | Decision | Status |
@@ -8604,7 +8610,6 @@ before D1214) and stay flagged by their own words until they are.
 
 ## Superseded
 - **D210's Esc on a task at work (the first asks, the second pauses).** Superseded by D1276 (2): Esc goes back, ⌘. pauses.
-
 - **D128's and D185's New task starting at the folder used last, and D653's card under the last message before the opening.** Superseded by D1266: the person's words pick the folder or none is taken; a card hangs under what started it or under nothing.
 
 - **D984's "unless a look read what it sends and left nothing open", and its "a Go that stays at home still applies itself" unread.** Superseded by D1254: an outward Go always waits, and any other applies itself only once it was read.
