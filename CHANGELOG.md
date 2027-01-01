@@ -15,6 +15,20 @@ en: Open a task on the map and the map stays; close it and you are where you wer
 - The whole page is one press away, with what you were typing kept. Its way back leads to the map again.
 - The panel has the same name as its house, and opens the part of the work the house is talking about.
 
+## 0.1.397 - 2027-01-01
+
+<!-- whats-new
+zh: Slack 帖子里只有你问的事，不再冒出别的
+en: A Slack thread holds only what you asked there
+-->
+
+**Slack threads keep to the point**
+
+- Ask by @ in a channel and the thread gets the answer, without lines about how the work is going. The eyes on your message say it is under way.
+- When a task that was already busy with something else answers you, its other work no longer shows up in that thread.
+- The answer comes back to the thread you asked in, also when it takes long.
+- A reply that opens by naming someone else is left to them.
+
 ## 0.1.396 - 2027-01-01
 
 <!-- whats-new
