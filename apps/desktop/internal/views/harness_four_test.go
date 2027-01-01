@@ -18,8 +18,9 @@ func TestHarnessFourNamesAndLogin(t *testing.T) {
 		"opencode": "OpenCode",
 		"dim":      "Dim",
 		"bub":      "Bub",
+		"grok":     "Grok Build",
 	}
-	badges := map[string]string{"cursor": "cu", "devin": "dv", "kimi": "km", "opencode": "oc", "dim": "dm", "bub": "bb"}
+	badges := map[string]string{"cursor": "cu", "devin": "dv", "kimi": "km", "opencode": "oc", "dim": "dm", "bub": "bb", "grok": "gk"}
 	for h, want := range names {
 		if got := harnessName(h); got != want {
 			t.Errorf("harnessName(%q) = %q, want %q", h, got, want)
@@ -41,7 +42,7 @@ func TestHarnessFourNamesAndLogin(t *testing.T) {
 			t.Errorf("terminalKey(%q) = %q, want %q", h, got, want)
 		}
 	}
-	for h, want := range map[string]string{"devin": "ag.devin.where", "kimi": "ag.kimi.where", "cursor": "ag.cursor.where", "dim": "ag.dim.where", "opencode": ""} {
+	for h, want := range map[string]string{"devin": "ag.devin.where", "kimi": "ag.kimi.where", "grok": "ag.grok.where", "cursor": "ag.cursor.where", "dim": "ag.dim.where", "opencode": ""} {
 		if got := manualWhereKey(h); got != want {
 			t.Errorf("manualWhereKey(%q) = %q, want %q", h, got, want)
 		}
@@ -51,7 +52,7 @@ func TestHarnessFourNamesAndLogin(t *testing.T) {
 			t.Errorf("termsKey(%q) = %q, want %q", h, got, want)
 		}
 	}
-	for _, h := range []string{"antigravity", "cursor", "kimi"} {
+	for _, h := range []string{"antigravity", "cursor", "kimi", "grok"} {
 		if !agentCanSignOut(h) {
 			t.Errorf("%s should have a sign-out", h)
 		}
@@ -68,7 +69,7 @@ func TestHarnessFourNamesAndLogin(t *testing.T) {
 				t.Errorf("%s: missing %q", l, k)
 			}
 		}
-		for _, k := range []string{"ag.login.kimi.1", "ag.login.kimi.2", "ag.login.cursor.1", "ag.login.cursor.2", "ag.login.wait.cursor", "ag.kimi.where", "ag.kimi.terms", "ag.devin.where", "ag.devin.terms", "ag.opencode.where", "ag.opencode.terms", "ag.cursor.where", "ag.cursor.terms", "ag.node.update", "ag.node.install", "ag.dim.where", "ag.coming"} {
+		for _, k := range []string{"ag.login.kimi.1", "ag.login.kimi.2", "ag.login.cursor.1", "ag.login.cursor.2", "ag.login.wait.cursor", "ag.login.grok.1", "ag.login.grok.2", "ag.login.wait.grok", "ag.grok.was", "ag.grok.where", "ag.trouble.from_cursor", "ag.kimi.where", "ag.kimi.terms", "ag.devin.where", "ag.devin.terms", "ag.opencode.where", "ag.opencode.terms", "ag.cursor.where", "ag.cursor.terms", "ag.node.update", "ag.node.install", "ag.dim.where", "ag.coming"} {
 			if got := i18n.New(l).T(k); got == k || got == "" {
 				t.Errorf("%s: missing %q", l, k)
 			}
@@ -85,7 +86,7 @@ func TestHarnessFourNamesAndLogin(t *testing.T) {
 			t.Errorf("%s: missing ag.node_old.why.system", l)
 		}
 	}
-	wantOrder := []string{"codex", "claude-code", "deepseek-harness", "pi", "antigravity", "opencode", "devin", "kimi", "cursor", "dim", "bub"}
+	wantOrder := []string{"codex", "claude-code", "deepseek-harness", "pi", "antigravity", "opencode", "grok", "devin", "kimi", "cursor", "dim", "bub"}
 	if len(installOrder) != len(wantOrder) {
 		t.Fatalf("installOrder = %v", installOrder)
 	}

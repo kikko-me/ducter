@@ -1,6 +1,7 @@
 // The phone's screens: the conversation (default), 任务 / On hand, an opened task, and the
 // sheets (a decision opened from a notification; this phone's settings). Behavior follows the
 // desktop client (apps/desktop/internal/views); copy comes only from i18n.ts.
+import { troubleWords } from "./agent-setup-view.ts";
 import { onlyAgrees } from "@ducter/protocol/src/ask-text.ts";
 import { MergeLines, MergePrBtn, PrNext, StuckBtn, stuckNow } from "./refusal.tsx";
 import { PinTabs, pinTabsShown, useTabSwipe } from "./desk.tsx";
@@ -3606,6 +3607,10 @@ export const candName = (c: Candidate) => whoName(c.harness, c.model);
 /** A candidate's why, then its limit, as separate facts (D291); drawn with Facts. */
 export function candFacts(c: Candidate): string[] {
   if (c.blocked === "reserve") return [t("cand.reserve", A.S.personaName), c.resetsAt ? t("cand.resets", when(A.L, c.resetsAt)) : ""].filter(Boolean);
+  // D1299: one that is there but too old says so, never "not installed".
+  const h = c.blocked === "not_installed" && A.devices?.find((d) => (c.device ? d.id === c.device : d.home))?.harnesses.find((x) => x.harness === c.harness);
+  const old = h && troubleWords(h);
+  if (old) return [t(old.word, ...old.args)];
   if (c.blocked) return [t(`cand.${c.blocked}`)];
   const why = { rule: t("cand.rule"), fit: t("cand.fit"), fast: t("cand.fast") }[c.reason.kind as string] ?? "";
   return [why, c.left != null ? t("cand.left", pct(c.left)) : "", c.billing === "usage" ? t("cand.paid") : ""].filter(Boolean);

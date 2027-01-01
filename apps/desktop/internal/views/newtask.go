@@ -1265,6 +1265,9 @@ func (a *App) whoPill(c *ui.Context) {
 			if away {
 				why = a.awayLine(cd, place)
 			}
+			if cd.Harness == "grok" && !away { // D1299: who knows Cursor finds it here
+				why = strings.TrimSuffix(a.L.T("ag.grok.was")+a.L.T("phrase.sep")+why, a.L.T("phrase.sep"))
+			}
 			if a.menuRow(c, "nt-cand:"+k, cname, on, off, func() {
 				if bmp := theme.Clay(coinArt(cd.Harness, off)); bmp != nil {
 					img := ui.Image(c, bmp).Size(28, 28).Shrink(0)

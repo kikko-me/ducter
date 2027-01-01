@@ -255,7 +255,7 @@ export function firstClause(s: string): string {
 }
 
 export function harnessName(h: string): string {
-  return { "claude-code": "Claude Code", codex: "Codex", pi: "pi", "deepseek-harness": "DeepSeek Harness", antigravity: "Antigravity", cursor: "Cursor", devin: "Devin CLI", kimi: "Kimi Code CLI", opencode: "OpenCode", dim: "Dim", bub: "Bub" }[h] ?? agentNames.get(h) ?? h;
+  return { "claude-code": "Claude Code", codex: "Codex", pi: "pi", "deepseek-harness": "DeepSeek Harness", antigravity: "Antigravity", cursor: "Cursor", devin: "Devin CLI", kimi: "Kimi Code CLI", opencode: "OpenCode", dim: "Dim", bub: "Bub", grok: "Grok Build" }[h] ?? agentNames.get(h) ?? h;
 }
 
 /** D769: an ACP plugin agent is named by its plugin name, never its id (D763), wherever an

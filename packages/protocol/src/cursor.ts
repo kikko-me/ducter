@@ -12,8 +12,8 @@ import { pathToFileURL } from "node:url";
 
 /** The optional peer OAR hands to its cursor runtime. */
 export const CURSOR_SDK_PACKAGE = "@cursor/sdk";
-/** OAR's exact pin (`@botiverse/oar` runtimes/cursor/sdk-version.js at 0.137.0). */
-export const CURSOR_SDK_VERSION = "1.4.1";
+/** OAR's exact pin (`@botiverse/oar` runtimes/cursor/sdk-version.js); runner/test/cursor.test.ts holds the two together. */
+export const CURSOR_SDK_VERSION = "1.5.3";
 /** The SDK's own `engines.node` (OAR's CURSOR_MIN_NODE_VERSION). */
 export const CURSOR_MIN_NODE_VERSION = "22.13.0";
 

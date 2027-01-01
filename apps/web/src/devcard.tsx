@@ -545,8 +545,9 @@ function CoinTray({ dv }: { dv: DeviceView }) {
               {/* D363: Ducter puts them there itself; only one it can't install is left to that computer. */}
               {/* D416: agy goes to ~/.local/bin, not Ducter's folder (its own row says so). */}
               {/* D625: a coming agent has nothing to do on that computer; its own row says so. */}
-              {missing.some((h) => h.trouble?.kind !== "coming") && (
-                <div class="ln small">{t(missing.some((h) => h.installable && h.harness !== "antigravity") ? "ag.where" : "coin.there", dv.name)}</div>
+              {/* D1299: Grok Build's row and the older Cursor's each say where they come from themselves. */}
+              {missing.some((h) => h.trouble?.kind !== "coming" && h.harness !== "grok" && h.harness !== "cursor") && (
+                <div class="ln small">{t(missing.some((h) => h.installable && !["antigravity", "grok", "cursor"].includes(h.harness)) ? "ag.where" : "coin.there", dv.name)}</div>
               )}
               {/* D772: the ACP agents on this computer, added here like any other agent. */}
               <AcpAddPart dv={dv} />

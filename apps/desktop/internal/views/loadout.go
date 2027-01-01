@@ -1704,6 +1704,18 @@ func (a *App) candReason(cd protocol.Candidate) string {
 			parts = append(parts, a.L.T("cand.resets", a.when(at)))
 		}
 		return strings.Join(parts, a.L.T("phrase.sep"))
+	case "not_installed":
+		// D1299: one that is there but too old says so, never "not installed".
+		for _, dv := range a.S.Devices {
+			for _, h := range dv.Harnesses {
+				if (dv.ID == cd.Device || (cd.Device == "" && dv.Home)) && h.Harness == cd.Harness && h.Trouble != nil {
+					if w, _ := a.agentTrouble(h); w != "" {
+						return w
+					}
+				}
+			}
+		}
+		return a.L.T("cand.not_installed")
 	default:
 		return a.L.T("cand." + cd.Blocked)
 	}

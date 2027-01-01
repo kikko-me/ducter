@@ -39,9 +39,11 @@ your partner. You need at least one. Your partner thinks with Claude Code; when 
 signed in, it picks the first that is of Codex, DeepSeek Harness and pi, so a server with just one
 of them works.
 
-**Devin CLI**, **Cursor**, **Dim** and **Bub** take any task, but they can never be your partner. Cursor
-runs through the SDK Ducter installs into its own folder when you add it from its card, and signs
-in with a cursor.com link (or a Cursor API key already in that computer's keys file). Dim comes
+**Grok Build** (formerly Cursor), **Devin CLI**, **Dim** and **Bub** take any task, but they can never
+be your partner. Install Grok Build with its own script
+(`curl -fsSL https://x.ai/cli/unified/install.sh | bash`), then tap **Sign in** on its card. If the
+older Cursor command line or an older Grok is on that computer, the card says so, and **Update**
+turns it into Grok Build. If you added Cursor to Ducter before, it stays on its card. Dim comes
 from its own npm package (`npm install -g dimcode-alpha`): Ducter doesn't install it for you, and
 once `dima` is on that computer its card shows Dim. Dim signs in inside `dima` (`/login`, or
 `/connect` for a key), which Ducter can't see, so its card says it's ready once `dima` is there; a

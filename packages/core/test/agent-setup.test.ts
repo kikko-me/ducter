@@ -62,7 +62,7 @@ test("pins: each agent's npm package at the newest version Ducter verified", () 
   // D371: DeepSeek Harness's command line too.
   expect(agentPin("deepseek-harness")).toEqual({ pkg: "@deepseek-ai/dsh", version: HARNESS_FACTS["deepseek-harness"].verified.to });
   // D630: Cursor's SDK, pinned exactly where OAR pins it.
-  expect(agentPin("cursor")).toEqual({ pkg: "@cursor/sdk", version: "1.4.1" });
+  expect(agentPin("cursor")).toEqual({ pkg: "@cursor/sdk", version: "1.5.3" });
   for (const a of Object.values(NODE_RELEASE.assets)) expect(a.sha256).toMatch(/^[0-9a-f]{64}$/);
 });
 
@@ -73,7 +73,7 @@ test("install: queued in order, one at a time, npm with Ducter's node as the pre
   expect(r.s.state("nope").setup).toBeUndefined();
   await settle(r.s);
   const npm = r.runs.filter((x) => x.argv.includes("install"));
-  expect(npm.map((x) => x.argv.at(-1))).toEqual([`@anthropic-ai/claude-code@${HARNESS_FACTS["claude-code"].verified.to}`, `@openai/codex@${HARNESS_FACTS.codex.verified.to}`, `@deepseek-ai/dsh@${HARNESS_FACTS["deepseek-harness"].verified.to}`, "@cursor/sdk@1.4.1"]);
+  expect(npm.map((x) => x.argv.at(-1))).toEqual([`@anthropic-ai/claude-code@${HARNESS_FACTS["claude-code"].verified.to}`, `@openai/codex@${HARNESS_FACTS.codex.verified.to}`, `@deepseek-ai/dsh@${HARNESS_FACTS["deepseek-harness"].verified.to}`, "@cursor/sdk@1.5.3"]);
   const prefix = join(r.dir, "tools", "node");
   expect(npm[0]!.argv).toEqual([join(prefix, "bin", "node"), join(prefix, "bin", "npm"), "install", "-g", "--prefix", prefix, expect.any(String)]);
   expect(npm[0]!.env.PATH.split(":")[0]).toBe(join(prefix, "bin"));
