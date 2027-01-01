@@ -16,11 +16,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { Bodies, ConnectionReason, ConnectionSource, ConnectionView, OoApp, OoDetect } from "@ducter/protocol";
 import { appsOf, changesByName, findOo, ooCli, ooEnv, ooExec, ooLinker, ooOp, knownService, serviceTitle, type OoCli, type OoService } from "./oo-link.ts";
-import type { ConnectionCaller, ConnectionInfo, ConnectionOutcome, ConnectionsApi, LogStore, WriteFacts } from "@ducter/protocol/src/internal.ts";
+import type { ConnectionCaller, ConnectionInfo, ConnectionOutcome, ConnectionsApi, LogStore, WriteFacts, WriteLook } from "@ducter/protocol/src/internal.ts";
 import type { ConnNever, WriteKindWord } from "@ducter/protocol";
 import { SEND_UNDO_MS } from "@ducter/protocol";
 import { realClock, type Clock } from "./clock.ts";
 import { writeKind } from "./did.ts";
+import { apart, formOf, looksUp, mayBeUnsaid, namesById, namesOnly, whoWord } from "./write-reach.ts";
+import { type WriteAnswer, writeAnswer } from "./write-answer.ts";
 import type { SignInView } from "@ducter/protocol";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { qrRows } from "./devices.ts";
@@ -59,12 +61,13 @@ export interface LinkResult {
 }
 export interface Link {
   tools(): Promise<LinkTool[]>;
-  call(name: string, args: Record<string, unknown>): Promise<LinkResult>;
+  /** pin (D1301): the oo CLI is told the account by name even when it is the default. */
+  call(name: string, args: Record<string, unknown>, o?: { pin?: boolean }): Promise<LinkResult>;
   close(): Promise<void>;
   /** A link that can search its own catalog (the oo CLI) answers connection_search with it. */
   search?(query: string, service?: string): Promise<LinkTool[]>;
   /** One tool by name, for a link whose tools() is not the whole catalog (the oo CLI). */
-  describe?(name: string): Promise<LinkTool | undefined>;
+  describe?(name: string, fresh?: boolean): Promise<LinkTool | undefined>;
   /**
    * D828 (#422): the server said at `initialize` that this connection only reads (X's
    * `?read_only=true` says so in its instructions). Every tool without a write hint is then a read.
@@ -460,6 +463,8 @@ interface Record_ {
   url: string;
   source: ConnectionSource;
   addedAt: string;
+  /** D1301: signed in again since: another account may stand behind it, so what was allowed without asking for the one before asks. */
+  signedAt?: string;
   via: "manual" | "oo" | "plugin";
   /** D941: the connector plugin that added it (removing the plugin removes it). */
   plugin?: string;
@@ -530,21 +535,26 @@ export function editActionOf(tools: LinkTool[], action: string): string | undefi
  * D774 (#353): one write as the service declares it and as Ducter's effect ladder classifies it
  * (code, never the model). It stays in the person's own data only when the service says so (MCP
  * `openWorldHint: false`) and nothing in Ducter's classification says it reaches people (a send,
- * a post, a chat or social service). A reach nobody declared is "people": it asks. Destructive is
- * the service's word (MCP `destructiveHint`, whose default for a write is true by the MCP spec;
- * OpenConnector `operationType: destructive`).
+ * a post, a chat or social service). Destructive is the service's word (MCP `destructiveHint`,
+ * whose default for a write is true by the MCP spec; OpenConnector `operationType: destructive`).
+ * D1301 (#1054): a reach nobody declared is `unsaid` when nothing in its name, its description or its
+ * input's schema shows that it reaches people or takes something away (write-reach.ts), and "people"
+ * otherwise. `marked`: the service itself says destructive, or says it reaches the open world.
  */
-export function writeFactsOf(m: { connectionId: string; connection: string; action: string; destructive: boolean; openWorld?: boolean; inverse?: string; title?: string }): WriteFacts {
-  const k = writeKind(m.action, m.connection);
+export function writeFactsOf(m: { connectionId: string; connection: string; action: string; destructive: boolean; marked?: boolean; openWorld?: boolean; inverse?: string; title?: string; description?: string; schema?: unknown }): WriteFacts {
+  const k = writeKind(apart(m.action), m.connection);
   const title = m.title?.replace(/\s+/g, " ").trim().slice(0, 60);
   const service = /^([a-z0-9_-]+)\./i.exec(m.action)?.[1]?.toLowerCase();
   const reachesPeople = k.kind === "sent" || (!!service && (CHAT_SERVICES.has(service) || SOCIAL_SERVICES.has(service)));
-  const floor = k.kind === "deleted" || FLOOR_ACTION.test(m.action);
+  const floor = k.kind === "deleted" || FLOOR_ACTION.test(apart(m.action));
+  const own = m.openWorld === false && !reachesPeople;
+  const unsaid = !(own && !m.destructive) && !reachesPeople && !floor && !m.marked && m.openWorld !== true && mayBeUnsaid(m);
   return {
     connectionId: m.connectionId,
     connection: m.connection,
     action: m.action,
-    reach: m.openWorld === false && !reachesPeople ? "own" : "people",
+    reach: unsaid ? "unsaid" : own ? "own" : "people",
+    ...(unsaid ? { schema: m.schema, form: formOf(m.title, m.description, m.schema) } : {}),
     destructive: m.destructive,
     floor,
     ...(m.inverse && m.inverse !== m.action ? { inverse: m.inverse } : {}),
@@ -559,8 +569,11 @@ export function kindWord(action: string, connection: string): WriteKindWord {
   return k.kind === "deleted" ? "item" : k.kind === "sent" ? (k.sub === "mail" || k.sub === "post" ? k.sub : "message") : "write";
 }
 
-/** D774 (#353): a write a standing go may cover: in the person's own data, not destructive, not the floor. */
-export const standable = (f: WriteFacts) => f.reach === "own" && !f.destructive && !f.floor;
+/**
+ * D774 (#353), D1301: a write a standing go may cover, never the floor: in the person's own data and not
+ * destructive; or one its service says nothing about, which the person allows knowing that.
+ */
+export const standable = (f: WriteFacts) => !f.floor && (f.reach === "unsaid" || (f.reach === "own" && !f.destructive));
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -642,6 +655,15 @@ const payloadOf = (d: unknown) => {
   return o?.data ?? o?.output ?? d;
 };
 
+/** D1301: what came of an unsaid write, in Ducter's own words and the service's ids: for the Log's line, and for who asked. */
+const cameOf = (a: Exclude<WriteAnswer, { came: "failed" }>): { summary: string; result: unknown; unsure?: true } => {
+  const ids = a.ids.length ? { ids: a.ids } : {};
+  if (a.came === "done") return { summary: a.ids.length ? `done, id ${a.ids.join(", ")}` : "done", result: { done: true, ...ids } };
+  const part = a.part && `only part of it went: ${a.part.went === undefined ? "" : `${a.part.went} written, `}${a.part.not} not`;
+  const said = part ?? (a.ids.length ? "it may have gone through: the service answered with an error and an id" : "Ducter can't tell whether it was written: the service's answer doesn't say");
+  return { summary: said, result: { done: "unknown", ...ids, note: `${said}. Look there before you say it is done, and don't write it again unless it is missing.` }, unsure: true };
+};
+
 /** D701 (#292): the direct call's `forModel(payloadOf(...))` as text, for the woken turn. */
 const resultText = (data: unknown): string => {
   const shown = forModel(payloadOf(data) ?? null);
@@ -650,6 +672,7 @@ const resultText = (data: unknown): string => {
 const failed = (r: LinkResult) => r.isError || ((r.data as { ok?: boolean })?.ok === false);
 const errorText = (r: LinkResult) => {
   const e = (r.data as { error?: { code?: string; message?: string } })?.error;
+  if (typeof e === "string") return clip(e, 400);
   if (e) return clip(`${e.code ?? "error"}: ${e.message ?? ""}`, 400);
   return clip(typeof r.data === "string" ? r.data : JSON.stringify(r.data), 400);
 };
@@ -894,6 +917,17 @@ export function openConnections(opts: {
   const toolCache = new Map<string, { tools: LinkTool[]; at: number; readOnly?: boolean }>();
   const opCache = new Map<string, "read" | "write">(); // `${id} ${action}`
   const factsCache = new Map<string, { f: WriteFacts; at: number }>(); // D774 (#353): `${id} ${action}`
+  const named = new Map<string, string>(); // D1301: `${id} ${thing's id}` → what a look said it is called
+  const learn = (id: string, data: unknown) => {
+    for (const [k, v] of namesById(data)) {
+      named.delete(`${id} ${k}`);
+      named.set(`${id} ${k}`, v);
+    }
+    for (const k of named.keys()) {
+      if (named.size <= 5000) break;
+      named.delete(k);
+    }
+  };
   const grants = new Map<string, Set<string>>(); // taskId -> connection ids
   const listeners = new Set<() => void>();
   const removed = new Set<(id: string) => void>();
@@ -1058,6 +1092,34 @@ export function openConnections(opts: {
       return;
     }
   }
+  /** D1301: the account a write goes to now, looked up fresh (see ConnectionsApi.accountNow). */
+  async function accountNow(r: Record_, action: string, account?: string, fresh = true): Promise<{ who: string; pin?: string } | undefined> {
+    const service = /^([a-z0-9_-]+)\./i.exec(action)?.[1];
+    const want = account?.trim().toLowerCase();
+    try {
+      if (r.source === "oo") {
+        const c = (await ooLink?.services(fresh))?.find((s) => s.service === service)?.connections.find((x) => (want ? x.name.toLowerCase() === want || x.label.toLowerCase() === want : x.default));
+        return c ? { who: whoWord(r.id, service, c.name, c.label), pin: c.name } : undefined;
+      }
+      if (!(await speaksCatalog(r))) return account ? undefined : { who: whoWord(r.id, r.signedAt ?? r.addedAt) };
+      const d = await dialect(r);
+      const res = await fetcher(`${apiBase(r.url)}/v1/apps?status=active`, {
+        headers: { accept: "application/json", ...(keyOf(r.id) ? { authorization: `Bearer ${keyOf(r.id)}` } : {}) },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) return;
+      const rows = (((await res.json()) as { data?: Record<string, unknown>[] })?.data ?? []).filter((o) => o.service === service && typeof o.id === "string" && o.id);
+      const marked = rows.filter((o) => o.isDefault === true);
+      const fits = want ? rows.filter((o) => [o.accountLabel, o.alias, o.displayName, o.connectionName, o.id].some((v) => typeof v === "string" && v.trim().toLowerCase() === want)) : marked.length ? marked : rows;
+      if (fits.length !== 1) return; // none, or nobody can say which
+      const app = fits[0]!;
+      const pin = d.account === "appId" ? app.id : d.account ? app[d.account] : undefined;
+      if (typeof pin !== "string" && (d.account || rows.length > 1)) return;
+      return { who: whoWord(r.id, service, String(app.id), ...[app.accountLabel, app.alias, app.displayName, app.connectionName].map((v) => (typeof v === "string" ? v : ""))), ...(typeof pin === "string" ? { pin } : {}) };
+    } catch {
+      return;
+    }
+  }
   const opOf = (t?: LinkTool) => opFor(t);
 
   async function classify(key: string, action: string): Promise<"read" | "write"> {
@@ -1152,7 +1214,8 @@ export function openConnections(opts: {
     return { ok: true, media };
   }
 
-  async function execute(r: Record_, action: string, input: unknown, account?: string): Promise<LinkResult> {
+  /** pinned (D1301): `account` is accountNow's `pin`, passed on as it is. */
+  async function execute(r: Record_, action: string, input: unknown, account?: string, pinned = false): Promise<LinkResult> {
     if (fileSpots(input).length) {
       const f = filesOf(input);
       if (!f.ok) return { isError: true, data: { error: { code: "file", message: `${f.error}. Nothing was sent.` } } };
@@ -1168,7 +1231,8 @@ export function openConnections(opts: {
     if (await speaksCatalog(r)) {
       const d = await dialect(r);
       let pick: Record<string, string> = {};
-      if (account && d.account === "appId") {
+      if (account && pinned && d.account) pick = { [d.account]: account };
+      else if (account && d.account === "appId") {
         // An app id when the label (email, alias or name) is one it knows; else the label as alias.
         const id = await appIdOf(r, account, /^([a-z0-9_-]+)\./i.exec(action)?.[1]);
         pick = id ? { appId: id } : { alias: account };
@@ -1176,7 +1240,7 @@ export function openConnections(opts: {
       return withLink(r, (l) => l.call(d.exec, { actionId: action, input: args, ...pick }));
     }
     // oo: the account (one of the service's connection names) rides as `connection`.
-    if (r.source === "oo") return withLink(r, (l) => l.call(action, account ? { ...args, connection: account } : args));
+    if (r.source === "oo") return withLink(r, (l) => l.call(action, account ? { ...args, connection: account } : args, { pin: pinned }));
     return withLink(r, (l) => l.call(action, args));
   }
 
@@ -1216,6 +1280,7 @@ export function openConnections(opts: {
     if (input.reconnect) {
       if (!records.some((x) => x.id === input.reconnect)) return { ...cur.view, state: "failed" };
       tokens = { ...tokens, [input.reconnect]: token };
+      records = records.map((x) => (x.id === input.reconnect ? { ...x, signedAt: new Date(now()).toISOString() } : x));
       save();
       health.set(input.reconnect, { state: "ok", at: now() });
       toolCache.delete(input.reconnect);
@@ -1494,10 +1559,17 @@ export function openConnections(opts: {
           record({ ...base, op, state: "failed", error: errorText(res) }, w);
           return err(errorText(res), op);
         }
-        record({ ...base, op, state: "done", summary: summarize(res.data) }, w);
+        // D1301: names only (titles, ids, dates), measured here: how the next write finds its place.
+        const names = !w && looksUp(action) && namesOnly(payloadOf(res.data));
+        const acct = names ? await accountNow(r, action, account, false) : undefined;
+        if (names) learn(r.id, payloadOf(res.data));
+        record({ ...base, op, state: "done", summary: summarize(res.data), ...(names ? { names: true as const } : {}), ...(acct ? { who: acct.who } : {}) }, w);
         // The watchers parse the whole answer themselves (never kept); a model gets it clipped.
         const data = payloadOf(res.data);
-        return { ok: true, op, result: w ? data : forModel(data) };
+        const look: WriteLook = { connectionId: r.id, ...(service ? { service: service.toLowerCase() } : {}), ...(acct ? { who: acct.who } : {}), ...(names ? { names: true as const } : {}) };
+        const out: ConnectionOutcome = { ok: true, op, result: w ? data : forModel(data) };
+        // Ducter's own to weigh: not listed, so nothing that hands the answer on to a model carries it.
+        return w ? out : Object.defineProperty(out, "look", { value: look, enumerable: false });
       } catch (e) {
         record({ ...base, op, state: "failed", error: (e as LinkError).reason }, w);
         return err(`${r.name} can't be reached right now (${(e as LinkError).reason}).`, op);
@@ -1537,7 +1609,7 @@ export function openConnections(opts: {
       if (earlier?.decisionId)
         return { ok: false, error: `An identical write is already on a card: ${action} on ${r.name} (decision ${earlier.decisionId}). Nothing has run; the user sees that card. End your turn and don't stage it again.` };
       const wake = o?.wake ?? "always";
-      const callId = record({ connectionId: r.id, connection: r.name, action, op: "write", state: "needs_go", decisionId, input: account ? { input, account } : { input }, staged: true, wake, ...(o?.taskId ? { taskId: o.taskId } : {}) });
+      const callId = record({ connectionId: r.id, connection: r.name, action, op: "write", state: "needs_go", decisionId, input: account ? { input, account } : { input }, staged: true, wake, ...(o?.taskId ? { taskId: o.taskId } : {}), ...(o?.run !== undefined ? { run: o.run } : {}), ...(o?.more ? { goesOn: true as const } : {}) });
       return { ok: true, callId, write: { connection: r.name, action }, ...(files.media.length ? { media: files.media } : {}) };
     },
 
@@ -1564,7 +1636,7 @@ export function openConnections(opts: {
       const answer = evs.find((e) => e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).decisionId === decisionId)?.body as Bodies["decision_resolved"] | undefined;
       if (!answer) return err("The user hasn't answered yet. End your turn; the answer wakes you.", "write");
       if (running.has(decisionId)) return err("That one is already running; its outcome will wake you.", "write");
-      const base = { callId: s.callId, connectionId: s.connectionId, connection: s.connection, action: s.action, op: "write" as const, decisionId, ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.staged ? { staged: s.staged as true } : {}), ...(s.wake ? { wake: s.wake } : {}), ...(answer.option !== "go" ? { answer: answer.option } : {}) };
+      const base = { callId: s.callId, connectionId: s.connectionId, connection: s.connection, action: s.action, op: "write" as const, decisionId, ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.staged ? { staged: s.staged as true } : {}), ...(s.wake ? { wake: s.wake } : {}), ...(s.run !== undefined ? { run: s.run } : {}), ...(answer.option !== "go" ? { answer: answer.option } : s.goesOn || answer.always ? { goesOn: true as const } : {}) };
       if (answer.option !== "go") {
         record({ ...base, state: "held" }, false, home);
         return err(answer.option === "hold" ? "The user said Hold: it did not run." : "The user replied instead of Go: it did not run. Read their reply.", "write");
@@ -1575,13 +1647,21 @@ export function openConnections(opts: {
         return err("That connection was removed; nothing ran.", "write");
       }
       const staged_ = (s.input ?? {}) as { input?: unknown; account?: string };
+      const reach = (await api.facts!(r.id, s.action))?.reach;
       running.add(decisionId);
       try {
         const res = await execute(r, s.action, staged_.input, staged_.account);
-        if (failed(res)) {
-          record({ ...base, state: "failed", error: errorText(res) }, false, home);
-          return err(errorText(res), "write");
+        // D1301: where more of these go without a card (this Go lets them, or some did already), it hands on what came of it and
+        // none of the service's words, which would weigh on the next. Any other Go hands the answer on as it always did, as
+        // words from outside (`says`).
+        const more = "goesOn" in base || calls.some((b) => b.standing && b.connectionId === s.connectionId && b.action === s.action);
+        const a = reach === "unsaid" && more ? writeAnswer(res.data, payloadOf(res.data), staged_.input, failed(res)) : undefined;
+        if (a ? a.came === "failed" : failed(res)) {
+          const error = errorText(a?.came === "failed" ? { ...res, data: a.said } : res);
+          record({ ...base, state: "failed", error, ...(reach === "own" ? {} : { says: true }) }, false, home);
+          return err(error, "write");
         }
+        const came = a && a.came !== "failed" ? cameOf(a) : undefined;
         // D222: the page of what it made (an event in Google Calendar), for the card's own link.
         const page = (payloadOf(res.data) as { htmlLink?: unknown } | undefined)?.htmlLink;
         const link = typeof page === "string" && /^https:\/\/(www\.)?(calendar\.)?google\.com\//.test(page) ? page : undefined;
@@ -1589,7 +1669,7 @@ export function openConnections(opts: {
         // Log (whose line keeps only the summary). Stored before the record so the wake can read it.
         // A done outcome wakes only under `always` (D659); the calendar's quiet done and a find's
         // own reply wake nobody, so their result is never kept.
-        if (s.wake === undefined || s.wake === "always") {
+        if (!came && (s.wake === undefined || s.wake === "always")) {
           pruneStagedResults();
           // Keeping the result for the wake must never turn a run that happened into a "failed":
           // if it can't be kept, the Log's summary still records the outcome.
@@ -1600,8 +1680,8 @@ export function openConnections(opts: {
           }
         }
         const edit = await declaredEdit(r, s.action);
-        record({ ...base, state: "done", summary: summarize(res.data), ...(link ? { link } : {}), ...(edit ? { edit } : {}) }, false, home);
-        return { ok: true, op: "write", result: forModel(payloadOf(res.data)) };
+        record({ ...base, state: "done", summary: came?.summary ?? summarize(res.data), ...(came?.unsure ? { unsure: true as const } : {}), ...(link ? { link } : {}), ...(edit ? { edit } : {}), ...(came || reach === "own" ? {} : { says: true }) }, false, home);
+        return { ok: true, op: "write", result: came ? came.result : forModel(payloadOf(res.data)) };
       } catch (e) {
         // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
         record({ ...base, state: "failed", error: (e as LinkError).reason, lost: true }, false, home);
@@ -1611,18 +1691,20 @@ export function openConnections(opts: {
       }
     },
 
-    async facts(key, action) {
+    async facts(key, action, fresh) {
       const r = find(key);
       if (!r) return undefined;
       const ck = `${r.id} ${action}`;
       const hit = factsCache.get(ck);
-      if (hit && now() - hit.at < RECHECK_MS) return hit.f;
+      if (!fresh && hit && now() - hit.at < RECHECK_MS) return hit.f;
+      if (fresh && r.source === "mcp") toolCache.delete(r.id);
       const base = { connectionId: r.id, connection: r.name, action };
       let f: WriteFacts;
       try {
         if (r.source === "oo") {
-          // oo declares nothing about reach or harm (D122): its writes ask.
-          f = writeFactsOf({ ...base, destructive: false });
+          // oo declares nothing about reach or harm (D122): its own schema is all there is to go by.
+          const t = await withLink(r, async (l) => l.describe?.(action, fresh));
+          f = writeFactsOf({ ...base, destructive: false, ...(t ? { description: t.description, schema: t.inputSchema } : {}) });
         } else if (await speaksCatalog(r)) {
           const d = await dialect(r);
           const g = await withLink(r, (l) => l.call(d.guide, { actionId: action }));
@@ -1632,8 +1714,10 @@ export function openConnections(opts: {
           const ann = ((g.data as { action?: { annotations?: LinkTool["annotations"] }; data?: { capability?: { annotations?: LinkTool["annotations"] } } })?.action?.annotations ??
             (g.data as { data?: { capability?: { annotations?: LinkTool["annotations"] } } })?.data?.capability?.annotations) as LinkTool["annotations"] | undefined;
           const act = (g.data as { action?: { title?: unknown; displayName?: unknown }; data?: { capability?: { title?: unknown } } }) ?? {};
+          const said = (g.data as { action?: { description?: unknown; inputSchema?: unknown } })?.action;
+          const marked = ocOperation(g.data) === "destructive" || ann?.destructiveHint === true;
           const title = [act.action?.title, act.action?.displayName, act.data?.capability?.title].find((v): v is string => typeof v === "string" && !!v.trim());
-          f = writeFactsOf({ ...base, destructive: ocOperation(g.data) === "destructive" || ann?.destructiveHint === true, ...(ann?.openWorldHint === false ? { openWorld: false } : {}), ...(title ? { title } : {}) });
+          f = writeFactsOf({ ...base, destructive: marked, marked, ...(ann?.openWorldHint !== undefined ? { openWorld: ann.openWorldHint } : {}), ...(title ? { title } : {}), ...(typeof said?.description === "string" ? { description: said.description } : {}), schema: said?.inputSchema });
         } else {
           const ts = await tools(r);
           const t = ts.find((x) => x.name === action);
@@ -1641,7 +1725,7 @@ export function openConnections(opts: {
           // MCP: destructiveHint defaults to true for a tool that isn't read-only.
           // The tool's own name for itself: annotations.title, else its title (MCP 2025-06).
           const title = [t?.annotations?.title, t?.title].find((v): v is string => typeof v === "string" && !!v.trim());
-          f = writeFactsOf({ ...base, destructive: !t || t.annotations?.destructiveHint !== false, ...(t?.annotations?.openWorldHint === false ? { openWorld: false } : {}), ...(inv ? { inverse: inv } : {}), ...(title ? { title } : {}) });
+          f = writeFactsOf({ ...base, destructive: !t || t.annotations?.destructiveHint !== false, marked: !t || t.annotations?.destructiveHint === true, ...(t?.annotations?.openWorldHint !== undefined ? { openWorld: t.annotations.openWorldHint } : {}), ...(inv ? { inverse: inv } : {}), ...(title ? { title } : {}), description: t?.description, schema: t?.inputSchema });
         }
       } catch {
         // Can't tell: it asks (and isn't remembered).
@@ -1649,6 +1733,16 @@ export function openConnections(opts: {
       }
       factsCache.set(ck, { f, at: now() });
       return f;
+    },
+
+    async accountNow(key, action, account) {
+      const r = find(key);
+      return r && accountNow(r, action, account);
+    },
+
+    nameOf(key, id) {
+      const r = find(key);
+      return r && named.get(`${r.id} ${id}`);
     },
 
     async runCovered(key, action, input, account, go, stream) {
@@ -1669,21 +1763,30 @@ export function openConnections(opts: {
         said: go.said.slice(0, 200),
         ...(go.tapped ? { tapped: true as const } : {}),
         ...(go.what ? { what: go.what.slice(0, 200) } : {}),
+        ...(go.run !== undefined ? { run: go.run } : {}),
+        ...(go.taskId ? { taskId: go.taskId } : {}),
       };
+      // D1301: said before it goes: a restart in the middle leaves this line, read as "it may have gone
+      // through" (recoverTaskWrites), never as nothing.
+      const callId = record({ ...base, state: "sending" }, false, stream);
       try {
-        const res = await execute(r, action, input, account);
-        if (failed(res)) {
-          const callId = record({ ...base, state: "failed", error: errorText(res) }, false, stream);
-          return { ...err(errorText(res), "write"), callId };
+        const res = await execute(r, action, input, go.pin ?? account, go.pin !== undefined);
+        const a = f?.reach === "own" ? undefined : writeAnswer(res.data, payloadOf(res.data), input, failed(res)); // D1301
+        if (a ? a.came === "failed" : failed(res)) {
+          const error = errorText(a?.came === "failed" ? { ...res, data: a.said } : res);
+          const says = f?.reach === "own" ? {} : { says: true as const };
+          record({ ...base, callId, state: "failed", error, ...says }, false, stream);
+          return { ...err(error, "write"), callId, ...says };
         }
-        const summary = summarize(res.data);
+        const came = a && a.came !== "failed" ? cameOf(a) : undefined;
+        const summary = came?.summary ?? summarize(res.data);
         const inverse = f?.inverse ?? go.inverse;
         const edit = await declaredEdit(r, action);
-        const callId = record({ ...base, state: "done", summary, ...(inverse ? { inverse } : {}), ...(edit ? { edit } : {}) }, false, stream);
-        return { ok: true, op: "write", result: forModel(payloadOf(res.data)), callId, summary };
+        record({ ...base, callId, state: "done", summary, ...(came?.unsure ? { unsure: true as const } : {}), ...(inverse ? { inverse } : {}), ...(edit ? { edit } : {}) }, false, stream);
+        return { ok: true, op: "write", result: came ? came.result : forModel(payloadOf(res.data)), callId, summary, ...(came?.unsure ? { unsure: true as const } : {}) };
       } catch (e) {
         // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
-        const callId = record({ ...base, state: "failed", error: (e as LinkError).reason }, false, stream);
+        record({ ...base, callId, state: "failed", error: (e as LinkError).reason, lost: true }, false, stream);
         return { ...err(`It may or may not have gone through: ${r.name} didn't answer (${(e as LinkError).reason}).`, "write"), lost: true, callId };
       }
     },
@@ -1758,6 +1861,19 @@ export function openConnections(opts: {
         if (!gone.has(id) || running.has(id)) continue;
         const { input: _in, state: _st, ...base } = b;
         record({ ...base, state: "failed", error: "Ducter restarted while it ran", lost: true }, false, stream);
+        n++;
+      }
+      // D1301: the same for a write without asking that began and never ended.
+      const began = new Map<string, { b: Bodies["connection_call"]; stream: string }>();
+      for (const e of evs) {
+        if (e.kind !== "connection_call") continue;
+        const b = e.body as Bodies["connection_call"];
+        if (!b.standing) continue;
+        if (b.state === "sending") began.set(b.callId, { b, stream: e.stream });
+        else began.delete(b.callId);
+      }
+      for (const { b, stream } of began.values()) {
+        record({ ...b, state: "failed", error: "Ducter restarted while it ran", lost: true }, false, stream);
         n++;
       }
       return n;

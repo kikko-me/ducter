@@ -782,9 +782,14 @@ What the partner can still only answer with "open it and press". Each needs a do
   at which tasks relate, is the next step. *Trigger:* such an offer seen live.
 ## Without asking for connection writes, after D774 (issue #353)
 
-- OpenConnector and oo actions declare no reach, so none can have a go yet. Trigger: OOMOL's catalog
-  carries a reach (an `openWorldHint` or its own field) on its guides, or a person asks for a go on one;
-  then read it in `facts` (no curated list of own-data actions in Ducter).
+- D1301 let an undeclared write be allowed for more like the one on the card. Still asking each time: a service that
+  marks every write destructive, a catalog whose guide is text with no schema or whose fields Ducter doesn't know, every change to
+  what is there, an entry with a link in its words, and a database row with another date, number or status. Not seen: what a task read on the web by itself. Trigger: a service people use declares its
+  reach or splits "destructive" from "adds"; then read it in `facts` (no curated list of products in Ducter).
+- **One card for a whole batch (#1054, part 1).** Fifteen known entries could be one card with every item listed, its
+  Go covering exactly those. The partner stages one write a turn and then ends it, so it needs `connection_call` to take
+  a list, and that the D175 evaluation. Gathering by code alone isn't safe: a card on screen would grow while a
+  thumb is over its Go. Trigger: the next change to the partner's tools.
 - A service-named inverse is read only from an MCP tool's `_meta.inverse` (no standard exists). Trigger:
   MCP or OpenConnector names one.
 - An Undo whose inverse needs the write's result (create → delete by its new id) is not offered; deleting
@@ -792,7 +797,7 @@ What the partner can still only answer with "open it and press". Each needs a do
 - "Read something outside" counts connection reads, web looks and Bridge messages; a task's report in
   the same turn counts through the triggers. Other tools that return outside words (own_session_find)
   don't mark it. Trigger: a write asked for that way.
-- The burst is fixed (six in ten minutes per go). Trigger: a person's ordinary use trips it.
+- A run pauses after six writes and its Go lets 20 more (D1301), both fixed. Trigger: a person's ordinary use trips it twice.
 
 ## Languages I write in, after D750 (issue #340)
 

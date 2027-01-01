@@ -86,6 +86,19 @@ export interface ConnGo {
   title?: string;
   /** Done for you's classification of it (`writeKind`): what clients say when the service gives no title. */
   kind?: WriteKindWord;
+  /**
+   * D1301 (#1054): the service says nothing about who sees it or whether it can be undone, and the
+   * person allowed it knowing that (the card and its kept line say so). Absent: it stays in their own data.
+   */
+  unsaid?: true;
+  /** D1301: the one place it goes (a page, a database, a folder), by its id, and its name when the service gave one. */
+  at?: { ids: string[]; name?: string };
+  /** D1301: the calls they saw, without the words in them (write-reach.ts shapeOf): only the same call with other words goes. */
+  shapes?: string[];
+  /** D1301: a mark of the catalog's words for the action then: once they change, it asks. */
+  form?: string;
+  /** D1301: the account it was allowed for, as an opaque word: another account behind the same connection asks. */
+  who?: string;
 }
 
 /** D774 (#353): a connection write in words when its service names none (Done for you's writeKind). */
@@ -100,8 +113,14 @@ export interface ConnNever {
   kind?: WriteKindWord;
 }
 
-/** D774 (#353): a burst: more covered writes than this on one go within WRITE_BURST_MINUTES stops it (it asks again). */
+/**
+ * D774 (#353), D1301 (#1054): a burst: this many covered writes on one go in one run (what came of one
+ * message of theirs; within WRITE_BURST_MINUTES where the run isn't known) and the next one asks whether to go on.
+ * The permission stays.
+ */
 export const WRITE_BURST_MAX = 6;
+/** D1301: a Go on that question lets the run write this many more, the one on the card included. */
+export const WRITE_RUN_MORE = 20;
 export const WRITE_BURST_MINUTES = 10;
 /** D774 (#353): this many failed covered writes in a row on one go stops it (G-safety's stop after 2 write errors). */
 export const WRITE_ERRORS_STOP = 2;
@@ -158,6 +177,21 @@ export interface AlwaysAsk {
   often?: true;
   /** D774 (#353): a connection write's card: the go its tap keeps (where: ["<connectionId> <action>"]). */
   conn?: ConnGo;
+}
+
+/** D1301 (#1054): the burst's question on a write's card: its Go lets this run of that permission go on, up to `upTo` more. */
+export interface WriteMore {
+  /** The permission that paused. */
+  standing: string;
+  /** The run (the Log's seq of the words it began with). */
+  run: number;
+  /** How many this run wrote already. */
+  done: number;
+  upTo: number;
+  /** How many the one on this card writes at once, when more than one. */
+  items?: number;
+  /** They said Stop here last time, so it asks though little is written. */
+  held?: true;
 }
 
 /** D601 (D61 GQ4): Go's on one kind in one owner within GQ4_DAYS before the card offers to stop asking. */

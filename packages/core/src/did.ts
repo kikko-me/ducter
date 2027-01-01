@@ -232,7 +232,7 @@ export function createDid(d: DidDeps): Did {
             // D774 (#353): done without asking under a kept go: its words (or the tapped label), and Undo only where an inverse exists.
             const go: DidGo | undefined = b.standing ? { by: "said", at: e.ts, ...(b.said ? { words: b.said } : {}), ...(b.tapped ? { tapped: true as const } : {}) } : goOf(b.decisionId);
             const undo = b.standing ? (undone.has(b.callId) ? { undone: true as const } : b.inverse ? { undoWrite: { callId: b.callId } } : { noUndo: true as const }) : {};
-            const base = { id: `e${e.seq}`, at: e.ts, via: b.connection, who: who(b.taskId), where: { kind: "home" as const, name: b.connection }, ...(go ? { go } : {}), ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.link ? { link: b.link } : {}), ...undo };
+            const base = { id: `e${e.seq}`, at: e.ts, via: b.connection, who: who(b.taskId), where: { kind: "home" as const, name: b.connection }, ...(go ? { go } : {}), ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.link ? { link: b.link } : {}), ...(b.unsure ? { unsure: "uncertain" as const } : {}), ...undo };
             if (cal) {
               items.push({ ...base, kind: cal.kind === "cancel" ? "deleted" : "changed", sub: "calendar", cal: cal.kind, ...(cal.title ? { line: clip(cal.title) } : {}), ...(cal.calendar ? { to: cal.calendar } : {}) });
               break;

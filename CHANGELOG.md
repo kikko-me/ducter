@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.401 - 2027-01-01
+
+<!-- whats-new
+zh: 往自己的笔记里连写很多条，不用一条条点了
+en: Adding many entries to your own notes no longer asks for each one
+-->
+
+**Many entries, two taps**
+
+- Always do this now also works for services that don't say who can see a change. It holds for adding more entries like the one you saw, in the same page or folder, not for changing what is there, and the card says so first.
+- A long run stops once to ask whether to keep going. What you allowed stays.
+- Looking up a page's name first no longer brings the question back.
+- When a service doesn't say clearly whether an entry was written, or only some were, Ducter says so and looks before it writes again.
+- This was tried with a made-up account, not a real one. If yours still asks each time, tell us which action the card names.
+
 ## 0.1.400 - 2027-01-01
 
 <!-- whats-new

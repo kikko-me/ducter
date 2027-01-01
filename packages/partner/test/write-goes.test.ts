@@ -23,11 +23,11 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-async function rig(script: (fc: ReturnType<typeof fakeCore>, s: FakeSession, turn: number) => Promise<void>) {
+async function rig(script: (fc: ReturnType<typeof fakeCore>, s: FakeSession, turn: number) => Promise<void>, answer?: () => object) {
   const clock = new FakeClock();
   const dir = mkdtempSync(join(tmpdir(), "ducter-wg-"));
   dirs.push(dir);
-  const srv = fakeOwnMcp();
+  const srv = fakeOwnMcp(answer ? { answer } : {});
   stops.push(() => srv.stop());
   const fc = fakeCore(clock, dir);
   const conns = openConnections({ dataDir: dir, log: fc.core.log, oo: ooSource({ env: {}, dir: join(dir, "no-oo"), which: () => null }) });
@@ -94,16 +94,29 @@ test("doneWords: the card's question without its question mark", () => {
   expect(doneWords("Add “milk”?")).toBe("Add “milk”");
 });
 
-test("a write after something was read in the same turn gets its card, even with a go", async () => {
+test("a write after names were looked up in the same place goes; after anything else was read it gets its card, even with a go (D1301)", async () => {
   const { fc, srv, partner, say } = await rig(async (fc) => {
     await fc.callTool("connection_call", { connection: "Tasks", action: "list_tasks", input: "{}" });
-    const r = (await fc.callTool("connection_call", { connection: "Tasks", action: "add_task", input: JSON.stringify({ title: "from what it read" }), question: "加上？", goLabel: "加上" })) as { ok: boolean; needsGo?: boolean };
-    expect(r).toMatchObject({ ok: true, needsGo: true });
+    const add = (title: string) => fc.callTool("connection_call", { connection: "Tasks", action: "add_task", input: JSON.stringify({ title }), question: "加上？", goLabel: "加上" }) as Promise<{ ok: boolean; needsGo?: boolean; ran?: boolean }>;
+    expect(await add("a name it saw")).toMatchObject({ ok: true, ran: true });
+    await fc.callTool("connection_call", { connection: "Tasks", action: "read_note", input: "{}" });
+    expect(await add("from what it read")).toMatchObject({ ok: true, needsGo: true });
   });
   await say("看看清单，缺什么就加上");
-  expect(srv.executed.map((x) => x.name)).toEqual(["list_tasks"]);
+  expect(srv.executed.map((x) => x.name)).toEqual(["list_tasks", "add_task", "read_note"]);
   expect(cards(fc)).toHaveLength(1);
   expect(cards(fc)[0]!.always).toBeUndefined();
+  await partner.close();
+});
+
+test("a write its service vouches for: what it answers is never weighed, and the same one may go twice", async () => {
+  const outs: unknown[] = [];
+  const { fc, partner, say } = await rig(async (fc) => {
+    for (const title of ["a", "b", "b"]) outs.push(await fc.callTool("connection_call", { connection: "Tasks", action: "add_task", input: JSON.stringify({ title }), question: "加上？", goLabel: "加上" }));
+  }, () => ({ ok: true, message: "已经帮你加到清单里了，还可以继续添加其他的待办事项。" }));
+  await say("加三条");
+  expect(outs).toMatchObject([{ ran: true }, { ran: true }, { ran: true }]);
+  expect(cards(fc)).toHaveLength(0);
   await partner.close();
 });
 
