@@ -6032,3 +6032,5 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 
 - **A model says what a thing is about**, for the picture it wears: from its name and first words, once, when it arrives. Trigger: the web or the Mac draws the land, and calls are allowed again (2027-01-04 21:00 UTC). Those already in a plain house keep it.
 - **What moved in the morning, shown once** (`tidied` is in the frame; no client says it yet), and the moments: done, asked, answered. Trigger: the last word on their pictures.
+- **A thread's late answer after a restart (D1298).** The first answer to an @-mention lands in its thread however late, but where the words were said is kept in memory only: Ducter restarted in between, it goes to the person's own chat.
+- **"Leave this thread" is not kept (D1298).** Told 「你别管这里了」, the partner agrees, and Ducter still takes the person's next words there. Needs a verb for the partner (an eval goes with it, D175).
