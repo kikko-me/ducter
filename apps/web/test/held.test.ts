@@ -13,7 +13,7 @@ const card = (held?: TaskCard["held"]): TaskCard => ({ taskId: "t1", persona: "p
 describe("words", () => {
   test("every agent says whether it takes a steer (OAR 0.95.1: all four do; 0.124, D416: Antigravity too)", () => {
     for (const h of HARNESS_IDS) expect(typeof HARNESSES[h].steer).toBe("boolean");
-    expect(HARNESS_IDS.filter((h) => HARNESSES[h].steer)).toEqual(["claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "opencode"]);
+    expect(HARNESS_IDS.filter((h) => HARNESSES[h].steer)).toEqual(["claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "opencode", "grok"]);
   });
 });
 

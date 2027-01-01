@@ -20,8 +20,22 @@ const dimState = process.env.DEMO_DIM;
 const dimRow: { harness: string; installed: boolean; loggedIn: boolean; version?: string; how?: string } | undefined =
   dimState === "ready" ? { harness: "dim", installed: true, loggedIn: true, version: "0.1.0-alpha.29", how: "npm" } : dimState ? { harness: "dim", installed: false, loggedIn: false } : undefined;
 const cursorRow = cursorState
-  ? [{ harness: "cursor", installed: cursorState !== "install", loggedIn: cursorState === "ready", version: "1.4.1", how: "ducter", ...(cursorState === "signin" ? { login: { state: "waiting", url: "https://cursor.com/login?challenge=abc" } } : {}), ...(cursorState === "node-old" ? { trouble: { kind: "node_old", need: "22.13.0", have: "20.11.0" } } : {}) }]
+  ? [{ harness: "cursor", installed: cursorState !== "install", loggedIn: cursorState === "ready", version: "1.5.3", how: "ducter", ...(cursorState === "signin" ? { login: { state: "waiting", url: "https://cursor.com/login?challenge=abc" } } : {}), ...(cursorState === "node-old" ? { trouble: { kind: "node_old", need: "22.13.0", have: "20.11.0" } } : {}) }]
   : [];
+// D1299: Grok Build's card states: missing, old, cursor (Cursor's older command line), signedout, signin, ready;
+// sdk (the older Cursor SDK, on a computer that has it).
+const grokState = process.env.DEMO_GROK;
+const grokRow = !grokState
+  ? []
+  : grokState === "sdk"
+    ? [{ harness: "cursor", installed: false, loggedIn: false, version: "1.4.1", installable: true, trouble: { kind: "too_old" as const, need: "1.5.3" } }, { harness: "grok", installed: false, loggedIn: false }]
+    : [
+        grokState === "missing"
+          ? { harness: "grok", installed: false, loggedIn: false }
+          : grokState === "old" || grokState === "cursor"
+            ? { harness: "grok", installed: false, loggedIn: false, version: grokState === "old" ? "1.0.106" : "2026.03.20", installable: true, trouble: { kind: "too_old" as const, need: "2.0.5", ...(grokState === "cursor" ? { from: "cursor" as const } : {}) } }
+            : { harness: "grok", installed: true, loggedIn: grokState === "ready", version: "2.0.21", how: "unknown", ...(grokState === "signin" ? { login: { state: "waiting", url: "https://accounts.x.ai/oauth2/device?user_code=K7QM-4XPA", code: "K7QM-4XPA", until: Date.now() + 14 * 60_000 } } : {}) },
+      ];
 // Issue #368: DeepSeek Harness installed on home-server but not answering, for shots. DEMO_DSH=node
 // (its Node older than it needs), error (its own first line), silent (it said nothing); before (the
 // row as it read before: back to 安装 / Install, without a word).
@@ -78,6 +92,7 @@ const core = startCore({ ooSource: noOo,
       { harness: "codex", installed: true, loggedIn: false, version: "0.167.0", how: "npm" },
       ...(dimRow ? [dimRow] : []),
       ...cursorRow,
+      ...grokRow,
       ...dshRow,
     ],
     kind: async () => (cuaSetup ? "laptop" : "server"),

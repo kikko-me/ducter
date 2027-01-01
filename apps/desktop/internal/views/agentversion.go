@@ -68,6 +68,8 @@ func agentAppName(harness string) string {
 		return "Dim"
 	case "bub":
 		return "Bub"
+	case "grok":
+		return "Grok Build"
 	}
 	return "Codex"
 }

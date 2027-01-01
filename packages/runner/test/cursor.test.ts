@@ -6,10 +6,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createCursorRuntime } from "@botiverse/oar/runtimes/cursor";
 import type { HarnessEvent, SessionSpec } from "@ducter/protocol/src/internal.ts";
+import { CURSOR_MIN_NODE_VERSION, CURSOR_SDK_VERSION } from "@ducter/protocol/src/cursor.ts";
 import { CURSOR_CHILD_COMMAND, cursorRuntimePlan } from "../src/cursor.ts";
 import { adaptSpec, createOarHarnessPort } from "../src/oar.ts";
 
@@ -65,7 +66,7 @@ export const Agent = {
 `;
 
 /** Install a fake pinned SDK in Ducter's tools folder (what `agent-setup` does with npm). */
-function installFakeSdk(version = "1.4.1"): string {
+function installFakeSdk(version = "1.5.3"): string {
   const pkgDir = join(dir, "tools", "node", "lib", "node_modules", "@cursor", "sdk");
   mkdirSync(pkgDir, { recursive: true });
   writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name: "@cursor/sdk", version, type: "module", exports: { ".": "./index.mjs" } }));
@@ -101,7 +102,7 @@ test("D630: the runtime plan is subprocess; a compiled host re-enters itself, a 
   const compiled = cursorRuntimePlan({ dataDir: dir, compiled: true, execPath: "/opt/ducter" });
   expect(compiled?.execution).toBe("subprocess");
   expect(compiled?.childProcess).toEqual({ command: "/opt/ducter", args: [CURSOR_CHILD_COMMAND] });
-  // OAR pins exactly 1.4.1: a copy with another version is not handed over.
+  // OAR pins exactly one: a copy with another version is not handed over.
   writeFileSync(join(dir, "tools", "node", "lib", "node_modules", "@cursor", "sdk", "package.json"), JSON.stringify({ name: "@cursor/sdk", version: "1.4.0", type: "module", exports: { ".": "./index.mjs" } }));
   expect(cursorRuntimePlan({ dataDir: dir, compiled: false })).toBeUndefined();
 });
@@ -158,4 +159,12 @@ test("D630: the harness spec still refuses a Cursor prompt natively but keeps th
   expect("env" in refused).toBe(false);
   const a = adaptSpec(spec(), { dataDir: dir, refused });
   expect(Object.keys(a.options.env ?? {}).length).toBeGreaterThan(0);
+});
+
+test("D1299: Ducter's SDK pin is OAR's own, so an OAR bump can't leave it behind", async () => {
+  const entry = Bun.resolveSync("@botiverse/oar/runtimes/cursor", import.meta.dir);
+  const oar = (await import(join(dirname(entry), "sdk-version.js"))) as { CURSOR_SDK_VERSION: string };
+  expect(CURSOR_SDK_VERSION).toBe(oar.CURSOR_SDK_VERSION);
+  const node = (await import(join(dirname(entry), "installation.js"))) as { CURSOR_MIN_NODE_VERSION: string };
+  expect(CURSOR_MIN_NODE_VERSION).toBe(node.CURSOR_MIN_NODE_VERSION);
 });

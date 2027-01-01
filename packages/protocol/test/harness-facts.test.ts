@@ -1,6 +1,6 @@
 // D135: the harness facts registry and the small-window settings built on it.
 import { expect, test } from "bun:test";
-import { COMPACTS, HARNESSES, HARNESS_IDS, HARNESS_KEYS, PARTNER_NAMED_HARNESS_IDS, directOnly, directOnlyWhy } from "../src/harnesses.ts";
+import { agentShown, taskAgentError, COMPACTS, HARNESSES, HARNESS_IDS, HARNESS_KEYS, PARTNER_NAMED_HARNESS_IDS, directOnly, directOnlyWhy } from "../src/harnesses.ts";
 import { CACHE_TTL_FALLBACK_MS, cachePrice, cacheTtlMs,claudeCompactPct, harnessAsksOneHour, HARNESS_FACTS, modelForWindow, parseTokens, resolveWindows, saveBeforeAt, versionStanding, WINDOW_DEFAULTS, windowKnobs } from "../src/harness-facts.ts";
 
 test("D762: the person's words in a seed and the trimmed window are settings", () => {
@@ -82,13 +82,14 @@ test("settings: defaults, env over the file, out-of-range values named and not u
 
 test("D625/D637: Dim runs as a task agent, and the partner may name it", () => {
   expect(HARNESSES.dim).toMatchObject({ task: true, partner: false, command: "dima" });
-  expect([...PARTNER_NAMED_HARNESS_IDS]).toEqual([...HARNESS_IDS]);
+  // D1299: Grok Build waits for the D175 eval its name in the partner's tools needs.
+  expect([...PARTNER_NAMED_HARNESS_IDS]).toEqual(HARNESS_IDS.filter((h) => h !== "grok"));
   expect(PARTNER_NAMED_HARNESS_IDS).toContain("dim");
 });
 
 test("D600: Cursor, Devin CLI, Kimi Code and OpenCode are task agents with every fact checked", () => {
-  expect(HARNESS_IDS.slice(-6)).toEqual(["cursor", "devin", "kimi", "opencode", "dim", "bub"]);
-  for (const h of ["cursor", "devin", "kimi", "opencode", "bub"] as const) {
+  expect(HARNESS_IDS.slice(-7)).toEqual(["cursor", "devin", "kimi", "opencode", "dim", "bub", "grok"]);
+  for (const h of ["cursor", "devin", "kimi", "opencode", "bub", "grok"] as const) {
     expect(HARNESSES[h].task).toBe(true);
     expect(HARNESSES[h].partner).toBe(false);
     const f = HARNESS_FACTS[h];
@@ -117,6 +118,16 @@ test("D600: Cursor, Devin CLI, Kimi Code and OpenCode are task agents with every
   expect(versionStanding("kimi", "2.6.4")).toBe("newer");
   expect(versionStanding("opencode", "opencode 2.3.0")).toBe("verified");
   expect(versionStanding("opencode", "1.18.30")).toBe("older");
+});
+
+test("D1299: Grok Build is a task agent, Cursor through its SDK shows only where it already is", () => {
+  expect(HARNESSES.grok).toMatchObject({ name: "Grok Build", command: "grok", partner: false, task: true, isolation: "none", mcp: "http", images: true, steer: true, signOut: true, noWebTasks: true });
+  expect(HARNESS_KEYS.grok).toEqual(["XAI_API_KEY"]);
+  expect(taskAgentError("grok", {})).toBeUndefined(); // the partner can still open a task on it
+  expect(agentShown({ harness: "grok", installed: false })).toBe(true);
+  expect(agentShown({ harness: "cursor", installed: false })).toBe(false);
+  expect(agentShown({ harness: "cursor", installed: false, version: "1.4.1" })).toBe(true);
+  expect(agentShown({ harness: "cursor", installed: true })).toBe(true);
 });
 
 test("D625: Dim's facts are read from OAR's community runtime: usage_update, no steer or task stop, opaque, volatile queue", () => {

@@ -1942,7 +1942,7 @@ func HarnessSteers(h string) bool { return !NoSteer[h] }
 // protocol's COMPACTS, held to harness-facts): the task's context ring offers
 // 压缩 / Compact on these, and 快满了 / Almost full with a new task that carries
 // on elsewhere.
-var CompactReaches = map[string]bool{"claude-code": true, "codex": true, "pi": true, "deepseek-harness": true, "kimi": true, "opencode": true}
+var CompactReaches = map[string]bool{"claude-code": true, "codex": true, "pi": true, "deepseek-harness": true, "kimi": true, "opencode": true, "grok": true}
 
 // Integrated is what the user did with a task's branch from Ducter (D216):
 // Act "merge" (Ref: the commit) or "open_pr" (Ref: the PR's address).
@@ -3859,6 +3859,9 @@ type DeviceHarness struct {
 type AgentTrouble struct {
 	Kind string `json:"kind"`
 	Need string `json:"need,omitempty"`
+	// From is "cursor" when the too_old copy is Cursor's older command line (D1299):
+	// its own updater turns it into Grok Build.
+	From string `json:"from,omitempty"`
 	App  string `json:"app,omitempty"`
 	// Have is node_old's current Node version (D630), Need its floor, and Via where the
 	// probe read it: "ducter" (Ducter's own tools folder, which Ducter updates) or "system".

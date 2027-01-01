@@ -48,7 +48,7 @@ import { toolEnv } from "@ducter/protocol/src/tool-env.ts";
 import { spawnNow } from "@ducter/protocol/src/which.ts";
 import { toolsNodeBin } from "./agent-path.ts";
 import { checkDeepSeekKey } from "./api-key.ts";
-import { agyPaths, agyVersion, compareVersions, pickAgy, versionIn } from "./harness-probe.ts";
+import { agentPaths, agyPaths, agyVersion, compareVersions, pickAgy, pickGrok, versionIn } from "./harness-probe.ts";
 import { joinPathDirs, pathDirs } from "@ducter/protocol/src/os-env.ts";
 
 /** Node.js Ducter puts in its tools folder for the agents' npm packages (an LTS line every agent supports). */
@@ -63,8 +63,8 @@ export const NODE_RELEASE = {
   } as Record<string, { file: string; sha256: string }>,
 };
 
-/** The agents Ducter can put on a computer, in the order a sheet lists them (D371: DeepSeek Harness's command line too; D416: Antigravity's agy; D630: Cursor's SDK). */
-export const INSTALLABLE: readonly HarnessId[] = ["codex", "claude-code", "pi", "deepseek-harness", "antigravity", "opencode", "cursor"];
+/** The agents Ducter can put on a computer, in the order a sheet lists them (D371: DeepSeek Harness's command line too; D416: Antigravity's agy; D630: Cursor's SDK; D1299: Grok Build, only moved over from an older copy). */
+export const INSTALLABLE: readonly HarnessId[] = ["codex", "claude-code", "pi", "deepseek-harness", "antigravity", "opencode", "cursor", "grok"];
 /** Pre-checked on the lend sheet's 装上哪些 AI？ (pi's sign-in needs that computer's terminal). */
 export const SUGGESTED: readonly HarnessId[] = ["codex", "claude-code"];
 
@@ -194,8 +194,8 @@ export function nodeFloor(packageJson: string | undefined): string | undefined {
 export function parseLogin(h: string, text: string): { url?: string; code?: string } {
   const plain = text.replace(ANSI, "");
   const urls = [...plain.matchAll(/https:\/\/[^\s"'<>]+/g)].map((m) => m[0].replace(/[).,]+$/, ""));
-  const url = h === "claude-code" ? urls.find((u) => /oauth|authorize|claude\.(ai|com)/.test(u)) : h === "antigravity" ? urls.find((u) => /^https:\/\/accounts\.google\.com\//.test(u)) : h === "kimi" ? urls.find((u) => /kimi\.(com|moonshot)/.test(u)) ?? urls[0] : urls.find((u) => /auth\.openai\.com|chatgpt\.com|openai\.com/.test(u)) ?? urls[0];
-  const code = h === "codex" ? /\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/.exec(plain.split(url ?? "\u0000").slice(1).join(" ") || plain)?.[1] : h === "kimi" ? /enter code:\s*([A-Z0-9-]+)/i.exec(plain)?.[1] : undefined;
+  const url = h === "claude-code" ? urls.find((u) => /oauth|authorize|claude\.(ai|com)/.test(u)) : h === "antigravity" ? urls.find((u) => /^https:\/\/accounts\.google\.com\//.test(u)) : h === "grok" ? urls.find((u) => /^https:\/\/[a-z.]*\b(x\.ai|grok\.com)\/\S*user_code=/.test(u)) : h === "kimi" ? urls.find((u) => /kimi\.(com|moonshot)/.test(u)) ?? urls[0] : urls.find((u) => /auth\.openai\.com|chatgpt\.com|openai\.com/.test(u)) ?? urls[0];
+  const code = h === "codex" ? /\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/.exec(plain.split(url ?? "\u0000").slice(1).join(" ") || plain)?.[1] : h === "kimi" ? /enter code:\s*([A-Z0-9-]+)/i.exec(plain)?.[1] : h === "grok" && url ? (new URL(url).searchParams.get("user_code") ?? undefined) : undefined;
   return { ...(url ? { url } : {}), ...(code ? { code } : {}) };
 }
 
@@ -374,8 +374,27 @@ export function createAgentSetup(o: {
     setups.delete(h);
   };
 
+  const grokHere = () => {
+    const env = sys.env("grok");
+    return pickGrok({ exec: (argv, ms) => sys.run(argv, { env, timeoutMs: ms ?? 30_000 }), which: sys.which, env: { ...process.env, ...env }, home: sys.home ?? homedir(), exists });
+  };
+
+  /** D1299: an older `grok`, or Cursor's older command line, moved to Grok Build 2.x by its own updater. Never a fresh install. */
+  const updateGrok = async () => {
+    const { bin, old } = await grokHere();
+    if (bin) return void setups.delete("grok");
+    if (!old) return fail("grok", "unsupported");
+    setups.set("grok", { phase: "installing" });
+    o.changed();
+    const r = await sys.run(old.update, { env: sys.env("grok"), timeoutMs: 10 * 60_000 });
+    if (r.code !== 0) return fail("grok", reasonOf(r.out), lastLine(r.out));
+    if (!(await grokHere()).bin) return fail("grok", "failed", lastLine(r.out)); // it ended well and the old one still answers
+    setups.delete("grok");
+  };
+
   const installOne = async (h: HarnessId) => {
     if (h === "antigravity") return installAgy();
+    if (h === "grok") return updateGrok();
     const pin = agentPin(h);
     if (!pin) return fail(h, "unsupported");
     setups.set(h, { phase: "installing" });
@@ -646,7 +665,7 @@ export function createAgentSetup(o: {
         entry.view = { ...entry.view, state: "waiting", reason: "wrong_code" };
         return o.changed();
       }
-      if (got.url && entry.view.state === "starting" && ((agentOf(h) !== "codex" && agentOf(h) !== "kimi") || got.code)) {
+      if (got.url && entry.view.state === "starting" && (!["codex", "kimi", "grok"].includes(agentOf(h)) || got.code)) {
         note(h, "its link is out; waiting for the person");
         entry.view = { state: "waiting", url: got.url, ...(got.code ? { code: got.code } : {}), ...(agentOf(h) === "claude-code" || agentOf(h) === "antigravity" ? { paste: true } : {}), until };
         o.changed();
@@ -777,6 +796,13 @@ export function createAgentSetup(o: {
         const region = sys.env("kimi").KIMI_REGION;
         return runLogin(h, [bin, "login", ...(region ? ["--region", region] : [])], sys.env("kimi"));
       }
+      if (h === "grok") {
+        const env = sys.env("grok");
+        const bin = agentPaths("grok", { which: sys.which, env: { ...process.env, ...env }, home: sys.home ?? homedir(), exists })[0];
+        if (!bin) return void (logins.set(h, { view: { state: "failed", reason: "failed" }, out: "" }), o.changed());
+        // D1299: no paste-back. It opens a browser itself unless BROWSER names a command: `true` does nothing.
+        return runLogin(h, [bin, "login", "--device-auth"], sys.platform === "win32" ? env : { ...env, BROWSER: "true" });
+      }
       // D600: Devin and OpenCode sign in from a terminal on that computer, with their own command.
       // D625: Dim's sign-in is its own (`dima` then /login, or /connect for a key).
       const terminal = h === "devin" ? "devin auth login" : h === "opencode" ? "opencode auth login" : h === "dim" ? "dima" : h === "bub" ? "bub onboard" : undefined;
@@ -862,7 +888,8 @@ export function createAgentSetup(o: {
         // D518: done is the agent's own fresh check saying signed in: the row, its coin and every
         // island read signed in at once, whatever an older probe of the card still holds.
         const signedNow = login?.state === "done" && r.installed;
-        return { ...r, ...(signedNow ? { loggedIn: true } : {}), ...(setup ? { setup } : {}), ...(login ? { login } : {}), ...(!r.installed && s.installable ? { installable: true } : {}) };
+        const installable = s.installable || (h === "grok" && (r as { trouble?: { kind: string } }).trouble?.kind === "too_old"); // D1299: an older copy is moved over; a fresh one is the person's
+        return { ...r, ...(signedNow ? { loggedIn: true } : {}), ...(setup ? { setup } : {}), ...(login ? { login } : {}), ...(!r.installed && installable ? { installable: true } : {}) };
       });
     },
     busy: () => running || queue.length > 0 || [...logins.values()].some((l) => l.view.state === "starting" || l.view.state === "waiting" || l.view.state === "checking" || l.view.state === "signing_out"),
@@ -894,7 +921,7 @@ export function realAgentSetupSys(o: { platform: string; arch: string; which: (c
     arch: o.arch,
     which: o.which,
     // The basics and the agents' own homes, never Ducter's keys (tool-env.ts).
-    env: o.env ?? (() => toolEnv({ extra: ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "NVM_DIR", "NPM_CONFIG_PREFIX", "GEMINI_HOME", "OAR_ANTIGRAVITY_BIN", ...SIGN_IN_SESSION] })),
+    env: o.env ?? (() => toolEnv({ extra: ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "NVM_DIR", "NPM_CONFIG_PREFIX", "GEMINI_HOME", "OAR_ANTIGRAVITY_BIN", "OAR_GROK_BIN", "GROK_HOME", "GROK_BIN_DIR", ...SIGN_IN_SESSION] })),
     async download(url, onProgress) {
       const r = await fetch(url, { signal: AbortSignal.timeout(30 * 60_000) });
       if (!r.ok || !r.body) throw new Error(`${url}: HTTP ${r.status}`);

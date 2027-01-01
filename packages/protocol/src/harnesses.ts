@@ -3,7 +3,7 @@
 // it; only the runner turns it into OAR options (packages/runner/src/oar.ts).
 // Evidence: research/34-harness-adapters.md.
 
-export const HARNESS_IDS = ["claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "devin", "kimi", "opencode", "dim", "bub"] as const;
+export const HARNESS_IDS = ["claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "devin", "kimi", "opencode", "dim", "bub", "grok"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 /** An agent that can take tasks: a built-in harness or a custom ACP agent plugin id. */
 export type TaskAgentId = HarnessId | (string & { readonly __acpAgent?: never });
@@ -15,9 +15,10 @@ export function isHarnessId(s: unknown): s is HarnessId {
  * D625: the agents the partner's own tools name (`task_open`, `task_fork`, `task_switch`,
  * `rule_save`, `new_tasks`). Dim joined them once OAR 0.138.0's community runtime made it run
  * (D637): naming one more id changes the partner's tools/list JSON, so the D175 eval is the
- * lead's to run.
+ * lead's to run. Grok Build waits outside for that eval (D1299), as Dim did: the partner still
+ * hears of it in [devices], and a task or rule that names it is taken (taskAgentError).
  */
-export const PARTNER_NAMED_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS;
+export const PARTNER_NAMED_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS.filter((h) => h !== "grok");
 
 /**
  * D763 phase 2 (Option A): the partner's five tools name a task agent by id — a built-in task
@@ -158,7 +159,7 @@ export interface HarnessInfo {
  * nativeCommands.fixed. packages/protocol/test/harness-facts.test.ts holds this list to those facts;
  * the Mac's protocol.CompactReaches is the same set (apps/web/test/composer-steer.test.ts).
  */
-export const COMPACTS: readonly HarnessId[] = ["claude-code", "codex", "pi", "deepseek-harness", "kimi", "opencode"];
+export const COMPACTS: readonly HarnessId[] = ["claude-code", "codex", "pi", "deepseek-harness", "kimi", "opencode", "grok"];
 
 /** Whether a person's /compact reaches this agent (COMPACTS). */
 export const compactReaches = (h: string): boolean => (COMPACTS as readonly string[]).includes(h);
@@ -276,7 +277,7 @@ export const HARNESSES: Record<HarnessId, HarnessInfo> = {
   },
   // D600/D630: Cursor's own SDK, embedded by OAR 0.137 (runtimes/cursor, subprocess mode).
   // Tasks only: the SDK refuses tool denial and a replaced prompt. Ducter installs @cursor/sdk
-  // 1.4.1 in its own tools folder on demand and re-enters its binary as the SDK child
+  // (CURSOR_SDK_VERSION) in its own tools folder on demand and re-enters its binary as the SDK child
   // (private research, 2026-11-26). Cursor's OAuth apps cannot sign the CLI or SDK in.
   cursor: {
     id: "cursor",
@@ -441,7 +442,42 @@ export const HARNESSES: Record<HarnessId, HarnessInfo> = {
     signIn: "bub onboard, or a BUB_<PROVIDER>_API_KEY in Ducter's keys",
     noWebTasks: true,
   },
+  // D1299: Grok Build, what Cursor became on 2026-11-30 (https://grok.com/news/cursor-is-now-grok-build):
+  // the `grok` 2.x command line over ACP (`grok agent stdio`), OAR 0.161 runtimes/grok. Tasks only:
+  // OAR refuses tool denial and leaving the person's setup out, so it is never the partner, a
+  // one-shot or a quick web look. Ducter drives 2.x alone (GROK_MIN); an older grok or Cursor's old
+  // command line is moved over with its own updater first.
+  grok: {
+    id: "grok",
+    name: "Grok Build",
+    badge: "gk",
+    command: "grok",
+    partner: false,
+    task: true,
+    images: true,
+    steer: true,
+    isolation: "none",
+    systemPrompt: "replace",
+    taskInstructions: "append",
+    mcp: "http",
+    login: "account",
+    billing: "plan",
+    modelForm: "a model id from its own list (e.g. grok-4.7)",
+    install: "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
+    signIn: "grok login --device-auth (open the link anywhere; it completes on its own), or XAI_API_KEY",
+    signOut: true,
+    noWebTasks: true,
+  },
 };
+
+/** D1299: the first Grok Build that carries Cursor's harness (https://grok.com/product/build/changelog, 2026-11-30). */
+export const GROK_MIN = "2.0.5";
+
+/**
+ * D1299: Cursor through its SDK is the earlier way in, so its row stays only on a computer that
+ * has the SDK (an older copy too, offered the newer one); new people are offered Grok Build.
+ */
+export const agentShown = (h: { harness: string; installed: boolean; version?: string; setup?: object }): boolean => h.harness !== "cursor" || h.installed || !!h.version || !!h.setup;
 
 /** D594/D600: the one-line why for an agent that works only when asked. */
 export function directOnlyWhy(id: string | undefined): { zh: string; en: string; source: string } | undefined {
@@ -520,6 +556,8 @@ export const HARNESS_KEYS: Readonly<Record<HarnessId, readonly string[]>> = {
   // D996: Bub reads BUB_<PROVIDER>_API_KEY or BUB_API_KEY (docs/runtimes/bub.md); its own config
   // file and a workspace .env are Bub's and need nothing from Ducter.
   bub: ["BUB_API_KEY", "BUB_ANTHROPIC_API_KEY", "BUB_DEEPSEEK_API_KEY", "BUB_GEMINI_API_KEY", "BUB_OPENAI_API_KEY", "BUB_OPENROUTER_API_KEY"],
+  // D1299: Grok Build's own key (docs.grok.com/build/enterprise); its saved sign-in wins when both are there.
+  grok: ["XAI_API_KEY"],
 };
 
 /**

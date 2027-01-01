@@ -58,6 +58,7 @@ async function refusedFor(h: Harness): Promise<Readonly<Record<string, string>>>
     case "kimi": return r((await import("@botiverse/oar/runtimes/kimi")).kimiRuntime);
     case "opencode": return r((await import("@botiverse/oar/runtimes/opencode")).opencodeRuntime);
     case "cursor": return r((await import("@botiverse/oar/runtimes/cursor")).createCursorRuntime({} as never));
+    case "grok": return r((await import("@botiverse/oar/runtimes/grok")).grokRuntime);
     case "dim": return r((await import("@botiverse/oar/community")).createDimRuntime());
   }
 }

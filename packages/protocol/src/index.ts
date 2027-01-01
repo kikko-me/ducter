@@ -3682,6 +3682,8 @@ export interface DeviceHarness {
  * D416: what stands between an agent that is partly there and a task on it:
  *  - too_old: its command line is below the version OAR needs (`need`; `version` says what it is);
  *    安装 updates that copy with its own updater;
+ *    `from: "cursor"` (D1299): what is there is Cursor's older command line, and its own updater
+ *    turns it into Grok Build;
  *  - broken: its command line is there but doesn't answer (a damaged file); 安装 puts a fresh one there;
  *  - app_only: only its desktop app (`app`) is there, which carries no command line (or only a
  *    link an older app left, pointing at nothing); 安装 puts the command line beside it;
@@ -3693,7 +3695,7 @@ export interface DeviceHarness {
  *    Ducter can update its own Node through the same install flow; it says nothing about updating
  *    Ducter itself, which would point at the wrong thing.
  */
-export type AgentTrouble = { kind: "too_old"; need: string } | { kind: "broken" } | { kind: "app_only"; app: string } | { kind: "root" } | { kind: "coming" } | { kind: "node_old"; need: string; have: string; via: "ducter" | "system" };
+export type AgentTrouble = { kind: "too_old"; need: string; from?: "cursor" } | { kind: "broken" } | { kind: "app_only"; app: string } | { kind: "root" } | { kind: "coming" } | { kind: "node_old"; need: string; have: string; via: "ducter" | "system" };
 
 /** D363: what an agent_setup asks of a device. */
 export type AgentSetupAction = "install" | "login" | "code" | "cancel" | "look" | "logout";

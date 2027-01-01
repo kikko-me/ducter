@@ -18325,8 +18325,8 @@ svg .wave.w2.on {
 .ag-login p { margin: 0; }
 .ag-login .soft { color: var(--ink-muted); }
 .ag-link { margin: 0; font-size: var(--xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* where the link goes, said; 打开链接 opens it */
-.ag-code { display: flex; align-items: center; gap: var(--s3); }
-.ag-code code { font-family: var(--mono); font-size: 1.375rem; font-weight: 700; letter-spacing: 0.08em; color: var(--ink); }
+.ag-code { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.ag-code code { white-space: nowrap; font-family: var(--mono); font-size: 1.375rem; font-weight: 700; letter-spacing: 0.08em; color: var(--ink); }
 .ag-paste { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .ag-paste .dev-input { flex: 1 1 160px; min-width: 0; min-height: 40px; } /* D518: on a narrow phone the button goes under, the code stays readable */
 .ag-acts { display: flex; flex-wrap: wrap; gap: var(--s2); }

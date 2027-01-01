@@ -5,6 +5,7 @@
 // DEMO_FAIL=offline|failed: every task_new is refused that way (the card's error line).
 // D416 DEMO_AGY=app_only|too_old|broken|signin|login|ready: Antigravity on the home in that state
 // (its card row; ready: on New task's agent list with its own models and effort menu).
+// D1299 DEMO_GROK=missing|old|signedout|ready: Grok Build on the home in that state.
 // D1266 DEMO_READ=900: the folder their words name is read by a stand-in for the small model, in that many ms.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,6 +67,9 @@ if (agy) {
   });
 }
 
+const grok = process.env.DEMO_GROK;
+if (grok) harnesses.push({ harness: "grok", installed: grok === "signedout" || grok === "ready", loggedIn: grok === "ready", canBePartner: false, ...(grok === "ready" ? { version: "2.0.21", billing: "plan" as const } : {}), ...(grok === "old" ? { version: "1.0.106", trouble: { kind: "too_old" as const, need: "2.0.5" }, installable: true } : {}) });
+
 // D202: each agent's own model list, as Claude Code 2.1.322 and Codex 0.167.1 gave it (trimmed).
 const E = ["low", "medium", "high", "xhigh", "max"];
 const lists: Record<string, ListedModel[]> = {
@@ -86,6 +90,10 @@ const lists: Record<string, ListedModel[]> = {
     { id: "gpt-6-luna", label: "GPT-6-Luna", efforts: E, defaultEffort: "medium" },
   ],
   // D416: an Antigravity listing as OAR 0.124 describes it (Flash with low/medium/high; Pro's menu read from its own).
+  grok: [
+    { id: "grok-4.7", label: "Grok 4.7", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", default: true },
+    { id: "grok-4.5", label: "Grok 4.5", efforts: ["low", "medium", "high"], defaultEffort: "high" },
+  ],
   antigravity: [
     { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", efforts: ["low", "medium", "high"] },
     { id: "gemini-3.8-pro", label: "Gemini 3.8 Pro", efforts: ["low", "high"] },

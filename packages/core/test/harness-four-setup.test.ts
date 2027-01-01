@@ -11,7 +11,7 @@ import { HARNESSES } from "@ducter/protocol/src/harnesses.ts";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
-function rig() {
+function rig(over: Partial<AgentSetupSys> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ducter-four-setup-"));
   const spawned: { argv: string[]; env: Record<string, string>; proc: FakeProc }[] = [];
   const said: string[] = [];
@@ -46,6 +46,7 @@ function rig() {
       i.onUrl("https://cursor.com/login?challenge=x");
       return new Promise<{ ok: boolean }>((resolve) => logins.push({ h, finish: (ok) => resolve({ ok }) }));
     },
+    ...over,
   };
   const s = createAgentSetup({ dataDir: join(dir, "d"), sys, probe: async () => {}, changed: () => {}, signedIn: async () => true, waitMs: 60_000, setTimer: () => 0, clearTimer: () => {} });
   return { s, spawned, said, logins, done: () => rmSync(dir, { recursive: true, force: true }) };
@@ -92,6 +93,59 @@ test("D600: Devin and OpenCode sign in from a terminal there; Cursor's OAR login
     expect(r.s.state("devin").installable).toBe(false);
     expect(r.s.state("kimi").installable).toBe(false);
     expect(r.s.state("opencode").installable).toBe(true);
+  } finally {
+    r.done();
+  }
+});
+
+test("D1299: Grok Build's sign-in shows its link and code, opens no browser there, and is not pasted back", async () => {
+  const r = rig({ which: (c) => (c === "grok" ? "/home/w/.grok/bin/grok" : null) });
+  try {
+    r.s.login("grok");
+    const sp = r.spawned[0]!;
+    expect(sp.argv).toEqual(["/home/w/.grok/bin/grok", "login", "--device-auth"]);
+    expect(sp.env.BROWSER).toBe("true");
+    sp.proc.say("Read https://docs.grok.com/build/enterprise\n");
+    expect(r.s.state("grok").login?.state).toBe("starting");
+    sp.proc.say("https://accounts.x.ai/oauth2/device?user_code=K7QM-4XPA\n\nK7QM-4XPA\n");
+    await tick();
+    expect(r.s.state("grok").login).toMatchObject({ state: "waiting", url: "https://accounts.x.ai/oauth2/device?user_code=K7QM-4XPA", code: "K7QM-4XPA" });
+    expect(r.s.state("grok").login?.paste).toBeUndefined();
+  } finally {
+    r.done();
+  }
+});
+
+test("D1299: an older grok or Cursor command line is moved over by its own updater; a missing one is never installed", async () => {
+  const at = async (bins: Record<string, string>, after: Record<string, string>) => {
+    const ran: string[][] = [];
+    const r = rig({
+      which: (c) => (c in bins ? `/bin/${c}` : null),
+      run: async (argv) => {
+        ran.push(argv);
+        if (argv[1] === "update") return (bins = after), { code: 0, out: "" };
+        return { code: 0, out: bins[argv[0]!.slice(5)] ?? "" };
+      },
+    });
+    try {
+      r.s.install(["grok"]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return { updates: ran.filter((a) => a[1] === "update"), setup: r.s.state("grok").setup };
+    } finally {
+      r.done();
+    }
+  };
+  const two = { grok: "grok 2.0.21" };
+  expect(await at({ grok: "grok 1.0.106 (f5c6f2a85b5a)" }, two)).toEqual({ updates: [["/bin/grok", "update", "--channel", "unified"]], setup: undefined });
+  expect(await at({ "cursor-agent": "2026.03.20-44cb435" }, two)).toEqual({ updates: [["/bin/cursor-agent", "update", "--channel", "grok"]], setup: undefined });
+  // It ended well and the old one still answers: said, never shown as done.
+  expect((await at({ grok: "grok 1.0.106" }, { grok: "grok 1.0.106" })).setup).toMatchObject({ phase: "failed" });
+  expect(await at({}, two)).toMatchObject({ updates: [], setup: { phase: "failed", reason: "unsupported" } });
+  const r = rig();
+  try {
+    const row = { harness: "grok", installed: false, loggedIn: false };
+    expect(r.s.decorate([row])[0]!.installable).toBeUndefined();
+    expect(r.s.decorate([{ ...row, trouble: { kind: "too_old", need: "2.0.5" } }])[0]!.installable).toBe(true);
   } finally {
     r.done();
   }

@@ -476,7 +476,7 @@ export function NewTaskSheet() {
             const best = !!top && agentKey(top) === k;
             const on = !off && !!who && k === agentKey(who);
             // D206: with pictures on the card, an agent that can't see them says so.
-            const line = withPics && c.noImages && !off ? t("media.noImages") : away ? awayLine(c) : <Facts items={candFacts(c)} />;
+            const line = withPics && c.noImages && !off ? t("media.noImages") : away ? awayLine(c) : <Facts items={[...(c.harness === "grok" ? [t("ag.grok.was")] : []), ...candFacts(c)]} />; // D1299: who knows Cursor finds it here
             const name = c.name ?? harnessName(c.harness);
             return (
               <div key={k} class="nt-agent">
