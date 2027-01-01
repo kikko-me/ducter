@@ -9,7 +9,8 @@ import { readdir, rename, rm, statfs } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { diskKeep } from "@ducter/protocol/src/room.ts";
 import { asksNow, SAVED_KEEP_MS, savedCopies, savedDir, type SavedCopy, savedHadWork, takeSaved } from "./copy-tidy.ts";
-import { sh } from "./run-git.ts";
+import { clearPools, poolBytes } from "./object-pool.ts";
+import { isThere, sh } from "./run-git.ts";
 import { forget, sharedStores } from "./save-store.ts";
 import { BELIEVED_MS, book, mayGo, readClock, type Went, withBook } from "./tidy-book.ts";
 
@@ -116,7 +117,7 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
         // Its folder first, in one step: stopped after it, its names here are for nothing, never the other way round.
         const aside = join(dir, `${x.s.id}.new`);
         if (!(await rename(join(dir, x.s.id), aside).then(() => true, () => false))) return false;
-        if (await forget(dataDir, x.s.id)) shed = true;
+        if ((await forget(dataDir, x.s.id)) || (await isThere(join(aside, "pool.json")))) shed = true;
         await rm(aside, { recursive: true, force: true }).catch(() => {});
         gone.add(x);
         // For the home's log and the task itself, whenever they next hear from here (left-tidy.ts).
@@ -127,7 +128,7 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
       })) ?? false;
     /** What all repositories take that saves share: an earlier Ducter's `copies.git` counts like the one that took over from it. */
     const sharedBytes = async () => {
-      let n = 0;
+      let n = await poolBytes(dir);
       for (const at of await sharedStores(dataDir)) n += await sizeOf(at);
       return n;
     };
@@ -135,7 +136,7 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
       shed = false;
       let ok = true;
       for (const at of await sharedStores(dataDir)) ok = (await sh(["git", "--git-dir", at, "gc", "--quiet", "--prune=now"], { ms: 10 * 60_000 })).ok && ok;
-      return { ok };
+      return { ok: (await clearPools(dir, async () => (await disk())?.free)) && ok };
     };
     for (const x of due) if (ready.has(x)) await take(x);
     if (shed && !(await shedNow()).ok) return Object.assign(res, { savedBytes: await sizeOf(dir) });

@@ -20,6 +20,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
+import { inPool, intoPool, notPooled, poolBytes, poolsFor } from "./object-pool.ts";
 import { buildFolders, type FolderLook, lookFolder, printFolder, saveFolders, saveMost } from "./folder-save.ts";
 import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, survey } from "./only-here.ts";
 import { ownedByOther, mountsIn, removeTree } from "./remove-tree.ts";
@@ -448,7 +449,9 @@ interface Early {
  * Saves what is only in this copy, and checks it is there; `folders`: as the folder it is, and the worktrees that hang on it. Its name in the saved work and the room it
  * took, or why nothing may go. `early`: the copy goes sooner because the disk is short, so a save that takes as much as it gives isn't made.
  */
-async function save(dataDir: string, c: Facts, now: number, free: () => Promise<number | undefined>, early?: Early, folders?: { c: Facts; look: FolderLook }[]): Promise<{ id: string; took: number } | { no: string; room?: true }> {
+const save = (dataDir: string, ...a: Saving) => inPool(savedDir(dataDir), () => saveNow(dataDir, ...a));
+type Saving = Parameters<typeof saveNow> extends [string, ...infer R] ? R : never;
+async function saveNow(dataDir: string, c: Facts, now: number, free: () => Promise<number | undefined>, early?: Early, folders?: { c: Facts; look: FolderLook }[]): Promise<{ id: string; took: number } | { no: string; room?: true }> {
   const dir = savedDir(dataDir);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   // Never in the place of an earlier one: each is the only one there is of its copy.
@@ -463,7 +466,7 @@ async function save(dataDir: string, c: Facts, now: number, free: () => Promise<
     const has = await free();
     if (has !== undefined && has < 2 * bytes + more) throw new NoRoom("the disk has no room to save it");
   };
-  const shared = async () => (await each(await sharedStores(dataDir), 1, objectBytes)).reduce((a, b) => a + b, 0);
+  const shared = async () => (await each(await sharedStores(dataDir), 1, objectBytes)).reduce((a, b) => a + b, 0) + (await poolBytes(dir));
   try {
     const had = await shared();
     if (folders) {
@@ -511,7 +514,21 @@ async function whereItIs(c: Facts): Promise<{ on?: string; also?: string[] }> {
   if (!on || (on === "origin" && used.length === 1)) return {};
   return { on: await url(on), also: await each(used.filter((r) => r !== on), 1, url) };
 }
-async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: string, room: (bytes: number) => Promise<void>): Promise<void> {
+/** The objects of a save's own repository go to its project's pool, and it borrows them from there: nothing that asks it has to know. One that can't keeps its own. */
+async function ownPooled(tmp: string, at: string, url: string | undefined, room: (bytes: number, more?: number) => Promise<void>): Promise<void> {
+  const objects = join(at, "objects");
+  try {
+    const [p] = await intoPool(tmp, [{ in: 0, objects: "objects", path: objects, git: at, ...(url ? { url } : {}) }], room);
+    if (!p) return;
+    await writeFile(join(objects, "info/alternates"), (await poolsFor(dirname(tmp), p.pool)).map((n) => `../../../pools/${n}/objects\n`).join(""));
+    for (const n of await names(objects)) if (n !== "info") await rm(join(objects, n), { recursive: true, force: true });
+    await mkdir(join(objects, "pack"));
+  } catch (e) {
+    await notPooled(tmp);
+    if (!(e instanceof Unsure) || e instanceof NoRoom) throw e;
+  }
+}
+async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: string, room: (bytes: number, more?: number) => Promise<void>): Promise<void> {
   const not = (what: string): never => {
     throw new Unsure(what);
   };
@@ -530,6 +547,7 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
     await must(tmp, ["-c", "core.fsync=all,-reference", "--git-dir", to.at, "fetch", "-q", "--no-tags", ...(repo === "own" ? ["--update-shallow"] : []), "--no-auto-gc", "--no-write-fetch-head", x, `+refs/x/*:refs/keep/${id}/*`], 15 * 60_000);
     // Its names go to the disk in one file: 3,000 tags, each synced by itself, took a minute.
     await must(tmp, ["-c", "core.fsync=all", "--git-dir", to.at, "pack-refs", "--all"], 5 * 60_000);
+    if (repo === "own") await ownPooled(tmp, to.at, url, room);
     // D1304: a count says nothing about what is in there: the same names, the same history behind each, and every object of it.
     if (!(await holdsAll(tmp, x, "refs/x/", to.at, `refs/keep/${id}/`))) not("its commits aren't all there");
     await rm(x, { recursive: true, force: true });
@@ -1102,7 +1120,9 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
     if (s.whole) {
       const ok = await foldersBack(dir, paths).catch(() => false);
       if (ok) await setBack(dir);
-      (ok ? res.back : res.failed).push(s, ...(s.with ?? []).map((w) => ({ ...s, branch: undefined, ...w })));
+      const bad = ok ? [] : await unreadable(dataDir, s).catch(() => ["its files"]); // "its work is safe" is said only when it is
+      if (!ok) await fails(bad);
+      (ok ? res.back : res.failed).push(...(ok ? [s] : []), ...(s.with ?? []).map((w) => ({ ...s, branch: undefined, ...(bad.length ? { bad } : {}), ...w })));
       continue;
     }
     const tmp = `${s.path}.ducter-back`;
@@ -1178,7 +1198,7 @@ export async function takeSaved<T>(dataDir: string, task: string, since: number,
 }
 
 /** Where a save's two halves are. */
-const where = (c: SavedCopy) => c.whole ? `saved-work/${c.id} (the whole folder, in folder.tgz)` : `saved-work/${c.id} (its uncommitted files${c.partial ? ", and its commits in work.bundle)" : `), its commits under refs/keep/${c.id}/ in saved-work/${c.repo === "own" ? `${c.id}/work.git` : (c.repo ?? "copies.git")}`}`;
+const where = (c: SavedCopy) => c.whole ? `saved-work/${c.id} (the whole folder${c.sums?.["pool.json"] ? "; its history is in saved-work/pools" : ", in folder.tgz"})` : `saved-work/${c.id} (its uncommitted files${c.partial ? ", and its commits in work.bundle)" : `), its commits under refs/keep/${c.id}/ in saved-work/${c.repo === "own" ? `${c.id}/work.git` : (c.repo ?? "copies.git")}`}`;
 /** What the task hears of it, before the words that woke it. */
 export function copiesNote(r: CopiesBack): string | undefined {
   const lines = [

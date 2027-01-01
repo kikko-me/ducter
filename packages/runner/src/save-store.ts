@@ -3,6 +3,7 @@
 import { lstat, open, readdir, readFile, statfs } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
+import { poolHolds } from "./object-pool.ts";
 import { each, isThere, must, names, sh, Unsure } from "./run-git.ts";
 
 /** D1303: saved work is kept this long after its copy went, and never less than 30 days (saved-tidy.ts). */
@@ -94,7 +95,7 @@ interface Saved {
   partial?: boolean;
   sums?: Record<string, string>;
 }
-/** What of a save can't be read any more: its files by name, its commits (every object is looked for) as "its commits". */
+/** What of a save can't be read any more: its files by name, its commits (every object is looked for) as "its commits", what it has in a pool as "its history". */
 export async function unreadable(dataDir: string, s: Saved, commits = true): Promise<string[]> {
   const dir = join(savedDir(dataDir), s.id);
   const bad: string[] = [];
@@ -104,6 +105,7 @@ export async function unreadable(dataDir: string, s: Saved, commits = true): Pro
     const run = (args: string[]) => sh(["git", "--git-dir", storeOf(dataDir, s), ...args], { ms: 15 * 60_000 });
     if (!(await run(["rev-parse", "-q", "--verify", `refs/keep/${s.id}/HEAD^{commit}`])).ok || !(await run(["rev-list", "--objects", "--quiet", `--glob=refs/keep/${s.id}/*`])).ok) bad.push("its commits");
   }
+  if (!(await poolHolds(dir, commits))) bad.push("its history");
   return bad;
 }
 
