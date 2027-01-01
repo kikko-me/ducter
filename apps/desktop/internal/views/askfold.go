@@ -198,8 +198,10 @@ func (a *App) askHead() int {
 }
 
 // askEnds is a question by its beginning and its end, the cut between them. draw draws all its words, lines 0 for no limit.
-func (a *App) askEnds(c *ui.Context, line float32, head int, draw func(lines int)) {
-	ui.Column(c.Key("ask-ends")).Grow(1).Basis(0).MinWidth(0).Gap(a.T.S1).Children(func() {
+// It is as tall as it is: beside something in a row, the row's own caller says how wide (Grow and Basis there are its height in
+// a card's column, where they once left it none and the rest of the card was drawn over it).
+func (a *App) askEnds(c *ui.Context, line float32, head int, draw func(lines int)) ui.Element {
+	return ui.Column(c.Key("ask-ends")).Shrink(0).MinWidth(0).Gap(a.T.S1).Children(func() {
 		draw(head)
 		// Where it is cut, seen: the end is not the next line of the beginning.
 		ui.Box(c.Key("cut")).Height(1).Shrink(0).Border(1, a.T.Ink.Alpha(0.22)).BorderStyle(ui.BorderDashed).AccessHidden(true)

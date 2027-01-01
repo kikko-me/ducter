@@ -35,6 +35,7 @@ type landState struct {
 	cardOf string  // whose card that was
 	roomH  float32 // the tallest it has been since the page was opened
 	card   bool    // the first question's card is being drawn: small buttons, small pictures
+	cardW  float32 // and how wide its words may be
 	roll   ui.ScrollState
 
 	near     string // the place that is open, "" the whole land
@@ -1045,7 +1046,7 @@ func (a *App) landCard(c *ui.Context, asks []landAsk, back float32, at ui.Rect, 
 					}
 				})
 				if q.d != nil {
-					l.card = true
+					l.card, l.cardW = true, at.W-2*(t.S5-2)
 					a.decisionBody(c, q.d, q.d.TaskID)
 					l.card = false
 					return
