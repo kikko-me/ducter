@@ -68,6 +68,8 @@ export interface Scene {
   cause?: { x: number; y: number };
   /** Each place's own ground, for going near. */
   boxes: Map<string, Box>;
+  /** A phone, a place open: the one move that brings the whole land's drawing onto this one. */
+  aim?: Cam;
   /** The way a finished thing is carried, from its foot to the garden's: in front of its row, down a lane beside the places, in from above. Never over water: where the river lies between, only its last steps. */
   way: (from: [number, number], to: [number, number]) => [number, number][];
 }
@@ -112,6 +114,8 @@ export interface SceneIn {
   held?: ReadonlySet<string>;
   /** The tallest it has been since the page was opened: the room kept for it, so that turning to another question moves nothing. */
   roomH?: number;
+  /** px over the page's own top that are the land's too: a phone's bar lies in its sky. */
+  sky?: number;
 }
 
 /** A picture by its name, or a plain one in its stead: a home may know more names than this page has pictures. */
@@ -132,7 +136,7 @@ export function scene(i: SceneIn): Scene {
   const placeOf = (s: LandSeat) => places.find((p) => onGround(p, s));
   const byKey = new Map(places.map((p) => [placeKey(p), p]));
   const near = i.near !== undefined ? byKey.get(i.near) : undefined;
-  const close = near && narrow;
+  const close = near && narrow, sky = i.sky ?? 0;
   const rows = 1 + Math.max(0, ...land.seats.map((s) => s.at[1]));
 
   // ---------- how large
@@ -142,7 +146,7 @@ export function scene(i: SceneIn): Scene {
   const s = Math.min(1.35, Math.max(Math.min(w / 1450, h / fitted), Math.min(g.floor / g.S, w / 1450), w / 2600));
   const unit = unitOf(w);
   const plan = close ? undefined : i.plan;
-  const S = close ? w / 8 : plan ? plan.S : narrow ? unit : g.S * s;
+  const S = close ? w / 8.3 : plan ? plan.S : narrow ? unit : g.S * s;
   // A window taller than the land shows more sky, so that the words at the top stand clear of the first row.
   const crop = g.crop - Math.min(130, Math.max(0, h - fitted * s) / s / 2);
   const top = narrow ? -8 : plan ? g.z0 - plan.first / (g.k * S) : g.top + crop / (g.k * g.S);
@@ -156,17 +160,18 @@ export function scene(i: SceneIn): Scene {
   // ---------- where a row is
   const meadow = [...new Map(land.seats.filter((x) => !placeOf(x)).map((x) => [x.at.join(), x.at])).values()];
   const order = new Map<string, number>(); // narrow: a place's or a meadow row's z
-  const asks = i.asks.length > 0, asking = asks && !i.folded, cardH = i.cardH ?? 210, roomH = Math.max(cardH, i.roomH ?? 0);
+  const asks = i.asks.length > 0, asking = asks && (narrow || !i.folded), cardH = i.cardH ?? 210, roomH = Math.max(cardH, i.roomH ?? 0);
   const say = Math.max(0, i.text - 1) * 80; // larger words at the top take more of it
   const laid = plan && blocks(plan, narrow), blockOf = new Map<string, Block>(laid?.list.map((b) => [b.k, b]));
   const none = !land.seats.length && !asks;
+  const line2 = narrow && !plan ? (16 + Math.max(0, i.text - 1) * 34) / (g.k * unit) : 0; // a phone's rows on the meadow are deeper by a name's second line
   let z = top + (178 + say + S * 0.5) / (g.k * S);
   if (narrow && laid) z = Z(none ? h * 0.72 : laid.end[0] + 2.1 * S);
   else if (narrow) {
     for (const p of places) order.set(placeKey(p), z), (z += p.rows * g.dz + GAP);
-    for (const at of meadow) order.set(at.join(), z), (z += g.dz);
+    for (const at of meadow) order.set(at.join(), z), (z += g.dz + line2);
   }
-  const end = { mill: z - 0.4 + GAP, isle: z + 7.4 + GAP, garden: z + (i.cause ? 15.4 : 9.4) + GAP, bottom: z + (i.cause ? 20.5 : 14.5) + GAP };
+  const end = { mill: z - 1.2 + GAP, isle: z + 7.4 + GAP, garden: z + (i.cause ? 15.4 : 5.2) + GAP, bottom: z + (i.cause ? 20.5 : 9.8) + GAP };
   // More than have names at once: the things under the question make way for a card taller than its open ground.
   const holds8 = Y(g.z0 + 8 * g.dz) - 1.9 * S, from4 = Y(g.z0 + 4 * g.dz) + 1.4 * S + 6, room3 = Math.floor(w - 24 - (X(g.me[0]! + 4.994 * g.me[2]!) + 10));
   // Above twenty the home's own rows: one that no place holds is as much deeper as a second line under what stands alone takes.
@@ -177,8 +182,10 @@ export function scene(i: SceneIn): Scene {
   const both = Math.max(above(1, 6), above(2, 5)), under = (c: number, r: number) => (c && r >= 7 - c ? both + above(c, r) - above(c, 7 - c) : above(c, r));
   const push = !narrow && !plan && asking && room3 >= 300 ? Math.max(0, from4 - 8 + roomH + 14 - holds8) : 0;
   const lower = (c: number, r: number) => under(c, r) + (c === 2 && r > 7 ? push / (g.k * S) : 0);
-  const near3 = top + 232 / (g.k * S), step = g.dz * 1.25 + Math.max(0, i.text - 1) * 1.5; // names have two lines there
+  const step = g.dz * 1.25 + Math.max(0, i.text - 1) * 1.5; // names have two lines there
   const inNear = near ? land.seats.filter((x) => onGround(near, x)) : [];
+  // A small place stands nearer to the middle of the page, never under a lone strip at its top.
+  const near3 = top + (214 + Math.min(130, Math.max(0, h - 354 - Math.ceil((inNear.length + 1) / 3) * step * g.k * S) * 0.36)) / (g.k * S);
   const rowAt = (c: number, r: number, p?: LandPlace) =>
     close ? { x: 0, z: near3 } : !narrow ? { x: g.colX[c]!, z: g.z0 + r * g.dz + lower(c, r) } : p ? { x: g.colX[1]!, z: order.get(placeKey(p))! + (r - p.at[1]) * g.dz } : { x: g.colX[1]!, z: order.get(`${c},${r}`)! };
   const isAuto = (p?: LandPlace) => p?.kind === "auto";
@@ -203,7 +210,7 @@ export function scene(i: SceneIn): Scene {
     if (own) return own;
     if (close) {
       const n = inNear.indexOf(x);
-      return { x: ((n % 3) - 1) * 2.66, z: near3 + 0.8 + (1 + Math.floor(n / 3)) * step - (step - g.dz), sc: 1 };
+      return { x: (((n + 1) % 3) - 1) * 2.68 - 0.12, z: near3 + Math.floor((n + 1) / 3) * step, sc: 1 };
     }
     const a = rowAt(...x.at, p);
     if (isAuto(p)) return { x: a.x + 4.75 + (x.i % 4) * 1.93, z: a.z + (x.i < 4 ? -1.5 : 0.75), sc: 0.46 };
@@ -266,7 +273,7 @@ export function scene(i: SceneIn): Scene {
     const held = asking && i.asks[0] ? land.seats.find((x) => x.id === i.asks[0]) : undefined;
     if (held) draw(`held/${held.id}`, pack.pieces[thingPiece(pack, held.look)]?.[env]?.body, "body", mx + 3.05 * msc, mz + 1.5 * msc, { up: 3.1 * msc, sc: 1.62 * msc });
     if (!pinned) return;
-    const r = (h < 620 ? PEEK * 0.7 : narrow ? 18 : PEEK) / (S * msc), px = (x: number) => (x - X(mx)) * r + (narrow ? 62 : 78), py = (y: number) => (y - Y(mz)) * r + 14;
+    const r = (narrow ? (h < 560 ? 14 : 18) : h < 620 ? PEEK * 0.7 : PEEK) / (S * msc), px = (x: number) => (x - X(mx)) * r + (narrow ? 66 : 78), py = (y: number) => (y - Y(mz)) * r + 14;
     peek = sprites.splice(from).filter((x) => x.layer === "body").map((x) => ({ ...x, x: px(x.x), y: py(x.y), w: x.w * r, h: x.h * r }));
   };
   const woods = pack.woods?.length ? pack.woods.map((x) => (x.includes("/") ? x : `wood/${x}`)) : ["wood/1", "wood/2", "wood/3"];
@@ -274,10 +281,12 @@ export function scene(i: SceneIn): Scene {
   let bottom = 0, card0: { x: number; y: number; w: number } | undefined, empty: number | undefined;
 
   if (close) {
-    const n = Math.ceil((Math.ceil(inNear.length / 3) * step + 1) / g.dz);
-    plate(near, 0, near3, n + 1);
-    mark(near, 0, near3, 108);
-    signs.push({ place: placeKey(near), left: 12, right: w - 12, mid: w / 2, y: signY(near3), big: true, two: true });
+    // As it stood from further off: the landmark first, its things after it, three across. Only closer.
+    const long = (Math.ceil((inNear.length + 1) / 3) - 1) * step;
+    plate(near, 0, near3, 1 + Math.ceil(long / g.dz - 0.01), long);
+    mark(near, -2.8, near3, 100);
+    signs.push({ place: placeKey(near), left: 6, right: w / 2 - 1.33 * S + 6, mid: X(-2.8), y: signY(near3), big: true, two: false });
+    boxes.set(placeKey(near), { x: X(-g.W / 2), y: Y(near3) - 2.1 * S, w: g.W * S, h: long * g.k * S + 3.35 * S });
     if (asking) (pinned = true), partner(0, near3, 1);
   } else {
     for (const p of places) {
@@ -307,7 +316,7 @@ export function scene(i: SceneIn): Scene {
     }
     if (narrow) {
       if (asking) (pinned = true), partner(0, 0, 1);
-      else if (!none) partner(-w / 2 / S + 52 / S, top + 84 / (g.k * S), 17 / S);
+      else if (!none) partner((w / 2 - 50) / S, top + 84 / (g.k * S), 17 / S); // at the right, so that the page's first words never move for it
     } else if (plan && laid) {
       // The lower edge: what is done today and what others wait for on the left, the partner with its question on the right.
       const u = low(S), one = plan.cols === 1, left = one ? 24 : X(g.colX[1]!) , lane = one ? w - 48 : g.W * S;
@@ -321,9 +330,9 @@ export function scene(i: SceneIn): Scene {
         y = gy + 1.9 * gu + 10;
         if (!beside) under = 3.9 * gu + 10;
       }
-      const right = plan.cols === 2 ? 1 : 0, cardTop = Math.max(laid.end[right] + 4, h - cardH - 28 - under);
+      const right = plan.cols === 2 ? 1 : 0, cardTop = Math.max(laid.end[right] + Math.max(4, 0.32 * S), h - cardH - 28 - under);
       // A question taller than the open ground stands over the land's edge, as on a page that scrolls.
-      if (asking && cardTop + cardH + 14 > h && laid.end[right] < h) (pinned = true), partner(0, 0, 1), (y = Math.max(y, laid.end[right] + cardH + 40)); // what it covers scrolls clear of it
+      if (asking && cardTop + cardH + 4 > h && laid.end[right] < h) (pinned = true), partner(0, 0, 1), (y = Math.max(y, laid.end[right] + cardH + 40)); // what it covers scrolls clear of it
       else if (asking) {
         const mu = Math.min(28, u), mx = one ? Math.max(40, w - 24 - 384 - 5.3 * mu - 2.4 * mu) + 2.2 * mu : Math.min(X(g.colX[2]!) + 1.9 * mu, Math.max(X(g.colX[2]!) - 1.6 * mu, w - 24 - 384 - 8 - 5.4 * mu));
         const my = cardTop + Math.min(cardH, 220) - 26, x = mx + 5.4 * mu + 8;
@@ -395,13 +404,14 @@ export function scene(i: SceneIn): Scene {
     const u = S * a.sc, mx = X(a.x), my = Y(a.z);
     const footY = my + (e ? (e.y + e.h) * u : 0) + 2;
     // A name of its own already says it, in the colour of what asks.
-    if (t.state === "needs_you" && !close && !words && p) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u, size: 28 });
+    // On a phone its helper's flag does.
+    if (t.state === "needs_you" && !close && !words && p && (small || !narrow)) bubbles.push({ id: x.id, x: mx, y: my + (e?.y ?? -1.7) * u, size: 28 });
     if (words) {
       const foot = Math.max(footY, my + 0.3 * u);
       spots.push({ kind: "thing", id: x.id, x: mx - words.room / 2, y: my - 1.75 * u, w: words.room, h: foot - my + 1.75 * u + plan!.words, foot, mid: mx, room: words.room, named: plan!.line ? "line" : "name", ...(key ? { place: key } : { lone: true }) });
       return;
     }
-    spots.push({ kind: "thing", id: x.id, x: mx - 1.15 * u, y: my - 1.75 * u, w: 2.3 * u, h: 2.3 * u, foot: Math.max(footY, small ? 0 : my + 0.3 * u), mid: mx, room: (small ? 1.93 : p ? 2.6 : 3.9) * S - 6, ...(!p && !close ? { ...free(x, a.x), ...(twoLines(...x.at) ? { two: true as const } : {}) } : {}), ...(key ? { place: key } : { lone: true }) });
+    spots.push({ kind: "thing", id: x.id, x: mx - 1.15 * u, y: my - 1.75 * u, w: 2.3 * u, h: 2.3 * u, foot: Math.max(footY, small ? 0 : my + 0.3 * u), mid: mx, room: (small ? 1.93 : p ? 2.6 : 3.9) * S - 6, ...(!p && !close ? { ...free(x, a.x), ...(narrow || twoLines(...x.at) ? { two: true as const } : {}) } : {}), ...(key ? { place: key } : { lone: true }) });
   };
   if (close) for (const x of inNear) thing(x, near);
   else {
@@ -454,20 +464,29 @@ export function scene(i: SceneIn): Scene {
   });
 
   const wide = Math.max(0, (w - 40 * S) / 2 - 220);
-  const cw = narrow ? Math.min(460, w - 24) : pinned ? Math.min(384, w - 48) : Math.min(384, room);
-  const card = card0 ?? { x: w - cw - 24 - wide, y: asking && !pinned ? ((from, to) => from + Math.max(-8, (to - from - cardH) / 2))(from4 + both * g.k * S, holds8 + both * g.k * S) : 0, w: cw, ...(pinned ? { pinned: true as const } : {}) };
+  const cw = narrow ? Math.min(520, w) : pinned ? Math.min(384, w - 48) : Math.min(384, room);
+  const card = card0 ?? { x: narrow ? (w - cw) / 2 : w - cw - 24 - wide, y: asking && !pinned ? ((from, to) => from + Math.max(-8, (to - from - cardH) / 2))(from4 + both * g.k * S, holds8 + both * g.k * S) : 0, w: cw, ...(pinned ? { pinned: true as const } : {}) };
   /** The land's end can be scrolled clear of a card at the edge; folded, of the question's one line. */
-  const clear = asks && (narrow || pinned) ? (i.folded ? 68 : cardH + 60) : 0;
+  const clear = asks && (narrow || pinned) ? (i.folded || close ? 140 : (narrow ? roomH : cardH) + 84) : 0;
 
-  const height = Math.max(h, close ? Y(near3 + Math.ceil(inNear.length / 3) * step + 5.4) + 40 + clear : narrow ? (none && !land.garden.length && !land.slope.length ? h : Y(land.garden.length ? end.bottom : i.cause ? end.garden : land.slope.length ? end.mill + 1.6 : z) + clear + (asks ? 0 : 24)) : plan ? bottom : need * s + (g.crop - crop) * s + clear + push + Math.max(...[0, 1, 2].map((c) => under(c, Math.max(rows, 7)))) * g.k * S);
+  const height = Math.max(h, close ? Y(near3 + Math.ceil((inNear.length + 1) / 3) * step + 1.2) + clear : narrow ? (none && !land.garden.length && !land.slope.length ? h : Y(land.garden.length ? end.bottom : i.cause ? end.garden : land.slope.length ? end.mill + 1.6 : z) + clear + (asks ? 0 : 24)) : plan ? bottom : need * s + (g.crop - crop) * s + clear + push + Math.max(...[0, 1, 2].map((c) => under(c, Math.max(rows, 7)))) * g.k * S);
 
   // ---------- the ground: one picture, and meadow under it as often as the land is deep
-  const base = narrow ? "phone" : "wide", more = narrow ? "phonemore" : "more", t0 = pack.ground[base]!, t1 = pack.ground[more]!;
-  const gs = narrow ? unit / UNIT : S / g.S, cut = narrow ? 0 : plan ? (top - g.top) * g.k * S : crop * gs, over = narrow ? 120 : 160;
+  const base: string = narrow ? "phone" : "wide", more = narrow ? "phonemore" : "more", t0 = pack.ground[base]!, t1 = pack.ground[more]!;
+  const gs = narrow ? (w * 1.05) / t0.W : S / g.S, cut = narrow ? 0 : plan ? (top - g.top) * g.k * S : crop * gs, over = narrow ? 120 : 160;
   const tiles: Tile[] = [];
   const tile = (t: Pack["ground"][string], y: number) => tiles.push({ f: t[env], x: (w - t.W * gs) / 2 - cx * S, y: y * gs - cut, w: t.W * gs, h: t.H * gs });
-  tile(t0, 0);
-  for (let y = t0.H - over; y * gs - cut < height; y += t1.H - over) tile(t1, y);
+  const far = close ? scene({ ...i, near: undefined }) : undefined, a = far?.boxes.get(placeKey(near!)), b = close && boxes.get(placeKey(near!));
+  const aim = a && b ? { k: b.w / a.w, x: b.x - (b.w / a.w) * a.x, y: b.y - (b.w / a.w) * a.y } : undefined;
+  const hills = sky ? -14 : 0; // they rise out of the air under the bar
+  tile(t0, hills / gs);
+  for (let y = t0.H - over + hills / gs; y * gs - cut < height; y += t1.H - over) tile(t1, y);
+  // Near on a phone, the very meadow it stands on, by the same move: under a place that opens the ground is never another.
+  if (aim) {
+    tiles.length = 0;
+    for (const x of far!.tiles) tiles.push({ f: x.f, x: x.x * aim.k + aim.x, y: x.y * aim.k + aim.y, w: x.w * aim.k, h: x.h * aim.k });
+    for (let e = tiles.at(-1)!; e.y + e.h < height; e = tiles.at(-1)!) tiles.push({ ...e, f: t1[env], h: (e.w * t1.H) / t1.W, y: e.y + e.h - over * gs * aim.k });
+  }
   // Near, the same land drawn sharper lies over it.
   const sharp = plan && !narrow && S > 45 ? pack.ground.near : undefined;
   if (sharp?.S) tiles.push({ f: sharp[env], x: X(sharp.cx ?? 0) - (sharp.W * S) / sharp.S / 2, y: Y(sharp.top ?? g.top), w: (sharp.W * S) / sharp.S, h: (sharp.H * S) / sharp.S });
@@ -480,7 +499,7 @@ export function scene(i: SceneIn): Scene {
     const lane = narrow ? X(-4.9) : plan?.cols === 1 ? X(-g.W / 2 + 0.3) : X(x0 < X(6) ? (plan ? -4.6 : -5.5) : 7);
     return [[x0, y0], [x0, y0 + 1.35 * u], [lane, y0 + 1.6 * u], [lane, low], ...(Math.abs(lane - x1) > 3 * S ? [[x1 + Math.sign(lane - x1) * 1.5 * S, low] as [number, number]] : []), [x1, y1]];
   };
-  return { S, narrow, way, peek, tiny: !narrow && !plan && S < 24, height, sprites, tiles, spots, signs, bubbles: shown, card, ...(empty ? { empty } : {}), ...(autos ? { autos } : {}), ...(cause ? { cause } : {}), boxes };
+  return { S, narrow, way, peek, tiny: !narrow && !plan && S < 24, height, sprites, tiles, spots, signs, bubbles: shown, card, ...(aim ? { aim } : {}), ...(empty ? { empty } : {}), ...(autos ? { autos } : {}), ...(cause ? { cause } : {}), boxes };
 }
 
 

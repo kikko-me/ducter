@@ -104,7 +104,15 @@ test("a place open on a phone shows only its own things, three across; an open o
   const b = board(3, 3);
   const s = at(390, 844, b, { near: "repo:p1" });
   expect(s.spots.map((x) => x.id)).toEqual(["p1t1", "p1t2", "p1t3", "p1t4", "p1t5"]);
-  expect(new Set(s.spots.slice(0, 3).map((x) => Math.round(x.foot / 20))).size).toBe(1);
+  // As from further off: its landmark first, then its things in the same order, so that nothing passes through anything.
+  const col = (x: { mid: number }) => Math.floor((x.mid / 390) * 3);
+  expect(s.spots.map(col)).toEqual([1, 2, 0, 1, 2]);
+  expect(s.spots[2]!.y).toBeGreaterThan(s.spots[1]!.y + 80);
+  // And the meadow is the very same one, brought there by the move that brings the place.
+  const whole = at(390, 844, b), from = whole.boxes.get("repo:p1")!, to = s.boxes.get("repo:p1")!;
+  expect([from.x * s.aim!.k + s.aim!.x, from.y * s.aim!.k + s.aim!.y, from.w * s.aim!.k].map(Math.round)).toEqual([to.x, to.y, to.w].map(Math.round));
+  expect(s.tiles[0]!.y).toBeCloseTo(whole.tiles[0]!.y * s.aim!.k + s.aim!.y);
+  expect(Math.max(...s.tiles.map((x) => x.y + x.h))).toBeGreaterThanOrEqual(s.height);
   const wide = at(1100, 840, b), box = wide.boxes.get("repo:p1")!, c = camFor(box, wide.S, 1100, 840, 0, false);
   expect(c.k).toBeGreaterThan(1);
   const far = panned(c, box, 1100, 840, 0, 9999, 9999);
@@ -156,7 +164,7 @@ test("the pin is for what has no name of its own; the land ends soon after its l
   expect(at(1400, 900, full, { asks }).bubbles.length).toBeGreaterThan(0);
   const long = board(3, 3, "waiting");
   long.land.garden = [];
-  for (const [folded, room] of [[true, 170], [false, 390]] as const) {
+  for (const [folded, room] of [[true, 390], [false, 390]] as const) {
     const s = at(390, 844, long, { asks: ["a0"], folded, cardH: 250 });
     expect(s.height - Math.max(...s.spots.map((x) => x.foot))).toBeLessThan(room);
   }

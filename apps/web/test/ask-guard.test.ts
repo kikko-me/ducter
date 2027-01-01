@@ -112,7 +112,9 @@ describe.if(!!CHROME)("in the real client", () => {
         await mouse(tab, "mouseReleased", p);
         for (let i = 0; i < 4; i++) await click(tab, p);
         expect(await decides(tab)).toEqual([]);
-        if (await tab.probe<boolean>(`!document.querySelector(".land-card")`)) return; // with a hand on it, a phone shows it as a line
+        // With a hand on it, a phone keeps the next one down to its first line; a press calls it up.
+        const raise = await tab.probe<{ x: number; y: number } | null>(`(() => { const r = document.querySelector(".land-raise")?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + 30 } : null; })()`);
+        if (raise) await click(tab, raise), await until(tab, "it is up", `!document.querySelector(".land-raise")`), expect(await decides(tab)).toEqual([]);
         await sleep(STANDS + 500);
         const next = await tab.probe<{ x: number; y: number; s: string }>(`(() => { const b = document.querySelector(".land-card .dk-acts button"), r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, s: ${words}(b) }; })()`);
         await click(tab, next);
