@@ -72,11 +72,12 @@ own bubble, with where it was written said once over the first of a run (D1209):
 The model never chooses a channel.
 
 1. **A turn's answer goes back where the turn started.** An ack, the partner's words, its asks
-   and the status line of a turn started in Telegram go to Telegram while that turn is now
+   and the status line (which names what they asked, D1298) of a turn started in Telegram go to Telegram while that turn is now
    (15 minutes, `TURN_MS`). A turn started in an app is not mirrored.
 2. **What Ducter starts itself goes to the one place the person last spoke from**, once: a note
    of finds, a late result (an answer to a turn that is no longer now), a question that comes
-   later. "The place" is where the person's last words or last answer came from; an app's
+   later. The first answer to words said in a channel's thread is the exception (D1298): it lands
+   there however late, as the first words promised. "The place" is where the person's last words or last answer came from; an app's
    message or an answer given in an app moves it back to the app. A read in the app does not
    move it (an open window marks things read on its own).
 3. **The same gate as push.** Quiet hours hold what Ducter starts itself until they end (a
@@ -102,7 +103,8 @@ chat, and for a Slack @-mention its thread, never the DM beside it, however much
 settled in that same message. Which task a turn started is read from its job (the ack names the
 person's message, the job's status names the task), never from which chat was spoken in last: a task
 or an Auto the person didn't ask for in that chat asks in their place (the DM), never in a thread that
-is merely the latest, which may be a channel shared with teammates. The partner's own card (no task)
+is merely the latest, which may be a channel shared with teammates. A task that was there before the words
+(D1298) asks there only until they are answered: its own work asks in the person's place. The partner's own card (no task)
 goes to the turn still under way only when it is the same partner's turn. A card raised on its own
 goes to the person's place. Ducter restarted since the task began: its card goes to the person's place.
 
@@ -400,8 +402,8 @@ Evidence: `research/105`. **Built 2026-11-17, checked against a fake iLink and C
   never hidden. An app installed before `reactions:write`: no mark (the first refusal turns it off
   until a restart; Settings already names the scope).
 - **@ in a channel.** Event `app_mention` (scope `app_mentions:read`); its thread then needs no @ (§12). The linked person's mention, the
-  bot's own `<@…>` taken out, is logged as their words `via: "slack"`; its answer, ack and status line
-  go in a thread under the mention (`thread_ts`: the thread it was in, else the mention); cards,
+  bot's own `<@…>` taken out, is logged as their words `via: "slack"`; its answer and ack
+  go in a thread under the mention, with no status line there (D1298: 👀 says it is under way; `thread_ts`: the thread it was in, else the mention); cards,
   files and late results go to the DM. A mention in a DM is taken from `message.im` only. Anyone else's
   mention: nothing, and the once-a-day stranger line in Settings. Teammates in that channel read the
   thread: the linked line says so (**…频道里的人都看得到。**), beside the workspace-admins note.
@@ -471,7 +473,8 @@ hel needs the new manifest before it is seen live.
   events). His resend with an @ asked 「你能切换 role 么？比如 小玛」 and was told it couldn't, and to
   write 「转给小玛：……」: untrue in a chat app, where 「小玛，…」 talks to 小玛 (§10).
 - **The rule.** A DM: everything. A channel: an @-mention, and then everything the linked person
-  writes in a thread a partner answers in, without an @. A teammate in that thread, the channel's
+  writes in a thread a partner answers in, without an @, unless it opens by naming someone else
+  (D1298: 「@colleague 你来写」 is theirs; it is read with the next words that are for Ducter). A teammate in that thread, the channel's
   top-level talk and threads it never answered in: nothing (no stranger line, and top-level talk
   not even a journal line).
 - **The app.** The manifest adds `channels:history`, `groups:history` and the events
