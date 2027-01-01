@@ -1,6 +1,6 @@
 // D1292 (2): a long question leaves the conversation readable. When a question with all it carries would take most of what is on the
-// screen, its card says the question itself (in its own sentences, when the home read them; else its first lines and its last, where
-// the asking usually stands), one line for each thing there is to know, its pictures small, and its answers; 看全文 /
+// screen, its card says the question itself (its asking sentences, when the home read them; else its last sentence that asks; else
+// its first lines and its last), one line for each thing there is to know, its pictures small, and its answers; 看全文 /
 // Read it all opens the rest in the same place. A question that fits is drawn as it always was.
 //
 // Nothing needed is hidden silently: the row that opens the rest names what kind it is (what another AI found, where the task came
@@ -9,6 +9,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isImage } from "@ducter/protocol";
+import { lastQuestion } from "@ducter/protocol/src/ask-text.ts";
 import { A } from "./app.ts";
 import { unfollow } from "./conv-follow.tsx";
 import { AskText, Chev } from "./controls.tsx";
@@ -40,7 +41,7 @@ export function foldsAsk(p: { height: number; most: number; lines: number; extra
  * own over a plain 好 / Go when it doesn't fit there (`long`). No Go until the card is opened when that line would fill the view
  * (`shut`), or when nothing but the question says what it does and not all of that is there. Pure.
  */
-export function goOffered(p: { action: string; label: string; plain: string; long: boolean; shut: boolean; short: boolean; /** The question's words that are put away: all but its own asking sentences, or what lies between its ends. */ cut?: "short" | "ends"; reversible: boolean }): { label: string; does?: string; go: boolean } {
+export function goOffered(p: { action: string; label: string; plain: string; long: boolean; shut: boolean; short: boolean; /** The question's words that are put away: all but the asking sentences the home read, or any other way (which earns no Go by itself). */ cut?: "short" | "ends"; reversible: boolean }): { label: string; does?: string; go: boolean } {
   const action = p.label === p.plain ? p.action.trim() : p.label;
   if (!action || action === p.plain) return { label: p.plain, go: !(p.short && (p.cut === "ends" || (p.cut === "short" && !p.reversible))) };
   if (p.short && p.shut) return { label: p.plain, go: false };
@@ -82,7 +83,8 @@ export interface AskFold {
   fold: boolean;
   /** It is said short right now. */
   short: boolean;
-  /** How the question is said short: in its own asking sentences, or by its two ends. None: whole. */
+  /** How the question is said short: in the asking sentences the home read, or by what code finds (its last sentence that asks,
+   *  else its two ends). None: whole. */
   cut?: "short" | "ends";
   /** Its own asking sentences. */
   said?: string;
@@ -143,12 +145,17 @@ export function useAskFold(d: DecisionState, asks: boolean, place: string, most?
     toggle() {
       const root = el.current?.closest<HTMLElement>(".askq, .decision");
       const opens = !opened.has(id);
+      // The way in stands in the Go's place, or in the row, and the way back in the row: the keys go on from the one there is.
+      const from = document.activeElement?.closest(".dk-acts, .ask-rest");
       if (opens) opened.add(id);
       else opened.delete(id);
       // The words stay where they are and the rest comes under them: the end is not followed meanwhile.
       if (root?.matches(".askq")) unfollow();
       A.changed();
-      if (root) requestAnimationFrame(() => requestAnimationFrame(() => seatAsk(root, opens)));
+      if (root) requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (from) (root.querySelector<HTMLElement>(opens ? ".ask-rest > .tb" : ".dk-first ~ .dk-acts > .btn") ?? root.querySelector<HTMLElement>(".ask-rest > .tb"))?.focus({ preventScroll: true });
+        seatAsk(root, opens);
+      }));
     },
   };
 }
@@ -162,12 +169,22 @@ export function AskSaid({ f, text, mark, children }: { f: AskFold; text: string;
         {f.said && f.cut ? <AskText text={f.said} /> : children}
       </>
     );
+  const asked = lastQuestion(text);
+  if (asked)
+    return (
+      <>
+        {mark}
+        <AskText text={asked} />
+      </>
+    );
   return (
     <>
       <span class="ask-head" style={{ "--ask-lines": `${f.head}` }}>
         {mark}
         <AskText text={text} />
       </span>
+      {/* Where it is cut, seen: the end is not the next line of the beginning. */}
+      <span class="ask-cut" aria-hidden="true" />
       {/* The same words, seen from their end: a reader hears them once, above. */}
       <span class="ask-tail" aria-hidden="true" ref={(el) => el?.setAttribute("inert", "")}>
         <span>
@@ -197,9 +214,11 @@ export function AskRest({ d, f, about, asks, ctx }: { d: DecisionState; f: AskFo
   if (f.short && asks && d.write?.goes) {
     if (d.media?.length) facts.push(["files", d.media.map((m) => m.name).filter(Boolean).join(A.L.lang.startsWith("zh") ? "、" : ", ")]);
   } else if (f.short && files.length) facts.push(["files", files.length > 1 ? t("ask.rest.files", files[0]!.name ?? "", files.length) : (files[0]!.name ?? "")]);
+  // On a small phone the pictures wait with the rest, and its row is the words and the way to it.
+  const thumbs = f.short && pics.length > 0 && !(f.head === 1 && facts.length > 0);
   const label = t(f.short ? "ask.rest.open" : "details.hide");
   return (
-    <div class={`ask-rest${facts.length || (f.short && pics.length) ? "" : " bare"}${f.short && pics.length && facts.length ? " two" : ""}`}>
+    <div class={`ask-rest${facts.length || thumbs ? "" : " bare"}${thumbs && facts.length ? " two" : ""}`}>
       {facts.length > 0 && (
         <span class="ask-rest-facts" role="note" dir="auto">
           {facts.map(([k, words]) => (
@@ -209,7 +228,7 @@ export function AskRest({ d, f, about, asks, ctx }: { d: DecisionState; f: AskFo
           ))}
         </span>
       )}
-      {f.short && pics.length > 0 && <SmallPictures media={pics} all={d.media!} ctx={ctx} />}
+      {thumbs && <SmallPictures media={pics} all={d.media!} ctx={ctx} />}
       <button type="button" class="tb act" aria-expanded={!f.short} aria-label={spoken(A.L, label, about)} onClick={f.toggle}>
         {label}
         <Chev open={!f.short} />

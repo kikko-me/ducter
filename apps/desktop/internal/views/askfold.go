@@ -1,8 +1,9 @@
 package views
 
 // D1292 (2): a long question leaves the conversation readable. When a question with all it carries would take most of what is on
-// the screen, its card says the question itself (in its own sentences, when the home read them; else its beginning and its end),
-// one line for each thing there is to know, its pictures small, and its answers; 看全文 / Read it all opens the rest in the same place. A question that fits is drawn as it always was. The web's ask-fold.tsx.
+// the screen, its card says the question itself (its asking sentences, when the home read them; else its last sentence that asks; else its
+// beginning and its end), one line for each thing there is to know, its pictures small, and its answers; 看全文 / Read it all opens
+// the rest in the same place. A question that fits is drawn as it always was. The web's ask-fold.tsx.
 
 import (
 	"strconv"
@@ -22,15 +23,21 @@ const askShare = 0.45
 const askTail = 2
 
 // askFold is how a question is drawn: fold, it is one that is said short; now, it is said short right now; words, its own asking
-// sentences, when those are what it says; head, else, how many lines of its beginning stand over its end (0: all its words).
+// sentences as the home read them, when those are what it says; head, else, how many lines of its beginning stand over its end (0:
+// all its words); asked, the sentence of them that asks, said instead of the two ends. Only words can do for a Go nothing names.
 type askFold struct {
 	fold, now bool
 	words     string
+	asked     string
 	head      int
 	width     float32
+	first     bool // no Go until it is opened: the way in is the one button
 }
 
 func (f askFold) short() bool { return f.now }
+
+// ends: it is said by its beginning and its end.
+func (f askFold) ends() bool { return f.head > 0 && f.asked == "" }
 
 // cut: not all its words are there.
 func (f askFold) cut() bool { return f.head > 0 || f.words != "" }
@@ -38,6 +45,9 @@ func (f askFold) cut() bool { return f.head > 0 || f.words != "" }
 // askAction is what a question's Go does, in words, or "" when nothing but the question says it.
 func (a *App) askAction(d *store.DecisionState) string {
 	l := a.goLabel(d)
+	if onlyAgrees(d.GoLabel) && l == a.shortGo(d.GoLabel) {
+		return ""
+	}
 	if l != a.L.T("decision.go") {
 		return l
 	}
@@ -169,7 +179,7 @@ func (a *App) askFoldOf(d *store.DecisionState, words string, size, width float3
 	f.now = true
 	if wordLines(words, size, width) > a.askHead()+askTail {
 		if f.words = a.askSentences(d); f.words == "" {
-			f.head = a.askHead()
+			f.head, f.asked = a.askHead(), lastQuestion(words)
 		}
 	}
 	return f
@@ -187,6 +197,8 @@ func (a *App) askHead() int {
 func (a *App) askEnds(c *ui.Context, line float32, head int, draw func(lines int)) {
 	ui.Column(c.Key("ask-ends")).Grow(1).Basis(0).MinWidth(0).Gap(a.T.S1).Children(func() {
 		draw(head)
+		// Where it is cut, seen: the end is not the next line of the beginning.
+		ui.Box(c.Key("cut")).Height(1).Shrink(0).Border(1, a.T.Ink.Alpha(0.22)).BorderStyle(ui.BorderDashed).AccessHidden(true)
 		// The same words seen from their end: read aloud once, above.
 		ui.Column(c.Key("tail")).Height(askTail * line).Shrink(0).Clip().MinWidth(0).AccessHidden(true).Children(func() {
 			ui.Column(c.Key("end")).Absolute().Left(0).Right(0).Bottom(0).MinWidth(0).Children(func() { draw(0) })
@@ -249,6 +261,10 @@ func (a *App) askRestRow(c *ui.Context, d *store.DecisionState, f askFold, scope
 		}
 		facts = append(facts, fact{words, false})
 	}
+	if _, _, ok := a.goOffered(d, f); !ok && openAsk(d) && !a.replyOpen[id] {
+		f.first = true
+		a.foldNow.f, a.foldNow.open = f, func() { a.turnAsk(c, d, f, scope) } // the one way in stands where the Go would
+	}
 	said := func() {
 		ui.Column(c.Key("facts")).Gap(1).Shrink(1).MinWidth(0).Children(func() {
 			for _, x := range facts {
@@ -260,9 +276,16 @@ func (a *App) askRestRow(c *ui.Context, d *store.DecisionState, f askFold, scope
 		})
 	}
 	// With pictures too, the words have the card's whole width and the pictures stand beside the way to the rest.
+	// In a small window the pictures wait with the rest, and its row is the words and the way to it.
+	if f.short() && len(facts) > 0 && a.askHead() == 1 {
+		pics = nil
+	}
 	two := f.short() && len(pics) > 0 && len(facts) > 0
 	if two {
 		said()
+	}
+	if f.first && len(facts) == 0 && len(pics) == 0 {
+		return
 	}
 	ui.Row(c.Key("ask-rest")).Gap(t.S3).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		if f.short() && len(pics) > 0 {
@@ -286,19 +309,28 @@ func (a *App) askRestRow(c *ui.Context, d *store.DecisionState, f askFold, scope
 		if len(facts) > 0 || f.short() && len(pics) > 0 {
 			ui.Spacer(c)
 		}
+		if f.first {
+			return
+		}
 		label, chev := a.L.T("ask.rest.open"), 1
 		if !f.short() {
 			label, chev = a.L.T("details.hide"), 2
 		}
 		if a.quietButton(c, "ask-rest:"+id, label, a.decisionAbout(d), true, chev) {
-			a.open["ask-whole:"+id] = f.short()
-			a.asksAt.turned, a.asksAt.turnedAt = id, a.Now() // its Go moves: not answered until it has stood there
-			if f.short() && scope == "conv" && a.Route == RouteConversation {
-				a.seatAsk(d.Seq)
-			}
-			c.Invalidate()
+			a.turnAsk(c, d, f, scope)
 		}
 	})
+}
+
+// turnAsk opens a question said short, or says it short again.
+func (a *App) turnAsk(c *ui.Context, d *store.DecisionState, f askFold, scope string) {
+	id := d.DecisionID
+	a.open["ask-whole:"+id] = f.short()
+	a.asksAt.turned, a.asksAt.turnedAt = id, a.Now() // its Go moves: not answered until it has stood there
+	if f.short() && scope == "conv" && a.Route == RouteConversation {
+		a.seatAsk(d.Seq)
+	}
+	c.Invalidate()
 }
 
 // seatAsk: opened whole, a question is read from its first words.

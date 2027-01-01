@@ -979,6 +979,7 @@ const zh: Record<string, string> = {
   "ask.rest.goes": "要发出去的原文",
   "ask.rest.files": "%s 等 %d 个文件",
   "ask.rest.does": "按「好」就是：%s",
+  "ask.rest.first": "太长了，这里放不下。看完全文，才能按「好」。",
   // D780: a task that started from untrusted content asks before its branch or PR goes out; the card says why.
   "letter.wrote": "这些话是 %s写的，可能已经过时了。",
   "untrusted.line": "这事是从%s来的，内容不是你写的，所以推送之前先问你一声。",
@@ -2332,6 +2333,7 @@ const en: Record<string, string> = {
   "ask.rest.goes": "What goes out, word for word",
   "ask.rest.files": "%s, %d files in all",
   "ask.rest.does": "Go means: %s",
+  "ask.rest.first": "Too long to show here. Read it all before you can press Go.",
   // D780: a task that started from untrusted content asks before its branch or PR goes out; the card says why.
   "letter.wrote": "These words were written on %s and may be out of date.",
   "untrusted.line": "This one came from %s, so it asks before anything goes out.",

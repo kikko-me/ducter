@@ -32551,7 +32551,8 @@ button.lc-name span {
 /* ---------- D1292 (2): a long question said short (ask-fold.tsx) ---------- */
 /* The beginning and the end of its words, the cut between them; the words that go out keep two lines; the rest opens in the same place. */
 .ask-head, .ask-more.short .goes > p, .ask-more.short .src-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--ask-lines, 2); overflow: hidden; }
-.ask-tail { display: flex; flex-direction: column; justify-content: flex-end; height: 2lh; margin-top: var(--s1); overflow: hidden; }
+.ask-tail { display: flex; flex-direction: column; justify-content: flex-end; height: 2lh; overflow: hidden; }
+.ask-cut { display: block; margin-block: var(--s1); border-top: 1px dashed currentColor; opacity: 0.35; }
 .ask-tail > span { flex: none; }
 /* Two lines of them are two lines of words, never a greeting and an empty line. */
 .ask-more.short .goes > p, .ask-more.short .src-quote { -webkit-line-clamp: 2; white-space: normal; }
@@ -32561,8 +32562,10 @@ button.lc-name span {
 .ask-more { display: contents; }
 /* What else there is, over the answers: pictures small, one line for each thing, the way to all of it. */
 .ask-rest { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-width: 0; min-height: 44px; margin-block: 0 var(--s2); font-size: var(--sm); line-height: 1.4; }
-.ask-rest > .tb { flex: none; min-height: 44px; margin-inline-start: auto; }
+.ask-rest > .tb { flex: none; border-radius: var(--r-sm); min-height: 44px; margin-inline-start: auto; }
 .ask-rest.bare > .tb { margin-inline-start: 0; }
+/* No Go until it is opened: the way in is the one button, where the Go would stand. */
+:is(.askq, .decision):has(.dk-first) .ask-rest > .tb, :is(.askq, .decision):has(.dk-first) .ask-rest.bare { display: none; }
 .ask-rest-facts { display: flex; flex-direction: column; gap: 1px; flex: 1 1 0; min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
 /* With pictures too, the words have the card's whole width and the pictures stand beside the way to the rest. */
 .ask-rest.two { padding-top: var(--s1); }
@@ -32576,6 +32579,11 @@ button.lc-name span {
 /* Over a composer the card is as close as its lines allow. */
 .decision > .ask-rest { margin-block: -6px 2px; }
 .ask-dock > .decision:has(> .ask-rest) { padding-block: var(--s4); }
+/* A small phone: a letter with all it goes to has its Go in sight without a scroll. */
+@media (max-height: 639px) {
+  .ask-dock:has(> .decision > .ask-rest) { max-height: 68vh; }
+  .ask-more.short .goes > p { -webkit-line-clamp: 1; }
+}
 /* Answered: no card holds the row any more. */
 .askq > .ask-rest { max-width: min(88%, var(--bubble-measure)); margin-block: 2px; }
 /* What a Go does, whole, when the button hasn't the room (D1292 (2)). Never cut; nor is another choice's own button. */

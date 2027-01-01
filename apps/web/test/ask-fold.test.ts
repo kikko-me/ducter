@@ -1,6 +1,7 @@
 // D1292 (2): when a question is said short, and where one that is gone to stands.
 import { expect, test } from "bun:test";
 import { foldsAsk, goOffered, headFor, mostFor, seatOf } from "../src/ask-fold.tsx";
+import { lastQuestion, onlyAgrees } from "@ducter/protocol/src/ask-text.ts";
 import { askMark } from "../src/ask-guard.ts";
 import { TABLES } from "../src/i18n.ts";
 
@@ -47,4 +48,21 @@ test("what a press does is never cut: folded, the card holds all its Go does, or
   // The button never cuts it and the line never does.
   const css = require("node:fs").readFileSync(new URL("../static/app.css", import.meta.url), "utf8") as string;
   expect(/\.dk > \.dk-does \{[^}]*\}/.exec(css)![0]).not.toMatch(/clamp|ellipsis|overflow: hidden|nowrap/);
+});
+
+test("the sentence that asks is shown and never earns a Go: only the line the home read does, for what can be undone", () => {
+  const q = "The page is done. Publish now, or tonight at 11? There are letters to send first.";
+  expect(lastQuestion(q)).toBe("Publish now, or tonight at 11?");
+  const at = { action: "", label: "Go", plain: "Go", long: false, shut: false, short: true, reversible: true };
+  expect(goOffered({ ...at, cut: "ends" }).go).toBe(false);
+  expect(goOffered({ ...at, cut: "short" }).go).toBe(true);
+  // What is found by code is found where the words are drawn, after the cut was named "ends": nothing else may call it "short".
+  const src = require("node:fs").readFileSync(new URL("../src/ask-fold.tsx", import.meta.url), "utf8") as string;
+  expect(src).toContain('said ? "short" : "ends"');
+  expect(src.match(/lastQuestion\(/g)).toHaveLength(1);
+});
+
+test("a label that only agrees names nothing", () => {
+  for (const l of ["Go", "好", "OK.", "好的！", "Yes", "go ahead", "", undefined]) expect(onlyAgrees(l)).toBe(true);
+  for (const l of ["Publish", "上线", "Go live", "好，上线", "Continue the release"]) expect(onlyAgrees(l)).toBe(false);
 });

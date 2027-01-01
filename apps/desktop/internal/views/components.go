@@ -1062,7 +1062,8 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 	if a.foldNow.id == id {
 		fold = a.foldNow.f
 	}
-	a.foldNow.id = ""
+	opens := a.foldNow.open
+	a.foldNow.id, a.foldNow.open = "", nil
 	goWords, does, offered := a.goOffered(d, fold)
 	// D601 (D61 GQ4): said go to this kind twice here: the offer leads, in one line.
 	if d.Always != nil && d.Always.Often && !a.replyOpen[id] {
@@ -1096,12 +1097,21 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 			a.laterToggle(c, d, about, height, bg)
 		})
 	} else {
+		first := !offered && lead == nil && d.Key == nil && opens != nil
+		if first { // D1292 (2): why there is no Go yet
+			uiText(c.Key("ask-first"), autospace(a.L.T("ask.rest.first"))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
+		}
 		if does != "" && lead == nil && d.Key == nil { // D1292 (2): more than the button holds, whole
 			uiText(c.Key("ask-does"), autospace(a.L.T("ask.rest.does", does))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
 		}
 		ui.Row(c.Key("decide:" + id)).Gap(t.S1).Wrap().AlignItems(ui.Center).Children(func() {
 			if lead != nil {
 				lead()
+				ui.Box(c).Width(t.S2).Shrink(0)
+			} else if first {
+				if a.buttonFor(c, a.L.T("ask.rest.open"), about, btnPrimary, height, bg) {
+					opens()
+				}
 				ui.Box(c).Width(t.S2).Shrink(0)
 			} else if d.Key == nil && offered {
 				// D233: a key card's Go is its own, carrying the key; a plain Go
@@ -1124,7 +1134,7 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 			if d.Deploys == nil {
 				quiet = func(draw func()) {
 					pad := a.textPad(height)
-					if lead != nil || d.Key == nil && offered {
+					if lead != nil || d.Key == nil && (offered || first) {
 						ui.Box(c).Width(pad - t.S1).Shrink(0)
 					}
 					ui.Row(c.Key("quiet")).Gap(t.S1).Wrap().AlignItems(ui.Center).MinWidth(0).MarginStart(-pad).Children(draw)

@@ -92,6 +92,7 @@ const idAt = (e: Event) => (e.target as Element | null)?.closest?.<HTMLElement>(
 /** Heard before anything else on the page. */
 export function watchAnswers(win: Window, tell: (gone: boolean) => void) {
   told = tell;
+  let took: { x: number; y: number; at: number } | undefined; // the last press that was let through
   let down: { el?: HTMLElement; id?: string; x: number; y: number; at: number } | undefined, own = -Infinity;
   const hand = () => (own = performance.now());
   win.document.addEventListener("visibilitychange", askPlacesSoon);
@@ -114,12 +115,16 @@ export function watchAnswers(win: Window, tell: (gone: boolean) => void) {
     down = undefined;
     if (!el) return;
     const id = el.dataset.answers!, at = performance.now();
-    if (press ? press.id === id && !places.taken(id, press.x, press.y, press.at) : at - (reads.get(el)?.since ?? -Infinity) >= STANDS) return askPlacesSoon();
+    if (press ? press.id === id && !places.taken(id, press.x, press.y, press.at) : at - (reads.get(el)?.since ?? -Infinity) >= STANDS) {
+      took = press;
+      return askPlacesSoon();
+    }
     e.preventDefault();
     e.stopImmediatePropagation();
     const was = reads.get(el);
     const own = !!was?.same && at - was.since < STANDS;
-    // A second tap on what opens the rest was no answer: nothing to say about it.
-    if (!(own && (e.target as Element | null)?.closest?.(".ask-rest"))) pressRefused(el, own);
+    // A second tap on what opened the rest was no answer: nothing to say about it, wherever its card has gone meanwhile.
+    const twice = !!took && !!press && press.at - took.at < STANDS && Math.hypot(press.x - took.x, press.y - took.y) <= 10;
+    if (!(own && (twice || (e.target as Element | null)?.closest?.(".ask-rest")))) pressRefused(el, own);
   }, true);
 }

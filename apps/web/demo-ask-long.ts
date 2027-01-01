@@ -1,5 +1,5 @@
 // D1292 (2): a question on a phone, at the lengths real ones have: DEMO_CASE short, long, full (with what another AI found,
-// where it came from and two pictures), goes (exact words that go out), huge; pay, key, signin, form: the cards of their own. Made-up words; a stub runner: no git, no model.
+// where it came from and two pictures), goes (exact words that go out), huge, shut (a Go that fills the view), unnamed (a Go nothing names), ends (no sentence that asks); pay, key, signin, form: the cards of their own. Made-up words; a stub runner: no git, no model.
 // DEMO_GIST=1: the home has read its asking sentences.
 //   DUCTER_PORT=7996 DEMO_LANG=zh DEMO_CASE=full bun apps/web/demo-ask-long.ts
 import { join } from "node:path";
@@ -26,6 +26,8 @@ const LONG = w(
 const HUGE = Array.from({ length: 5 }, () => LONG).join("\n\n");
 const SHORT = w("报名页做好了，现在上线吗？", "The sign-up page is ready. Publish it now?");
 const GO = kase === "short" ? w("上线", "Publish") : w("先把 214 封确认信寄完，再在今晚 11 点把新报名页切上线，并把旧链接都转到新页，切完看十分钟有没有人报名失败", "Send the 214 confirmation letters first, then publish the new page tonight at 11 and lead every old link to it");
+// More than a view holds: every one of 34 places named.
+const STEPS = `${GO}${w("，然后依次改这些地方的链接：", ", then change the link in each of these: ")}${Array.from({ length: 34 }, (_, n) => w(`第 ${n + 1} 中学门口的海报和公众号菜单`, `the poster and the menu of school ${n + 1}`)).join(w("、", ", "))}`;
 const goes = {
   facts: [{ label: w("收件人", "To"), value: "lin@example.com" }, { label: w("抄送", "Cc"), value: "ming@example.com, desk@example.com" }, { label: w("主题", "Subject"), value: w("报名页今晚切换", "The sign-up page moves tonight") }],
   text: w("林老师好，\n\n新的报名页今晚 11 点上线，切换大约需要十分钟。这段时间里打开旧链接的人会看到一句说明，刷新以后就到新页。\n\n已经报过名的 214 位不用重填，确认信会在切换前寄出。如果明早还有人说没收到，请把他们的邮箱发给我，我逐个补寄。\n\n谢谢！", "Hello Lin,\n\nThe new sign-up page goes live tonight at 11. The switch takes about ten minutes. Anyone who opens the old link meanwhile sees one line about it, and the new page after a refresh.\n\nThe 214 people who already signed up don't have to do it again; their letters go out before the switch. If anyone hasn't received one tomorrow morning, send me their address and I will send it again.\n\nThank you!"),
@@ -55,8 +57,8 @@ if (report && process.env.DEMO_GIST === "1")
 log.append({
   stream: "channel", origin: "system", kind: "decision",
   body: {
-    decisionId: "d_page", ...(own ? {} : { taskId: id }), direct: true, defaultOption: "hold", reversible: false, goLabel: kase === "goes" ? w("发出去", "Send it") : GO,
-    question: kase === "short" ? SHORT : kase === "huge" ? HUGE : kase === "goes" ? w("现在把这封信发给林老师吗？", "Send this letter to Lin now?") : LONG,
+    decisionId: "d_page", ...(own ? {} : { taskId: id }), direct: true, defaultOption: "hold", reversible: false, goLabel: kase === "goes" ? w("发出去", "Send it") : kase === "shut" ? STEPS : kase === "unnamed" ? w("好", "Go") : GO,
+    question: kase === "short" ? SHORT : kase === "ends" ? LONG.replace(/[？?]/g, w("，你定。", ", your call.")) : kase === "huge" ? HUGE : kase === "goes" ? w("现在把这封信发给林老师吗？", "Send this letter to Lin now?") : LONG,
     ...(kase === "goes" ? { media } : {}),
     ...(kase === "full" ? { media, look: { by: "claude-code", left: [w("旧链接带参数的 3 种写法没有跳转，海报上的一种就在里面", "3 forms of the old link with parameters don't redirect, one of them is on the posters"), w("切换后 214 封确认信的发件人会变成新域名，可能进垃圾箱", "After the switch the 214 letters come from the new domain and may land in spam")] }, untrusted: { from: ["account"] } } : {}),
     ...(kase === "pay" ? { pay: { site: "hotel.example", amount: "128.00", currency: "USD", what: w("一晚，11 月 20 日", "1 night, Nov 20"), handle: "card:visa-4242", card: "Visa ••4242", last4: "4242", needsCvc: true, firstHere: true } } : {}),

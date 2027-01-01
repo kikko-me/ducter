@@ -1,6 +1,7 @@
 package views
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -83,6 +84,63 @@ func TestLongAskSaidShort(t *testing.T) {
 	}
 }
 
+// The web's lastQuestion and this one go by the same cases.
+func TestLastQuestion(t *testing.T) {
+	b, err := os.ReadFile("../../../../packages/protocol/test/ask-question-cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Text, Asked string }
+	if err := json.Unmarshal(b, &cases); err != nil || len(cases) < 10 {
+		t.Fatal(err, len(cases))
+	}
+	for _, c := range cases {
+		if got := lastQuestion(c.Text); got != c.Asked {
+			t.Errorf("%q: %q, want %q", c.Text, got, c.Asked)
+		}
+	}
+}
+
+// The sentence that asks is shown and never earns a Go: only the line the home read does, for what can be undone.
+func TestAskedSentenceEarnsNoGo(t *testing.T) {
+	d := foldAsk(i18n.EN, true)
+	d.GoLabel, d.Reversible = "Go", true
+	app, tt := foldApp(t, i18n.EN, d, 380, 600)
+	if !hasText(tt, "Publish now, or tonight at 11 when it is quiet?") || !hasText(tt, app.L.T("ask.rest.first")) {
+		t.Fatal("the sentence that asks, or why there is no Go, isn't on the card")
+	}
+	if _, ok := tt.Find("Go"); ok {
+		t.Fatal("a Go for an action nobody named")
+	}
+	at := askFold{fold: true, now: true, width: 260}
+	byCode, read := at, at
+	byCode.head, byCode.asked, read.words = 1, "Publish now?", "Publish now?"
+	ds := app.S.Decisions["d_page"]
+	if _, _, ok := app.goOffered(ds, byCode); ok {
+		t.Error("the ? sentence earned a Go")
+	}
+	if _, _, ok := app.goOffered(ds, read); !ok {
+		t.Error("the read line no longer does")
+	}
+	// In the other language's words, too: 好，Go names nothing.
+	for _, l := range []string{"Go", "好", "OK", "好的"} {
+		zh, _ := foldApp(t, i18n.ZH, func() protocol.Decision { x := foldAsk(i18n.ZH, true); x.GoLabel = l; return x }(), 380, 600)
+		if got := zh.askAction(zh.S.Decisions["d_page"]); got != "" {
+			t.Errorf("%s is said to do %q", l, got)
+		}
+	}
+	// The one button opens it, and then there is a Go.
+	r, _ := tt.Find("Read it all")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	for range 4 {
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+	}
+	if !app.open["ask-whole:d_page"] || hasText(tt, app.L.T("ask.rest.first")) {
+		t.Error("the button didn't open it")
+	}
+}
+
 // What a press does is never cut: for every kind a folded card either holds all of what its Go does, or there is no Go to press.
 func TestFoldedGoSaysAllItDoes(t *testing.T) {
 	long := "Send the 214 confirmation letters first, then publish the new page tonight at 11, lead every old link to it and watch for ten minutes that nobody fails to sign up"
@@ -154,6 +212,21 @@ func TestAskFoldShots(t *testing.T) {
 				}
 				shotTester(t, tt, fmt.Sprintf("askfold-%dx%d-%s-%v", sz[0], sz[1], lang, whole))
 			}
+			d := foldAsk(lang, true)
+			d.GoLabel = "OK"
+			_, tt := foldApp(t, lang, d, sz[0], sz[1])
+			tt.SetScale(2)
+			for range 3 {
+				tt.Frame()
+				tt.Advance(400 * time.Millisecond)
+			}
+			shotTester(t, tt, fmt.Sprintf("askfold-nogo-%dx%d-%s", sz[0], sz[1], lang))
+			d.Question = strings.NewReplacer("？", "，你定。", "?", ", your call.").Replace(d.Question) // no sentence that asks: its two ends
+			_, tt = foldApp(t, lang, d, sz[0], sz[1])
+			tt.SetScale(2)
+			tt.Advance(time.Second)
+			tt.Frame()
+			shotTester(t, tt, fmt.Sprintf("askfold-ends-%dx%d-%s", sz[0], sz[1], lang))
 		}
 	}
 }

@@ -1,6 +1,7 @@
 // The phone's screens: the conversation (default), 任务 / On hand, an opened task, and the
 // sheets (a decision opened from a notification; this phone's settings). Behavior follows the
 // desktop client (apps/desktop/internal/views); copy comes only from i18n.ts.
+import { onlyAgrees } from "@ducter/protocol/src/ask-text.ts";
 import { MergeLines, MergePrBtn, PrNext, StuckBtn, stuckNow } from "./refusal.tsx";
 import { PinTabs, pinTabsShown, useTabSwipe } from "./desk.tsx";
 import { answersInRow, defaultable, goOnAllDefaults } from "./ask-row.ts";
@@ -409,7 +410,8 @@ export function goLabel(d: DecisionState): string {
 /** D1292 (2): what a folded card's Go says, and whether there is one. Whether the action fits the button in two lines, and a line of
  *  its own in the view, is measured where it is drawn. */
 function useGoOffered(d: DecisionState, fold: AskFold | undefined, ref: { current: HTMLElement | null }): { label: string; does?: string; go: boolean } {
-  const plain = t("decision.go"), l = goLabel(d), whole = (d.goLabel ?? "").trim();
+  const plain = t("decision.go"), own = goLabel(d), bare = onlyAgrees(d.goLabel) && own === shortGo(d.goLabel);
+  const l = bare ? plain : own, whole = bare ? "" : (d.goLabel ?? "").trim();
   const action = A.L.style.cased ? whole.charAt(0).toUpperCase() + whole.slice(1) : whole;
   const seen = useRef({ key: "", long: false, shut: false }).current;
   const [, redraw] = useState(0);
@@ -428,7 +430,7 @@ function useGoOffered(d: DecisionState, fold: AskFold | undefined, ref: { curren
     else return;
     redraw((n) => n + 1);
   });
-  if (!fold?.fold) return { label: l, go: true };
+  if (!fold?.fold) return { label: own, go: true };
   return goOffered({ action, label: l, plain, long: seen.long, shut: seen.shut, short: fold.short, reversible: d.reversible, ...(fold.cut ? { cut: fold.cut } : {}) });
 }
 
@@ -499,6 +501,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
   // choice: 好，就这样 is the primary, 改一下 opens the reply with its words, 晚点再问我 stays.
   const ready = !lead && !d.asker && !d.deploys ? A.standInReady.get(id) : undefined;
   const sr = ready && !ready.only ? ready : undefined;
+  const first = named && !go.go && !sr; // D1292 (2): the whole of it has to be read before there is a Go
   const change = () => {
     A.replyDraft.set(id, sr!.answer);
     toggleReply();
@@ -512,6 +515,8 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
       ) : (
         <>
         {/* D1292 (2): an action too long for the button, whole. */}
+        {/* D1292 (2): no Go until it is opened: why, and the way in where the Go would stand. */}
+        {first && <div class="dk-does dk-first">{t("ask.rest.first")}</div>}
         {go.does && !sr && named && (
           <div class="dk-does" id={`does-${id}`} dir="auto">
             {t("ask.rest.does", go.does)}
@@ -520,7 +525,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
         <div class="dk-acts" role="group" aria-describedby={go.does ? `does-${id} ${lineId}` : lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {named && !go.go && !sr ? null : typeof lead === "function" ? lead(go.label) : lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={go.label} about={about} onClick={() => giveAnswer(d, "go")} />)}
+          {first ? <Btn kind="primary" size={size} label={t("ask.rest.open")} about={about} onClick={() => fold!.toggle()} /> : typeof lead === "function" ? lead(go.label) : lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={go.label} about={about} onClick={() => giveAnswer(d, "go")} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && go.go && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's

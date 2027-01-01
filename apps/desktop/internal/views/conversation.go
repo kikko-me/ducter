@@ -1211,6 +1211,8 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 	switch {
 	case f.words != "":
 		a.askWords(c, d, f.words, 0)
+	case f.asked != "":
+		a.askWords(c, d, f.asked, 0)
 	case f.head > 0:
 		a.askEnds(c, t.AskSize*1.45, f.head, func(lines int) { a.askWords(c, d, question, lines) })
 	default:

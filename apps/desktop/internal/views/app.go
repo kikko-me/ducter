@@ -376,8 +376,9 @@ type App struct {
 	asksAt askPlaces
 	// foldNow is the question whose card is being drawn said short or opened whole (D1292, askfold.go).
 	foldNow struct {
-		id string
-		f  askFold
+		id   string
+		f    askFold
+		open func()
 	}
 	// naming is the opened task whose name is being typed under its head (D1276).
 	naming, nameDraft string
