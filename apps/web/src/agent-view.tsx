@@ -14,7 +14,8 @@ import { BackRow, Tag } from "./controls.tsx";
 import { harnessName } from "./format.ts";
 import { harnessOf, type Task } from "./store.ts";
 import { bgSpan, bgState } from "./bg-tray.tsx";
-import { safe, shortTitle, StepMark, stateTone, WhatItDid } from "./transcript.tsx";
+import { safe, StepMark, stateTone, WhatItDid } from "./transcript.tsx";
+import { backName } from "./task-name.tsx";
 import { ask } from "./workbench-ask.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -127,7 +128,7 @@ export function AgentPage({ task, job }: { task: Task; job: BgJob }) {
   const sub = convTask(task, job, c);
   const blocks = blocksOf(harnessOf(task), c.events, running);
   const who = harnessName(harnessOf(task));
-  const parent = shortTitle(safe(task.card?.title ?? task.open?.title ?? "")) || t("task.unknown");
+  const parent = backName(task) || t("task.unknown");
   const title = job.title || t("bg.untitled.agent");
   const tone = stateTone(running ? "working" : job.state === "done" ? "done" : job.state === "failed" ? "failed" : "");
   return (

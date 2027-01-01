@@ -5,6 +5,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { bgWords } from "../src/i18n-bg.ts";
+import { rendered, withChrome } from "./chrome-probe.ts";
+import { startDemo } from "./demo.ts";
 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const goWords = readFileSync(new URL("../../desktop/internal/i18n/bg.go", import.meta.url), "utf8");
@@ -46,12 +48,9 @@ describe("a subagent's own conversation (D813)", () => {
   });
   test("one screen, one back: the top bar's back (a phone's, and beside the conversation) returns to its task", () => {
     const v = src("views.tsx");
-    // The task's bar is the shared Top with an `up` while a subagent is open: its back goes up in
-    // place (closeAgent), named by the task, never to the conversation or Tasks.
-    expect(v).toContain('up={agentJob ? { label: cutAtWord(shortTitle(safe(title(task))), 28) || t("task.unknown"), go: () => A.closeAgent() } : undefined}');
-    const top = v.slice(v.indexOf("export function Top("));
-    expect(top).toContain('onClick={() => (up ? up.go() : A.go({ name: tasks ? "onhand" : "conv" }))}');
-    expect(top).toContain("{up ? up.label : tasks ?");
+    // The task's bar is the shared Top with an `up` while a subagent is open: its back goes up in place, never to the conversation
+    // or Tasks. That it says the name the task stands under, and lands on it, is walked below.
+    expect(v).toContain("go: () => A.closeAgent()");
   });
   test("what the task's agent asked it is labelled with the agent's name", () => {
     expect(src("transcript.tsx")).toContain('p.by === "agent" ? t("agent.asked", harnessName(harnessOf(task)))');
@@ -66,4 +65,37 @@ describe("a subagent's own conversation (D813)", () => {
       expect(bgWords.zh[k]).not.toContain(" · ");
     }
   });
+});
+
+rendered("with a subagent open, back says the name its task stands under and leads to it: on the page, and in the panel over the map", async () => {
+  const demo = await startDemo("demo-subagent.ts", { DEMO_LANG: "en", DUCTER_SAVED_KEY: "file" });
+  try {
+    await withChrome(async (tab) => {
+      await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("ducter.lang","en");localStorage.setItem("ducter.tasks.land","1")` });
+      const until = async (js: string) => {
+        for (const end = performance.now() + 15_000; performance.now() < end; await Bun.sleep(40)) if (await tab.probe<boolean>(`!!(${js})`).catch(() => false)) return;
+        throw new Error(`${js}: ${await tab.probe("location.hash + ' ' + document.body.innerText.slice(0, 900)")}`);
+      };
+      const text = (sel: string) => tab.probe<string>(`(document.querySelector(${JSON.stringify(sel)})?.textContent ?? "").trim()`);
+      const row = `[...document.querySelectorAll(".bg-tray button.tray-main")].find((b) => b.getAttribute("aria-label")?.includes("subagent") || b.closest(".tray-row:not(.head)"))`;
+      for (const [hash, name, back] of [["task=t_locomo", ".task-head h1", "header.top button.back"], ["task=t_locomo/map", ".lt-bar h2", ".land-task .agent-page .set-back"]] as const) {
+        await tab.open("about:blank", "!0");
+        await tab.open(`${demo.url}/app#${hash}`, `!!document.querySelector(${JSON.stringify(name)}) && !!document.querySelector(".bg-tray")`);
+        const called = await text(name);
+        await until(`(document.querySelector(".agent-page") || ((b) => b ? b.click() : document.querySelector(".bg-tray button")?.click())(${row}), document.querySelector(".agent-page"))`);
+        // Cut for the bar, never another name.
+        const said = (await text(back)).replace(/^Back to “|”$/g, "").replace(/…$/, "").trim();
+        expect(said.length).toBeGreaterThan(5);
+        expect(called.startsWith(said)).toBe(true);
+        if (hash.endsWith("/map")) expect(said).toBe(called);
+        await tab.probe(`document.querySelector(${JSON.stringify(back)}).click()`);
+        await until(`!document.querySelector(".agent-page") && document.querySelector(${JSON.stringify(name)})`);
+        expect(await tab.probe<string>("location.hash")).toBe(`#${hash}`);
+      }
+    });
+  } finally {
+    demo.stop();
+  }
 });

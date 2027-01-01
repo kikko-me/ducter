@@ -415,7 +415,7 @@ const coarseNow = () => typeof matchMedia === "function" && matchMedia("(pointer
 
 // ---------- the workbench ----------
 
-const Close = () => (
+export const Close = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
     <path d="M4 4l8 8M12 4l-8 8" />
   </svg>
