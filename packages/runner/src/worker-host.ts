@@ -182,6 +182,8 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     made: (a) => here.made({ taskId: String(a.taskId ?? ""), cwd: String(a.cwd ?? ""), ...(a.since ? { since: Number(a.since) } : {}) }),
     // D1174: how big each task's scratch is here, and its big files (reads only).
     scratchSizes: (a) => here.scratchSizes(Number(a.min) || 0),
+    // D1306: folders of tasks' own outside scratch, counted (reads only).
+    taskFolders: (a) => here.taskFolders(Array.isArray(a.ids) ? a.ids.map(String) : []),
     // D1303: each file is read again here and is the very one the home was told of, twice, before it goes (left-tidy.ts).
     leftTidy: (a) => here.leftTidy({ files: Array.isArray(a.files) ? a.files : [], ...(Array.isArray(a.ended) ? { ended: a.ended.map(String) } : {}), ...(Array.isArray(a.boxes) ? { boxes: a.boxes.map(String) } : {}), ...(a.plan === true ? { plan: true } : {}) }),
     // D522: what a repository here says about naming branches, for the home's slug writer (read only).

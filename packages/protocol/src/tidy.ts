@@ -238,6 +238,8 @@ export interface DiskAccount {
   saved: number;
   /** Ducter's own worktrees for tasks. */
   worktrees: number;
+  /** D1306: folders right in the home folder that carry a task's id. A task made them there by itself: counted, never cleared. */
+  outside?: { taskId: string; path: string; bytes: number }[];
   /** On the home: the Log, and the pictures and files kept with it. */
   log?: number;
   media?: number;

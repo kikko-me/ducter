@@ -8,7 +8,7 @@ import { openLinkStore, type LinkStore } from "@ducter/protocol/src/link-store.t
 import { startMemoryWatch } from "@ducter/core/src/memory-watch.ts";
 import { refreshOnStart } from "@ducter/core/src/unit-refresh.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { arch, homedir, platform } from "node:os";
+import { arch, homedir, hostname, platform } from "node:os";
 import { thisComputer } from "@ducter/core/src/this-computer.ts";
 import { dirname, join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
@@ -362,6 +362,9 @@ export async function cmdWorker(o: {
   const hello = {
     t: "hello",
     name: saved.name,
+    // D1306: what this computer is called on the network, and where a task's own folder is: for a task that reaches it over ssh.
+    host: hostname(),
+    scratch: join(o.dataDir, "scratch"),
     records: records.view(),
     handovers: handoverItems(handovers.scan()),
     os: platform(),

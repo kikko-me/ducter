@@ -38,10 +38,10 @@ export interface ScratchSize {
   big: BigFile[];
 }
 
-async function sizes(root: string, names: string[]): Promise<Map<string, number>> {
+export async function sizes(root: string, names: string[], oneDisk = false): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   for (let i = 0; i < names.length; i += 200) {
-    const p = Bun.spawn(["du", "-sk", ...names.slice(i, i + 200)], { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "ignore", env: { ...process.env, LC_ALL: "C" } });
+    const p = Bun.spawn(["du", oneDisk ? "-skx" : "-sk", ...names.slice(i, i + 200)], { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "ignore", env: { ...process.env, LC_ALL: "C" } });
     const timer = setTimeout(() => p.kill(), 10 * 60_000);
     for (const l of (await new Response(p.stdout).text()).split("\n")) {
       const m = /^(\d+)\s+(.+)$/.exec(l);

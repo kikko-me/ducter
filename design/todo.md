@@ -339,6 +339,9 @@ What the partner can still only answer with "open it and press". Each needs a do
 
 - [ ] What is saved and until when, as a line in `ducter worktrees` (its size is in `--json` since D1303); `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
 - [x] **A finished task's big files** go a week on when nothing names them (D1303, `tidy.md` §12).
+- [ ] **Folders tasks made outside scratch (D1306) are only counted.** Measured 2027-01-01 on two computers: one folder, 97 GB: 68 of builds, 18 of 12 working copies, 11 of loose files. Ending the first two by the rules scratch has is the
+  author's call; the loose files stay either way. Trigger: their yes.
+- [ ] **A copy a task keeps in its scratch on another computer (D1306)** is saved and cleared there after days untouched, as any, and the task is told beforehand that it will be, but not when it happens; what was saved is put back only on the computer the task runs on. Trigger: a task that made one again while it lay saved.
 - [ ] **Scratch of tasks this home no longer knows (D1303):** their builds and copies go, their loose files stay. Trigger: over a gigabyte on any computer.
 - [ ] **Containers, the rest (D1303).** Named volumes (`docker volume create`, or made by `-v name:` on the way) and images carry no
   proof of whose they are: another program may use a volume by its name, and an image may be the person's own. Compose, Testcontainers and
