@@ -84,7 +84,7 @@ func TestFailedSaysWhyOnTapAndNeverOnTheTarget(t *testing.T) {
 	if !hasText(tt, line) {
 		t.Fatalf("no %q in %q", line, tt.Texts())
 	}
-	why := "新版本重启后三分钟里都没应答，所以换回了原来的。可以再试一次。"
+	why := "那个版本在这里没能跑起来，所以换回了原来的。可以再试一次。"
 	if hasText(tt, why) {
 		t.Fatal("the why shows before the tap")
 	}

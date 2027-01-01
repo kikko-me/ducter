@@ -39,6 +39,7 @@ import { isCompiled } from "./doctor.ts";
 import { beginHolder, holderOn, holdersRoot } from "./hold.ts";
 import { createWorkerUpdater, lastOutcome, outcomeOnWelcome, selfReportAfterRestart, type WorkerUpdater } from "./update.ts";
 import { inImage } from "@ducter/protocol/src/image.ts";
+import { askCan, boxOf, boxSays, settlePrograms } from "@ducter/core/src/box-program.ts";
 import { EXIT_UPDATE, realSys, updateHow, writeAlive } from "@ducter/core/src/update.ts";
 import { createWorkerBrowse } from "@ducter/core/src/worker-browse.ts";
 import { createPhoneHost } from "@ducter/core/src/android/host.ts";
@@ -352,6 +353,12 @@ export async function cmdWorker(o: {
     // D809: a session handed over here is read for that one session, its terminal's ask the consent.
     handed: (agent, id) => readHandovers(o.dataDir).some((h) => h.agent === agent && h.sessionId === id),
   });
+  // D1300: in its container. A newer one that didn't run here is said like any update that failed.
+  const box = isCompiled() ? boxOf(o.dataDir) : undefined;
+  if (box) {
+    settlePrograms(box, pkg.version);
+    await askCan(box, realSys).catch(() => {});
+  }
   const hello = {
     t: "hello",
     name: saved.name,
@@ -375,7 +382,11 @@ export async function cmdWorker(o: {
     // once: asking each agent takes 10 to 25 s, and the welcome asks them all again anyway.
     harnesses: (rows = agentsSeen(o.dataDir) ?? (await probeHarnesses(t, o.dataDir, setup))),
     // D148: how this computer updates, and how its last update went (once, after its restart).
-    how: updateHow({ compiled: isCompiled(), platform: platform(), execPath: process.execPath, image: inImage() }),
+    how: updateHow({ compiled: isCompiled(), platform: platform(), execPath: process.execPath, image: inImage(), ...(box ? { box } : {}) }),
+    // D1300: in its container: what the image provides and what didn't run there, as they stand when it says hello.
+    get box() {
+      return box && boxSays(box);
+    },
     // D187: a Mac's worker asks its app to update (the phone's 更新 reaches it).
     asksApp: updateHow({ compiled: isCompiled(), platform: platform(), execPath: process.execPath, image: inImage() }) === "app",
     ...((u) => (u ? { update: u } : {}))(lastOutcome(o.dataDir, { version: pkg.version })),
@@ -408,11 +419,12 @@ export async function cmdWorker(o: {
     dataDir,
     version: pkg.version,
     how: hello.how,
+    ...(box ? { box } : {}),
     agentsInstalling: () => agentUpdater.installing(),
     // D690 (#280): a Windows swap ends this process — the Scheduled Task's RestartOnFailure
     // (and the Run key's --keep parent) start the new binary; the helper checks it and reports.
     onRestart:
-      platform() === "win32"
+      platform() === "win32" || box
         ? () => process.exit(EXIT_UPDATE)
         : () => {},
   });
@@ -495,7 +507,7 @@ export async function cmdWorker(o: {
     up({ t: "res", id: f.id, ok: true, result: { ok: true } });
   };
   const code = await stayConnected(s, hello, t, style, makeHost, linkStore, held, updater, agentUpdater, file, onSetup, () => {
-    // Reached the main: a restart after an update is healthy now (update.ts waitHealthy).
+    // Reached the main: a restart after an update is healthy now (update.ts waitHealthy, docker/keep.py).
     writeAlive(dataDir, pkg.version);
     // D690 (#280): if the Windows helper was cut off with the old instance, this process is the
     // proof the update took; say it before the hello does.

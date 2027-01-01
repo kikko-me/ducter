@@ -4,7 +4,13 @@
 # It is how the container starts and what `docker compose exec ducter ducter …` runs, so neither
 # leaves root's files in the person's folder. An empty folder of root's (one Docker just made) goes
 # to user 1000. With `user:` set it is already someone else, and changes nothing.
+#
+# It begins as root, and a task can write anything into that folder. So nothing of the folder is run, read or
+# followed before the drop: programs come from the system's own places alone, and which Ducter runs (the image's, or
+# a newer one in the folder) is chosen after it, by keep.py.
 set -eu
+path=$PATH
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
 data=/data
 ducter=/usr/local/lib/ducter/ducter
 keep=/usr/local/lib/ducter/keep.py
@@ -17,7 +23,7 @@ say() { # <en> <zh>
 main=
 if [ "${1:-}" = --container ]; then
   shift
-  [ "${1:-}" != up ] || main=1
+  case "${1:-}" in up | worker) main=1 ;; esac
 fi
 
 # Held up by keep.py because Ducter keeps dying: nothing is under way, and only a newer version helps. Ducter
@@ -34,8 +40,10 @@ if [ "${1:-}" = updater ] && held; then
 fi
 
 uid=$(id -u) gid=$(id -g)
-[ -z "$main" ] || ducter="$keep $ducter"
-# shellcheck disable=SC2086 # $ducter is one path, or two
+[ -n "$main" ] || keep="$keep --once"
+# The person's own programs come first for Ducter itself, as in any home.
+# shellcheck disable=SC2086 # $keep is words
+set -- env "PATH=$data/.local/bin:$path" $keep "$ducter" "$@"
 if [ "$uid" = 0 ]; then
   uid=$(stat -c %u "$data") gid=$(stat -c %g "$data")
   if [ "$uid" = 0 ]; then
@@ -45,10 +53,9 @@ if [ "$uid" = 0 ]; then
   # Ids past the ones /etc/passwd has (a company's directory); a read-only system goes without.
   getent passwd "$uid" >/dev/null ||
     { echo "ducter:x:$uid:$gid:Ducter:$data:/bin/bash" >>/etc/passwd; } 2>/dev/null || true
-  set -- setpriv --reuid "$uid" --regid "$gid" --clear-groups $ducter "$@"
+  set -- setpriv --reuid "$uid" --regid "$gid" --clear-groups "$@"
   as="setpriv --reuid $uid --regid $gid --clear-groups"
 else
-  set -- $ducter "$@"
   as=
 fi
 

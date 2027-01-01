@@ -88,7 +88,7 @@ export type ReceiverEvent =
   | { at: "checking" }
   | { at: "received" }
   /** It is as if it had never come; the code still works until it is replaced. `bye`: their own word. */
-  | { at: "lost"; why: "bye" | "broke_off" | "damaged" | "no_space" | "failed"; need?: number; free?: number };
+  | { at: "lost"; why: "bye" | "broke_off" | "damaged" | "no_space" | "older" | "failed"; need?: number; free?: number };
 
 export interface ReceiverInput {
   code: string;
@@ -186,7 +186,7 @@ export function createReceiver(o: ReceiverInput): Receiver {
         feed.close("broke"); // parts still on their way are answered with how it ended
         if (x.over || s !== x) return;
         if (r.ok) o.moved({ at: "received" });
-        else lose(x, { at: "lost", why: r.error === "no_space" ? "no_space" : r.error === "tampered" || r.error === "bad_file" || r.error === "wrong_passphrase" ? "damaged" : r.error === "broke_off" ? "broke_off" : "failed", ...(r.need ? { need: r.need, free: r.free ?? 0 } : {}) });
+        else lose(x, { at: "lost", why: r.error === "no_space" ? "no_space" : r.error === "tampered" || r.error === "bad_file" || r.error === "wrong_passphrase" ? "damaged" : r.error === "broke_off" || r.error === "older" ? r.error : "failed", ...(r.need ? { need: r.need, free: r.free ?? 0 } : {}) });
       });
   }
   const ended = (r: BundleReadResult) => (r.ok ? undefined : json({ error: r.error, ...(r.detail ? { detail: r.detail } : {}), ...(r.need ? { need: r.need, free: r.free } : {}) }, 422));
@@ -370,6 +370,7 @@ async function greet(base: string, code: string, o: OpenMoveInput): Promise<Move
   const why = (a: Answer | undefined): Failed => {
     if (!a || a.status === 403 || a.status === 410 || a.error === "not_waiting" || a.error === "broke_off") return { ok: false, error: "broke_off" };
     if (a.error === "no_space") return { ok: false, error: "no_space", ...(a.need ? { need: a.need, free: a.free ?? 0 } : {}) };
+    if (a.error === "older") return { ok: false, error: "older", ...(a.detail ? { detail: a.detail } : {}) };
     return { ok: false, error: a.error === "tampered" || a.error === "bad_file" ? "damaged" : "refused", detail: a.detail ?? a.error ?? `${a.status}` };
   };
   let beat: ReturnType<typeof setInterval> | undefined;

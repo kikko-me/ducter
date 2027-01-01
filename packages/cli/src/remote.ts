@@ -359,7 +359,6 @@ export function systemdUnit(u: UnitSpec): string {
     "Type=simple",
     `ExecStart=${args.map(sdQuote).join(" ")}`,
     "Restart=on-failure",
-    ...(u.worker ? ["# Exit 3: the main revoked this worker. Pair again; don't retry.", "RestartPreventExitStatus=3"] : []),
     "RestartSec=3",
     // D524: tasks' children (tsc, a dev server, a browser) run in this unit. When the kernel stops
     // one for memory, only it goes: the home keeps running (systemd's default stops the unit).

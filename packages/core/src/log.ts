@@ -4,6 +4,11 @@
 //
 // Migrations run on open, by PRAGMA user_version:
 //   1: the bigram index (back-filled from every indexed event) and the spine tables.
+//
+// A new schema takes two releases (D1300). First one that can open it (OPENS_SCHEMA) and still writes the old one, then,
+// once people have that, one that brings Logs to it (SCHEMA_VERSION). So the release before can always take over from
+// one that doesn't run, in a container or on a server. A Log past OPENS_SCHEMA is refused before anything is written.
+import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { memoryHere } from "./memory-here.ts";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync } from "node:fs";
@@ -28,6 +33,37 @@ export interface SqliteLog extends LogStore {
 }
 
 export const SCHEMA_VERSION = 2;
+/** The newest schema this Ducter can open and write: raised a release before SCHEMA_VERSION is. */
+export const OPENS_SCHEMA = 2;
+/** How a Ducter ends that is older than its Log: nobody should count it as one that crashed (docker/keep.py). */
+export const EXIT_OLDER = 78;
+
+export class NewerLog extends Error {
+  constructor(zh = /^zh/i.test(process.env.DUCTER_LOCALE || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "")) {
+    super(
+      zh
+        ? `这个 Ducter（${DUCTER_VERSION}）比存下这些对话的那个旧，打不开，所以什么都没动。换上更新的版本再启动。`
+        : `This Ducter (${DUCTER_VERSION}) is older than the one that kept this conversation and can't open it, so nothing was changed. Start it with a newer version.`,
+    );
+  }
+}
+
+/** Throws for a Log that a newer Ducter brought further than this one knows. Only reads. */
+function refuseNewer(db: Database): void {
+  if ((db.query("PRAGMA user_version").get() as { user_version: number }).user_version > OPENS_SCHEMA) throw new NewerLog();
+}
+/** The same for a folder, before a start touches anything in it. */
+export function refuseNewerLog(path: string): void {
+  if (!existsSync(path)) return;
+  using db = new Database(path, { readwrite: true });
+  refuseNewer(db);
+}
+/** The schema a Log is at; undefined where there is none. Only reads. */
+export function schemaIn(path: string): number | undefined {
+  if (!existsSync(path)) return undefined;
+  using db = new Database(path, { readwrite: true });
+  return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+}
 const CANDIDATES = 50; // per ranked list, before fusion
 
 const MAX_INDEXED_CHARS = 16_000;
@@ -210,6 +246,12 @@ export const logCacheKb = (memory: number) => Math.round(Math.min(64, Math.max(4
 export function openLog(opts: { path: string; persona: string; clock?: Clock; /** D1242: a start goes on: what it reads whole is read once, until `started()`. */ starting?: boolean }): SqliteLog {
   const clock = opts.clock ?? realClock;
   const db = new Database(opts.path, { create: true });
+  try {
+    refuseNewer(db);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
   // The Log is every conversation: owner-only, like devices.db and mcp.secret. SQLite creates
   // -wal/-shm with the main file's mode, so it is set before WAL is on (and fixed on old installs).
   const ownerOnly = () => {

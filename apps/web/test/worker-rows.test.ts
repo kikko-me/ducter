@@ -55,6 +55,23 @@ describe("the one line to run on a computer that can't be updated from here", ()
     expect(updateLine(device({ update: { current: "0.1.109", how: "self" } }))).toBe("");
   });
 
+  test("a container that updates itself has the Update button; a version for a newer image has the line, with why (D1300)", async () => {
+    const { installerLines, updatableFromHere } = await import("../src/update-lines.ts");
+    const at = { current: "0.1.400", latest: "0.1.410", available: true };
+    expect(updatableFromHere(device({ name: "NAS", update: { ...at, how: "self" } }))).toBe(true);
+    const old = (name: string) => device({ id: name, name, update: { ...at, how: "image", newImage: true } });
+    const line = "docker compose pull && docker compose up -d --force-recreate";
+    expect(installerLines([old("NAS")])).toEqual([{ line, names: ["NAS"], why: "devup.how.newimage.one" }]);
+    expect(installerLines([old("NAS"), old("Box")])[0]!.why).toBe("devup.how.newimage.many");
+    // Two that need the same line for two reasons: the line once, and no reason that is wrong for one of them.
+    expect(installerLines([old("NAS"), device({ id: "b", name: "Box", update: { ...at, how: "image" } })])).toEqual([{ line, names: ["NAS", "Box"], why: "" }]);
+    for (const lang of ["zh", "en"] as const) for (const k of ["devup.how.newimage", "devup.how.newimage.one", "devup.how.newimage.many", "devup.why.noexec", "devup.why.under_image", "devup.tried"]) {
+      const said = (strings(lang).t as (k: string, ...a: string[]) => string)(k, "NAS");
+      expect(said).not.toBe(k);
+      expect(macDevup).toContain(said.replaceAll("NAS", "%s"));
+    }
+  });
+
   test("the switch says which computers it covers, and which are not in it", async () => {
     const { nightHelp } = await import("../src/devcard.tsx");
     const list = [

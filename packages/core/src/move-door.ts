@@ -44,7 +44,7 @@ export function brokeOf(r: { error: MoveSendError; detail?: string; need?: numbe
   return { why, ...(r.need ? { need: r.need, free: r.free ?? 0 } : {}), ...(why === "older" && r.detail ? { version: r.detail } : {}) };
 }
 const brokeReading = (r: Extract<BundleReadResult, { ok: false }>): Broke =>
-  r.error === "wrong_passphrase" || r.error === "passphrase" ? { why: "passphrase" } : r.error === "no_space" ? { why: "no_space", ...(r.need ? { need: r.need, free: r.free ?? 0 } : {}) } : r.error === "tampered" || r.error === "bad_file" || r.error === "broke_off" ? { why: "damaged" } : { why: "failed" };
+  r.error === "wrong_passphrase" || r.error === "passphrase" ? { why: "passphrase" } : r.error === "no_space" ? { why: "no_space", ...(r.need ? { need: r.need, free: r.free ?? 0 } : {}) } : r.error === "tampered" || r.error === "bad_file" || r.error === "broke_off" ? { why: "damaged" } : { why: r.error === "older" ? "older" : "failed" };
 
 export const proves = (dataDir: string): ((url: string) => Promise<boolean>) => {
   try {

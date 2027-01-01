@@ -1,12 +1,14 @@
 // D1211 (design/move.md §3): work stays with its folder. What the Log said on "local" before Ducter moved is read
 // as the computer it left, for every move in a row, and is "local" again on the way back.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDeviceAuth } from "../src/auth.ts";
 import { movedReader, type HomeMove } from "../src/home-moves.ts";
-import { openLog } from "../src/log.ts";
+import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
+import { openLog, OPENS_SCHEMA } from "../src/log.ts";
 import { readBundle, writeBundle } from "../src/move-bundle.ts";
 import { arrive, hold, letGo, mintAfter, saveOut, settleMove, takeBack, wayTo } from "../src/move-state.ts";
 
@@ -40,6 +42,17 @@ const bundle = async (from: string, to: string, o: { device?: string; machine?: 
   if (!r.ok) throw new Error(JSON.stringify(r));
   return w;
 };
+test("a bundle whose conversation is a newer Ducter's is refused before anything lets go (D1300)", async () => {
+  const [from, to, file] = [join(root, "newer"), join(root, "fresh"), join(root, "n.ducter")];
+  open(from, "t1", {});
+  const db = new Database(join(from, "ducter.db"));
+  db.exec(`PRAGMA user_version = ${OPENS_SCHEMA + 1}`);
+  db.close();
+  expect((await writeBundle({ dataDir: from, out: file, passphrase: PASS, from: { computer: "a", os: "linux", partner: "P" }, goes: [], redo: [], stays: [], notes: [], includeBrowser: false, stopped: true, machine: "a", platform: "linux", env })).ok).toBe(true);
+  expect(await readBundle({ file, dataDir: to, passphrase: PASS, platform: "linux", env, machine: "b" })).toEqual({ ok: false, error: "older", detail: DUCTER_VERSION });
+  expect(existsSync(to)).toBe(false);
+});
+
 /** A whole move, without the two programs: what the new one calls the old one. */
 async function move(from: string, to: string): Promise<string> {
   hold(from, 1);

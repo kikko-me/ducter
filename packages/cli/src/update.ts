@@ -22,6 +22,7 @@ import { harnessName } from "@ducter/protocol";
 import { fetchLatest, hasNotes, type Release } from "@ducter/core/src/release.ts";
 import { askApp } from "@ducter/core/src/app-update.ts";
 import { inImage } from "@ducter/protocol/src/image.ts";
+import { boxOf, type Box } from "@ducter/core/src/box-program.ts";
 import { EXIT_UPDATE, HEALTH_WAIT_MS, finish, judgeResult, planFile, readPlan, readResult, realSys, runUpdate, saidHow, updateHow, writeResult, type Fail, type UpdateSys } from "@ducter/core/src/update.ts";
 import { rmSync } from "node:fs";
 import type { WorkerUpdateFrame } from "@ducter/core/src/updates.ts";
@@ -101,6 +102,8 @@ export function createWorkerUpdater(o: {
   agentsInstalling?: () => string[];
   /** D690 (#280): a Windows swap ends this process (EXIT_UPDATE): the supervisor then starts the new binary. */
   onRestart?: () => void;
+  /** D1300: Ducter's own container: the program goes in its folder, and onRestart ends this process for it. */
+  box?: Box;
   platform?: string;
 }): WorkerUpdater {
   const sys = o.sys ?? realSys;
@@ -165,6 +168,7 @@ export function createWorkerUpdater(o: {
         platform: o.platform ?? osPlatform(),
         execPath: o.execPath ?? process.execPath,
         role: "worker",
+        ...(o.box ? { box: o.box } : {}),
         port: 0,
         env: process.env,
         settle,
@@ -215,6 +219,9 @@ function behind(r: Row): boolean {
   return Boolean(r.online && r.update?.available && r.update.how === "self");
 }
 
+/** How a computer is updated that doesn't do it by itself. */
+const howKey = (u: DeviceUpdate): any => `update.how.${u.how === "image" && u.newImage ? "newImage" : u.how}`;
+
 /** One line per device: name, version, and what's next. */
 export function formatRows(list: Row[], t: T, style: Style): string {
   const w = Math.max(...list.map((r) => r.name.length)) + 2;
@@ -226,7 +233,7 @@ export function formatRows(list: Row[], t: T, style: Style): string {
       if (!r.online) state = style.dim(t("update.row.away"));
       else if (!u) state = style.dim(t("update.row.unknown"));
       else if (u.phase && u.phase !== "done" && u.phase !== "failed") state = t(`update.phase.${u.phase}` as any, { v: u.to ?? "" });
-      else if (u.available) state = style.bold(t("update.row.behind", { v: u.latest ?? "" })) + (u.how !== "self" ? "  " + style.dim(t(`update.how.${u.how}` as any)) : "");
+      else if (u.available) state = style.bold(t("update.row.behind", { v: u.latest ?? "" })) + (u.how !== "self" ? "  " + style.dim(t(howKey(u))) : "");
       else state = style.ok(t("update.row.current"));
       return `  ${(r.name + (r.home ? " *" : "")).padEnd(w)}${v.padEnd(10)}${state}`;
     })
@@ -317,7 +324,9 @@ async function viaHome(c: UpdateCtx, conn: Conn, say: (s: string) => void, targe
   // D224: --all is the home's one plan (a home from before it has no updateAll: the old way below).
   if (args.all && !args.to && first.updateAll) return updateAll(c, conn, say, target, first.updateAll);
   const to = args.to;
-  const targets = (args.all ? all.filter((r) => !r.home && (to ? r.online && r.update?.how === "self" : behind(r))) : []).concat(home);
+  // A container may not be able to put in the latest version, and still go to the one asked for: its Ducter says.
+  const itself = (u?: DeviceUpdate) => u?.how === "self" || Boolean(to && u?.how === "image");
+  const targets = (args.all ? all.filter((r) => !r.home && (to ? r.online && itself(r.update) : behind(r))) : []).concat(home);
   const homeNeeds = to ? compareVersions(to, home.update?.current ?? "0.0.0") !== 0 : Boolean(home.update?.available);
   if (!homeNeeds) targets.pop();
   if (!targets.length) {
@@ -325,9 +334,9 @@ async function viaHome(c: UpdateCtx, conn: Conn, say: (s: string) => void, targe
     else say(home.update?.how === "app" && home.update.available ? t("update.how.app") : t("update.nothing", { v: home.update?.latest ?? home.update?.current ?? "" }));
     return 0;
   }
-  if (!targets.every((r) => r.home ? home.update?.how === "self" : true) && !args.all) {
+  if (!targets.every((r) => r.home ? itself(home.update) : true) && !args.all) {
     const how = home.update?.how ?? "source";
-    return say(t(`update.how.${how}` as any)), how === "self" ? 0 : 1;
+    return say(t(home.update ? howKey(home.update) : `update.how.${how}`)), how === "self" ? 0 : 1;
   }
   if (!args.yes) {
     const names = targets.map((r) => r.name).join(", ");
@@ -337,8 +346,8 @@ async function viaHome(c: UpdateCtx, conn: Conn, say: (s: string) => void, targe
   }
   const outcome: { name: string; ok: boolean; version?: string; reason?: UpdateReason; detail?: string }[] = [];
   for (const r of targets) {
-    if (r.home && r.update?.how !== "self") {
-      outcome.push({ name: r.name, ok: false, reason: r.update?.how ?? "source" });
+    if (r.home && !itself(r.update)) {
+      outcome.push({ name: r.name, ok: false, reason: (r.update?.how ?? "source") as UpdateReason });
       continue;
     }
     conn.send({ t: "device_update", device: r.id, ...(to ? { to } : {}) });
@@ -532,7 +541,9 @@ async function homeBack(target: Target, v: string, ms: number, phase: (p: string
 async function direct(c: UpdateCtx, sys: UpdateSys, say: (s: string) => void): Promise<number> {
   const { t, style, args } = c;
   const current = pkg.version;
-  const how = updateHow({ compiled: isCompiled(), platform: osPlatform(), execPath: process.execPath, image: inImage() });
+  // D1300: in its container a line like this is never keep.py's own child; what it puts in is there for the next start.
+  const box = isCompiled() ? boxOf(c.dataDir) : undefined;
+  const how = box ? "self" : updateHow({ compiled: isCompiled(), platform: osPlatform(), execPath: process.execPath, image: inImage() });
   let rel: Release | undefined;
   try {
     rel = await fetchLatest(sys.fetch);
@@ -572,6 +583,7 @@ async function direct(c: UpdateCtx, sys: UpdateSys, say: (s: string) => void): P
     execPath: process.execPath,
     role: isWorker ? "worker" : "home",
     port: c.port,
+    ...(box ? { box } : {}),
     env: active ? { INVOCATION_ID: "ducter-update" } : {},
     ...(platform === "win32" ? { stopWorker: true } : {}),
     onPhase: (p) => !args.json && say(`  ${t(`update.phase.${p}` as any, { v: to })}`),
@@ -581,7 +593,7 @@ async function direct(c: UpdateCtx, sys: UpdateSys, say: (s: string) => void): P
     return 1;
   }
   if (!r.restarting) {
-    say(args.json ? JSON.stringify({ ok: true, version: to, restart: "yourself" }) : t("update.swapped", { v: to }));
+    say(args.json ? JSON.stringify({ ok: true, version: to, restart: "yourself" }) : t(box ? "update.swapped.box" : "update.swapped", { v: to }));
     return 0;
   }
   // Wait for the helper's outcome (it restarts the service and checks it). D699: the

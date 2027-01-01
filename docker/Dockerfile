@@ -32,31 +32,35 @@ RUN awk -F: '{ print; seen[$3] = 1 } END { \
       line = "ducter:x:%d:%d:Ducter:/data:/bin/bash\n"; printf line, 1000, 1000; seen[1000] = 1; \
       for (i = 1; i < 65534; i++) if (!(i in seen)) printf line, i, i }' /etc/passwd >/tmp/passwd \
  && cat /tmp/passwd >/etc/passwd && rm /tmp/passwd \
- && mkdir /data && echo "$VERSION" >/etc/ducter-image
+ && mkdir /data && printf '%s\n' "$VERSION" 1 >/etc/ducter-image
+# The second line is what this image provides, as one number: IMAGE_LEVEL in packages/protocol/src/image.ts.
 
 COPY --from=bundle --chmod=755 ${TARGETARCH}/ducter /usr/local/lib/ducter/ducter
 COPY --chmod=755 ducter.sh /usr/local/bin/ducter
 # What Ducter's Chrome runs inside of (packages/core/src/browser/run.ts). python3 is pipx's.
 COPY --chmod=755 fence.py /usr/local/lib/ducter/fence.py
-# What runs Ducter itself, and holds the container up when it keeps dying.
+# What chooses and runs Ducter itself, and holds the container up when it keeps dying.
 COPY --chmod=755 keep.py /usr/local/lib/ducter/keep.py
 
+# What Docker itself runs in here (the entrypoint, the health check, a line of `docker exec`) runs as root with this
+# PATH and HOME, and a task can write /data: the system's own come first, by full path, and curl reads no ~/.curlrc.
+# ducter.sh puts /data/.local/bin first for Ducter, once it isn't root any more.
 ENV HOME=/data USER=ducter SHELL=/bin/bash LANG=C.UTF-8 \
-    PATH=/data/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+    PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/data/.local/bin \
     DUCTER_HOST=0.0.0.0 DUCTER_PORT=7777
 WORKDIR /data
 EXPOSE 7777
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s \
-  CMD curl -fsS "http://127.0.0.1:$DUCTER_PORT/health" >/dev/null || exit 1
-ENTRYPOINT ["tini", "--", "/usr/local/bin/ducter", "--container"]
+  CMD /usr/bin/curl -q -fsS "http://127.0.0.1:$DUCTER_PORT/health" >/dev/null || exit 1
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/ducter", "--container"]
 CMD ["up", "--headless"]
 
-# For the updater a person may put beside it (docs/install.md "Updates by itself"; design/box.md): only in this scope,
+# For the updater somebody has put beside it (design/box.md "The updater beside it"): only in this scope,
 # only with this label, and only after asking. Exit 75 is "not now". Docker puts an image's labels on its containers.
 LABEL com.centurylinklabs.watchtower.scope="ducter" \
       com.centurylinklabs.watchtower.enable="true" \
-      com.centurylinklabs.watchtower.lifecycle.pre-check="ducter updater look" \
-      com.centurylinklabs.watchtower.lifecycle.pre-update="ducter updater ready" \
+      com.centurylinklabs.watchtower.lifecycle.pre-check="/usr/local/bin/ducter updater look" \
+      com.centurylinklabs.watchtower.lifecycle.pre-update="/usr/local/bin/ducter updater ready" \
       com.centurylinklabs.watchtower.lifecycle.pre-update-timeout="1"
 
 LABEL org.opencontainers.image.title="Ducter" \

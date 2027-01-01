@@ -22,7 +22,7 @@ import { type BucketKey, StoreError } from "./backup-store.ts";
 import { foundOf } from "./conv-find.ts";
 import { againOf, fillDigests, type Forget, forgetAgain, forgetsIn } from "./forget.ts";
 import { collapsed, holesIn, type LeftFile, type LeftHole, type LeftOut, leftView, readLeft, readyAgain, stillMissing, writePieces } from "./left-out.ts";
-import { bringWords, indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
+import { bringWords, indexEvents, openLog, OPENS_SCHEMA } from "./log.ts";
 import { metIn, withKnown } from "./media-met.ts";
 import { type BundleReadInput, encryptSaved, finishReceived, freeBytes, isSafeRel, logFacts, noSuchName, RECEIVE_HEADROOM, SAVED_LATE, someOf } from "./move-bundle.ts";
 import { comingLock, comingOf, incomingOf, incomingStand, isNewHome, NOT_CARRIED, moveStand, sendLock, sweepComing, writeDurable, pidAlive, putDurable, syncFile, whatIs } from "./move-state.ts";
@@ -77,7 +77,7 @@ export async function lookBack(dataDir: string, pick: PlacePick, passphrase: str
         }
         opened = true;
         const shelf = await new Shelf(s.store, keyFrom(master)).open();
-        const late = shelf.lists.find(({ b }) => b.about.schema > SCHEMA_VERSION);
+        const late = shelf.lists.find(({ b }) => b.about.schema > OPENS_SCHEMA);
         if (late) {
           newer = late.b.at;
           continue;
@@ -172,7 +172,7 @@ async function pick(o: EngineOpts & { at: FoundAt; id: string; /** What this hom
     if (shelf.damaged.some((x) => x.name === id && x.how === "shut")) throw new StoreError("unreachable", "it can't be read just now");
     throw new GoneThere(id);
   }
-  if (b.about.schema > SCHEMA_VERSION) return { why: "newer" as const };
+  if (b.about.schema > OPENS_SCHEMA) return { why: "newer" as const };
   const lock = "lock" in keys ? keys.lock : undefined;
   // Before anything is put back: what was forgotten since, by whatever way of this home.
   await shelf.learn(o.had ?? []);
@@ -358,7 +358,7 @@ export async function daysHere(dataDir: string, o: EngineOpts = {}): Promise<{ o
   try {
     const { at, master } = ownPlace(dataDir);
     const shelf = await new Shelf(openWhere(at.where, at.key, o), keyFrom(master)).open();
-    return { ok: true, backups: (await whole(shelf, await inLog(dataDir, forgetsIn))).filter((x) => !x.broken && x.b.about.schema <= SCHEMA_VERSION).map(dayIn) };
+    return { ok: true, backups: (await whole(shelf, await inLog(dataDir, forgetsIn))).filter((x) => !x.broken && x.b.about.schema <= OPENS_SCHEMA).map(dayIn) };
   } catch (e) {
     return { ok: false, why: whyOf(e) };
   }

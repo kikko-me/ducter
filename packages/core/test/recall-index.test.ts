@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
-import { openLog } from "../src/log.ts";
+import { NewerLog, openLog, OPENS_SCHEMA, refuseNewerLog, SCHEMA_VERSION } from "../src/log.ts";
 import { bigramQuery, bigramTokens, fuseRanks } from "@ducter/protocol/src/search.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -68,6 +68,31 @@ test("an old database is migrated: the bigram index is back-filled and the spine
   const again = openLog({ path, persona: "default" });
   expect(again.search("服务器").length).toBe(1);
   again.close();
+});
+
+// D1300: after a version that doesn't run, or `update --to`, an older Ducter meets a newer one's Log.
+test("a Log that a newer Ducter brought further is refused, and nothing in it changes", () => {
+  const { path, log } = fresh();
+  log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "hi" } });
+  log.close();
+  const look = () => {
+    const db = new Database(path);
+    try {
+      return [db.query("PRAGMA user_version").get(), db.query("PRAGMA schema_version").get(), db.query("SELECT * FROM events").all()];
+    } finally {
+      db.close();
+    }
+  };
+  const db = new Database(path);
+  db.exec(`PRAGMA user_version = ${OPENS_SCHEMA + 1}`);
+  db.close();
+  const was = look();
+  expect(() => openLog({ path, persona: "default" })).toThrow(NewerLog);
+  expect(() => refuseNewerLog(path)).toThrow(NewerLog);
+  expect(look()).toEqual(was);
+  expect(new NewerLog(true).message).toContain("什么都没动");
+  expect(() => refuseNewerLog(join(path, "..", "none.db"))).not.toThrow();
+  expect(OPENS_SCHEMA).toBeGreaterThanOrEqual(SCHEMA_VERSION);
 });
 
 test("frozen digests survive a restart and can never change", () => {

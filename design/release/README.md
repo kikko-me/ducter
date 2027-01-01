@@ -119,13 +119,20 @@ update; those still need hel and a real Mac before a release.
 | `linux` | ubuntu | `scripts/install.sh --linux` builds `bun-linux-arm64` and `bun-linux-x64` with build.sh's pinned Bun 1.4.4. It smoke-runs the x64 binary, then packs `ducter-X-linux-{arm64,x64}.tar.gz`. Each tarball unpacks to one folder holding `ducter` and `install.sh`. |
 | `android` | ubuntu | `apps/android`: unit tests, then `./gradlew assembleRelease` signed with the release key from secrets (D181); `aapt2` checks package and versionName, `apksigner` that the certificate is not a debug key and equals the `ANDROID_CERT_SHA256` variable. Uploads `Ducter-X-android.apk`, which the app's updater looks for by that name. Skips with a warning while `ANDROID_KEYSTORE_BASE64` isn't set. [android.md](android.md) |
 | `ios` | xcode-27 (Xcode 27) | `scripts/ci/testflight.sh`: xcodegen (unless the project is committed), an unsigned `xcodebuild archive` that is then ad-hoc signed with its entitlements, then `-exportArchive` with `destination=upload`, which signs with the cloud-managed Apple Distribution certificate. No run creates or revokes a certificate (D221). Marketing version is the tag without its suffix; the build number is `run_number.run_attempt`. It skips with a notice when `apps/ios` isn't on the tagged commit or no key is set, and it never blocks the GitHub Release. |
-| `release` | ubuntu | Writes `SHA256SUMS.txt`. Notes come from the `## X` section of `CHANGELOG.md` if there is one (its whats-new block is what the cards show; a section without one gets a warning), otherwise from the commit subjects since the previous `v*` tag (`scripts/ci/release-notes.sh`). The release is created as a draft, the files are uploaded, then it is published. |
-| `image` | ubuntu | After `release`: `ghcr.io/<owner>/ducter` for amd64 and arm64 (`docker/`, [box.md](../box.md)) from the released Linux tarballs, checked against `SHA256SUMS.txt`; the amd64 one is run (`scripts/ci/image-check.sh`) before both are pushed. `X` always; `x.y` and `latest` only when this is GitHub's latest release and no pre-release. It can't hold back or fail a release. **Once, after the first push:** the package starts private; make it public in GitHub › Packages › ducter › Package settings. |
+| `release` | ubuntu | Writes `SHA256SUMS.txt`, its last line a comment with what this version needs of the container image (`# ducter-image N`, D1300). Notes come from the `## X` section of `CHANGELOG.md` if there is one (its whats-new block is what the cards show; a section without one gets a warning), otherwise from the commit subjects since the previous `v*` tag (`scripts/ci/release-notes.sh`). The release is created as a draft, the files are uploaded, then it is published. |
+| `image` | ubuntu | After `release`: `ghcr.io/<owner>/ducter` for amd64 and arm64 (`docker/`, [box.md](../box.md)) from the released Linux tarballs, checked against `SHA256SUMS.txt`; the amd64 one is run and updates itself (`scripts/ci/image-check.sh`, `image-update-check.sh`) before both are pushed. `X` always; `x.y` and `latest` only when this is GitHub's latest release and no pre-release. It can't hold back or fail a release. **Once, after the first push:** the package starts private; make it public in GitHub › Packages › ducter › Package settings. |
 
 Both Mac CPUs get their own DMG, never a universal binary: the x64 app is cross-compiled on the
 arm64 runner (the Go app is pure Go; the CLI uses the pinned darwin-x64 Bun, downloaded and checked
 by `make-app.sh`). A separate `macos-15-intel` job would repeat the same signing and notarization
 steps and buy nothing; cross-compiling was tried first and works. The arm64 names are unchanged.
+
+### A release that changes the conversation's schema
+
+Two releases, never one (D1300). The first can open the new schema and still writes the old one (`OPENS_SCHEMA` in
+`packages/core/src/log.ts`). A later one brings conversations to it (`SCHEMA_VERSION`). When an update doesn't run, the version before takes
+over, on a server and in a container, and it can only do that if it opens what the new one may already have brought forward. An older
+Ducter than that refuses the conversation, changes nothing, and ends with code 78.
 
 ## The one-line installer (`curl -fsSL https://ducter.ai/install.sh | sh`)
 

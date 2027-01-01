@@ -1166,7 +1166,7 @@ the worker only holds the place (disk, checkouts, worktrees) and runs the harnes
   moves. 我要合电脑了 is one decision (`core/src/closing.ts`).
 - **Revocation.** `ducter devices disconnect` (another process) closes live device sockets
   within 10 s (close 4401); a refused worker exits 3 and its unit has
-  `RestartPreventExitStatus=3`.
+  `RestartPreventExitStatus=3 78` (78: a Ducter older than its conversation, D1300).
 - **Not yet:** the A2-W confirm card ("vps-1 想加入 … 好，加上 / 不是我的"); a task waiting for
   its computer across a restart of the home (it is recovered as a parked task, todo).
 
