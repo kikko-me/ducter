@@ -72,7 +72,7 @@ export interface Size {
 export const drawn = <T = any>(html: string, size: Size): Promise<T> => withChrome((tab) => tab.drawn<T>(html, size));
 
 /** Start Chrome, open one tab, run `fn` on it, and always take the browser and its profile down. */
-export async function withChrome<T>(fn: (tab: Tab) => Promise<T>, o: { args?: string[] } = {}): Promise<T> {
+export async function withChrome<T>(fn: (tab: Tab) => Promise<T>, o: { args?: string[]; /** Scrollbars that take their width, as a Mac with a mouse and Windows show them; else none are drawn. */ bars?: boolean } = {}): Promise<T> {
   for (let n = 1; ; n++) {
     try {
       return await once(fn, o);
@@ -83,13 +83,13 @@ export async function withChrome<T>(fn: (tab: Tab) => Promise<T>, o: { args?: st
   }
 }
 
-async function once<T>(fn: (tab: Tab) => Promise<T>, o: { args?: string[] }): Promise<T> {
+async function once<T>(fn: (tab: Tab) => Promise<T>, o: { args?: string[]; bars?: boolean }): Promise<T> {
   if (!CHROME) throw new Error("no Chrome or Chromium here");
   const dir = mkdtempSync(join(tmpdir(), "ducter-chrome-probe-"));
   const profile = join(dir, "profile");
   const proc = spawn(CHROME, [
     "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run",
-    "--no-default-browser-check", "--hide-scrollbars", ...(o.args ?? []),
+    "--no-default-browser-check", ...(o.bars ? [] : ["--hide-scrollbars"]), ...(o.args ?? []),
     "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank",
   ], { stdio: "ignore" });
   let exited: string | undefined;
