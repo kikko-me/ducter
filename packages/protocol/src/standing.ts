@@ -190,6 +190,8 @@ export interface WriteMore {
   upTo: number;
   /** How many the one on this card writes at once, when more than one. */
   items?: number;
+  /** They said Stop here last time, so it asks though little is written. */
+  held?: true;
 }
 
 /** D601 (D61 GQ4): Go's on one kind in one owner within GQ4_DAYS before the card offers to stop asking. */

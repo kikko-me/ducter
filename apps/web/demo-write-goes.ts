@@ -8,6 +8,7 @@
 //   DUCTER_PORT=7995 DEMO_LANG=zh bun apps/web/demo-write-goes.ts
 //   DEMO_SHOW=unsaid (D1301, #1054): the same for a service that says nothing of its writes: a Notion behind
 //   OOMOL, its card with Always do this for one page and what isn't known, and a run's one pause.
+//   DEMO_SHOW=pauses: that pause's other two openings: a large first call, and the next write after their Stop here.
 // then open http://127.0.0.1:7995/app (the conversation) and /app#settings=partner.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ const core = startCore({ ooSource: noOo, dataDir, persona: { id: "default", name
 core.setRunner(stubRunner(core) as never);
 core.setPartner({ onTrigger() {} });
 core.settings.set({ language: zh ? "zh" : "en" });
-if (process.env.DEMO_SHOW === "unsaid") await unsaid();
+if (process.env.DEMO_SHOW === "unsaid" || process.env.DEMO_SHOW === "pauses") await unsaid();
 else await own();
 console.log(`[demo] up at http://127.0.0.1:${core.port}/app (data: ${core.dataDir}; scratch: ${scratch})`);
 
@@ -86,14 +87,24 @@ async function unsaid() {
   const books = zh ? ["百年孤独", "活着", "边城", "看不见的城市", "三体", "围城", "呐喊", "小王子"] : ["Piranesi", "Stoner", "Middlemarch", "Invisible Cities", "Gilead", "Dune", "Emma", "Austerlitz"];
   const add = (b: string) => (zh ? `加上《${b}》` : `Add “${b}”`);
   const log = core.log;
+  const card = (body: Bodies["decision"]) => {
+    core.connections.stage(connectionId, action, { title: body.decisionId }, body.decisionId);
+    log.append({ stream: "channel", origin: "partner", kind: "decision", body } as never);
+  };
+  if (process.env.DEMO_SHOW === "pauses") {
+    const pause = (decisionId: string, said: string, next: string, items?: number) => {
+      const run = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: said } } as never).seq;
+      const more = { standing: go.id, run, done: 0, upTo: 20, ...(items ? { items } : { held: true as const }) };
+      card({ decisionId, ...moreAsk(zh ? "zh" : "en", { more, where: reading, wrote: [], next }), defaultOption: "hold", reversible: false, write: { connection: "OOMOL", action, more } });
+    };
+    pause("d_many", zh ? "把这七本书一起加到读书清单里" : "Add these seven books to my reading list together", zh ? "把《百年孤独》《活着》等 7 本书加到读书清单？" : "Add “Piranesi”, “Stoner” and 5 more books to your reading list?", 7);
+    pause("d_held", zh ? "再加一本《小王子》" : "Add “Austerlitz” too", zh ? "把《小王子》加到读书清单？" : "Add “Austerlitz” to your reading list?");
+    return;
+  }
   const u = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: zh ? "把这十五本书都加到我 Notion 的读书清单里" : "Add these fifteen books to my reading list in Notion" } } as never);
   for (const b of books.slice(0, 7)) await core.connections.runCovered!(connectionId, action, { parentId: READING, title: b }, undefined, { standing: go.id, said: go.text, tapped: true, what: add(b), run: u.seq } as never);
   const more = { standing: go.id, run: u.seq, done: 7, upTo: 20 };
   const ask = moreAsk(zh ? "zh" : "en", { more, where: reading, wrote: books.slice(0, 7).map(add), next: zh ? `把《${books[7]}》加到读书清单？` : `Add “${books[7]}” to your reading list?` });
-  const card = (body: Bodies["decision"]) => {
-    core.connections.stage(connectionId, action, { title: "demo" }, body.decisionId);
-    log.append({ stream: "channel", origin: "partner", kind: "decision", body } as never);
-  };
   card({ decisionId: "d_more", ...ask, defaultOption: "hold", reversible: false, write: { connection: "OOMOL", action, more } });
   log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: zh ? "假期计划里也加一页行李清单" : "And add a packing page to my holiday plans" } } as never);
   card({ decisionId: "d_first", question: zh ? "在 Notion 的「假期计划」下面加一页「行李清单」？" : "Add a “Packing” page under “Holiday plans” in Notion?", goLabel: zh ? "加上这一页" : "Add the page", defaultOption: "hold", reversible: false, write: { connection: "OOMOL", action }, always: { action: "connection_write", where: [`${connectionId} ${action}`], conn: conn(HOLIDAY, holiday) } });

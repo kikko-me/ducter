@@ -16,10 +16,13 @@ const TOLD = {
     join: "",
     first: "以后这类都直接做，做完告诉你一声；都在「替你做过的」里，想收回说一声。",
     asksSoFar: "这次已经写了 {n} 个{list}。",
-    asksHeld: "上次你让我先停下。",
-    asksNext: "下一个：{next}",
-    asksMany: "下一次要一起写 {m} 个：{next}",
-    asks: "还接着往「{where}」里写吗，最多再写 {upTo} 个，不逐个问你？",
+    asksNext: "接下来：{next}。",
+    asks: "{held}还接着往{where}里写吗，最多再写 {upTo} 个，不逐个问你？",
+    asksMany: "{held}把这 {m} 个写进{where}，之后也接着写吗，连这次最多 {upTo} 个，不逐个问你？",
+    asksOver: "{held}把这 {m} 个一次写进{where}吗？",
+    asksHeld: "上次你让我先停下，",
+    asksAt: "「{name}」",
+    asksSame: "同一个地方",
     asksList: "（{list}）",
     asksMore: "还有 {n} 个",
     asksGo: "接着写",
@@ -30,7 +33,7 @@ const TOLD = {
     onlyAt: "只管往「{place}」里写同一种东西",
     onlyHere: "只管往当时那一处写同一种东西",
     errors: "「{what}」连着出错两次，我先停下，下一次先问你。",
-    lost: "上次没问就做的那一下，{connection} 没回话，可能已经做了。先看一眼再定：",
+    lost: "上次没问就做的那一下，说不准 {connection} 做成没有。先看一眼再定：",
     failed: "上次没问就做没成。",
     retry: "上一次没成，这次改过了。",
   },
@@ -42,10 +45,13 @@ const TOLD = {
     join: " ",
     first: "From now on this kind goes without asking and I'll tell you after; it's all in Done for you, and you can take it back any time.",
     asksSoFar: "{n} written so far{list}.",
-    asksHeld: "You told me to stop here last time.",
-    asksNext: "Next: {next}",
-    asksMany: "Next, {m} in one go: {next}",
-    asks: "Keep writing to “{where}”, up to {upTo} more without asking for each?",
+    asksNext: "Next: {next}.",
+    asks: "Keep writing to {where}{held}, up to {upTo} more without asking for each?",
+    asksMany: "Write these {m} to {where}{held} and keep going, up to {upTo} counting these, without asking for each?",
+    asksOver: "Write these {m} to {where} at once{held}?",
+    asksHeld: " after you told me to stop last time",
+    asksAt: "“{name}”",
+    asksSame: "the same place",
     asksList: " ({list})",
     asksMore: "and {n} more",
     asksGo: "Keep going",
@@ -56,7 +62,7 @@ const TOLD = {
     onlyAt: "Only more of the same in “{place}”",
     onlyHere: "Only more of the same, in the place it went to then",
     errors: "“{what}” failed twice in a row, so I've stopped doing it without asking; the next one asks you first.",
-    lost: "Last time, done without asking, {connection} didn't answer, so it may have gone through. Check first: ",
+    lost: "Last time, done without asking, {connection} didn't say clearly whether it went through. Check first: ",
     failed: "Doing it without asking didn't work last time. ",
     retry: "The last try didn't go through; this one is corrected. ",
   },
@@ -89,16 +95,25 @@ export function heldWords(lang: LangTag | undefined, why: "failed" | "lost", con
   return why === "lost" ? fill(w.lost, { connection }) : w.failed;
 }
 
+/** How long a place's name may stand in that question: a phone shows it alone only up to ask-text.ts's limit. */
+const NAME_MAX = 30;
+const cut = (s: string): string => {
+  let w = 0;
+  const kept = [...s].filter((c) => (w += c.codePointAt(0)! >= 0x2e80 ? 2 : 1) <= NAME_MAX).join("");
+  return kept === s ? s : `${kept.trimEnd()}…`;
+};
 /** D1301 (#1054): the burst's one question, whole: what this run wrote, what comes next, and what its Go lets it do. */
-export function moreAsk(lang: LangTag | undefined, v: { more: WriteMore; where: string; wrote: string[]; next: string }): { question: string; goLabel: string; holdLabel: string } {
+export function moreAsk(lang: LangTag | undefined, v: { more: WriteMore; /** The place's name. Without one it says the same place, never the whole connection. */ where?: string; wrote: string[]; next: string }): { question: string; goLabel: string; holdLabel: string } {
   const w = words(TOLD, lang);
-  const { done, items } = v.more;
+  const { done, items, held, upTo } = v.more;
   const last = v.wrote.filter(Boolean).slice(-SHOWN).map((x) => ([...x].length > 40 ? `${[...x].slice(0, 39).join("")}…` : x));
   const list = last.length ? fill(w.asksList, { list: (v.wrote.length > last.length ? `${last.join(w.sep)}${w.sep}${fill(w.asksMore, { n: v.wrote.length - last.length })}` : last.join(w.sep)) }) : "";
-  // What a Go lets happen is the last thing said, and one sentence: a phone folds the rest and shows that, so it names where by itself (and no mark inside a name may end it early).
-  const so = done ? fill(w.asksSoFar, { n: done, list }) : items ? "" : w.asksHeld; // nothing yet: a large first one, or they had stopped it before
-  const next = fill(items ? w.asksMany : w.asksNext, { m: items ?? 1, next: v.next.trim().replace(/\s*[?？]$/, "") });
-  return { question: `${[so, next].filter(Boolean).join(w.join)}\n\n${fill(w.asks, { upTo: v.more.upTo, where: v.where.replace(/[?？!！。]/g, " ").replace(/\s+/g, " ").trim() })}`, goLabel: w.asksGo, holdLabel: w.asksHold };
+  const so = [done ? fill(w.asksSoFar, { n: done, list }) : "", fill(w.asksNext, { next: v.next.trim().replace(/\s*[?？.。!！]+$/, "") })].filter(Boolean).join(w.join);
+  // What a Go lets happen is the last thing said, and one sentence: a phone folds the rest and shows that, so by itself it says where,
+  // how many go at once, and that they had stopped it (and no mark inside a name may end it early).
+  const name = (v.where ?? "").replace(/[?？!！。]/g, " ").replace(/\s+/g, " ").trim();
+  const ask = fill(!items ? w.asks : items > upTo ? w.asksOver : w.asksMany, { held: held ? w.asksHeld : "", m: items ?? 1, upTo, where: name ? fill(w.asksAt, { name: cut(name) }) : w.asksSame });
+  return { question: `${so}\n\n${ask}`, goLabel: w.asksGo, holdLabel: w.asksHold };
 }
 
 /** D1301: that question's Hold, for a card made elsewhere. */

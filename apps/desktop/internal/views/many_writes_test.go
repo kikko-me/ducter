@@ -29,8 +29,16 @@ func TestManyWritesCards(t *testing.T) {
 		place := w("假期计划", "Holiday plans")
 		first := protocol.Decision{DecisionID: "d1", Question: w("在 Notion 的「假期计划」下面加一页「行李清单」？", "Add a “Packing” page under “Holiday plans” in Notion?"), GoLabel: w("加上这一页", "Add the page"), DefaultOption: "hold",
 			Write: &protocol.WriteAsk{Connection: "OOMOL", Action: "notion.create_page"}, Always: &protocol.AlwaysAsk{Action: "connection_write", Where: []string{"c1 notion.create_page"}, Conn: &protocol.ConnGo{ConnectionID: "c1", Connection: "OOMOL", Action: "notion.create_page", Unsaid: true, At: &protocol.ConnAt{IDs: []string{"p1"}, Name: place}}}}
-		pause := protocol.Decision{DecisionID: "d1", Question: w("这次已经写了 7 个（加上《三体》、加上《围城》、加上《呐喊》、还有 4 个）。下一个：把《小王子》加到读书清单\n\n还接着往「读书清单」里写吗，最多再写 20 个，不逐个问你？", "7 written so far (Add “Gilead”, Add “Dune”, Add “Emma”, and 4 more). Next: Add “Austerlitz” to your reading list\n\nKeep writing to “Reading list”, up to 20 more without asking for each?"),
+		pause := protocol.Decision{DecisionID: "d1", Question: w("这次已经写了 7 个（加上《三体》、加上《围城》、加上《呐喊》、还有 4 个）。接下来：把《小王子》加到读书清单。\n\n还接着往「读书清单」里写吗，最多再写 20 个，不逐个问你？", "7 written so far (Add “Gilead”, Add “Dune”, Add “Emma”, and 4 more). Next: Add “Austerlitz” to your reading list.\n\nKeep writing to “Reading list”, up to 20 more without asking for each?"),
 			GoLabel: w("接着写", "Keep going"), HoldLabel: w("先停下", "Stop here"), DefaultOption: "hold", Write: &protocol.WriteAsk{Connection: "OOMOL", Action: "notion.create_page", More: &protocol.WriteMore{Standing: "st", Run: 1, Done: 7, UpTo: 20}}}
+		// The pause's other two openings (write-told.ts moreAsk): a large first call, and the next write after their Stop here.
+		these := w("把这 7 个写进「读书清单」，之后也接着写吗，连这次最多 20 个，不逐个问你？", "Write these 7 to “Reading list” and keep going, up to 20 counting these, without asking for each?")
+		again := w("上次你让我先停下，还接着往「读书清单」里写吗，最多再写 20 个，不逐个问你？", "Keep writing to “Reading list” after you told me to stop last time, up to 20 more without asking for each?")
+		many, held := pause, pause
+		many.Question = w("接下来：把《百年孤独》《活着》等 7 本书加到读书清单。", "Next: Add “Piranesi”, “Stoner” and 5 more books to your reading list.") + "\n\n" + these
+		many.Write = &protocol.WriteAsk{Connection: "OOMOL", Action: "notion.create_page", More: &protocol.WriteMore{Standing: "st", Run: 1, UpTo: 20, Items: 7}}
+		held.Question = w("接下来：把《小王子》加到读书清单。", "Next: Add “Austerlitz” to your reading list.") + "\n\n" + again
+		held.Write = &protocol.WriteAsk{Connection: "OOMOL", Action: "notion.create_page", More: &protocol.WriteMore{Standing: "st", Run: 1, UpTo: 20, Held: true}}
 		for _, k := range []struct {
 			name string
 			d    protocol.Decision
@@ -39,6 +47,8 @@ func TestManyWritesCards(t *testing.T) {
 		}{
 			{"first", first, []string{autospace(L.T("always.scope.at", place)), autospace(L.T("standing.write.unsaid", "OOMOL")), L.T("always.do"), first.GoLabel}, pause.HoldLabel},
 			{"pause", pause, []string{pause.GoLabel, pause.HoldLabel}, L.T("always.do")},
+			{"many", many, []string{autospace(these), pause.GoLabel, pause.HoldLabel}, L.T("always.do")},
+			{"held", held, []string{autospace(again), pause.GoLabel, pause.HoldLabel}, L.T("always.do")},
 		} {
 			app, sent := iaApp(t, lang)
 			app.Status = client.Connected

@@ -445,7 +445,7 @@ export interface CoreApi {
    */
   writeGoes?: {
     check(q: WriteAsked): Promise<WriteChecked>;
-    attempt(q: WriteAsked, what: string): Promise<WriteChecked & { ran?: ConnectionOutcome & { lost?: boolean; says?: boolean }; stopped?: "errors" }>;
+    attempt(q: WriteAsked, what: string): Promise<WriteChecked & { ran?: ConnectionOutcome & { lost?: boolean; says?: boolean; unsure?: true }; stopped?: "errors" }>;
     ran(go: import("./standing.ts").StandingView, ok: boolean): { stopped?: "errors" };
     firstUse(id: string): boolean;
   };
@@ -970,7 +970,7 @@ export interface ConnectionsApi {
    * recorded as a connection_call with the go's id and words, in Done for you. `lost`: the service
    * didn't answer, so it may or may not have happened.
    */
-  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean })>;
+  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
   /** D774 (#353): Never for one write: an exact policy.deny entry on that connection (on) or taken back (off). */
   setNever?(connection: string, action: string, on: boolean): boolean;
   /**
@@ -1061,7 +1061,7 @@ export interface WriteChecked {
    */
   held?: "read" | "failed" | "lost" | "burst" | "stopped";
   more?: import("./standing.ts").WriteMore;
-  /** D1301: the place the paused run writes to by its name, else the connection's. */
+  /** D1301: the place the paused run writes to by its name; the connection's for a write its service vouches for. */
   where?: string;
   /** What was written since this run began, in the cards' words, oldest first. */
   wrote?: string[];

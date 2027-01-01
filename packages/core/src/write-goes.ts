@@ -225,7 +225,7 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     // The same write failed or got no answer before, and nothing did it since: it asks now (never retried on its own).
     const target = writeTarget(q.input, q.account);
     const last = all.filter((r) => r.at >= o.now() - DAY_MS && (r.b.standing === go.id ? r.b.state !== "sending" : r.b.state === "done") && writeTarget(r.input, r.account) === target).at(-1);
-    if (last?.b.state === "failed") return { facts, ...ran, held: last.b.lost || LOST.has(last.b.error ?? "") ? "lost" : "failed" };
+    if (last?.b.state === "failed" || last?.b.unsure) return { facts, ...ran, held: last.b.unsure || last.b.lost || LOST.has(last.b.error ?? "") ? "lost" : "failed" };
     // Every row written under it counts, whoever wrote it, since the run began (where the service vouches for the
     // write, every call in the last minutes); and since their last Go on the burst's question, if that came later.
     const rows = (r: { input: unknown }) => (unsaid ? itemsIn(r.input) : 1);
@@ -237,8 +237,8 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     const items = rows(q);
     if (!a.held && used + items <= (more?.left ?? WRITE_BURST_MAX)) return { facts, ...ran, covered: go };
     if (q.run === undefined) return { facts, held: "burst" };
-    const done = all.filter((r) => inWindow(r) && r.b.state === "done");
-    return { facts, ...ran, held: "burst", more: { standing: go.id, run: q.run, done: done.reduce((n, r) => n + rows(r), 0), upTo: WRITE_RUN_MORE, ...(items > 1 ? { items } : {}) }, where: go.conn?.at?.name ?? facts.connection, wrote: done.map((r) => r.b.what ?? "") };
+    const done = all.filter((r) => inWindow(r) && r.b.state === "done" && !r.b.unsure);
+    return { facts, ...ran, held: "burst", more: { standing: go.id, run: q.run, done: done.reduce((n, r) => n + rows(r), 0), upTo: WRITE_RUN_MORE, ...(items > 1 ? { items } : {}), ...(a.held ? { held: true as const } : {}) }, ...(unsaid ? (go.conn?.at?.name ? { where: go.conn.at.name } : {}) : { where: facts.connection }), wrote: done.map((r) => r.b.what ?? "") };
   };
 
   const ran = (go: StandingView, ok: boolean): { stopped?: "errors" } => {

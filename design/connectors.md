@@ -1032,7 +1032,7 @@ broker speaks only MCP.
   offered (the action only adds, every field and description read), `placeOf` finds its one place, `shapeOf` keeps every field and value but the plain words (`plain`), `accountNow` names the
   account behind the connection as an opaque word and pins it in the call, and a go (`ConnGo.unsaid`, `at`, `who`, `form`, `shapes`) fits only the same of each (`sameCall`; `form` is a hash of
   the catalog's own words, read fresh). Searches say
-  whether they brought back only names (`WriteLook`), and such a write's answer reaches the model as its ids alone (`idsIn`; `connection_call.says` marks a refusal, in the service's words); past `WRITE_BURST_MAX` in one run (`connection_call.run`, the seq of the person's message) the next is one card with
+  whether they brought back only names (`WriteLook`), and such a write's answer reaches the model as what came of it and its ids (`write-answer.ts`: done, refused, or can't tell, `connection_call.unsure`; `connection_call.says` marks a refusal, in the service's words); past `WRITE_BURST_MAX` in one run (`connection_call.run`, the seq of the person's message) the next is one card with
   `write.more`, whose Go lets `WRITE_RUN_MORE` more go. The partner's `connection_call` and a task's `connection_ask` both go through `writeGoes.attempt`. Never is the connection's `policy.deny` (`setNever`, listed in Settings). Undo is `write_undo`: the inverse with the same input, recorded with `undoOf`.
 - **The grant stands through a restart.** It is a `connection_call` "grant" line in the task's own
   stream, read back once per task (D1134; before, every update took a task's mailbox away).

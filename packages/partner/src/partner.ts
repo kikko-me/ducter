@@ -7700,6 +7700,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           const what = doneWords(question) || goLabel;
           if (at && "says" in r && r.says) at.readMore = true; // its refusal is the service's own words
           if (g.stopped && turn) turn.stoppedGo = { why: g.stopped, what };
+          if (r.ok && r.unsure)
+            return { ok: true, op: "write", ran: true, result: r.result, note: "It went without asking, under the go they kept, and what came of it isn't sure. Look there with a read first; then tell them in one plain line what is there and what isn't. Don't write it again yourself." };
           if (r.ok) {
             if (turn) (turn.told ??= []).push({ what, standing: go.id });
             return {
@@ -7715,7 +7717,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (turn?.askedId) return { ok: false, op: "write", error: `${r.error} Nothing is retried. You already asked this turn, so tell them in one plain line what happened and stop.` };
         } else if (g.held === "failed" || g.held === "lost") lead = writeHeldWords(turn?.lang, g.held, connection);
         // D1301: past the burst, one question in Ducter's own words: what was written, what comes, and what its Go lets go on.
-        const pause = g.held === "burst" && g.more ? moreAsk(turn?.lang ?? userLang(), { more: g.more, where: g.where ?? connection, wrote: g.wrote ?? [], next: doneWords(question) || goLabel }) : undefined;
+        const pause = g.held === "burst" && g.more ? moreAsk(turn?.lang ?? userLang(), { more: g.more, where: g.where, wrote: g.wrote ?? [], next: doneWords(question) || goLabel }) : undefined;
         // D659 (#257): no flushPending here. A line written before this call is a preamble:
         // the card is the message, and that line must not be sent before it.
         if (turn?.askedId) return { ok: false, error: "You already asked this turn; that card is on screen. End your turn." };

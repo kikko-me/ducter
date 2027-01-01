@@ -143,10 +143,11 @@ export function createConnectionAsk(o: {
       const asked: WriteAsked = { connection: c.id, action, ...(account ? { account } : {}), input: files.input, own: !card.untrusted && !o.shared?.(taskId) && run !== undefined, ...(run !== undefined ? { run } : {}), taskId };
       const what = doneWords(question) || goLabel;
       const g: Awaited<ReturnType<NonNullable<CoreApi["writeGoes"]>["attempt"]>> = !wg ? {} : fileSpots(files.input).length ? without(await wg.check(asked)) : await wg.attempt(asked, what);
+      if (g.ran?.ok && g.ran.unsure) return `Sent: Ducter ran ${action} on ${c.name}, once, with no card: the user lets this one go. What came of it isn't sure: ${clip(JSON.stringify(g.ran.result), 1000)}\nLook with connection_read, and say in your report what you found.`;
       if (g.ran?.ok) return `Done: Ducter ran ${action} on ${c.name}, once. The user lets this one go without asking, so there was no card. Go on, and say in your report what you wrote.\nIt answered: ${clip(JSON.stringify(g.ran.result), 2000)}`;
       if (g.held === "stopped") return "Paused: this task wrote many already, and whether it goes on is the user's to say on the card that is open. Nothing was written and no card was made. Write nothing more here until they say so.";
       const held = g.ran ? (g.ran.lost ? "lost" : "failed") : g.held === "failed" || g.held === "lost" ? g.held : undefined;
-      const pause = g.held === "burst" && g.more ? moreAsk(o.lang() as never, { more: g.more, where: g.where ?? c.name, wrote: g.wrote ?? [], next: what }) : undefined;
+      const pause = g.held === "burst" && g.more ? moreAsk(o.lang() as never, { more: g.more, where: g.where, wrote: g.wrote ?? [], next: what }) : undefined;
       const shown = pause?.question ?? `${held ? heldWords(o.lang() as never, held, c.name) : ""}${question}`;
       const goes = goesOut(files.input, lang(), account);
       const full = goesText(goes, lang());
@@ -175,6 +176,7 @@ export function createConnectionAsk(o: {
 
   const outcome = (b: Bodies["connection_call"]): string => {
     const what = `${b.action} on ${b.connection}`;
+    if (b.state === "done" && b.unsure) return `The user said Go, and Ducter ran ${what}, once: ${clip(b.summary, 300)}. Look first with connection_read, and ask again only for what isn't there.${b.goesOn ? " Their Go also lets the rest of these go without a card: if more are left, call connection_ask for each now." : ""}`;
     if (b.state === "done") return `The user said Go and it went out: Ducter ran ${what}, once${b.summary ? ` (${clip(b.summary, 200)})` : ""}. Don't send it again, here or any other way.${b.goesOn ? " Their Go also lets the rest of these go without a card: if more are left, call connection_ask for each now." : ""} Carry on, and report.`;
     if (b.lost) return `The user said Go, and Ducter ran ${what}, but no answer came back (${clip(b.error, 160)}): it may or may not have gone out. Look first with connection_read (the sent mail, the thread). Ask again only if it isn't there, and say so on the card.`;
     return `The user said Go, but it didn't go out: ${what} answered "${clip(b.error, 300)}". Fix what it says and call connection_ask again; the user sees the new card. If the connection can't do it, say so in your report and ask before you use any other way.`;

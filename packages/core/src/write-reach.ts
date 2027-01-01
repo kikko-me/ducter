@@ -55,12 +55,13 @@ const ADDS = set("add append create insert new");
 const CHANGES = /^(updat|edit|set$|modif|chang|patch|put$|upsert|renam|sync|import|find$|get$|ensure|or$|quick|smart|natural|nlp?$|pars)/;
 /** In a name or a description: someone hears of it or sees it, something is taken away, or it pays, signs in, or runs what it is given. */
 const TELLS =
-  /^(send|sent|repl(y|ies)|forward|posts?$|posted|message|messag|mail|email|sms|tweet|dm|chat|comment|discuss|shar(e|es|ed|ing)$|invit|publish|unpublish|notif|announc|broadcast|follow|subscrib|mention|react|assign|review|approv|submit|permission|access|roles?$|member|collaborat|visib|public|everyone|anyone|audience|campaign|newsletter|webhook|contact|recipient|participant|attendee|guest|delet|remov|eras|destroy|purg|clear|wip(e|es|ed|ing)$|trash|archiv|replac|overwrit|upsert|pars(e|es|ed|ing)$|truncat|discard|revert|reset|cancel|permanent|irrevers|recover|pays?$|paying|paid|payment|purchas|charg|checkout|refund|withdraw|password|credential|secret|login|signin|oauth|authoriz|token|merg|deploy|releas|transfer|mov(e|es|ed|ing)$|execut|sql$|graphql|command|shell|script$|batch|bulk)/;
-/** A name alone: whom it is about, or a raw door. */
-const TELLS_NAME = /^(users?|person|people|query|request|run|raw|proxy|api|http)$/;
+  /^(send|sent|repl(y|ies)|forward|posts?$|posted|message|messag|mail|email|sms|tweet|dm|chat|comment|discuss|shar(e|es|ed|ing)$|invit|publish|unpublish|notif|announc|broadcast|follow|subscri|invoic|donat|live$|website|watcher|mention|react|assign|review|approv|submit|permission|access|roles?$|member|collaborat|visib|public|everyone|anyone|audience|campaign|newsletter|webhook|contact|recipient|participant|attendee|guest|delet|remov|eras|destroy|purg|clear|wip(e|es|ed|ing)$|trash|archiv|replac|overwrit|upsert|pars(e|es|ed|ing)$|truncat|discard|revert|reset|cancel|permanent|irrevers|recover|pays?$|paying|paid|payment|purchas|charg|checkout|refund|withdraw|password|credential|secret|login|signin|oauth|authoriz|token|merg|deploy|releas|transfer|mov(e|es|ed|ing)$|execut|sql$|graphql|command|shell|script$|batch|bulk)/;
+/** A name alone: whom it is about, a raw door, or something that costs or goes public. */
+const TELLS_NAME = /^(users?|person|people|query|request|run|raw|proxy|api|http|orders?|ads?|adverts?|bids?|bets?|trades?|domains?|bookings?|listings?|story|stories|blogs?)$/;
 
-/** What a call needs to sign in with, said in a description: nothing it tells anyone. */
-const NEEDS = /\b(public|internal) (connection|integration)\b|\b(personal )?access token\b/gi;
+/** What a call needs to sign in with, said in a description as just that: nothing it tells anyone. */
+const KEY = "(?:(?:an?|the|your) )?(?:(?:public|internal) (?:connection|integration)|(?:personal )?access token)";
+const NEEDS = new RegExp(`\\b(?:needs?|requires?|using|with) ${KEY}(?:,? (?:or|and) ${KEY})*\\b(?!['’])`, "gi");
 
 /** Letters the screen's words aren't written in: it can't read them. */
 const foreign = (s: string) => /[^\p{ASCII}]/u.test(s.replace(/[^\p{L}]/gu, ""));
@@ -182,7 +183,7 @@ const freeText = (fs: Obj[]) => fs.every((f) => !["enum", "const", "default", "f
  */
 const plain = (v: string): boolean => {
   const t = bare(v);
-  if (/[@`{}|\\\p{Co}\p{Cn}]|[^\P{Cc}\n\r\t]/u.test(t) || /^\s*(=|\+|\/|-(?![\s\d]))/m.test(t)) return false;
+  if (/[@`{}|\\\p{Co}\p{Cn}]|[^\P{Cc}\n\r\t]/u.test(t) || /^\s*(?:(?:[-*]|\d+[.)])\s+)*(=|\+|\/|-(?![\s\d]))|[\t,;]\s*[=+]|\s\/\p{L}/mu.test(t)) return false;
   if (/<[^\s\d]|&#?\w+;|\[\[|\]\s*[(:[]|!\[/.test(t) || /^\s*[["]/.test(t)) return false;
   if (/[a-z][\w+.-]*:\/\/|\b(mailto|tel|sms|data|javascript|file):|[\w-]\.[a-z]{2,}/i.test(t)) return false;
   return !(/^\s*[0-9a-f-]{16,}\s*$/i.test(t) && /\d/.test(t));
@@ -300,6 +301,7 @@ export function idsIn(data: unknown): string[] {
   const walk = (v: unknown, depth: number) => {
     if (depth > 6 || !v || typeof v !== "object") return;
     for (const [k, x] of Object.entries(v)) {
+      if (/(request|trace|execution|correlation|session|span|log)_?id$/i.test(k)) continue;
       if (/(^|[_a-z])id$/i.test(k) && idLike(x) && /^(?=.*\d)([a-z0-9]{1,64}|[0-9a-f-]{32,36})$/i.test(String(x))) out.add(String(x));
       else walk(x, depth + 1);
     }

@@ -1611,6 +1611,8 @@ export interface Bodies {
     answer?: "go" | "hold" | "reply";
     /** D1134: failed because no answer came: it may or may not have happened. */
     lost?: true;
+    /** D1301: it ran, and its answer doesn't say that all of it was written: never told as done, never made again by itself. */
+    unsure?: true;
     /** D774 (#353): ran with no card under this standing go (不用问我的, its id); `said`: its words or the tapped label. */
     standing?: string;
     said?: string;

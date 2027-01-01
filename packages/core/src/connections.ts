@@ -21,7 +21,8 @@ import type { ConnNever, WriteKindWord } from "@ducter/protocol";
 import { SEND_UNDO_MS } from "@ducter/protocol";
 import { realClock, type Clock } from "./clock.ts";
 import { writeKind } from "./did.ts";
-import { apart, formOf, idsIn, looksUp, mayBeUnsaid, namesById, namesOnly, whoWord } from "./write-reach.ts";
+import { apart, formOf, looksUp, mayBeUnsaid, namesById, namesOnly, whoWord } from "./write-reach.ts";
+import { type WriteAnswer, writeAnswer } from "./write-answer.ts";
 import type { SignInView } from "@ducter/protocol";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { qrRows } from "./devices.ts";
@@ -654,15 +655,13 @@ const payloadOf = (d: unknown) => {
   return o?.data ?? o?.output ?? d;
 };
 
-/** D1301: an unsaid write's outcome in the Log, its ids and none of the service's words. */
-const madeIds = (ids: string[]) => (ids.length ? `done, id ${ids.join(", ")}` : "answered, with no id");
-/** The same for who asked: that it went, and what it made. */
-const madeOf = (ids: string[]) => (ids.length ? { done: true, ids } : { ids, note: "The service answered with no error and no id. Its words aren't passed on; say it was sent, not what came of it." });
-/** A refusal inside an answer that came back well: with only its ids handed on, nobody else would see it. */
-const refusal = (res: LinkResult): LinkResult | undefined => {
-  if (failed(res)) return res;
-  const p = payloadOf(res.data) as { ok?: unknown; success?: unknown; error?: unknown; errorCode?: unknown } | undefined;
-  return p && typeof p === "object" && (p.ok === false || p.success === false || !!p.error || !!p.errorCode) ? { ...res, data: p } : undefined;
+/** D1301: what came of an unsaid write, in Ducter's own words and the service's ids: for the Log's line, and for who asked. */
+const cameOf = (a: Exclude<WriteAnswer, { came: "failed" }>): { summary: string; result: unknown; unsure?: true } => {
+  const ids = a.ids.length ? { ids: a.ids } : {};
+  if (a.came === "done") return { summary: a.ids.length ? `done, id ${a.ids.join(", ")}` : "done", result: { done: true, ...ids } };
+  const part = a.part && `only part of it went: ${a.part.went === undefined ? "" : `${a.part.went} written, `}${a.part.not} not`;
+  const said = part ?? (a.ids.length ? "it may have gone through: the service answered with an error and an id" : "Ducter can't tell whether it was written: the service's answer doesn't say");
+  return { summary: said, result: { done: "unknown", ...ids, note: `${said}. Look there before you say it is done, and don't write it again unless it is missing.` }, unsure: true };
 };
 
 /** D701 (#292): the direct call's `forModel(payloadOf(...))` as text, for the woken turn. */
@@ -1652,13 +1651,17 @@ export function openConnections(opts: {
       running.add(decisionId);
       try {
         const res = await execute(r, s.action, staged_.input, staged_.account);
-        const no = reach === "unsaid" ? refusal(res) : failed(res) ? res : undefined;
-        if (no) {
-          record({ ...base, state: "failed", error: errorText(no), ...(reach === "own" ? {} : { says: true }) }, false, home);
-          return err(errorText(no), "write");
+        // D1301: where more of these go without a card (this Go lets them, or some did already), it hands on what came of it and
+        // none of the service's words, which would weigh on the next. Any other Go hands the answer on as it always did, as
+        // words from outside (`says`).
+        const more = "goesOn" in base || calls.some((b) => b.standing && b.connectionId === s.connectionId && b.action === s.action);
+        const a = reach === "unsaid" && more ? writeAnswer(res.data, payloadOf(res.data), staged_.input, failed(res)) : undefined;
+        if (a ? a.came === "failed" : failed(res)) {
+          const error = errorText(a?.came === "failed" ? { ...res, data: a.said } : res);
+          record({ ...base, state: "failed", error, ...(reach === "own" ? {} : { says: true }) }, false, home);
+          return err(error, "write");
         }
-        // D1301: what a service that vouches for nothing says of its write isn't handed on, so it never weighs on the next.
-        const ids = reach === "unsaid" ? idsIn(payloadOf(res.data)) : undefined;
+        const came = a && a.came !== "failed" ? cameOf(a) : undefined;
         // D222: the page of what it made (an event in Google Calendar), for the card's own link.
         const page = (payloadOf(res.data) as { htmlLink?: unknown } | undefined)?.htmlLink;
         const link = typeof page === "string" && /^https:\/\/(www\.)?(calendar\.)?google\.com\//.test(page) ? page : undefined;
@@ -1666,7 +1669,7 @@ export function openConnections(opts: {
         // Log (whose line keeps only the summary). Stored before the record so the wake can read it.
         // A done outcome wakes only under `always` (D659); the calendar's quiet done and a find's
         // own reply wake nobody, so their result is never kept.
-        if (!ids && (s.wake === undefined || s.wake === "always")) {
+        if (!came && (s.wake === undefined || s.wake === "always")) {
           pruneStagedResults();
           // Keeping the result for the wake must never turn a run that happened into a "failed":
           // if it can't be kept, the Log's summary still records the outcome.
@@ -1677,8 +1680,8 @@ export function openConnections(opts: {
           }
         }
         const edit = await declaredEdit(r, s.action);
-        record({ ...base, state: "done", summary: ids ? madeIds(ids) : summarize(res.data), ...(link ? { link } : {}), ...(edit ? { edit } : {}), ...(reach === "people" ? { says: true } : {}) }, false, home);
-        return { ok: true, op: "write", result: ids ? madeOf(ids) : forModel(payloadOf(res.data)) };
+        record({ ...base, state: "done", summary: came?.summary ?? summarize(res.data), ...(came?.unsure ? { unsure: true as const } : {}), ...(link ? { link } : {}), ...(edit ? { edit } : {}), ...(came || reach === "own" ? {} : { says: true }) }, false, home);
+        return { ok: true, op: "write", result: came ? came.result : forModel(payloadOf(res.data)) };
       } catch (e) {
         // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
         record({ ...base, state: "failed", error: (e as LinkError).reason, lost: true }, false, home);
@@ -1768,18 +1771,19 @@ export function openConnections(opts: {
       const callId = record({ ...base, state: "sending" }, false, stream);
       try {
         const res = await execute(r, action, input, go.pin ?? account, go.pin !== undefined);
-        const no = f?.reach === "own" ? (failed(res) ? res : undefined) : refusal(res);
-        if (no) {
+        const a = f?.reach === "own" ? undefined : writeAnswer(res.data, payloadOf(res.data), input, failed(res)); // D1301
+        if (a ? a.came === "failed" : failed(res)) {
+          const error = errorText(a?.came === "failed" ? { ...res, data: a.said } : res);
           const says = f?.reach === "own" ? {} : { says: true as const };
-          record({ ...base, callId, state: "failed", error: errorText(no), ...says }, false, stream);
-          return { ...err(errorText(no), "write"), callId, ...says };
+          record({ ...base, callId, state: "failed", error, ...says }, false, stream);
+          return { ...err(error, "write"), callId, ...says };
         }
-        const ids = f?.reach === "own" ? undefined : idsIn(payloadOf(res.data)); // D1301
-        const summary = ids ? madeIds(ids) : summarize(res.data);
+        const came = a && a.came !== "failed" ? cameOf(a) : undefined;
+        const summary = came?.summary ?? summarize(res.data);
         const inverse = f?.inverse ?? go.inverse;
         const edit = await declaredEdit(r, action);
-        record({ ...base, callId, state: "done", summary, ...(inverse ? { inverse } : {}), ...(edit ? { edit } : {}) }, false, stream);
-        return { ok: true, op: "write", result: ids ? madeOf(ids) : forModel(payloadOf(res.data)), callId, summary };
+        record({ ...base, callId, state: "done", summary, ...(came?.unsure ? { unsure: true as const } : {}), ...(inverse ? { inverse } : {}), ...(edit ? { edit } : {}) }, false, stream);
+        return { ok: true, op: "write", result: came ? came.result : forModel(payloadOf(res.data)), callId, summary, ...(came?.unsure ? { unsure: true as const } : {}) };
       } catch (e) {
         // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
         record({ ...base, callId, state: "failed", error: (e as LinkError).reason, lost: true }, false, stream);

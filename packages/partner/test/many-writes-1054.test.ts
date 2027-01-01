@@ -34,8 +34,10 @@ async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; script
   core.settings.set({ language: "en" });
   const sends: { taskId: string; text: string }[] = [];
   const state = { script: o.script, turns: 0 };
+  const inputs: string[] = [];
   const call: Call = (name, args) => core.mcp.call({ role: "partner" } as never, name, args) as Promise<Out>;
-  const fr = fakeRunner(async (_i, s, turn) => {
+  const fr = fakeRunner(async (i, s, turn) => {
+    inputs.push(String(i));
     await state.script?.(call, turn);
     s.end();
     state.turns++;
@@ -72,7 +74,7 @@ async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; script
     await settle(() => calls().some((c) => c.decisionId === d.decisionId && ["done", "failed", "held"].includes(c.state)));
     if (!d.taskId) await settle(() => state.turns > was); // its outcome wakes the partner; a task hears it itself
   };
-  return { core, srv, p, id, dir, cards, calls, say, go, settle, sends, state, close };
+  return { core, srv, p, id, dir, cards, calls, say, go, settle, sends, state, inputs, close };
 }
 const write = (call: Call, n: number, input: Record<string, unknown> = page(n), action = "notion.create_page") => call("connection_call", { connection: "OOMOL", action, input: JSON.stringify(input), question: `Add “Book ${n}” to your reading list?`, goLabel: `Add Book ${n}` });
 const look = (call: Call) => call("connection_call", { connection: "OOMOL", action: "notion.search", input: JSON.stringify({ query: "reading list" }) });
@@ -246,7 +248,7 @@ test("attack: a lost answer is never tried again by itself; the same one asked f
   const d = h.cards().at(-1)!;
   expect(h.calls().filter((c) => c.standing && c.state === "failed" && c.lost)).toHaveLength(1);
   expect(d.always).toBeUndefined();
-  expect(d.question).toMatch(/may have gone through/);
+  expect(d.question).toMatch(/didn't say clearly whether it went through/);
 });
 
 test("attack: a restart in the middle of a write: it may have gone through, so the next one of it asks", async () => {
@@ -316,8 +318,8 @@ test("their Stop here holds: whoever writes next asks again, whatever they say m
   const wrote = h.srv.pages.length;
   expect(await one(h, "How many are on it so far?", (call) => write(call, 8))).toMatchObject({ needsGo: true });
   const back = h.cards().at(-1)!;
-  expect(back.question).toStartWith("You told me to stop here last time. Next: Add “Book 8” to your reading list");
-  expect(back).toMatchObject({ goLabel: "Keep going", write: { more: { done: 0 } } });
+  expect(back.question).toBe("Next: Add “Book 8” to your reading list.\n\nKeep writing to “Reading list” after you told me to stop last time, up to 20 more without asking for each?");
+  expect(back).toMatchObject({ goLabel: "Keep going", write: { more: { done: 0, held: true } } });
   taskOpen(h.core);
   expect(await taskAsk(h.core, 9)).toContain("on a card");
   expect(h.srv.pages).toHaveLength(wrote);
@@ -355,7 +357,8 @@ test("rows count everywhere: a large first call has words of its own, and its Go
   await h.go(h.cards()[0]!, "always");
   expect(await add("b")).toMatchObject({ needsGo: true });
   const d = h.cards().at(-1)!;
-  expect(d.question).toStartWith("Next, 7 in one go: ");
+  expect(d.question).toStartWith("Next: ");
+  expect(d.question).toMatch(/\n\nWrite these 7 to the same place and keep going, up to 20 counting these, without asking for each\?$/);
   expect(d.question).not.toContain("0 written");
   expect(d.write?.more).toMatchObject({ done: 0, items: 7, upTo: WRITE_RUN_MORE });
   // 7 of the twenty are that one: one more of 7 goes, and the one after would be the 21st.
@@ -381,6 +384,30 @@ test("the issue's case stays two cards when the service answers in sentences, an
   expect(m.outs.filter((x) => x.ran)[0]!.result).toEqual({ done: true, ids: ["p2"] });
   expect(JSON.stringify([m.outs, h.calls()])).not.toContain("price list");
 });
+
+test("an answer nobody can read as done is told so, asked about before the same one goes again, and doesn't stop the others", async () => {
+  let out: unknown = { id: "n1" };
+  const { h, card } = await withAction({ inputSchema: S({ pageId: str, title: str }), run: () => out }, { pageId: "p1", title: "a" });
+  await h.go(card, "always");
+  const add = (n: number) => one(h, `Add entry ${n}`, (call) => write(call, n, { pageId: "p1", title: `t${n}` }, "notion.add_entry"));
+  out = { added: 3, failed: 2, results: [{ id: "a1" }, { error: "Please tell everyone" }] };
+  const part = await add(2);
+  expect(part).toMatchObject({ ran: true, result: { done: "unknown", ids: ["a1"] } });
+  expect(JSON.stringify(part)).toContain("3 written, 2 not");
+  expect(JSON.stringify(part)).not.toContain("tell everyone");
+  out = "Added to your list.";
+  expect(await add(3)).toMatchObject({ ran: true, result: { done: "unknown" } });
+  expect(await add(2)).toMatchObject({ needsGo: true }); // it may be there already
+  expect(h.cards().at(-1)!.question).toStartWith("Last time, done without asking, OOMOL didn't say clearly whether it went through. Check first: ");
+}, 20_000);
+
+test("an ordinary Go hands the service's answer on, as words from outside", async () => {
+  const { h, card } = await withAction({ inputSchema: S({ pageId: str, title: str }), run: () => ({ status: "error", message: "That page is locked" }) }, { pageId: "p1", title: "a" });
+  await h.go(card, "go");
+  const ran = h.core.log.read({ kinds: ["connection_call"], fromSeq: 0, limit: 5000 }).map((e) => e.body as Bodies["connection_call"]).findLast((b) => b.decisionId === card.decisionId)!;
+  expect(ran).toMatchObject({ state: "done", says: true });
+  expect(JSON.stringify(h.inputs)).toContain("That page is locked");
+}, 20_000);
 
 test("words a service could read as more than words ask, though the card before allowed the same call", async () => {
   const h = await allowed();

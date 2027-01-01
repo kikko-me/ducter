@@ -251,7 +251,7 @@ test("the one line: what went, the first time once more, a stop said plainly; th
   expect(toldLine("en", { done: ["a", "b", "c", "d", "e"] })).toBe("Done 5 without asking, as you said: a, b, c, and 2 more.");
   expect(toldLine("en", { done: [], stopped: { why: "errors", what: "Add “milk”" } })).toContain("failed twice in a row");
   expect(toldLine("en", { done: [] })).toBeUndefined();
-  expect(heldWords("zh", "lost", "Tasks")).toContain("Tasks 没回话");
+  expect(heldWords("zh", "lost", "Tasks")).toContain("说不准 Tasks 做成没有");
 });
 
 test("a second partner's writes get the same: Always do this on its card, and a kept go covers it", async () => {
