@@ -1191,6 +1191,8 @@ function receiveError(e: Extract<BundleReadResult, { ok: false }>, t: T, file: s
       return t("move.receive.wrongPassphrase");
     case "tampered":
       return t("move.receive.tampered");
+    case "older":
+      return t("move.receive.older");
     case "no_space":
       return t("move.receive.noSpace", { size: human(e.need ?? 0), free: human(e.free ?? 0), dir });
     case "autofill_key":

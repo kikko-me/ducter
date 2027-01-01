@@ -119,6 +119,26 @@ test("--check with the home it follows unreachable says so before this computer'
   expect(out[0]).toBe(t("update.unreached", { name: "hel.example" }));
 });
 
+test("--to: a container that can't put in the latest one still goes to the version asked for; its Ducter has the word", async () => {
+  const device = { id: "local", name: "NAS", kind: "server", home: true, state: "awake", harnesses: [], abilities: [], update: { current: "0.0.13", latest: "0.0.14", available: true, how: "image", newImage: true } };
+  const sent: any[] = [];
+  const fake = (async () => ({
+    send: (f: any) => sent.push(f),
+    next: async (match: (f: any) => boolean) => [{ t: "update_result", ok: false, reason: "busy" }, { t: "devices", devices: [device] }].find(match),
+    close() {},
+  })) as any;
+  const go = async (...argv: string[]) => {
+    sent.length = 0;
+    const out: string[] = [];
+    await cmdUpdate({ t, style, args: args([...argv, "--yes"]), port: 1, dataDir: "/nonexistent", connect: fake, log: (s) => out.push(s) });
+    return [sent.filter((f) => f.t === "device_update" && !f.check), out.join("\n")] as const;
+  };
+  expect((await go("--to", "0.0.12"))[0]).toEqual([{ t: "device_update", device: "local", to: "0.0.12" }]);
+  const [none, said] = await go();
+  expect(none).toEqual([]);
+  expect(said).toContain(t("update.how.newImage"));
+});
+
 test("without --yes, off a terminal, it changes nothing and asks for --yes", async () => {
   const core = boot();
   const out: string[] = [];

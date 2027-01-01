@@ -4067,15 +4067,16 @@ export interface DeviceMemView {
 /**
  * self: a Linux `ducter` or a compiled Windows one updates itself (the server bundle; the Windows
  * zip, D690). app: a Mac whose ducter lives in Ducter.app; the app's own updater does it (D72).
- * source: run from a checkout (git pull). image: Ducter's container image; a new version is a new
- * image (`docker compose pull && docker compose up -d --force-recreate`), never a download inside it (design/box.md).
+ * source: run from a checkout (git pull). image: Ducter's container, which can't put this version in
+ * by itself (an image from before D1300, a version that needs a newer one, a folder no program can run in, an updater
+ * beside it that does it): a new image (`docker compose pull && docker compose up -d --force-recreate`; design/box.md).
  */
 export type UpdateHow = "self" | "app" | "source" | "image" | "manual"; // manual: a Ducter too old to update from here (before 0.0.4): run the installer there once
 /** 在下载 · 在核对 · 等正在做的任务停好 · 在重启 · 回来了 · 没更新成 */
 export type UpdatePhase = "downloading" | "verifying" | "waiting" | "restarting" | "done" | "failed";
 /**
  * Why an update didn't happen. network: GitHub couldn't be reached; no_release: nothing newer is
- * published; no_asset: the release has no file for this machine; checksum: the download doesn't
+ * published; noexec: no program can run from a container's folder; under_image: asked for a version older than the container's image; no_asset: the release has no file for this machine; checksum: the download doesn't
  * match SHA256SUMS.txt; disk: too little free space; selfcheck: the new ducter didn't start;
  * busy: a merge or an undo kept running; health: the new one didn't come up (rolled back);
  * downgrade: older than this one without an explicit version; not_writable: its folder can't be
@@ -4085,7 +4086,7 @@ export type UpdatePhase = "downloading" | "verifying" | "waiting" | "restarting"
  * was started); app_password = Ducter.app there was installed by an administrator, so its password
  * is needed once, at that Mac.
  */
-export type UpdateReason = "network" | "no_release" | "no_asset" | "checksum" | "disk" | "selfcheck" | "busy" | "health" | "downgrade" | "not_writable" | "app" | "source" | "image" | "manual" | "offline" | "running" | "failed" | "app_closed" | "app_password";
+export type UpdateReason = "network" | "no_release" | "no_asset" | "checksum" | "disk" | "noexec" | "under_image" | "selfcheck" | "busy" | "health" | "downgrade" | "not_writable" | "app" | "source" | "image" | "manual" | "offline" | "running" | "failed" | "app_closed" | "app_password";
 
 export interface DeviceUpdate {
   current: string;
@@ -4105,6 +4106,10 @@ export interface DeviceUpdate {
   fromHere?: boolean;
   /** D1232: how "image": an updater beside the container replaces it at night. Absent: none came by lately. */
   nightly?: import("./updater.ts").NightUpdater;
+  /** D1300: how "image": this version needs something the container's image hasn't got. */
+  newImage?: true;
+  /** D1300: the latest one didn't run in that container: a tap tries it again, a night doesn't, and the image's line stands beside it. */
+  tried?: true;
   /** An update under way or just finished; absent when idle. */
   phase?: UpdatePhase;
   progress?: number; // downloading, 0..1

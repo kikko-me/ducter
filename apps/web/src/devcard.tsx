@@ -33,7 +33,7 @@ import { disablePush } from "./push-client.ts";
 import { turnOnPush } from "./views.tsx";
 import { liveSize } from "./live.tsx";
 import { Mark, UpdateAllCard } from "./updateall.tsx";
-import { isWin, updateLine, updatableFromHere, updatesAtNight } from "./update-lines.ts";
+import { isWin, UPDATE_LINE_IMAGE, updateLine, updatableFromHere, updatesAtNight } from "./update-lines.ts";
 import { Qr } from "./phone.tsx";
 import { AnywhereInfo } from "./anywhere-info.tsx";
 import { AddDeviceRow, CopyLine, LendSheet } from "./lend.tsx";
@@ -1046,7 +1046,7 @@ function DucterLine({ dv }: { dv: DeviceView }) {
         {!line && behind(u) && <i class="vd" aria-hidden="true" />}
         {failed ? (
           // D167: 没更新成 opens its why (and what was seen) on a tap.
-          <Btn kind="text" size="sm" class="tx failed" label={line} about={dv.name} expanded={why} onClick={() => setWhy(!why)} />
+          <Btn kind="text" size="sm" two class="tx failed" label={line} about={dv.name} expanded={why} onClick={() => setWhy(!why)} />
         ) : (
           <span class={`tx ${u.phase ?? ""}`}>{line || t("card.ducter.update", u.latest)}</span>
         )}
@@ -1065,9 +1065,16 @@ function DucterLine({ dv }: { dv: DeviceView }) {
       {offer && !here && u.nightly && <NightLine dv={dv} />}
       {offer && !here && !u.nightly && (
         <>
-          <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t("devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
+          <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t(u.newImage ? "devup.how.newimage" : "devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
           {/* D690 (#280): never a dead end: the one line to run on that computer, with Copy. */}
           {updateLine(dv) && <CopyLine text={updateLine(dv)} kind="line" />}
+        </>
+      )}
+      {/* D1300: it didn't run in that container: never only Try again. */}
+      {offer && here && u.tried && (
+        <>
+          <div class="small sub">{t("devup.tried")}</div>
+          <CopyLine text={UPDATE_LINE_IMAGE} kind="line" />
         </>
       )}
       {offer && here && dv.state !== "awake" && <div class="small sub">{t("devup.how.away", dv.name)}</div>}

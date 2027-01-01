@@ -424,11 +424,20 @@ func (a *App) updateAction(c *ui.Context, dv *protocol.DeviceView) {
 			a.nightLine(c, dv)
 			return
 		}
-		a.note(c, a.L.T("devup.how.image", a.deviceNameIn(dv)))
+		a.note(c, a.L.T(imageWhy(u), a.deviceNameIn(dv)))
 		a.lendCopy(c, "run:"+dv.ID, a.updateLine(dv), "line")
 	default:
 		a.note(c, a.L.T("devup.how.source"))
 	}
+}
+
+// triedLine (D1300): the latest version didn't run in that container: the image's line too, never only Try again.
+func (a *App) triedLine(c *ui.Context, dv *protocol.DeviceView) {
+	if !dv.Update.Tried {
+		return
+	}
+	a.note(c, a.L.T("devup.tried"))
+	a.lendCopy(c, "run:"+dv.ID, updateLineImage, "line")
 }
 
 // updatesAtNight: a Ducter in a container with an updater beside it. It updates itself at night, so nothing is
@@ -590,6 +599,14 @@ const (
 // winPlatform: a computer whose platform the home calls win32-… (D684).
 func winPlatform(p string) bool { return strings.HasPrefix(strings.ToLower(p), "win") }
 
+// imageWhy is why a container needs a new image: it always does, or (D1300) only this version asks for one.
+func imageWhy(u *protocol.DeviceUpdate) string {
+	if u.NewImage {
+		return "devup.how.newimage"
+	}
+	return "devup.how.image"
+}
+
 // updateCannot is why a computer that is behind can't be updated from here, in one sentence.
 func (a *App) updateCannot(dv *protocol.DeviceView) string {
 	u := dv.Update
@@ -597,7 +614,7 @@ func (a *App) updateCannot(dv *protocol.DeviceView) string {
 	case "app":
 		return a.L.T("devup.how.app", a.deviceNameIn(dv))
 	case "image":
-		return a.L.T("devup.how.image", a.deviceNameIn(dv))
+		return a.L.T(imageWhy(u), a.deviceNameIn(dv))
 	case "manual":
 		return a.L.T("devup.how.manual", a.deviceNameIn(dv))
 	case "source":
@@ -687,7 +704,7 @@ func (a *App) installerLines(shown []*protocol.DeviceView) []installerLine {
 }
 
 // sharedWhy is the key that says why every one of names can't be updated from here, when the
-// reason is the same for all (devup.how.{app,image,manual}.{one,many}): said once, with the line to run.
+// reason is the same for all (devup.how.{app,image,newimage,manual}.{one,many}): said once, with the line to run.
 func (a *App) sharedWhy(shown []*protocol.DeviceView, names []string) string {
 	if len(names) == 0 {
 		return ""
@@ -705,7 +722,10 @@ func (a *App) sharedWhy(shown []*protocol.DeviceView, names []string) string {
 		if h == "source" && winPlatform(dv.Platform) {
 			h = "manual"
 		}
-		if h != "app" && h != "image" && h != "manual" {
+		if h == "image" && dv.Update.NewImage {
+			h = "newimage"
+		}
+		if h != "app" && h != "image" && h != "newimage" && h != "manual" {
 			return ""
 		}
 		if how != "" && how != h {
@@ -904,6 +924,9 @@ func (a *App) versionRow(c *ui.Context, dv *protocol.DeviceView, home, whySaid b
 			}
 			if (act && !covered) || retry {
 				a.updateAction(c, dv)
+			}
+			if retry {
+				a.triedLine(c, dv)
 			}
 		}
 	}

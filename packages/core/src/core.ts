@@ -43,7 +43,7 @@ import { createStandIn } from "./stand-in.ts";
 import { createStandInAgent } from "./stand-in-agent.ts";
 import { standInSame, standInSamePrompt } from "@ducter/protocol";
 import { createLiving, type Living } from "./living.ts";
-import { openLog, type SqliteLog } from "./log.ts";
+import { openLog, refuseNewerLog, type SqliteLog } from "./log.ts";
 import { createMcpHub, type CoreMcpHub } from "./mcp.ts";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
 import { DEFAULT_IDENTITY, otherIdentity, type Persona } from "./persona.ts";
@@ -286,6 +286,7 @@ import { createUpdateAll, type UpdateAll } from "./update-all.ts";
 import { agentsLast, bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
 import { createMemPlugins, type MemPlugins } from "./mem-plugins.ts";
 import { checkMemPluginUpdates, inspectMemPlugins, nmemInspectExec } from "@ducter/protocol/src/mem-plugins.ts";
+import { boxHeard, boxOf, type Box } from "./box-program.ts";
 import { realSys, saidHow, updateHow, writeAlive, type UpdateSys } from "./update.ts";
 import { compareVersions, DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { createAutofill, type Autofill } from "./saved/index.ts";
@@ -548,7 +549,7 @@ export interface CoreOptions {
   webLook?: import("@ducter/protocol/src/internal.ts").WebLookPort;
   /** D218: seams for the own-number phone (tests and demos: a fake phone, a loopback cable, a fake voice engine). */
   ownNumber?: Partial<import("./phone-own/index.ts").OwnPhoneDeps>;
-  update?: { fetch?: ReleaseFetch; sys?: UpdateSys; run?: UpdatesDeps["run"]; how?: import("@ducter/protocol").UpdateHow; version?: string; homeName?: string; execPath?: string; autoEveryMs?: number; graceMs?: number; criticalWaitMs?: number };
+  update?: { fetch?: ReleaseFetch; sys?: UpdateSys; run?: UpdatesDeps["run"]; how?: import("@ducter/protocol").UpdateHow; version?: string; homeName?: string; execPath?: string; box?: Box; autoEveryMs?: number; graceMs?: number; criticalWaitMs?: number };
   /** D156 test seams: the channels' feed, the agents' updaters, this machine's copies. */
   /** D224 test seams: how often a running plan looks again, and the night's look. */
   updateAll?: { tickMs?: number; nightEveryMs?: number; tz?: string };
@@ -764,8 +765,8 @@ export interface Core extends CoreApi {
   shedCaches(): void;
   /** D1242: Ducter is up: what its start held of the Log is let go, and what waited for a quiet moment begins. */
   started(): void;
-  /** D1210: how this process stops when it is sent to another computer (main.ts). */
-  onStill(fn: () => void): void;
+  /** D1210: how this process stops when it is sent to another computer, and (D1300) when a newer one starts in its place (main.ts). */
+  onStill(fn: (why?: "update") => void): void;
   stop(): Promise<void>;
   /** D309: 伙伴们 / Partners. */
   partners: Partners;
@@ -950,6 +951,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   settleMove(dataDir); // what was let in beside it takes its place first (D1211)
   const why = cantRun(dataDir);
   if (why) throw new Error(why);
+  refuseNewerLog(join(dataDir, "ducter.db")); // D1300: an older Ducter leaves the folder as it is
   // D1212: what Try again found goes in now, with nothing open. It never keeps Ducter from starting.
   try {
     settleAgain(dataDir);
@@ -981,7 +983,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const workClock = new HeldClock(clock);
   let frozen = false;
   let backupsRef: BackupDoor | undefined; // D1212
-  let stillFn: (() => void) | undefined; // D1210: how this process stops being the home (main.ts)
+  let stillFn: ((why?: "update") => void) | undefined; // D1210: how this process stops being the home (main.ts)
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
   const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock, starting: true });
@@ -4446,7 +4448,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!frozen) throw new Error("not frozen for a move");
       if (!stillFn) throw new Error("this Ducter can't stop itself for a move");
       hold(dataDir, process.pid);
-      setTimeout(stillFn, 50); // the answer goes out first
+      setTimeout(() => stillFn?.(), 50); // the answer goes out first
       return { frozen, running: runningTasks() };
     },
   };
@@ -4978,8 +4980,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   const testing = process.env.NODE_ENV === "test" && !u.fetch;
   const release = createReleaseWatch({ dataDir, fetch: u.fetch, timer: !testing, env: testing ? { ...process.env, DUCTER_UPDATE_CHECK: "off" } : process.env });
   const compiled = import.meta.url.includes("$bunfs") || import.meta.path.includes("$bunfs");
-  const selfHow = u.how ?? updateHow({ compiled, platform: process.platform, execPath: u.execPath ?? process.execPath, image: inImage() });
+  const box = u.box ?? (compiled ? boxOf(dataDir) : undefined); // D1300
+  const selfHow = u.how ?? updateHow({ compiled, ...(box ? { box } : {}), platform: process.platform, execPath: u.execPath ?? process.execPath, image: inImage() });
   const version = u.version ?? DUCTER_VERSION;
+  let updater: Updater | undefined;
   const updates = createUpdates({
     dataDir,
     log,
@@ -4988,9 +4992,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     self: { execPath: u.execPath ?? process.execPath, how: selfHow, arch: process.arch, port: opts.port ?? Number(process.env.DUCTER_PORT || 7777), env: process.env },
     name: () => thisComputer(u.homeName),
     version,
+    ...(box && selfHow === "self" ? { box, again: () => stillFn?.("update"), leftToUpdater: () => ((v) => Boolean(v && !v.missed))(updater?.view()) } : {}),
     workers: () => ({
       online: () =>
-        workers.online().map((w) => ({ id: w.deviceId, name: w.name, ...(w.hello?.version ? { version: w.hello.version } : {}), how: saidHow(w.hello?.how), ...(w.hello?.asksApp ? { asksApp: true } : {}) })),
+        workers.online().map((w) => ({ id: w.deviceId, name: w.name, ...(w.hello?.version ? { version: w.hello.version } : {}), how: saidHow(w.hello?.how), ...(w.hello?.asksApp ? { asksApp: true } : {}), ...((b) => (b ? { box: b } : {}))(boxHeard(w.hello?.box)) })),
       update: async (id, args) => {
         const link = workers.link(id);
         if (!link) return { ok: false, reason: "offline" };
@@ -5012,8 +5017,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   updatesRef = updates;
   // D1232: only in the image is there anything beside it that asks.
-  const updater: Updater | undefined =
-    selfHow === "image" ? createUpdater({ dataDir, version, clock, busy: () => cutNow(true), rest: setResting, newer: () => compareVersions(release.latest()?.version ?? version, version) > 0 }) : undefined;
+  updater =
+    selfHow === "image" || box ? createUpdater({ dataDir, version, clock, busy: () => cutNow(true), rest: setResting, newer: () => compareVersions(release.latest()?.version ?? version, version) > 0 }) : undefined;
   // research/244 rule 6: a held update note is said at the next quiet gap, not only at a hello.
   const updateTimer = setInterval(flushUpdate, 30_000);
   (updateTimer as { unref?: () => void }).unref?.();

@@ -238,6 +238,7 @@ export const NOT_CARRIED = new Set([
   ...MOVE_FILES,
   "own-phone.json",
   "phone",
+  "program", // a newer Ducter for this computer's container image (box-program.ts)
   "scratch",
   "seen", // what they saw of each change (seen.ts), with its text: it never leaves the computer it was kept on, as they are told
   "saved", // by its own way
