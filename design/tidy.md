@@ -190,7 +190,7 @@ its own.**
 container mounts; one another copy leans on (borrowed objects, a worktree hanging on it), until that one is gone. A computer that
 can't say what is in use (Windows) keeps all of them. Everything is read again right before a copy goes, and a save that can't be checked
 keeps it. Where `<data>/scratch` is a link out of the data folder, none goes (D1248), and the day's line says so: what is there may be the
-person's. A plain submodule (at the commit its copy's history names, nothing of its own, D1196) goes along.
+person's. A plain submodule (nothing of its own, its commit on a branch of its remote, D1196) goes along.
 
 **Accounted for** (D1304, asked only of a copy whose time has come): each thing in a copy is made again by a build (proven by the mark its tool leaves, not
 by the folder's name), or at its remote, or in the save and compared. Anything else keeps it from that save, counted in the home's log by its word, and a week on it is saved as the folder it is (below):
@@ -237,13 +237,16 @@ task isn't over, or something holds the task (as for loose files, §12). After t
 
 | This computer | Goes |
 |---|---|
-| has its room | 90 days after it was saved |
+| has its room | after 90 days |
 | is under its room | the oldest first, only until there is room again, and nothing before it was kept 30 full days |
+
+**Its days count** from the later of its own date and the first time a clock that is believed (six hours without a jump) saw it here; `tidy-book.json` has that. A jump of over 36
+hours may be a clock put right or a computer that was off, nobody can tell which, so those days count for nothing: a laptop that is off every weekend keeps its saves longer.
 
 It is looked at last in a pass, when what can be made again has gone. It is written down first (`would go`, from its 30th day on, so a low
 disk needn't wait for that) and goes with a later pass. It stops at what it took itself, too: a disk whose snapshots still hold what went
 never shows the room, and would cost every save. One whose age can't be read, or that a clock from before Ducter or in the future wrote,
-stays; so does all of it while a home doesn't say which tasks are over. Both repositories saves share count, and both are cleared of what
+stays; so does all of it while a home doesn't say which tasks are over, and that of a task the home doesn't know. Both repositories saves share count, and both are cleared of what
 nothing names any more. A task that goes on later hears once that it went.
 
 **Whose history is whole stays whole** (`save-store.ts`). Git writes where a shallow clone's history ends into one list for a whole repository, and then
@@ -257,8 +260,9 @@ copy added 209 MB, the next one nothing, a shallow one 122 MB of its own each. T
 with twice what it adds free; what a pass gave back is counted less what its saves took, in either repository; and on a low disk a copy isn't saved before its ordinary time if
 its save would take as much as it gives. Letting the second borrow from the first was not taken: a cut history would be offered as whole.
 
-**What its remote still has isn't saved (D1303).** A copy with nothing of its own is saved without its history when its remote gives each commit it stands on, asked
-that day, never remembered from its last fetch: by what its branches there hold, else by name. So a disk with no room for any save still gets back what such copies take. Otherwise a day's shallow clones of one project would each leave their own, 122 MB here and about 140 on a worker. A remote that doesn't answer: its history is saved, as before.
+**What its remote has is saved all the same (D1303).** Leaving a clean copy's history out of its save when the remote gives its commits was built and taken out: a commit a
+server gives by its number is held by no branch there, and a branch may be deleted the day after the copy went. Only a saved history is safe. Where the shared repository has
+it already it costs nothing, so such a copy goes even from a full disk; else it waits for room.
 
 **On the disk first.** A save is begun with room free for twice its size, compared, synced with its folder, and only then named (its refs in one file: 3,000 tags synced one by one took a minute); `copy.json` has each file's SHA-256.
 What a pass gave back is the copy less its save, so a low disk isn't thought better than it is. A copy left aside is removed with its task's next tidying only while
@@ -268,8 +272,8 @@ its save can be read, commits and all; without one it stays as long as the save 
 task, in `copy.json` or in a log has no key. Not saved: what git keeps for one worktree alone (`config.worktree` of a linked one), and extended attributes.
 
 **A partial clone** (`--filter`, D1177) never had everything, so nothing can be fetched whole out of it. Its remote is
-asked what it has now; every commit after that goes into one small `work.bundle`, and the copy comes back as a partial
-clone with it. A remote that doesn't answer keeps the copy, for a week.
+asked what its branches and tags are now; when one of them is in the copy, every commit after it goes into one small `work.bundle`, and the copy comes back as a partial
+clone with it. One that doesn't answer, or whose branches have all moved on: the copy is saved as the folder it is, a week on.
 
 **Carrying on** puts back every copy that held work, where it was: its branch, commits, stash, uncommitted files. The
 task hears that, which clean ones went and from where to clone them: the remote that has its branch, when that isn't origin (one with an `.env` or the like of its own is put back, D1304), and where the work is if one couldn't be put back.
@@ -344,7 +348,11 @@ of a task finished at least 7 days ago, as old itself, outside any working copy.
 
 - **Never one that something names**, read generously (`left-over.ts`): its name, its path, a folder it is in or a pattern that
   fits it, however it is written (other case, a link's `%20`), in anything its task said or reported, in any message, card, picture, record or hand-off anywhere, or in what was said to any
-  task; or its task's scratch named in a task still going. Named once is named for good. Where a task's last words end at a folder or at its whole scratch, all of it stays. Only an agent's own steps don't count. The whole Log is read, in short stretches.
+  task; or its task's scratch named in a task still going. Markdown's backslashes and HTML's `&amp;` are undone first.
+- **Nor one in a folder where anything is named.** What its own task or the conversation says keeps every big file of a folder as soon as it has one word of
+  a file's name, or the name of anything else in there; a file with no word in its name (`0001.7z`) goes only if nothing was said at all. `clip-{1,2}`, "1 to 3", "the following parts": nobody
+  can read for all of them. A folder with more than 200 names stays. On two real computers this costs nothing more: every such file stayed already (below).
+- Named once is named for good. Where a task's last words end at a folder or at its whole scratch, all of it stays. Only an agent's own steps don't count. The whole Log is read, in short stretches.
 - **Never while its task is held:** pinned, kept by an Auto, waiting, a PR open, its group not over, or a task opened from it still
   going or just finished. Its age is the newest of its three times, so a file copied in yesterday with its old date isn't old.
 - **Written down first** (`would go`, with its path and size), gone with a later sweep if it is the very same file: its place, its
@@ -365,7 +373,7 @@ put where it lasts and says nothing; it asks only when something real would be l
 counts here too, and is looked at again every day. Never deleted unproven.
 
 **Folders a container left as another user** (1 GB in all, there for a week): Ducter can't move or save them. The partner names them to the person once ever, with
-the one line to run there (`sudo chown -R …`); after it they go like any other.
+the one line to run there (`sudo chown -R …`); after it they go like any other. Never where a disk is mounted in such a folder: the line would reach into it.
 
 **One way to turn it off:** `DUCTER_TIDY_COPIES=plan` only says what would go, `off` does nothing: copies, saved work, loose files and
 containers alike.
@@ -390,11 +398,11 @@ Most of all, **every loose file over 50 MB on both was named somewhere** by the 
 | | Least free | Time under its line | No room for heavy work |
 |---|---|---|---|
 | The home, as it is (line 15 GB) | 7 GB | 98% | 97% |
-| The worker, as it is (94 GB) | 7 GB | 97% | 87% |
-| The home, if every loose file of a task long over ended | 15 GB | 5%, half an hour at once | never |
-| The worker, the same | 7 GB | 94% | 19% |
-| The worker, the same, and shallow saves with no history each | 70 GB | 30%, 9 h at once | never |
-| The rules before, 90 days | 358 and 874 GB over full | | |
+| The worker, as it is (94 GB) | 5 GB | 98% | 87% |
+| The home, if every loose file of a task long over ended | 15 GB | 6%, 20 minutes at once | never |
+| The worker, the same | 5 GB | 95% | 28% |
+| The worker, the same, and shallow saves with no history each | 60 GB | 40%, 12 h at once | never |
+| The rules before, 90 days | 359 and 965 GB over full | | |
 
 **What it shows:** no disk is filled, saved work keeps its 30 days, and what may go levels off. But loose files nothing ends fill what is left, from then on heavy work goes
 elsewhere or waits, and the partner says so once. Ending only the large ones or only the small ones isn't enough on either. What could end them is the author's call (`todo.md`).

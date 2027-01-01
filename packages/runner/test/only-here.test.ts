@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copiesBack, copiesNote, plainUrl, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
 import { archiveWorktree, copyFacts } from "../src/integrate.ts";
-import { mountsIn, removeTree } from "../src/remove-tree.ts";
+import { mountsIn, ownedByOther, removeTree } from "../src/remove-tree.ts";
 import { sh } from "../src/run-git.ts";
 import { asideMayGo, asideName, holdsAll } from "../src/save-store.ts";
 import { tidyScratch } from "../src/scratch-tidy.ts";
@@ -140,6 +140,7 @@ posix("a submodule: work kept in the copy's git folder after it was put away; an
   withLib();
   const at = clone("t1", "app");
   g(at, "submodule", "--quiet", "update", "--init");
+  g(join(at, "lib"), "remote", "set-url", "origin", "https://example.com/acme/lib.git");
   expect((await go(100, { plan: true })).gone.length).toBe(1);
   g(join(at, "lib"), "checkout", "-q", "-b", "fix");
   commit(join(at, "lib"), "fix.txt");
@@ -391,7 +392,7 @@ posix("a save that isn't the same as the copy is no save: other bytes under the 
   mkdirSync(bin);
   put(fake, "n.bin", "xxxxxxxxxxxxxxxx");
   const tar = Bun.which("tar")!;
-  writeFileSync(join(bin, "tar"), `#!/bin/bash\nif [ "$1" = -C ] && [[ "$*" == *" -czf "* ]]; then shift 2; exec ${tar} -C "${fake}" "$@"; fi\nexec ${tar} "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "tar"), `#!/bin/bash\nif [[ "$*" == *" -czf "* ]]; then a=(); while [ $# -gt 0 ]; do a+=("$1"); [ "$1" = -C ] && { a+=("${fake}"); shift; }; shift; done; set -- "\${a[@]}"; fi\nexec ${tar} "$@"\n`, { mode: 0o755 });
   const was = process.env.PATH;
   process.env.PATH = `${bin}:${was}`;
   try {
@@ -454,12 +455,18 @@ test.skipIf(process.platform !== "darwin")("a disk mounted inside a copy, a buil
   const repo = clone("t2", "repo");
   g(repo, "worktree", "add", "-q", "-b", "w", wt);
   put(at, "target/CACHEDIR.TAG", TAG);
+  // Somebody else's folder in it: the line that hands it over, unless a disk is mounted in there too.
+  put(at, "target/db/x"), chmodSync(join(at, "target/db"), 0);
+  const else_ = process.getuid!() + 1;
+  expect(await ownedByOther(at, else_)).toBeTruthy();
   for (const mnt of [join(at, "target/drive"), join(wt, "target/drive")]) {
     mkdirSync(mnt, { recursive: true });
     expect(Bun.spawnSync(["hdiutil", "attach", img, "-nobrowse", "-mountpoint", mnt]).exitCode).toBe(0);
     try {
       writeFileSync(join(mnt, "photo.raw"), "theirs");
       if (mnt.startsWith(at)) {
+        expect(await ownedByOther(at, else_)).toBeUndefined();
+        chmodSync(join(at, "target/db"), 0o755);
         const r = await go(100, { busy: ["t2"] });
         expect([r.gone, r.why]).toEqual([[], { mount: 1 }]);
         expect((await tidyScratch(data, "t1", undefined, Date.now() + 9 * HOUR)).removed).toEqual([]);

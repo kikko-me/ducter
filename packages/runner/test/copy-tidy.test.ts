@@ -124,6 +124,7 @@ test("a submodule as its copy names it goes with it; work inside one is work", a
   const at = ["plain", "edited", "ahead"].map((n) => {
     const c = clone("t9", n);
     g(c, "submodule", "--quiet", "update", "--init");
+    g(join(c, "forks/lib"), "remote", "set-url", "origin", "https://example.com/acme/lib.git");
     return c;
   });
   writeFileSync(join(at[1]!, "forks/lib/new.txt"), "mine\n");
@@ -149,6 +150,7 @@ test("a submodule cloned by hand at the commit its copy names goes with it; a co
   const byHand = (name: string) => {
     const c = clone("t9", name);
     g(c, "clone", "-q", lib, "forks/lib");
+    g(join(c, "forks/lib"), "remote", "set-url", "origin", "https://example.com/acme/lib.git");
     return { c, inner: join(c, "forks/lib") };
   };
   const same = byHand("same");

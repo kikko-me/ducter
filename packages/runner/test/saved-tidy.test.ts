@@ -20,8 +20,9 @@ const g = (dir: string, ...a: string[]) => {
   if (!r.success) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
   return r.stdout.toString().trim();
 };
-/** A task's copy with a commit of its own and a file of `mb`, cleared on `day`: its work is saved that day. */
-async function saved(task: string, day: number, mb = 1, committed = false) {
+/** A task's copy with a commit of its own and a file of `mb`, cleared on `day`: its work is saved that day, and seen (`seen`) by a pass the same day. */
+async function saved(task: string, day: number, mb = 1, committed = false, seen = true) {
+  if (seen) await fill(day);
   const at = join(data, "scratch", task, "app");
   mkdirSync(join(at, ".."), { recursive: true });
   g(d, "clone", "-q", origin, at);
@@ -32,17 +33,25 @@ async function saved(task: string, day: number, mb = 1, committed = false) {
   if (!committed) writeFileSync(join(at, "big.bin"), randomBytes(mb * MB));
   const r = await tidyCopies(data, { now: T0 + day * DAY, used: async () => [] });
   expect(r.gone.map((c) => c.task)).toEqual([task]);
+  if (seen) await pass(day, { open: ALL });
   return at;
 }
 const ROOM = { free: 500 * GB, total: 1000 * GB };
-const pass = (day: number, o: SavedAsk = {}) => tidySaved(data, { now: T0 + day * DAY, open: [], disk: async () => ROOM, ...o });
+const ALL = ["t1", "t2", "t3", "t4"];
+let last: number | undefined;
+const pass = (day: number, o: SavedAsk = {}) => ((last = day), tidySaved(data, { now: T0 + day * DAY, open: [], disk: async () => ROOM, ...o }));
+/** The days up to `day`, while every task still goes on: nothing is written down. */
+async function fill(day: number) {
+  for (let t = last === undefined ? day - 0.5 : last + 1; t < day; t += 1) await pass(t, { open: ALL });
+}
 const names = async () => (await savedCopies(data)).map((s) => s.task).sort();
 beforeEach(() => {
+  last = undefined;
   d = realpathSync(mkdtempSync(join(tmpdir(), "savedtidy-")));
   data = join(d, "data");
   origin = join(d, "origin.git");
   const seed = join(d, "seed");
-  mkdirSync(data);
+  mkdirSync(join(data, "saved-work", "none"), { recursive: true }); // a folder, so that its clock is read from the first pass on
   mkdirSync(seed);
   g(seed, "init", "-q", "-b", "main");
   writeFileSync(join(seed, "a.txt"), "one\n");
@@ -64,7 +73,7 @@ posix("with room: 90 full days, written down first, and then its commits are gon
   await saved("t1", 10);
   const tip = (await savedCopies(data, "t1"))[0]!.tip!;
   const bare = join(data, "saved-work/copies.git");
-  expect((await until(39, 30)).savedWould).toBeUndefined();
+  expect((await until(39, 11)).savedWould).toBeUndefined();
   expect((await pass(40)).savedWould).toMatchObject([{ task: "t1", at: new Date(T0 + 10 * DAY).toISOString() }]); // its 30th day, for a disk that runs low
   const r = await until(99.9, 41);
   expect([r.savedWould, r.savedGoes, await names()]).toEqual([undefined, { n: 1, bytes: expect.any(Number), from: new Date(T0 + 100 * DAY).toISOString() }, ["t1"]]); // said once
@@ -77,14 +86,11 @@ posix("with room: 90 full days, written down first, and then its commits are gon
 
 posix("the first pass that sees it only says so, however old it is; and a clock that jumped isn't believed for some hours", async () => {
   await saved("t1", 10);
-  expect((await pass(200)).savedWould?.length).toBe(1);
-  await pass(200 + H);
-  expect(await names()).toEqual(["t1"]); // an update, or a clock that began months off
-  await pass(20); // it was wrong, and is set right
-  await pass(20 + 7 * H);
+  await fill(105);
+  expect((await pass(105)).savedWould?.length).toBe(1);
+  await pass(105 + H / 2), await pass(20), await pass(20 + 7 * H); // the clock is set back
+  await pass(300), await pass(300 + H), await pass(300 + 7 * H); // and months ahead: days nobody saw go by are no days kept
   expect(await names()).toEqual(["t1"]);
-  await pass(200), await pass(200 + 7 * H);
-  expect(await names()).toEqual([]);
 });
 
 posix("short of room: the oldest first, only until there is room, and nothing before its 30 full days", async () => {
@@ -108,6 +114,27 @@ posix("short of room: the oldest first, only until there is room, and nothing be
   expect(await names()).toEqual(["t4"]);
 });
 
+posix("its days count from when a clock that is believed first saw it: one saved while the clock was far behind is kept its 30 days all the same; a task this home doesn't know keeps its own", async () => {
+  await saved("t1", 100, 1, false, false); // the clock said so; it is day 200
+  const disk = async () => ({ free: GB, total: 1000 * GB });
+  await until(229, 200, { disk });
+  expect(await names()).toEqual(["t1"]);
+  await until(290, 230, { disk, known: ["t2"] });
+  expect(await names()).toEqual(["t1"]);
+  await until(292, 291, { disk, known: ["t1"] });
+  expect(await names()).toEqual([]);
+});
+
+posix("a clock put right after days of being wrong: what it saw counts anew", async () => {
+  await saved("t1", 100);
+  await until(110, 101);
+  const disk = async () => ({ free: GB, total: 1000 * GB });
+  await until(209, 190, { disk }); // ten days before the jump, nineteen since
+  expect(await names()).toEqual(["t1"]);
+  await until(213, 210, { disk });
+  expect(await names()).toEqual([]);
+});
+
 posix("an earlier Ducter's shallow repository beside the one that took over: both count as saved work, and making room stops as soon as either gave enough", async () => {
   await saved("t1", 10, 5, true);
   const bare = join(data, "saved-work/copies.git");
@@ -116,7 +143,7 @@ posix("an earlier Ducter's shallow repository beside the one that took over: bot
   expect(existsSync(join(data, "saved-work/copies-full.git"))).toBe(true);
   let free = 500 * GB;
   const disk = async () => ({ free, total: 1000 * GB });
-  const first = await until(60, 55, { disk });
+  const first = await until(60, 21, { disk });
   expect([first.savedBytes! > 10 * MB, await names()]).toEqual([true, ["t1", "t2"]]);
   free = 100 * GB - 4 * MB;
   const r = await pass(60.5, { disk });
@@ -127,7 +154,10 @@ posix("what stays: a task that goes on or is held, a home that doesn't say, an a
   const at = await saved("t1", 10);
   const file = join(data, "saved-work", (await savedCopies(data, "t1"))[0]!.id, "copy.json");
   const was = readFileSync(file, "utf8");
-  const twice = async (o: SavedAsk = {}) => (await pass(400, o), await pass(400 + 7 * H, o), (await names()).length || existsSync(file));
+  await fill(101);
+  const book = join(data, "tidy-book.json");
+  const seen = readFileSync(book, "utf8");
+  const twice = async (o: SavedAsk = {}) => (writeFileSync(book, seen), await pass(101, o), await pass(101 + 7 * H, o), (await names()).length || existsSync(file));
   const disk = async () => ({ free: 0, total: 1000 * GB });
   expect(await twice({ open: ["t1"], disk })).toBeTruthy();
   expect(await twice({ open: undefined, disk })).toBeTruthy();
@@ -135,10 +165,10 @@ posix("what stays: a task that goes on or is held, a home that doesn't say, an a
     writeFileSync(file, text);
     expect(await twice({ disk })).toBeTruthy();
   }
-  writeFileSync(file, was);
-  expect((await pass(400, { plan: true })).savedWould?.map((s) => s.task)).toEqual(["t1"]);
-  await pass(400);
-  const going = pass(400 + 7 * H, { disk: async () => ((await copiesBack(data, "t1")), { free: 0, total: 1000 * GB }) }); // asked for while the pass is under way
+  writeFileSync(file, was), writeFileSync(book, seen);
+  expect((await pass(101, { plan: true })).savedWould?.map((s) => s.task)).toEqual(["t1"]);
+  await pass(101);
+  const going = pass(101 + 7 * H, { disk: async () => ((await copiesBack(data, "t1")), { free: 0, total: 1000 * GB }) }); // asked for while the pass is under way
   await going;
   expect([existsSync(join(at, "big.bin")), (await names()).length]).toEqual([true, 1]);
 });
@@ -147,8 +177,9 @@ posix("put back once and cleared again: both saves keep their own time", async (
   const at = await saved("t1", 10);
   await copiesBack(data, "t1");
   writeFileSync(join(at, "b.txt"), "second\n");
+  await fill(50);
   await tidyCopies(data, { now: T0 + 50 * DAY, used: async () => [] });
-  await until(99, 90);
+  await until(99, 50);
   expect(await names()).toEqual(["t1", "t1"]);
   await pass(100);
   expect((await savedCopies(data)).map((s) => s.at)).toEqual([new Date(T0 + 50 * DAY).toISOString()]);

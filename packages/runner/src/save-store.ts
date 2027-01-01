@@ -92,7 +92,6 @@ interface Saved {
   repo?: string;
   tip?: string;
   partial?: boolean;
-  there?: boolean;
   sums?: Record<string, string>;
 }
 /** What of a save can't be read any more: its files by name, its commits (every object is looked for) as "its commits". */
@@ -101,7 +100,7 @@ export async function unreadable(dataDir: string, s: Saved, commits = true): Pro
   const bad: string[] = [];
   for (const [f, sum] of Object.entries(s.sums ?? {})) if ((await sumOf(join(dir, f)).catch(() => "")) !== sum) bad.push(f);
   if (!s.sums && (await isThere(join(dir, "files.tgz"))) && (!(await lstat(join(dir, "files.tgz"))).size || !(await sh(["tar", "-tzf", join(dir, "files.tgz")], { ms: 5 * 60_000 })).ok)) bad.push("files.tgz");
-  if (commits && s.tip && !s.partial && !s.there) {
+  if (commits && s.tip && !s.partial) {
     const run = (args: string[]) => sh(["git", "--git-dir", storeOf(dataDir, s), ...args], { ms: 15 * 60_000 });
     if (!(await run(["rev-parse", "-q", "--verify", `refs/keep/${s.id}/HEAD^{commit}`])).ok || !(await run(["rev-list", "--objects", "--quiet", `--glob=refs/keep/${s.id}/*`])).ok) bad.push("its commits");
   }

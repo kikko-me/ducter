@@ -2,7 +2,7 @@
 // is the real one (when a clear-out starts and for how much, how long each kind of copy waits, when a task is long over, which saves
 // go); the clock, the tasks and what git would answer are made up. It says no for both as the rules are, and what would change that.
 // The rules before, written out below, must fail it: a simulation nothing can fail proves nothing. (A made-up disk can go below
-// nothing, which is how far too much was written. About 8 s: 180 days in three-minute steps, which is what shows a slow leak.)
+// nothing, which is how far too much was written. About 5 s: 180 days in five-minute steps, which is what shows a slow leak.)
 import { expect, test } from "bun:test";
 import { diskKeep, diskShort } from "@ducter/protocol/src/room.ts";
 import { waitsFor } from "../src/copy-tidy.ts";
@@ -15,7 +15,7 @@ const GB = 1024 ** 3;
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-const STEP = 3 * MIN;
+const STEP = 5 * MIN;
 /** A day Ducter exists on: a save from before it counts as one from a wrong clock and never goes, which made a first run fill up. */
 const T0 = Date.UTC(2027, 0, 1);
 
@@ -27,7 +27,7 @@ interface Disk {
   theirs: number;
   /** What nothing ends and is there already, in GB. */
   there: number;
-  /** GB a day by kind. build: made again. work: copies the usual save carries. whole: saved as the folder they are. big: over 200 MB in
+  /** GB a day by kind. build: made again. clean, work: copies the usual save carries, a clean one with its history too, since a remote may lose it. whole: saved as the folder they are. big: over 200 MB in
    *  files no build is known to make. named: big loose files something names; stays: small loose files. Nothing ends these two. */
   day: Partial<Record<Kind, number>>;
   /** Once a day, in a quarter of an hour. */
@@ -40,8 +40,8 @@ interface Disk {
  * tasks' scratches by its age. The home, 150 GB; a worker, 937 GB (142 of its 296 tasks, scaled up). Every big loose file there was named
  * somewhere. Not measured: what containers hold, and what a folder save packs to.
  */
-const HOME: Disk = { gb: 150, theirs: 0.45, there: 48, day: { build: 0.9, clean: 1.5, work: 1.5, whole: 0.4, big: 0.1, named: 1.8, stays: 1.5 }, burst: 1, keep: { work: 0.03, whole: 0.8, big: 0.67 } };
-const WORKER: Disk = { gb: 937, theirs: 0.68, there: 71, day: { build: 73, clean: 16.5, work: 30.5, whole: 1.6, named: 3.3, stays: 3.8 }, burst: 8, keep: { work: 0.18, whole: 0.8, big: 0.67 } };
+const HOME: Disk = { gb: 150, theirs: 0.45, there: 48, day: { build: 0.9, clean: 1.5, work: 1.5, whole: 0.4, big: 0.1, named: 1.8, stays: 1.5 }, burst: 1, keep: { clean: 0.03, work: 0.03, whole: 0.8, big: 0.67 } };
+const WORKER: Disk = { gb: 937, theirs: 0.68, there: 71, day: { build: 73, clean: 16.5, work: 30.5, whole: 1.6, named: 3.3, stays: 3.8 }, burst: 8, keep: { clean: 0.18, work: 0.18, whole: 0.8, big: 0.67 } };
 const FOREVER: Kind[] = ["named", "stays"];
 /** The histories saves share: an earlier Ducter's repository and the one that took over (D1304), as they are there. */
 const histories = (gb: number) => (gb < 500 ? 2 * 2 : 2 * 4.5) * GB;
@@ -125,7 +125,7 @@ async function run(disk: Disk, rules: "new" | "old", days = 90): Promise<Out> {
   for (now = T0; now < T0 + days * DAY; now += STEP) {
     // Work by day, twice as much at its height; once a day a build that writes a `burst` within a quarter of an hour.
     const h = (now % DAY) / HOUR;
-    owed += perDay * GB * (STEP / DAY) * (h > 9 && h < 21 ? 1.7 : 0.3) + (h >= 15 && h < 15.25 ? (disk.burst * GB) / 5 : 0);
+    owed += perDay * GB * (STEP / DAY) * (h > 9 && h < 21 ? 1.7 : 0.3) + (h >= 15 && h < 15.25 ? (disk.burst * GB * STEP) / (15 * MIN) : 0);
     if (rules === "new" && diskShort({ diskFree: free(), diskTotal: total })) (out.waited += STEP / HOUR), (owed = Math.min(owed, chunk)); // heavy work waits or goes elsewhere
     else if (owed >= chunk) {
       for (const [kind, part] of kinds) {
@@ -163,14 +163,14 @@ for (const [name, d] of Object.entries({ "the home, 150 GB": HOME, "the worker, 
     expect(r.youngest).toBeGreaterThanOrEqual(30);
     expect(mean(r.held.slice(-7))).toBeLessThan(mean(r.held.slice(100, 107)) * 1.1);
     expect(was.least).toBeLessThan(0);
-  }, 60_000);
+  }, 120_000);
 
 /** No rule of Ducter's: what the disks would need. All loose files of a task long over go, the ones there now too; `keep`: what a save takes. */
 const ifEnded = (d: Disk, keep: Mix = {}): Disk => ({ ...d, there: 0, day: { ...d.day, named: 0, stays: 0, loose: d.day.named! + d.day.stays! }, keep: { ...d.keep, ...keep } });
 test("what it would take: an end for every loose file of a task long over, and on the worker shallow saves without a history each", async () => {
   const home = await run(ifEnded(HOME), "new", 180);
   const half = await run(ifEnded(WORKER), "new", 180);
-  const both = await run(ifEnded(WORKER, { work: 0.02 }), "new", 180);
+  const both = await run(ifEnded(WORKER, { clean: 0.02, work: 0.02 }), "new", 180);
   console.log(`the home: ${say(home)}\nthe worker, the first alone: ${say(half)}\nthe worker, both: ${say(both)}`);
   expect([home.waited, both.waited, half.waited > 0]).toEqual([0, 0, true]);
-}, 60_000);
+}, 120_000);

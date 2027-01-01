@@ -44,6 +44,8 @@ interface Book {
   gone: Went[];
   /** This computer's clock: when it was last read, and since when it went on without a jump. */
   clock?: { at: number; since: number };
+  /** When a clock that was believed first saw each save. */
+  saw?: Record<string, number>;
 }
 
 const bookAt = (dataDir: string) => join(dataDir, "tidy-book.json");
@@ -61,7 +63,7 @@ export function withBook<T>(dataDir: string, f: (b: Book) => T): Promise<T> {
   const before = turns.get(dataDir) ?? Promise.resolve();
   const mine = before.catch(() => {}).then(async () => {
     const j = parsed(await readFile(bookAt(dataDir), "utf8").catch(() => ""));
-    const b: Book = { stays: j.stays ?? {}, plans: j.plans ?? {}, gone: j.gone ?? [], ...(j.clock ? { clock: j.clock } : {}) };
+    const b: Book = { stays: j.stays ?? {}, plans: j.plans ?? {}, gone: j.gone ?? [], ...(j.clock ? { clock: j.clock } : {}), ...(j.saw ? { saw: j.saw } : {}) };
     const was = JSON.stringify(b);
     const r = f(b);
     const now = JSON.stringify(b);
@@ -86,11 +88,13 @@ export function planned(b: Book, key: string, sig: string, now: number): boolean
   return false;
 }
 const JUMP_MS = 36 * HOUR;
-const BELIEVED_MS = 6 * HOUR;
+export const BELIEVED_MS = 6 * HOUR;
 /** Reads the clock. One that starts months off (no battery, no network yet) would make everything here old at once: after a jump it isn't believed for some hours. */
 export function readClock(b: Book, now: number) {
   const c = b.clock;
   b.clock = c && now >= c.at - HOUR && now - c.at <= JUMP_MS ? { at: now, since: c.since } : { at: now, since: now };
+  // Days that went by in one jump are no days kept: a computer that was off, or a clock put right, nobody can tell which.
+  if (c && b.saw && now - c.at > JUMP_MS) for (const id in b.saw) b.saw[id]! += now - c.at;
 }
 /** The same as `planned`, for what goes for good: only by a clock that is believed. */
 export const mayGo = (b: Book, key: string, sig: string, now: number): boolean => planned(b, key, sig, now) && !!b.clock && now - b.clock.since >= BELIEVED_MS;

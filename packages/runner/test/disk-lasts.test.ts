@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import type { Bodies } from "@ducter/protocol";
 import type { HarnessEvent, HarnessPort, HarnessSession } from "@ducter/protocol/src/internal.ts";
 import { startCore } from "../../core/src/core.ts";
+import { savedCopies, tidyCopies } from "../src/copy-tidy.ts";
 import { createDiskBooks } from "../src/disk-account.ts";
 import { notOursWords } from "../src/disk-room.ts";
 import { createRunner, registerTaskTools } from "../src/index.ts";
@@ -51,7 +52,7 @@ posix("big files of tasks long over: the one nobody was given goes a sweep after
   const runner = createRunner(core, { harness: idle(), newId: () => ids.shift()!, archiveSweepMs: 0, parkIdleMs: 0, now: () => new Date(clock) });
   core.setRunner(runner);
   stops.push(() => runner.dispose(), () => core.stop());
-  const file = (t: string) => join(data, "scratch", t, `made-${t}`, `${t}-w.bin`);
+  const file = (t: string) => join(data, "scratch", t, `made-${t}`, t === "free" ? "zq81.qcow" : `${t}-w.bin`);
   for (const t of names) {
     await runner.openTask({ persona: "default", title: `Work ${t}`, brief: t === "next" ? "Carry on from what task source made." : "Build it.", place: { kind: "none" } });
     await runner.whenStarted(t);
@@ -59,7 +60,7 @@ posix("big files of tasks long over: the one nobody was given goes a sweep after
     writeFileSync(file(t), Buffer.alloc(51 * MB, 1));
   }
   const step = (t: string, output: string) => core.log.append({ stream: `task:${t}`, origin: "task", kind: "task_event", body: { taskId: t, role: "tool", tool: { name: "Bash", input: { command: "ls" }, output } } });
-  step("free", `made-free/free-w.bin`); // its own step isn't a hand-over
+  step("free", `made-free/zq81.qcow`); // its own step isn't a hand-over
   core.log.append({ stream: "task:told", origin: "task", kind: "task_event", body: { taskId: "told", role: "assistant", text: "The image is made-told/told-w.bin." } });
   core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "It's in shown-w.bin on your Mac." } });
   core.log.append({ stream: "task:live", origin: "partner", kind: "task_event", body: { taskId: "live", role: "user", from: "partner", text: "Take the files in scratch/asked when you need them." } });
@@ -73,14 +74,51 @@ posix("big files of tasks long over: the one nobody was given goes a sweep after
   expect(names.filter((t) => !existsSync(file(t)))).toEqual([]); // only written down
   at(9 * DAY + 7 * 3600_000);
   (core as { deviceLook?: (id: string) => unknown }).deviceLook = () => ({ diskFree: 20 * GB, diskTotal: 937 * GB });
-  expect(Object.keys(JSON.parse(await Bun.file(join(data, "tidy-book.json")).text()).plans)).toEqual(["file:free/made-free/free-w.bin"]);
+  expect(Object.keys(JSON.parse(await Bun.file(join(data, "tidy-book.json")).text()).plans)).toEqual(["file:free/made-free/zq81.qcow"]);
   await runner.diskLook();
   expect(names.filter((t) => !existsSync(file(t)))).toEqual(["free"]);
   const went = core.log.read({ stream: "task:free", kinds: ["task_event"], has: ["leftGone"] });
-  expect(went.map((e) => (e.body as Bodies["task_event"]).raw)).toEqual([{ leftGone: "made-free/free-w.bin", bytes: 51 * MB }]);
+  expect(went.map((e) => (e.body as Bodies["task_event"]).raw)).toEqual([{ leftGone: "made-free/zq81.qcow", bytes: 51 * MB }]);
   await runner.send("free", "One more thing.");
   while (!sent.some((s) => s.includes("One more thing."))) await Bun.sleep(1);
-  expect(sent.find((s) => s.includes("One more thing."))).toContain("- made-free/free-w.bin (51 MB)");
+  expect(sent.find((s) => s.includes("One more thing."))).toContain("- made-free/zq81.qcow (51 MB)");
+}, 60_000);
+
+posix("saved work past its 90 days: of a task long over it goes; of one still going, and of one this home doesn't know, it stays", async () => {
+  const data = join(dir, "data");
+  const began = Date.now();
+  let clock = began;
+  const core = startCore({ dataDir: data, port: 0, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true, canBePartner: true }], kind: async () => "laptop" } });
+  core.setPartner({ onTrigger: () => {} });
+  registerTaskTools(core, {});
+  const ids = ["over", "going"];
+  const runner = createRunner(core, { harness: idle(), newId: () => ids.shift()!, archiveSweepMs: 0, parkIdleMs: 0, now: () => new Date(clock) });
+  core.setRunner(runner);
+  stops.push(() => runner.dispose(), () => core.stop());
+  for (const t of ["over", "going"]) {
+    await runner.openTask({ persona: "default", title: `Work ${t}`, brief: "Build it.", place: { kind: "none" } });
+    await runner.whenStarted(t);
+  }
+  const git = (at: string, ...a: string[]) => expect(Bun.spawnSync(["git", "-C", at, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a]).exitCode).toBe(0);
+  for (const t of ["over", "going", "ghost"]) {
+    const at = join(data, "scratch", t, "app");
+    mkdirSync(at, { recursive: true });
+    git(at, "init", "-q", "-b", "main");
+    writeFileSync(join(at, "a.txt"), `${t}\n`);
+    git(at, "add", "."), git(at, "commit", "-qm", "mine");
+  }
+  core.tasks.setState("over", "done", "parked");
+  await tidyCopies(data, { now: began + 9 * DAY, used: async () => [] });
+  const saves = await savedCopies(data);
+  expect(saves.map((s) => s.task).sort()).toEqual(["ghost", "going", "over"]);
+  // A computer that was on all the while, and saw each of them the day it was saved.
+  const seen = began + 9 * DAY;
+  writeFileSync(join(data, "tidy-book.json"), JSON.stringify({ clock: { at: began + 101 * DAY - 3600_000, since: seen }, saw: Object.fromEntries(saves.map((s) => [s.id, seen])) }));
+  for (const ms of [101 * DAY, 101 * DAY + 7 * 3600_000]) {
+    setSystemTime(new Date((clock = began + ms)));
+    await runner.sweepArchive();
+  }
+  expect((await savedCopies(data)).map((s) => s.task).sort()).toEqual(["ghost", "going"]);
 }, 60_000);
 
 const books = (o: { now: () => number; dataDir?: string }) =>
@@ -157,5 +195,5 @@ test("folders a container left as another user: the person hears it once, after 
   clock = 30 * DAY;
   expect((await round(db))[0]).toEqual([]);
   expect((await round(db, copy("/new", { giveTo: "me" })))[0]).toEqual(["/new"]);
-  for (const lang of ["zh", "en"]) expect(notOursWords(lang, { name: "box", to: "me", paths: ["/s/it's db", "/new"], bytes: 3 * GB })).toContain(`\`\`\`sh\nsudo chown -R me '/s/it'\\''s db' '/new'\n\`\`\``);
+  for (const lang of ["zh", "en"]) expect(notOursWords(lang, { name: "box", to: "o'me", paths: ["/s/it's db", "/new"], bytes: 3 * GB })).toContain(`\`\`\`sh\nsudo chown -R 'o'\\''me' '/s/it'\\''s db' '/new'\n\`\`\``);
 });

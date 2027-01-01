@@ -2,7 +2,7 @@
 // of it (the author, 2027-01-01): once its task is over it goes for good after 90 days; while this computer is under its room,
 // the oldest first and only until there is room again, but nothing before it was kept 30 full days.
 //
-// The age counts from when it was saved. One whose age can't be read, or that a wrong clock wrote (in the future, or before
+// The age counts from when it was saved, or from when a clock that is believed first saw it here, whichever is later. One whose age can't be read, or that a wrong clock wrote (in the future, or before
 // there was a Ducter), stays; and nothing goes for some hours after this computer's clock jumped (tidy-book.ts). Each is
 // written down by one pass (from its 30th day on, so a disk that runs low doesn't wait for it) and goes with a later one.
 import { readdir, rename, rm, statfs } from "node:fs/promises";
@@ -11,7 +11,7 @@ import { diskKeep } from "@ducter/protocol/src/room.ts";
 import { asksNow, SAVED_KEEP_MS, savedCopies, savedDir, type SavedCopy, savedHadWork, takeSaved } from "./copy-tidy.ts";
 import { sh } from "./run-git.ts";
 import { forget, sharedStores } from "./save-store.ts";
-import { book, mayGo, readClock, type Went, withBook } from "./tidy-book.ts";
+import { BELIEVED_MS, book, mayGo, readClock, type Went, withBook } from "./tidy-book.ts";
 
 const DAY = 24 * 3600_000;
 /** Never sooner than this, however full the disk. */
@@ -22,6 +22,8 @@ export interface SavedLook {
   path: string;
   /** When it was saved. */
   at: string;
+  /** When it goes with room to spare. */
+  goes: string;
   /** Without its commits, which all copies here share. */
   bytes: number;
 }
@@ -36,6 +38,8 @@ export interface SavedTidied {
 export interface SavedAsk {
   /** Every task that isn't over, or that something holds: its saved work stays. Unknown (an older home): all stays. */
   open?: string[];
+  /** Every task this home has: saved work of another stays too. */
+  known?: string[];
   plan?: boolean;
   now?: number;
   /** Tests: this computer's disk. */
@@ -63,12 +67,22 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
   /** How much is missing to this computer's room; 0 when it can't be read. */
   const missing = async () => ((d) => (d ? Math.max(0, diskKeep(d.total) - d.free) : 0))(await disk());
   const res: SavedTidied = {};
-  const look = (s: SavedCopy, bytes: number): SavedLook => ({ task: s.task, path: s.path, at: s.at, bytes });
+  const look = ({ s, at }: { s: SavedCopy; at: number }, bytes: number): SavedLook => ({ task: s.task, path: s.path, at: s.at, goes: new Date(at + SAVED_KEEP_MS).toISOString(), bytes });
 
   if (!o.plan) await book(dataDir, (b) => readClock(b, now));
   if (o.open) {
     const open = new Set(o.open);
-    const all = (await savedCopies(dataDir)).filter((s) => !open.has(s.task)).map((s) => ({ s, at: Date.parse(s.at) }));
+    const known = o.known && new Set(o.known);
+    const every = (await savedCopies(dataDir)).map((s) => ({ s, at: Date.parse(s.at) }));
+    // Its days count from the later of its own date and the first time a clock that is believed saw it: one saved while the clock was behind isn't old.
+    const saw = await book(dataDir, (b) => {
+      const was = (b.saw ??= {});
+      const believed = !!b.clock && now - b.clock.since >= BELIEVED_MS;
+      b.saw = Object.fromEntries(every.flatMap((x) => (was[x.s.id] !== undefined && was[x.s.id]! <= now ? [[x.s.id, was[x.s.id]!]] : believed ? [[x.s.id, now]] : [])));
+      return b.saw;
+    });
+    const all = every.filter(({ s }) => !open.has(s.task) && (!known || known.has(s.task)));
+    for (const x of all) x.at = !(x.at >= FIRST && x.at <= now) ? x.at : Math.max(x.at, saw[x.s.id] ?? now);
     const { due, spare } = savedOrder(all, now);
     const sizes = new Map<string, number>();
     for (const x of [...due, ...spare]) sizes.set(x.s.id, await sizeOf(join(dir, x.s.id)));
@@ -77,7 +91,7 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
     const short = await missing();
     if (o.plan) {
       const would = [...due, ...(short ? spare : [])].filter(worked);
-      return would.length ? { savedWould: would.map((x) => look(x.s, bytesOf(x))) } : {};
+      return would.length ? { savedWould: would.map((x) => look(x, bytesOf(x))) } : {};
     }
     const said: SavedLook[] = [];
     const ready = new Set<unknown>();
@@ -89,7 +103,7 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
         return [mayGo(b, key, sig, now), !known];
       });
       if (may) ready.add(x);
-      else if (first && worked(x)) said.push(look(x.s, bytesOf(x)));
+      else if (first && worked(x)) said.push(look(x, bytesOf(x)));
     }
     if (said.length) res.savedWould = said;
 

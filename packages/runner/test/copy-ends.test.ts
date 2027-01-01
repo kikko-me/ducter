@@ -287,7 +287,7 @@ const answers = async (f: (url: string) => Promise<void>) => {
   }
 };
 
-posix("a partial clone whose branch moved on at its remote: the commit it stands on is asked for by name", async () => {
+posix("a partial clone whose branch moved on at its remote: no branch there ends where it stands, so it is saved as the folder it is", async () => {
   const clean = partial("clean", "--single-branch", "--no-tags");
   const work = partial("work", "--single-branch", "--no-tags");
   put(work, "b.txt", "mine\n");
@@ -299,9 +299,11 @@ posix("a partial clone whose branch moved on at its remote: the commit it stands
   g(seed, "push", "-q", origin, "main"); // no branch there ends where these two stand
   await answers(async (url) => {
     for (const c of [clean, work]) g(c, "remote", "set-url", "origin", url);
-    expect((await go(8 * DAY)).gone.map((c) => c.path).sort()).toEqual([clean, work]);
+    const r = await go(8 * DAY);
+    expect([r.gone, r.planned?.map((c) => c.path).sort()]).toEqual([[], [clean, work]]);
+    expect((await go(8 * DAY + 1)).gone.map((c) => c.path).sort()).toEqual([clean, work]);
     const back = await restoreCopies(data, "t1");
-    expect(back).toMatchObject({ back: [{ path: work }], failed: [] });
+    expect([back.back.map((b) => b.path).sort(), back.failed]).toEqual([[clean, work], []]);
     expect([g(work, "rev-parse", "HEAD"), read(work, "b.txt")]).toEqual([tip, "mine\n"]);
   });
 });
@@ -332,31 +334,6 @@ posix("a clone whose worktree lies deeper than the look goes, or in a folder rea
   expect(existsSync(again)).toBe(false);
 });
 
-posix("a clone with nothing of its own: its remote is asked for what it stands on, and then its history isn't saved; where the remote doesn't have it, it is", async () => {
-  // An address git goes out to ask, as it would any server's.
-  const web = `ext::git %s ${origin}`;
-  g(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
-  g(origin, "config", "uploadpack.allowFilter", "true");
-  const was = process.env.GIT_ALLOW_PROTOCOL;
-  process.env.GIT_ALLOW_PROTOCOL = "ext:file:https";
-  try {
-    const there = clone("t1", "app");
-    const lost = clone("t2", "app");
-    for (const at of [there, lost]) g(at, "remote", "set-url", "origin", web);
-    put(lost, "n.txt"), g(lost, "add", "."), g(lost, "commit", "-qm", "gone from there since");
-    g(lost, "update-ref", "refs/remotes/origin/main", "HEAD");
-    expect((await tidyCopies(data, { now: Date.now() + 30 * HOUR, used: async () => [] })).gone.length).toBe(2);
-    const [a, b] = [(await savedCopies(data, "t1"))[0]!, (await savedCopies(data, "t2"))[0]!];
-    expect([a.there, b.there]).toEqual([true, undefined]);
-    const has = (id: string) => g(join(data, "saved-work/copies.git"), "for-each-ref", `refs/keep/${id}/`) !== "";
-    expect([has(a.id), has(b.id)]).toEqual([false, true]);
-    expect((await restoreCopies(data, "t1")).clean.length).toBe(1);
-  } finally {
-    if (was === undefined) delete process.env.GIT_ALLOW_PROTOCOL;
-    else process.env.GIT_ALLOW_PROTOCOL = was;
-  }
-});
-
 posix("a disk that runs low: a copy whose save would take more than it gives back isn't saved early, and goes at its ordinary time", async () => {
   const at = clone("t2", "app");
   const wt = join(data, "scratch/t1/wt");
@@ -370,22 +347,20 @@ posix("a disk that runs low: a copy whose save would take more than it gives bac
   expect(existsSync(wt)).toBe(false);
 });
 
-posix("no room on the disk for any save: what its remote has goes all the same, by what its branches there hold; what is only here stays", async () => {
-  put(seed, "b.txt"), g(seed, "add", "."), g(seed, "commit", "-qm", "second"), g(seed, "push", "-q", origin, "main");
-  const behind = clone("t1", "app");
-  const mine = clone("t2", "app");
-  g(behind, "reset", "-q", "--hard", "HEAD~1"); // on a commit no branch there ends at, which this server gives to nobody by name
-  put(mine, "n.txt"), g(mine, "add", "."), g(mine, "commit", "-qm", "only here");
-  for (const at of [behind, mine]) g(at, "remote", "set-url", "origin", `ext::git %s ${origin}`);
-  const was = process.env.GIT_ALLOW_PROTOCOL;
-  process.env.GIT_ALLOW_PROTOCOL = "ext:file:https";
-  try {
-    const r = await go(4 * 24, { need: 1, free: async () => 0 });
-    expect([r.gone.map((c) => c.path), existsSync(mine), r.kept, r.why]).toEqual([[behind], true, { not_saved: 1 }, undefined]);
-  } finally {
-    if (was === undefined) delete process.env.GIT_ALLOW_PROTOCOL;
-    else process.env.GIT_ALLOW_PROTOCOL = was;
-  }
+posix("pushed work whose branch is deleted there once its copy went: the save has it, whoever was asked before", async () => {
+  const at = clone("t1", "app");
+  g(at, "checkout", "-q", "-b", "fix");
+  put(at, "n.txt"), g(at, "add", "."), g(at, "commit", "-qm", "pushed");
+  const mine = g(at, "rev-parse", "HEAD");
+  g(at, "push", "-q", origin, "fix");
+  g(at, "update-ref", "refs/remotes/origin/fix", mine);
+  // A second copy of the same costs no room, so it goes on a disk without any.
+  const two = clone("t2", "app", "-b", "fix");
+  expect((await go(30, { busy: ["t2"] })).gone.map((c) => c.path)).toEqual([at]);
+  g(origin, "branch", "-D", "fix"), g(origin, "gc", "-q", "--prune=now");
+  const r = await go(31, { need: 1, free: async () => 0 });
+  expect([r.gone.map((c) => c.path), r.bytes > 0]).toEqual([[two], true]);
+  for (const c of [...(await savedCopies(data, "t1")), ...(await savedCopies(data, "t2"))]) expect(g(join(data, "saved-work/copies.git"), "rev-parse", `refs/keep/${c.id}/HEAD`)).toBe(mine);
 });
 
 posix("a proof that takes long and doesn't finish isn't begun again for a day, on a full disk too; then it is", async () => {

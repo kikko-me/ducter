@@ -351,7 +351,8 @@ What the partner can still only answer with "open it and press". Each needs a do
   long over left loose is saved as one packed folder and then kept like saved work (loses nothing for 90 days, and costs: at half its size the home is still short); only
   what was told to the person keeps a file, not every word of the task's agent; or both end a week on without a save. The simulation needs the whole of it, big and small.
 - [ ] **A shallow clone's save carries a history of its own (D1304, D1303)**, about 140 MB each and some 35 a day on a worker, where the shared repository had taken them
-  for nearly nothing. Save only the commits its remote doesn't have, as for a partial clone (D1177), once the remote says it has the rest. Trigger: due, with the above.
+  for nearly nothing. Not by leaving out what the remote gives when asked: that was built and taken out, since a commit served by its number is held by no branch and may be gone
+  the day after the copy. What may work: shallow saves of one project cut at the same commit share one repository. Trigger: due, with the above.
 - [ ] **What is still kept and only said (D1303, D1304)** (`only there:` in the home's log, by reason and size): git data outside the copy, and folders over a
   hundredth of the disk. Trigger: a week of it on both servers.
 - [ ] **What git ignores in a worktree Ducter made** (an `.env`, a local database) still goes with it (D514). Trigger: the next change to `archiveWorktree`.

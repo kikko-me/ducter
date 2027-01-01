@@ -326,8 +326,8 @@ Saved work is kept for 90 days once its task is over, then it is deleted for goo
 is short of room, the oldest goes first, but nothing before it was kept for 30 days. To get it back before then,
 go on with the task: Ducter puts the copies back where they were.
 
-A week after a task finished, files over 50 MB it left outside its copies are deleted for good, unless they were
-mentioned to you or anywhere in your conversations. So are containers the task started with `docker run`
+A week after a task finished, files over 50 MB it left outside its copies are deleted for good, unless they, or
+anything else in the same folder, were mentioned to you or anywhere in your conversations. So are containers the task started with `docker run`
 or `docker create`, once they have been stopped for a day. Keep a task pinned, and its files stay.
 
 Ducter keeps about a tenth of each computer's disk free, 10 GB at least on all but very small disks. When one runs low it clears sooner, and gives

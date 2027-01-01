@@ -56,6 +56,26 @@ test("whoever names it, and however it is written: it stays; the agent's own ste
   }
 });
 
+test("whatever its own task, or the conversation, says of a list, a range or the parts keeps all of them: one word of its name, or any other name in its folder", async () => {
+  const from = { text: "", name: "", beside: [] as string[] };
+  const says = async (o: Partial<typeof from>, by: (w: string) => unknown = said) => {
+    const upto = log.head() + 1;
+    by(o.text!);
+    const t: Asked = { task: "t1", name: o.name!, beside: o.beside ?? [], upto };
+    await readNames(log as LogStore, [t], visits(), () => true);
+    return !!t.named;
+  };
+  const clips = ["clip-1.mp4", "clip-3.mp4"];
+  for (const [text, name, beside] of [
+    ["Done: clip-{1,2}.mp4", "clip-2.mp4", clips], ["Done: clip-[1-2].mp4", "clip-2.mp4", clips], ["clip-1.mp4 to clip-3.mp4", "clip-2.mp4", clips], ["clip-1…3.mp4", "clip-2.mp4", clips],
+    ["录屏在 clip-1.mp4 到 clip-3.mp4", "clip-2.mp4", clips], ["Ready: demo\\_final\\_v2.mp4", "demo_final_v2.mp4"], ['<a href="x">Tom &amp; Ann.mov</a>', "Tom & Ann.mov"], ["It is T&#111;m.mov", "Tom.mov"],
+    ["All 3 episodes are there as ep-N.mp4 (N = 1, 2, 3)", "ep-2.mp4"], ["backup.tar.gz.part-aa and the following parts", "backup.tar.gz.part-ab"], ["Import the VM: vm.vmdk", "vm-s001.vmdk"],
+    ["open the 录屏 now", "录屏二.mov"], ["notes.txt says which one", "q7.bin", ["notes.txt"]], ["Done.", "0001.7z"],
+  ] as [string, string, string[]?][]) for (const by of [said, partner]) expect([text, await says({ text, name, beside }, by)]).toEqual([text, true]);
+  expect(await says({ text: "The release is ready.", name: "x/qz81.bin", beside: ["qz82.bin"] })).toBe(false);
+  expect(await says({ text: "The qz archive", name: "x/qz81.bin" }, (w) => said(w, "t2"))).toBe(false); // another task's words, which have nothing to do with it
+});
+
 test("another task's agent that was in this one's scratch is known, and words that end at a folder are", async () => {
   step("t2", "cp /x/scratch/t1/a.bin .");
   const v = visits();
@@ -76,14 +96,14 @@ test("named once is named for good, whatever its inode is now; another file in i
   const made = new Date().toISOString();
   const ops = { leftTidy: async (a: unknown) => (asks.push(a as never), { would: [], gone: [], kept: {}, boxes: [{ id: "abcdef012345", name: "shop-db", task: "t1", bytes: 5, created: made }, { id: "0123456789ab", name: "tmp_1", task: "t1", bytes: 5, created: made }, { id: "ba9876543210", name: "tmp_2", task: "t1", bytes: 5, created: new Date(now - DAY).toISOString() }] }) };
   const b = createDiskBooks({ dataDir: d, log: log as LogStore, now: () => now, over: () => true, ended: () => ["t1"], going: () => false, endedAt: () => Date.now(), went: () => {} });
-  const file = (path: string, ino: number) => ({ path, bytes: 60 * MB, size: 60 * MB, mtimeMs: 1, idleMs: 9 * DAY, ino });
-  const left = (ino: number) => b.left("local", "here", ops as never, [{ task: "t1", bytes: 1, big: [file("x/Shop.dmg", ino), file("x/Other.dmg", ino + 1)] }] as never, "on");
+  const file = (path: string, ino: number) => ({ path, bytes: 60 * MB, size: 60 * MB, mtimeMs: 1, idleMs: 9 * DAY, ino, beside: [] });
+  const left = (ino: number) => b.left("local", "here", ops as never, [{ task: "t1", bytes: 1, big: [file("x/Shop.dmg", ino), file("y/Notes.iso", ino + 1)] }] as never, "on");
   await left(1);
   await left(50); // moved, or restored from a backup
-  expect(asks.map((a) => a.files.map((f) => f.path))).toEqual([["x/Other.dmg"], ["x/Other.dmg"]]);
+  expect(asks.map((a) => a.files.map((f) => f.path))).toEqual([["y/Notes.iso"], ["y/Notes.iso"]]);
   // One was handed over by name, one was made after its task had ended: only the third may go.
   expect(asks.map((a) => a.boxes)).toEqual([[], ["0123456789ab"]]);
-  said("Other.dmg is the better one.");
+  said("The iso is the better one.");
   await left(50);
   expect(asks.at(-1)!.files).toEqual([]);
 });

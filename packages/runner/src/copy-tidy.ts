@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
 import { buildFolder, type FolderLook, lookFolder, printFolder, saveFolder, saveMost } from "./folder-save.ts";
-import { advertised, borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, strays, survey } from "./only-here.ts";
+import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, strays, survey } from "./only-here.ts";
 import { ownedByOther, mountsIn, removeTree } from "./remove-tree.ts";
 import { each, git, gitAt, inTime, isThere, must, names, none, packs, sh, told, unpacks, Unsure, within, words, zs } from "./run-git.ts";
 import { asideMayGo, asideName, diskFree, forget, holdsAll, isShallow, NoRoom, objectBytes, pickStore, savedDir, SAVED_KEEP_MS, sharedStores, storeOf, sumsOf, synced, unreadable, wouldAdd } from "./save-store.ts";
@@ -179,28 +179,11 @@ async function innerRepos(copy: string, dir = copy, depth = 0, out: string[] = [
 /** From `git remote -v`: a remote that is a folder here says nothing about a commit being anywhere else. */
 const elsewhere = (remotes: string) => /\S/.test(remotes) && !remotes.split("\n").filter(Boolean).some((l) => /^(\/|~|\.|file:)/.test(l.split("\t")[1] ?? ""));
 
-/** Commits an address was asked for and has, and when: asked again a day later, since a remote throws away what no branch names. */
-const there = new Map<string, number>();
-/** Whether `url` gives this commit to whoever asks now: the commit alone, no files, into a folder that goes at once. */
-async function gives(url: string, sha: string): Promise<boolean> {
-  const key = `${url} ${sha}`;
-  if (Date.now() - (there.get(key) ?? 0) < 24 * HOUR) return true;
-  const tmp = await mkdtemp(join(tmpdir(), "ducter-ask-")).catch(() => undefined);
-  if (!tmp) return false;
-  try {
-    const ok = (await git(tmp, ["init", "-q"])).ok && (await git(tmp, ["fetch", "-q", "--depth=1", "--no-tags", "--filter=tree:0", "--", url, sha], 30_000)).ok;
-    if (ok) there.set(key, Date.now());
-    return ok;
-  } finally {
-    await rm(tmp, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
 /**
  * A submodule this copy checked out and nothing more: its files are its commit's, and
  * `git submodule update` makes it again. D1196: one a task cloned by hand into its place counts too
- * (27 GB of copies stayed on one computer for it), at the very commit the copy names. That commit is on
- * its remote, or the address the copy names for it gives it now: a commit made here and named here is only here.
+ * (27 GB of copies stayed on one computer for it), at the very commit the copy names, as long as a
+ * branch of its remote holds that: what a server gives by its number alone may be gone from there tomorrow.
  * Anything else inside (a clone someone put there, work in a submodule) is not ours to judge.
  */
 async function plainSubmodule(copy: string, at: string, common: string): Promise<boolean> {
@@ -232,13 +215,7 @@ async function plainSubmodule(copy: string, at: string, common: string): Promise
   for (const f of zs(hid.out)) if (!(await made(f))) return false;
   if (!hid.ok || hid.err || !flags.ok || flags.out.split("\n").some((l) => /^([a-z]|S) /.test(l))) return false;
   if (await strays(dirs.common, { saved: false, has: [head], elsewhere: elsewhere(remotes.out) })) return false;
-  if (elsewhere(remotes.out) && (await own(head, "--not", "--remotes"))) return true;
-  if (head !== named) return false;
-  const path = relative(await realpath(top).catch(() => top), await realpath(at).catch(() => at)).split(sep).join("/");
-  const listed = (await git(top, ["config", "-f", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$"])).out.split("\n").find((l) => l.slice(l.indexOf(" ") + 1) === path);
-  if (!listed) return false;
-  const url = (await git(top, ["config", "-f", ".gitmodules", "--get", listed.slice(0, listed.indexOf(" ")).replace(/\.path$/, ".url")])).out.trim();
-  return !!url && !/^(\.|-)/.test(url) && (await gives(url, named));
+  return elsewhere(remotes.out) && (await own(head, "--not", "--remotes"));
 }
 
 /** A copy's own git folder and the one it shares with its worktrees. Only when git answers for this very folder: a broken one is passed over for a repository around it, and one may be told its files are elsewhere. */
@@ -482,25 +459,13 @@ async function partialClone(dir: string): Promise<boolean> {
 /**
  * D1177: a partial clone can't be fetched whole out of: it never had it all. What its remote has now (asked, never
  * remembered: a merged branch is gone there) stays there; every commit after that goes into one bundle.
- * D1303: a branch there that has moved on no longer ends where this copy stands, so the remote's list names none of it
- * (and the copy stayed for good): the commits it stands on are asked for first, by name.
  */
 async function savePartial(c: Facts, revs: string[], to: string): Promise<boolean> {
-  const url = (await git(c.path, ["remote", "get-url", "origin"])).out.trim();
-  const stands = await git(c.path, ["rev-list", "--boundary", "--max-count=5000", ...revs, "--not", "--remotes=origin"], 2 * 60_000);
-  if (!stands.ok || !url) return false;
-  const lines = stands.out.split("\n").filter(Boolean);
-  const on = lines.filter((l) => l.startsWith("-")).map((l) => l.slice(1));
-  // No commit of its own: it stands on its own tips.
-  if (!lines.length) on.push(...(await git(c.path, ["rev-parse", ...revs.filter((x) => !x.startsWith("--")), ...(revs.includes("--branches") ? ["--branches"] : [])])).out.split("\n").filter(Boolean));
-  let there = [...new Set(on)];
-  if (!there.length || there.length > 20 || !(await each(there, 4, (x) => gives(url, x))).every(Boolean)) {
-    const listed = await git(c.path, ["ls-remote", "origin"], 2 * 60_000);
-    const mine = await git(c.path, ["rev-list", ...revs, "--remotes=origin"], 2 * 60_000);
-    if (!listed.ok || !mine.ok) return false;
-    const here = new Set(mine.out.split("\n").filter(Boolean));
-    there = [...new Set(listed.out.split("\n").map((l) => l.split("\t")[0]!))].filter((x) => here.has(x));
-  }
+  const listed = await git(c.path, ["ls-remote", "origin"], 2 * 60_000);
+  const mine = await git(c.path, ["rev-list", ...revs, "--remotes=origin"], 2 * 60_000);
+  if (!listed.ok || !mine.ok) return false;
+  const here = new Set(mine.out.split("\n").filter(Boolean));
+  const there = [...new Set(listed.out.split("\n").map((l) => l.split("\t")[0]!))].filter((x) => here.has(x));
   if (!there.length) return false;
   const not = there.map((x) => `^${x}`).join("\n");
   const n = await git(c.path, ["rev-list", "--count", ...revs, "--stdin"], 2 * 60_000, not);
@@ -537,37 +502,6 @@ async function gather(c: Facts, tmp: string): Promise<string> {
   }
   await run(["update-ref", "--stdin"], refs.map(([n, id]) => `create refs/x/${n} ${id}\n`).join(""));
   return at;
-}
-
-/** Addresses that took long to give no answer, and when: each is a wait, so not asked again with every copy of a project. */
-const silent = new Map<string, number>();
-/**
- * D1303: a copy with nothing of its own, whose remote says it has every commit it stands on. Then those aren't saved: a day's
- * shallow clones each have a history of their own, which no other save shares, and nobody is ever given it back. And a disk with
- * no room for a save is still given back what only such copies take.
- */
-async function allThere(c: Facts): Promise<boolean> {
-  const more = c.more!;
-  if (c.commits || c.files || c.loose.length || c.staged || more.stashes.length || more.left.length || more.refs.length) return false;
-  const tips = new Set([c.tip, ...(c.linked ? [] : (await must(c.path, ["for-each-ref", "--format=%(objectname)", "refs/heads"])).split("\n").filter(Boolean))]);
-  const urls = [...new Set([...(await must(c.path, ["remote", "-v"])).matchAll(/^\S+\t(.*) \(fetch\)$/gm)].map((m) => m[1]!))].filter((u) => !/^[-/~.]|^file:/.test(u));
-  // What its branches there stand on now, one question for each address; a commit none of them leads to is asked for by name.
-  const said = (await Promise.all(urls.map((u) => advertised(u, (a, ms) => git(c.path, a, ms))))).flatMap((m) => [...(m?.values() ?? [])]);
-  if (said.length) {
-    const here = (await must(c.path, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], 60_000, [...new Set(said)].map((x) => `${x}\n`).join(""))).split("\n").filter((l) => / (commit|tag)$/.test(l)).map((l) => l.split(" ")[0]!);
-    for (const t of tips) if (here.length && Number(await must(c.path, ["rev-list", "--count", "--stdin"], 2 * 60_000, [t, ...here.map((x) => `^${x}`)].map((x) => `${x}\n`).join(""))) === 0) tips.delete(t);
-  }
-  if (tips.size > 5) return false;
-  for (const t of tips) {
-    let got = false;
-    for (const u of urls) {
-      if (got || Date.now() - (silent.get(u) ?? 0) < 10 * 60_000) continue;
-      const from = Date.now();
-      if (!(got = await gives(u, t)) && Date.now() - from > 5_000) silent.set(u, Date.now());
-    }
-    if (!got) return false;
-  }
-  return true;
 }
 
 /** What a save would do to the disk, when its copy goes before its ordinary time to make room. */
@@ -652,10 +586,9 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
   const partial = !!tip && (await partialClone(c.path));
   const more = c.more!;
   let repo: string | undefined;
-  const there = !!tip && !partial && (await allThere(c));
   if (partial) {
     if (!(await savePartial(c, ["HEAD", ...(c.linked ? [] : ["--branches"]), ...(stash ? ["refs/stash"] : [])], tmp))) not("its remote doesn't answer");
-  } else if (tip && !there) {
+  } else if (tip) {
     const x = await gather(c, tmp);
     const to = await pickStore(dataDir, tmp, await isShallow(c.path));
     repo = to.repo;
@@ -682,7 +615,7 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
   const also = [more.stashes.length, more.left.length, more.refs.length, c.staged].some(Boolean);
   const j: Omit<SavedCopy, "id"> & { savedAt: string } = {
     ...(partial ? { partial, heads, ...(stash ? { stash: (await told(c.path, ["rev-parse", "refs/stash"]))! } : {}) } : {}),
-    ...(repo ? { repo } : {}), ...(there ? { there } : {}), ...(await ownSettings(c.path) ? { settings: true as const } : {}), ...(tip && !c.commits ? await whereItIs(c) : {}),
+    ...(repo ? { repo } : {}), ...(await ownSettings(c.path) ? { settings: true as const } : {}), ...(tip && !c.commits ? await whereItIs(c) : {}),
     ...(also ? { more: { stashes: more.stashes.map((s) => s.words), ...(more.last ? { last: more.last } : {}), left: more.left, refs: more.refs.map((r) => r.name), ...(c.staged ? { staged: true as const } : {}) } } : {}),
     ...saidAt(c, now), ...(url ? { url: plainUrl(url) } : {}), ...(branch ? { branch } : {}), ...(tip ? { tip } : {}), commits: c.commits, files: c.files, sums: await sumsOf(tmp),
   };
@@ -996,8 +929,6 @@ export interface SavedCopy {
   loose?: true;
   /** Which repository has its commits (save-store.ts); none: copies.git. */
   repo?: string;
-  /** Its remote gave every commit of it when it was saved: none are in the save. */
-  there?: boolean;
   /** Its files by what was in them. */
   sums?: Record<string, string>;
   /** Somebody set something in its settings; they are in `config`. */

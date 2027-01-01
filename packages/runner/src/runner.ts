@@ -4535,12 +4535,12 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     for (const [id, { ops, busy }] of at) {
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
-      const r = await ops.copiesTidy({ busy, open, plan: on !== "on", ...(need ? { need: Math.round(need) } : {}) }).catch(() => undefined);
+      const r = await ops.copiesTidy({ busy, open, known: [...tasks.keys()], plan: on !== "on", ...(need ? { need: Math.round(need) } : {}) }).catch(() => undefined);
       if (!r) continue;
       copiesSeen.set(id, r);
       // D1303: what stayed for good before is written down first, and goes with a later sweep.
       for (const c of r.planned ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${c.path} would go (${tidySize(c.bytes)}${c.commits || c.files ? ", its work saved first" : ""}${c.words ? `; ${c.words}` : ""}); it goes with a later sweep if nothing changes`);
-      for (const s of r.savedWould ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: work saved on ${s.at.slice(0, 10)} from ${s.path} would go (${tidySize(s.bytes)})${on === "on" ? `: on ${new Date(Date.parse(s.at) + SAVED_KEEP_MS).toISOString().slice(0, 10)}, sooner if room is short there` : ""}`);
+      for (const s of r.savedWould ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: work saved on ${s.at.slice(0, 10)} from ${s.path} would go (${tidySize(s.bytes)})${on === "on" ? `: on ${s.goes.slice(0, 10)}, sooner if room is short there` : ""}`);
       const by = (kept: Record<string, number>) => Object.entries(kept).map(([k, n]) => `${k} ${n}`).join(", ");
       const b = r.trees;
       // D1248: said when something went, and whenever only a plan is asked for.

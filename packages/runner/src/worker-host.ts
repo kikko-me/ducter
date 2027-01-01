@@ -177,7 +177,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     scratchTidy: (a) => here.scratchTidy(String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, Number(a.idleMs) || undefined),
     scratchTidyAfter: (a) => here.scratchTidy(String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, Number(a.idleMs) || undefined), // D1112: the same, with a wait an older worker would not have kept
     // D1140: the copies tasks made for themselves here, each by its own age; what was saved out of one, put back.
-    copiesTidy: (a) => here.copiesTidy({ busy: Array.isArray(a.busy) ? a.busy.map(String) : [], plan: a.plan !== false, ...(Number(a.need) > 0 ? { need: Number(a.need) } : {}), ...(Array.isArray(a.open) ? { open: a.open.map(String) } : {}) }),
+    copiesTidy: (a) => here.copiesTidy({ busy: Array.isArray(a.busy) ? a.busy.map(String) : [], plan: a.plan !== false, ...(Number(a.need) > 0 ? { need: Number(a.need) } : {}), ...(Array.isArray(a.open) ? { open: a.open.map(String) } : {}), ...(Array.isArray(a.known) ? { known: a.known.map(String) } : {}) }),
     copiesBack: (a) => here.copiesBack(String(a.taskId ?? "")),
     made: (a) => here.made({ taskId: String(a.taskId ?? ""), cwd: String(a.cwd ?? ""), ...(a.since ? { since: Number(a.since) } : {}) }),
     // D1174: how big each task's scratch is here, and its big files (reads only).

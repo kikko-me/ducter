@@ -7,6 +7,8 @@ import { bazelRoots, treeSizes } from "./tree-tidy.ts";
 
 export const BIG_FILE = 50 * 1024 * 1024;
 const TOP = 60;
+/** A folder with more names than this isn't asked about: everything in it stays. */
+const BESIDE = 200;
 const DEPTH = 7;
 const SKIP = new Set([".git", "node_modules", "target", ".next"]);
 
@@ -22,6 +24,8 @@ export interface BigFile {
   /** The newest of its times: written, changed in any way, or come here (a copy keeps the old date of the writing). */
   newest: number;
   ino: number;
+  /** D1303: the other names in its folder: where words name one of them, it stays. None: too many to ask about. */
+  beside?: string[];
 }
 export interface ScratchSize {
   task: string;
@@ -72,7 +76,7 @@ async function looseFiles(dir: string, now: number): Promise<{ big: BigFile[]; l
         const s = await lstat(join(d, e.name)).catch(() => undefined);
         const bytes = s ? Math.min(s.size, s.blocks * 512) : 0;
         loose += bytes;
-        if (s && bytes >= BIG_FILE) out.push({ path: at, bytes, idleMs: Math.max(0, now - newestOf(s)), size: s.size, mtimeMs: s.mtimeMs, newest: newestOf(s), ino: s.ino });
+        if (s && bytes >= BIG_FILE) out.push({ path: at, bytes, idleMs: Math.max(0, now - newestOf(s)), size: s.size, mtimeMs: s.mtimeMs, newest: newestOf(s), ino: s.ino, ...(names.length <= BESIDE ? { beside: names.filter((n) => n !== e.name && !(depth === 0 && n === "tmp")) } : {}) });
       }
     }
   };
