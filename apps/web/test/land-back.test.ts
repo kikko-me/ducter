@@ -48,8 +48,8 @@ rendered("a task over the map closes: the title never moves, the question's card
         await tab.open("about:blank", "!0");
         await tab.open(`${demo.url}/app#${hash}`, `!!document.querySelector(".land.ready .land-card")`);
         // It has come to rest: the same place over half a second.
-        await tab.probe(`(async () => { let was = "", since = performance.now(); for (const end = since + 10000; performance.now() < end && performance.now() - since < 500; await new Promise(requestAnimationFrame)) { const r = document.querySelector(".land-card")?.getBoundingClientRect(), now = r ? [r.y, r.height].map(Math.round).join() : ""; if (now !== was) (was = now), (since = performance.now()); } })()`);
-        const seen = await tab.probe<Seen>(WATCH);
+        await tab.probe(`(async () => { let was = "", since = performance.now(); for (const end = since + 10000; performance.now() < end && performance.now() - since < 500; await new Promise(requestAnimationFrame)) { const r = document.querySelector(".land-card")?.getBoundingClientRect(), now = r ? [r.y, r.height].map(Math.round).join() : ""; if (now !== was) (was = now), (since = performance.now()); } })()`, { awaitPromise: true });
+        const seen = await tab.probe<Seen>(WATCH, { awaitPromise: true });
         expect({ width, ...seen, frames: seen.frames > 3 }).toEqual({ width, frames: true, card: true, pressable: true, wrong: [] });
       }
     });
