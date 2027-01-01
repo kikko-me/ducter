@@ -139,7 +139,7 @@ describe("web push wire format", () => {
     const got = JSON.parse(await decrypt(sent!, r));
     expect(got.decisionId).toBe("d_long");
     expect(got.body.startsWith("要不要把这个分支")).toBe(true);
-    expect(got.actions).toHaveLength(2);
+    expect(got.actions.map((a: { action: string }) => a.action)).toEqual(["hold"]); // D1292: what its Go does is too long to read there
     // A short one goes out exactly as written.
     expect(JSON.parse(new TextDecoder().decode(fitMessage(coalescedMessage(2, { persona: "Ducter", locale: "en" }))))).toEqual(coalescedMessage(2, { persona: "Ducter", locale: "en" }));
   });
@@ -196,6 +196,13 @@ describe("push copy", () => {
       { action: "hold", title: "先等等" },
     ]);
     expect(coalescedMessage(3, { persona: "D", locale: "en", morning: true }).body).toBe("Morning. 3 need you.");
+  });
+
+  test("D1292: a notification's Go only where what it does reads whole there; else the tap opens the question", () => {
+    const acts = (more: Partial<Bodies["decision"]>) => decisionMessage({ ...d, ...more }, { persona: "D", locale: "zh", platform: "android", now }).actions!.map((a) => a.action);
+    expect(acts({ goLabel: "先把 214 封确认信寄完，再在今晚 11 点把新报名页切上线" })).toEqual(["hold"]);
+    expect(acts({ goLabel: "好", question: "现在上线吗？" })).toEqual(["go", "hold"]);
+    expect(acts({ goLabel: "好", question: "字".repeat(200) })).toEqual(["hold"]);
   });
 
   test("D170: another agent's question says who asks, waits on silence, and has no Hold button", () => {

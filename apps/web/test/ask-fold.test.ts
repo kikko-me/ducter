@@ -34,20 +34,24 @@ test("every kind the row can name is there in both languages", () => {
   for (const l of [TABLES.zh, TABLES.en]) for (const k of ["web", "account", "forwarded", "shared", "chat", "agent"]) expect(l[`ask.rest.from.${k}`]).toBeTruthy();
 });
 
-test("what a press does is never cut: folded, the card holds all its Go does, or there is no Go", () => {
+test("what a press does is never cut nor left out: folded, opened or never folded, the card says all its Go does, or there is no Go", () => {
   const long = "Send the 214 letters first, then publish tonight at 11 and lead every old link to the new page";
-  for (const action of ["Publish", long, "", "Go"]) for (const label of ["Go", "Hand it to Codex"]) for (const l of [true, false]) for (const shut of [true, false]) for (const cut of [undefined, "short", "ends"] as const) for (const reversible of [true, false]) {
+  for (const action of ["Publish", long, "", "Go"]) for (const label of ["Go", "Hand it to Codex"]) for (const l of [true, false]) for (const shut of [true, false]) for (const cut of [undefined, "short", "ends"] as const) for (const reversible of [true, false]) for (const short of [true, false]) {
     const does = label === "Go" ? (action === "Go" ? "" : action) : label;
-    const r = goOffered({ action, label, plain: "Go", long: l, shut, short: true, reversible, ...(cut ? { cut } : {}) });
+    const r = goOffered({ action, label, plain: "Go", long: l, shut, short, reversible, ...(cut && short ? { cut } : {}) });
+    if (!short) expect(r.go).toBe(true); // opened, it is always offered
     if (!r.go) continue;
     if (does) expect(r.label === does || r.does === does).toBe(true);
-    else expect(cut === undefined || (cut === "short" && reversible)).toBe(true); // all its words are there, or the ones that ask
-    // Opened, it is always offered.
+    else expect(!short || cut === undefined || (cut === "short" && reversible)).toBe(true); // all its words are there, or the ones that ask
   }
-  expect(goOffered({ action: long, label: "Go", plain: "Go", long: true, shut: true, short: false, reversible: false })).toEqual({ label: "Go", does: long, go: true });
+  const read = (f: string) => require("node:fs").readFileSync(new URL(`../${f}`, import.meta.url), "utf8") as string;
   // The button never cuts it and the line never does.
-  const css = require("node:fs").readFileSync(new URL("../static/app.css", import.meta.url), "utf8") as string;
-  expect(/\.dk > \.dk-does \{[^}]*\}/.exec(css)![0]).not.toMatch(/clamp|ellipsis|overflow: hidden|nowrap/);
+  expect(/\.dk > \.dk-does \{[^}]*\}/.exec(read("static/app.css"))![0]).not.toMatch(/clamp|ellipsis|overflow: hidden|nowrap/);
+  // One place offers a Go, for every card on every surface: it is pressed there, and it never goes by the fold first.
+  const views = read("src/views.tsx");
+  expect(views.match(/giveAnswer\(d, "go"\)/g)).toHaveLength(1);
+  expect(views.match(/useGoOffered\(/g)).toHaveLength(2); // itself, and DecideRow
+  expect(/function useGoOffered[\s\S]*?\n\}/.exec(views)![0]).not.toMatch(/!fold\?\.fold/);
 });
 
 test("the sentence that asks is shown and never earns a Go: only the line the home read does, for what can be undone", () => {

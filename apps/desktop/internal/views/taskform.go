@@ -229,7 +229,7 @@ func (a *App) formIn(c *ui.Context, d *store.DecisionState, st decisionStyle) {
 	})
 	ready := formReady(f, v)
 	a.decideRowLead(c, d, a.decisionAbout(d), st.height, st.quietBg, func() {
-		if a.buttonForState(c, d.GoLabel, a.decisionAbout(d), btnPrimary, st.height, st.quietBg, !ready) && ready {
+		if a.buttonForState(c, a.foldNow.go_, a.decisionAbout(d), btnPrimary, st.height, st.quietBg, !ready) && ready {
 			a.DecideForm(d.DecisionID, v)
 		}
 	}, nil)

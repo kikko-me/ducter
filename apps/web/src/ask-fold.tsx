@@ -37,9 +37,10 @@ export function foldsAsk(p: { height: number; most: number; lines: number; extra
 }
 
 /**
- * What a folded card offers for its Go. What a press does is never cut: the whole action stands on the button, or on a line of its
- * own over a plain 好 / Go when it doesn't fit there (`long`). No Go until the card is opened when that line would fill the view
- * (`shut`), or when nothing but the question says what it does and not all of that is there. Pure.
+ * What any card offers for its Go, folded, opened or never folded. What a press does is never cut and never left out: the whole
+ * action stands on the button, or on a line of its own over a plain 好 / Go when it doesn't fit there (`long`). No Go until the
+ * card is opened (`short`: it isn't) when that line would fill the view (`shut`), or when nothing but the question says what it
+ * does and not all of that is there. Pure; every card's Go goes through it (DecideRow).
  */
 export function goOffered(p: { action: string; label: string; plain: string; long: boolean; shut: boolean; short: boolean; /** The question's words that are put away: all but the asking sentences the home read, or any other way (which earns no Go by itself). */ cut?: "short" | "ends"; reversible: boolean }): { label: string; does?: string; go: boolean } {
   const action = p.label === p.plain ? p.action.trim() : p.label;
@@ -53,6 +54,8 @@ export function goOffered(p: { action: string; label: string; plain: string; lon
 const decided = new Map<string, { key: string; fold: boolean; long?: boolean }>();
 const opened = new Set<string>();
 
+/** Opened from the button that stands for a Go, on a card that isn't folded. */
+export const openAskWhole = (id: string) => void (opened.add(id), A.changed());
 /** Opened by the person: part of what the answer guard goes by. */
 export const askOpened = (id: string) => opened.has(id);
 
@@ -214,7 +217,7 @@ export function AskRest({ d, f, about, asks, ctx }: { d: DecisionState; f: AskFo
   }
   // What goes out with the person's name on it: every file by its name.
   if (f.short && asks && d.write?.goes) {
-    if (d.media?.length) facts.push(["files", d.media.map((m) => m.name).filter(Boolean).join(A.L.lang.startsWith("zh") ? "、" : ", ")]);
+    if (d.media?.length) facts.push(["files", d.media.map((m) => m.name).filter(Boolean).join(t("list.sep"))]);
   } else if (f.short && files.length) facts.push(["files", files.length > 1 ? t("ask.rest.files", files[0]!.name ?? "", files.length) : (files[0]!.name ?? "")]);
   // On a small phone the pictures wait with the rest, and its row is the words and the way to it.
   const thumbs = f.short && pics.length > 0 && !(f.head === 1 && facts.length > 0);

@@ -1,20 +1,18 @@
 // D1154: which asks are answered where their row stands, and the button's words. The rule is
 // protocol's `goInRow` (the ask's own fields, never its words); here is what only a client knows: an
 // answer the stand-in has ready, and what a button holds. The Mac's answersInRow (views/askrow.go).
-import { cutAtWord } from "@ducter/protocol";
+import { onlyAgrees } from "@ducter/protocol/src/ask-text.ts";
 import { askOpen, goInRow } from "@ducter/protocol/src/open-asks.ts";
 import { A } from "./app.ts";
 import type { DecisionState } from "./store.ts";
 const t = (k: string) => A.L.t(k);
 import { shortGo } from "./transcript.tsx";
 
-/** The recommended choice in its own words: the card's Go, else the words themselves cut at a word;
- *  "" for a sentence, which no button holds (D127). */
+/** The recommended choice in its own words, whole: "" when the button can't hold them, or when they only agree and the row's
+ *  question may be cut (D1292). The row opens it then. */
 export function askGo(d: DecisionState): string {
-  const label = d.goLabel.trim();
-  const words = shortGo(label);
-  if (!label || words !== t("decision.go")) return words;
-  return /[。，；：！？,;:!?]|\.$/.test(label) ? "" : cutAtWord(label, 28);
+  const words = shortGo(d.goLabel);
+  return onlyAgrees(d.goLabel) || words === t("decision.go") ? "" : words;
 }
 
 /** Whether the row itself takes the answer; any other ask is read first. */

@@ -84,6 +84,50 @@ func TestLongAskSaidShort(t *testing.T) {
 	}
 }
 
+// The same on every surface and in every state: in the conversation, in its task and in Tasks; folded, opened, never folded. Either
+// all a Go does is on the card, or the card has no Go.
+func TestEveryGoSaysAllItDoes(t *testing.T) {
+	long := "Send the 214 confirmation letters first, then publish the new page tonight at 11, and lead every old link to it"
+	for _, label := range []string{"Publish", long, strings.TrimSpace(strings.Repeat(long+", ", 30)), "Go"} {
+		for _, q := range []string{"Is this what you want?", foldAsk(i18n.EN, true).Question} {
+			for _, at := range []string{"conv", "task", "tasks"} {
+				for _, whole := range []bool{false, true} {
+					d := foldAsk(i18n.EN, false)
+					d.Question, d.GoLabel, d.TaskID, d.Direct = q, label, "t_page", true
+					app, tt := foldApp(t, i18n.EN, d, 380, 900)
+					now := app.Now().UTC().Format(time.RFC3339)
+					app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{
+						protocol.NewEvent(8, now, "default", "task:t_page", protocol.OriginPartner, protocol.KindTaskOpen, protocol.TaskOpen{TaskID: "t_page", Title: "Make the sign-up page shorter", Harness: "codex"}),
+					}})
+					app.open["ask-whole:d_page"] = whole
+					switch at {
+					case "task":
+						app.OpenTask("t_page")
+					case "tasks":
+						app.Route = RouteOnHand
+					}
+					for range 4 {
+						tt.Frame()
+						tt.Advance(400 * time.Millisecond)
+					}
+					_, plain := tt.Find("Go")
+					_, own := tt.Find(label)
+					says := own && label != "Go" || hasText(tt, "Go means: "+label)
+					name := fmt.Sprintf("%s, %q, %d letters asked, opened %v", at, clipQuote(label, 20), len(q), whole)
+					switch {
+					case plain && label != "Go" && !says:
+						t.Errorf("%s: a Go, and what it does stands nowhere", name)
+					case plain && label == "Go" && !hasText(tt, q):
+						t.Errorf("%s: a Go that names nothing, and not all of the question", name)
+					case at == "conv" && !plain && !says && !hasText(tt, app.L.T("ask.rest.first")):
+						t.Errorf("%s: neither a Go nor why there is none", name)
+					}
+				}
+			}
+		}
+	}
+}
+
 // The web's lastQuestion and this one go by the same cases.
 func TestLastQuestion(t *testing.T) {
 	b, err := os.ReadFile("../../../../packages/protocol/test/ask-question-cases.json")
@@ -221,6 +265,13 @@ func TestAskFoldShots(t *testing.T) {
 				tt.Advance(400 * time.Millisecond)
 			}
 			shotTester(t, tt, fmt.Sprintf("askfold-nogo-%dx%d-%s", sz[0], sz[1], lang))
+			fit := foldAsk(lang, false)
+			fit.GoLabel = foldAsk(lang, true).GoLabel
+			_, tt = foldApp(t, lang, fit, sz[0], sz[1])
+			tt.SetScale(2)
+			tt.Advance(time.Second)
+			tt.Frame()
+			shotTester(t, tt, fmt.Sprintf("askfold-fit-%dx%d-%s", sz[0], sz[1], lang))
 			d.Question = strings.NewReplacer("？", "，你定。", "?", ", your call.").Replace(d.Question) // no sentence that asks: its two ends
 			_, tt = foldApp(t, lang, d, sz[0], sz[1])
 			tt.SetScale(2)

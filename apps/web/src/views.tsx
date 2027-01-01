@@ -43,7 +43,7 @@ import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLin
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
 import { RenameLine } from "./rename-line.tsx";
-import { type AskFold, askOpened, AskRest, AskSaid, goOffered, useAskFold } from "./ask-fold.tsx";
+import { type AskFold, askOpened, openAskWhole, AskRest, AskSaid, goOffered, useAskFold } from "./ask-fold.tsx";
 import { askMark, askMarkAll } from "./ask-guard.ts";
 import { giveAnswer, useAskKeys } from "./ask-keys.ts";
 import { Keys } from "./keymap.tsx";
@@ -404,10 +404,11 @@ export function goLabel(d: DecisionState): string {
   if (d.handFrom) return d.goLabel; // D837: 接下 / Take it, whole
   if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
+  if (d.form) return d.goLabel; // D1077: its send, as the card named it
   return shortGo(d.goLabel);
 }
 
-/** D1292 (2): what a folded card's Go says, and whether there is one. Whether the action fits the button in two lines, and a line of
+/** D1292 (2): what a card's Go says, and whether there is one. Whether the action fits the button in two lines, and a line of
  *  its own in the view, is measured where it is drawn. */
 function useGoOffered(d: DecisionState, fold: AskFold | undefined, ref: { current: HTMLElement | null }): { label: string; does?: string; go: boolean } {
   const plain = t("decision.go"), own = goLabel(d), bare = onlyAgrees(d.goLabel) && own === shortGo(d.goLabel);
@@ -417,7 +418,7 @@ function useGoOffered(d: DecisionState, fold: AskFold | undefined, ref: { curren
   const [, redraw] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!fold?.fold || !el || typeof getComputedStyle !== "function") return;
+    if (!el || typeof getComputedStyle !== "function") return;
     const key = `${action}:${l}:${el.clientWidth}:${getComputedStyle(el).fontSize}`;
     if (seen.key !== key) {
       const was = seen.long || seen.shut;
@@ -430,8 +431,7 @@ function useGoOffered(d: DecisionState, fold: AskFold | undefined, ref: { curren
     else return;
     redraw((n) => n + 1);
   });
-  if (!fold?.fold) return { label: own, go: true };
-  return goOffered({ action, label: l, plain, long: seen.long, shut: seen.shut, short: fold.short, reversible: d.reversible, ...(fold.cut ? { cut: fold.cut } : {}) });
+  return goOffered({ action, label: l, plain, long: seen.long, shut: seen.shut, short: fold?.fold ? fold.short : !askOpened(d.decisionId), reversible: d.reversible, ...(fold?.cut ? { cut: fold.cut } : {}) });
 }
 
 /** An ask's default (D127; D482: said once, the same sentence on every surface): what happens if
@@ -525,7 +525,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
         <div class="dk-acts" role="group" aria-describedby={go.does ? `does-${id} ${lineId}` : lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {first ? <Btn kind="primary" size={size} label={t("ask.rest.open")} about={about} onClick={() => fold!.toggle()} /> : typeof lead === "function" ? lead(go.label) : lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={go.label} about={about} onClick={() => giveAnswer(d, "go")} />)}
+          {first ? <Btn kind="primary" size={size} label={t("ask.rest.open")} about={about} onClick={() => (fold ? fold.toggle() : openAskWhole(id))} /> : typeof lead === "function" ? lead(go.label) : lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={go.label} about={about} onClick={() => giveAnswer(d, "go")} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && go.go && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
