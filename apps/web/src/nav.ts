@@ -17,6 +17,8 @@ import type { Route } from "./app.ts";
 import { wideNow } from "./fold.ts";
 
 export type NavKind = "deeper" | "back" | "task";
+/** Beside those, "face": the same things shown another way (the list and the map), nobody goes anywhere: one goes, then the other comes. */
+type MoveKind = Exclude<NavKind, "task"> | "face";
 
 type VT = { finished: Promise<void>; skipTransition?: () => void };
 type VTDoc = Document & { startViewTransition?: (cb: () => Promise<void> | void) => VT };
@@ -37,7 +39,7 @@ export function kindOf(a: Route, b: Route): NavKind | undefined {
 export const hashDepth = (h: string) => (/^#task=/.test(h) ? 2 : /^#onhand/.test(h) ? 1 : 0);
 
 /** The last move, for what reacts after it (the partner's look-around). */
-export const last = { kind: undefined as NavKind | undefined, at: 0 };
+export const last = { kind: undefined as NavKind | "face" | undefined, at: 0 };
 let busy = false;
 /** The move on its way, so a press during it ends it at once. */
 let moving: VT | undefined;
@@ -88,7 +90,7 @@ export function pressThrough(e: MouseEvent) {
  * head (data-hero) share the "hero" name, the card in the old picture and the head in the new or
  * the other way round. At once without the API, under reduced motion, or in a hidden tab.
  */
-export function navMove(kind: Exclude<NavKind, "task">, apply: () => void, hero?: string) {
+export function navMove(kind: MoveKind, apply: () => void, hero?: string) {
   last.kind = kind;
   last.at = Date.now();
   if (swiped) {
@@ -102,6 +104,7 @@ export function navMove(kind: Exclude<NavKind, "task">, apply: () => void, hero?
   const tag = () => {
     if (hero) name(`[data-hero="${esc(hero)}"], [data-row="${esc(hero)}"] > .tmain`, "hero", tagged);
     name(".top", "bar", tagged);
+    if (kind === "face") name(".sb-board > main, .pane.side > main, #app > main", "face", tagged);
   };
   const untag = () => {
     for (const e of tagged) e.style.removeProperty("view-transition-name");

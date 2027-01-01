@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.393 - 2027-01-01
+## 0.1.394 - 2027-01-01
 
 <!-- whats-new
 zh: 长问题不再占满屏幕，前面的对话一直看得见
@@ -16,6 +16,20 @@ en: A long question no longer fills the screen; the conversation stays in view
 - On the Mac, a question's card in Tasks also says what an independent check found, and where the task came from.
 - Pictures that come with a question now show in the conversation. They took no room there and were never seen.
 - A short question looks as it did.
+
+## 0.1.393 - 2027-01-01
+
+<!-- whats-new
+zh: 地图一按就到，从别处回来还在原来的地方
+en: The map is there the moment you press, and where you left it when you come back
+-->
+
+**The map comes at once**
+
+- Show the map answers right away. Every place, name and question is there first, over a soft picture of the land; the sharp pictures follow in their own places, and nothing moves.
+- Coming back to the map from a task or the conversation shows the same spot at once.
+- The list and the map no longer show through each other while they change.
+- The Mac app now brings the map's pictures with it, so the first look doesn't wait for your home. The download is about 11 MB larger.
 
 ## 0.1.392 - 2027-01-01
 

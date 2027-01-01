@@ -40,6 +40,19 @@ No two on the land have the same shape and colour while another is free. Until a
 
 They are data. `bun scripts/land-pack.ts <folder>` takes a new set in: the pictures and their index go to `apps/web/static/land/`, the names to the home, the list of files to the binary. New pictures, sizes or grounds change no code. A home that knows a name this page has no picture for gets a plain house, some ground, some landmark.
 
+**The land out of focus** (D1294, `scripts/land-soft.py`; `land-pack.ts --soft` makes it again for the set there is): one picture a sky, about 110 KB, with every sheet and every ground ten times smaller. The index says where each lies. Whatever isn't here yet is drawn from it, in its own place and at its own size, and the sharp picture comes over it in under half a second. So the land is whole from its first frame and nothing on it moves when a picture arrives.
+
+**It comes at once.** What stands on the page the moment it is asked for, in this order: the ground and its light (colours, no file), then every place, name, state and the question's card over the land out of focus, then the pictures, side by side, from what asks first outward. A page left for another one comes back in its first frame at the same spot, near the same place. For who has the map on, its pictures are fetched in a quiet moment on any page.
+
+| Sixty things, 1400 by 900 (2027-01-01, a busy computer) | Before | Names, states and shapes | Every picture |
+|---|---|---|---|
+| Mac, first look ever | 17.4 s of the list (home 200 ms away) | 22 ms | 0.2 s |
+| Mac, a set the app doesn't have, home 200 ms away | 17.4 s | 0.3 s | 2.2 s |
+| Mac, looked at before | 1.05 s, at every return | 17 ms | 62 ms; made ready behind: at once |
+| Web, first look, 200 ms and 20 Mbit | 3.2 s of the list | 0.1 to 0.15 s | 2.9 s |
+| Web, after a reload | 0.44 s | 71 ms | 0.34 s |
+| Back from another page | Mac 1.05 s | the first frame | the first frame |
+
 ## On the web and the phone
 
 `apps/web/src/land/`: `scene.ts` works out where everything is on the page from the home's table and the window's size (pure, tested without a browser), `land.tsx` draws it with the browser's own elements.
@@ -56,7 +69,7 @@ They are data. `bun scripts/land-pack.ts <folder>` takes a new set in: the pictu
 - **The question that is up stays** (D1291, 6–7) until it is answered, put off, gone, or turned to the next. One that comes meanwhile raises 还有 n 个 / n more and lifts its flag where it stands; what is being typed keeps its words and the keyboard, and typing counts as a hand on the page. A press answers only the question that was under it, and none where another stood in the last 600 ms: `ask-guard.ts`, the same for the list, the conversation, the opened task and here (the Mac's: `askplace.go`). A press that didn't count is seen and said: a ring on the question it fell on for 1.6 s and one line. The buttons aren't dimmed meanwhile, or every row that comes in would make the whole list blink.
 - **The sky** is the theme's: day on the light paper, night on the dark. Never the hour.
 - **For a key and VoiceOver** it is a plain ordered list of buttons: each place, then its things, with their words. The pictures say nothing.
-- **The link is down:** the last land stands, and the line at the top says so. **The pictures can't be had** within 8 s: the list, with a word why, said once. They are tried again every 20 s while the page is looked at and as soon as the link is back, and the map returns when all are here, never under somebody's typing. Until everything is drawn nothing on it can be pressed or focused.
+- **The link is down:** the last land stands, and the line at the top says so. **A picture can't be had:** its things stay out of focus, and it is asked for again every 20 s. Only when the index or the land out of focus can't be had within 8 s is it the list, with a word why, said once; the map returns when they are here, never under somebody's typing.
 - **Moments** (`moments.ts`, D1291). The page already stands as it should; what plays begins at how it looked and ends there, so any press, scroll or key ends it at once and the land is right.
   - *A question:* the thing leaps into the partner's hand, the partner hops from where it rested, and only then the card opens beside it. At a phone's edge the partner comes up with the card. In somebody's hands it stays the line at the edge.
   - *Finished:* the thing gives a hop, its helper carries it along the lanes to the garden, and flowers come up round it. A garden out of sight: it walks off towards it. Never over water: from beyond the river only the last steps are seen.
@@ -82,8 +95,10 @@ Measured with sixty things at 1400 by 900, twice the pixels, drawn by the framew
 | The list again | | | 25 MB | none |
 
 - Nothing is drawn while nothing changes (30 s, no frame).
-- **The pixels stay while the page is open.** A window gives its textures back after two still seconds. Without the pixels, the next frame, for a pointer that moved, unpacked all sixty pictures again and stopped the page for 0.8 s; with them it takes 14 ms. They all go when the page closes.
-- Unpacking one sky takes 0.9 s, so it happens in the background, with the list shown until it is ready.
+- **The app brings the pictures** (`scripts/make-app.sh` copies `apps/web/static/land` into it: 14 MB, 11.5 MB more in the disk image; the repo keeps one copy). Only one it doesn't know by name and version is asked of the home. A build without them, Windows for now, fetches them once.
+- **Unpacked once, then only mapped.** A sheet is kept on disk as it lies in memory (`landpix.go`, beside this Mac's copies of the home's files), so it opens without unpacking and its memory is the system's to take back. At most 400 MB, the longest unused goes first; what another version was called goes when the set changes. A file is put in place whole and never written again, so the system may empty the folder while the map is shown.
+- **Left, it stays for fifteen minutes** as it was, so coming back is the next frame. After that the arrangement and its textures go; the files stay.
+- The pixels stay in reach while the page is open: a window gives its textures back after two still seconds, and unpacking them again stopped the page for 0.8 s.
 - The moments are the web's, played by the frame clock and checked against the web's own ways to the garden (`scripts/land-scenes.ts`). A press or a scroll ends one. The line is also announced to VoiceOver.
 - **Dusk is the Mac's own.** It can hold two skies for a moment, so the light never goes out: the next sky's pictures are unpacked behind the one that is shown, then the night comes in over the day, house on house, for a second and a half, and then the lamps come on one by one. No colour is laid over it: a warm tint took a quarter of the houses below 70% of their contrast. Without it their median stays at 90% or more, and about one spot in fifteen, where the shadows change sides, dips just under 70%.
 - `TestLandWeighs` counts the pictures and times a page of sixty on every run.

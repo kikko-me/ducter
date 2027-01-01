@@ -13,6 +13,7 @@ import { deviceFromApp, inApp, tellApp, tellPaper } from "./native.ts";
 import { startAutospace } from "./autospace.ts";
 import { startPhrases } from "./phrases.ts";
 import { listenForCodeCopy } from "./conv-copy.ts";
+import { warmLand } from "./land/land.tsx";
 import { Avatar, Conversation, OnHand, Places, Sheets, TaskView, Toasts } from "./views.tsx";
 import { LiveView } from "./live.tsx";
 import { startBackup } from "./backup-settings.tsx";
@@ -467,6 +468,7 @@ function run(me: Me, had: string | undefined, device: string, glance?: Glance) {
     if (document.title !== t) document.title = t;
   };
   A.onChange(title);
+  A.onChange(warmLand); // D1294: the map, whole at the first look
   title();
   // D344: the Android app's own update card opened a version's notes (its 看看都改了什么).
   (globalThis as { ducterNotesSeen?: (v: string) => void }).ducterNotesSeen = (v) => A.notesSeen(String(v));

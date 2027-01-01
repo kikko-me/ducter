@@ -614,7 +614,7 @@ func (l *landState) skyNow(want string, now time.Time) string {
 	}
 	if l.next == nil || l.next.env != want {
 		l.coming = nil
-		l.next, l.nextAt, m.dusk = &landArt{pack: l.art.pack, env: want, pics: map[string]*landPic{}, busy: map[string]bool{}}, now, time.Time{}
+		l.next, l.nextAt, m.dusk = &landArt{pack: l.art.pack, env: want, pics: map[string]*landPic{}, busy: map[string]bool{}, gen: l.art.gen}, now, time.Time{}
 	}
 	return l.art.env
 }
@@ -628,6 +628,7 @@ func (a *App) skyTurns(in land.In, now time.Time, still bool) bool {
 	in.Env = l.next.env
 	s := land.New(in)
 	order, grounds, names := l.needs(s, in.Pack, in.Env, in.W)
+	a.landSoft(l.next)
 	if all := a.landFetch(l.next, names); !all && m.dusk.IsZero() {
 		return now.Sub(l.nextAt) > skyWait
 	}
@@ -639,7 +640,6 @@ func (a *App) skyTurns(in land.In, now time.Time, still bool) bool {
 			return true
 		}
 		m.dusk, m.play, m.dawn = now, nil, time.Time{}
-		l.art.leaves()
 	}
 	return now.Sub(m.dusk) >= l.duskLong()
 }

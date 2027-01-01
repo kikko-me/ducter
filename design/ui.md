@@ -518,6 +518,8 @@ brings it back, remembered per device; hidden, the others' faces in the bar are 
 list's width changes once at the press and then the list alone slides in 14 on `--t-across`; on the
 Mac, thin, its band joins the bar's chrome under the window's controls. No pills, no coloured edge, no
 " · " joins: each fact its own element.
+- **Two faces of one page** (D1294: Tasks as a list and as a map): what leaves is gone in 80 ms, then the other comes
+  over the plain page, `--t-across` in all, so two titles are never in one frame; the bar answers at once, the sidebar stands still; at once under reduced motion. Web `navMove("face")`, Mac `landTurn`.
 
 **The knob (D270).** One look for "chosen", everywhere: the card's white raised on a 2-pt clay
 ledge and a soft drop (`knob` on the Mac, `--knob` on the web). The place shown in the bar, the
