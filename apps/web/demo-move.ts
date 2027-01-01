@@ -76,6 +76,7 @@ const SCENES: Record<string, () => MoveView> = {
   waiting: () => ({ arriving: waiting() }),
   looking: () => ({ arriving: { at: "looking", place } }),
   looking_asks: () => ({ arriving: { at: "looking", place, asks: true } }),
+  file_older: () => ({ arriving: choose(), broke: broke("older") }),
   look_passphrase: () => ({ arriving: choose(), broke: broke("passphrase", place) }),
   found: () => ({ arriving: found() }),
   found_one: () => ({ arriving: found(1) }),

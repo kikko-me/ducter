@@ -352,7 +352,12 @@ jobs:
       - name: Checksums and notes
         run: |
           set -eu
-          (cd assets && sha256sum -- * >SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd assets && sha256sum -- * >SHA256SUMS.txt)
+          # D1300: what this release needs of the image it runs in, for a Ducter in a container that updates itself.
+          # A comment there: sha256sum -c, shasum -c and every reader of the list pass over it.
+          echo "# ducter-image $(sed -n 's/^export const IMAGE_LEVEL = \([0-9]*\);$/\1/p' packages/protocol/src/image.ts)" >>assets/SHA256SUMS.txt
+          grep -Eq '^# ducter-image [0-9]+$' assets/SHA256SUMS.txt || { echo "::error::no IMAGE_LEVEL in packages/protocol/src/image.ts"; exit 1; }
+          cat assets/SHA256SUMS.txt
           # The app's updater (apps/desktop/internal/update) reads this release through the API
           # and needs exactly these names, one per Mac CPU: Ducter-<version>-arm64.dmg and
           # Ducter-<version>-x64.dmg, listed in SHA256SUMS.txt.
@@ -427,6 +432,7 @@ jobs:
           set -eu
           sh scripts/ci/image.sh "$RUNNER_TEMP/linux" "$VERSION" --platform linux/arm64 --load --tag ducter:check
           bash scripts/ci/image-check.sh ducter:check
+          bash scripts/ci/image-update-check.sh ducter:check
           echo ok=true >>"$GITHUB_OUTPUT"
 
   image:
@@ -460,6 +466,7 @@ jobs:
           set -eu
           sh scripts/ci/image.sh "$RUNNER_TEMP/linux" "$VERSION" --platform linux/amd64 --load --tag ducter:check
           bash scripts/ci/image-check.sh ducter:check
+          bash scripts/ci/image-update-check.sh ducter:check
 
       - name: Build both and push
         run: |

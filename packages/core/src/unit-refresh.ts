@@ -16,13 +16,17 @@ export const UNIT_HEADER = "# Written by `ducter service install`.";
  * (cli remote.ts systemdUnit) writes these same lines.
  */
 export const MANAGED: { key: string; value: string; comment: string }[] = [
+  { key: "RestartPreventExitStatus", value: "3 78", comment: "# Exit 3: this worker's home doesn't want it any more. Exit 78: what is kept here is a newer Ducter's (D1300). Trying again helps neither." },
   { key: "OOMPolicy", value: "continue", comment: "# A task's child stopped for lack of memory takes only itself; Ducter keeps running." },
   { key: "MemoryMax", value: "90%", comment: "# Memory runs short inside this unit first, never for the whole computer (sshd stays)." },
 ];
-/** Settings an earlier released template had and this one doesn't (none yet). */
+/** Settings an earlier released template had and this one doesn't (none yet), and comments it had. */
 export const RETIRED: string[] = [];
+const RETIRED_COMMENTS = ["# Exit 3: the main revoked this worker. Pair again; don't retry."];
 
-export const managedLines = (): string[] => MANAGED.flatMap((m) => [m.comment, `${m.key}=${m.value}`]);
+const STATUSES = "RestartPreventExitStatus";
+/** `own`: exit statuses the person put in the unit, which stay beside Ducter's. */
+export const managedLines = (own: string[] = []): string[] => MANAGED.flatMap((m) => [m.comment, `${m.key}=${[m.value, ...(m.key === STATUSES ? own : [])].join(" ")}`]);
 
 export const REFRESH_RECORD = "unit-refreshed.json";
 
@@ -34,7 +38,7 @@ export function refreshUnitText(text: string): string | undefined {
   if (start < 0) return undefined;
   let end = lines.findIndex((l, i) => i > start && /^\[.+\]$/.test(l.trim()));
   if (end < 0) end = lines.length;
-  const comments = new Set(MANAGED.map((m) => m.comment));
+  const comments = new Set([...MANAGED.map((m) => m.comment), ...RETIRED_COMMENTS]);
   const owned = new Set([...MANAGED.map((m) => m.key), ...RETIRED]);
   const keyOf = (l: string) => /^([A-Za-z]+)=/.exec(l.trim())?.[1];
   const service = lines.slice(start + 1, end).filter((l) => !comments.has(l) && !owned.has(keyOf(l) ?? ""));
@@ -44,7 +48,9 @@ export function refreshUnitText(text: string): string | undefined {
     at = service.length;
     while (at > 0 && service[at - 1]!.trim() === "") at--;
   }
-  service.splice(at, 0, ...managedLines());
+  const ours = MANAGED.find((m) => m.key === STATUSES)!.value.split(" ");
+  const own = lines.slice(start + 1, end).flatMap((l) => (keyOf(l) === STATUSES ? l.slice(l.indexOf("=") + 1).trim().split(/\s+/) : []));
+  service.splice(at, 0, ...managedLines([...new Set(own)].filter((x) => x && !ours.includes(x))));
   const out = [...lines.slice(0, start + 1), ...service, ...lines.slice(end)].join("\n");
   return out === text ? undefined : out;
 }

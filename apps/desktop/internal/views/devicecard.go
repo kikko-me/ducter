@@ -1827,6 +1827,9 @@ func (a *App) ducterLine(c *ui.Context, dv *protocol.DeviceView) {
 		if offer && !canTap {
 			a.updateAction(c, dv) // where the update happens instead, in one line
 		}
+		if offer && canTap {
+			a.triedLine(c, dv)
+		}
 		if mine {
 			a.reasonLine(c, a.updateReason(ans.Reason))
 		}

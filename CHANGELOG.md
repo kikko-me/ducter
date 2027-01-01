@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.403 - 2027-01-01
+
+<!-- whats-new
+zh: 在 NAS 或 Docker 里，Ducter 也能自己更新了
+zh: 新版本跑不起来时，自动换回原来的
+en: Ducter on a NAS or in Docker now updates itself
+en: A new version that doesn't run there is undone by itself
+-->
+
+**Ducter in a container updates itself**
+
+- Tap Update, or turn on Update automatically: it happens in the same container, with nothing beside it.
+- If a new version doesn't run there, the one before it comes back by itself, and the card says so.
+- If yours is from before this, run this one more time where your compose.yaml is: docker compose pull && docker compose up -d --force-recreate
+- Security: in a container, nothing a task leaves in your folder can run as root any more.
+
 ## 0.1.401 - 2027-01-01
 
 <!-- whats-new

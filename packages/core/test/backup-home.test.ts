@@ -8,12 +8,12 @@ import { dirname, basename, join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { bringBack, daysHere, openBackup, type Looked, lookBack, tryAgain } from "../src/backup-back.ts";
-import { type EngineOpts, flawsOf, handOver, leftHere, confirmLock, dropNewLock, dropNext, newLock, openWhere, readConfig, readMaster, readNext, readSaid, readStatus, runBackup, setUpBackup, settlePlace, stopBackups } from "../src/backup-home.ts";
+import { aboutHome, type EngineOpts, flawsOf, handOver, leftHere, confirmLock, dropNewLock, dropNext, newLock, openWhere, readConfig, readMaster, readNext, readSaid, readStatus, runBackup, setUpBackup, settlePlace, stopBackups } from "../src/backup-home.ts";
 import { idOf, keyFrom, wordsOf } from "../src/backup-keys.ts";
 import { type Backup, numberOf, readPiece, Shelf } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
 import { leftView, settleAgain } from "../src/left-out.ts";
-import { openLog } from "../src/log.ts";
+import { openLog, OPENS_SCHEMA } from "../src/log.ts";
 import { carried, finishReceived, isGarbled, readBundle, carriedBytes, writeBundle } from "../src/move-bundle.ts";
 import { arrive, comingOf, incomingOf, incomingStand, readReceived, sendLock, settleMove } from "../src/move-state.ts";
 import { openSaved } from "../src/saved/store.ts";
@@ -644,6 +644,17 @@ test("a newer one that can't be read is said when bringing one back", async () =
   writeFileSync(newest, "rot");
   utimesSync(newest, 0, (NIGHT0 + DAY) / 1000);
   expect(looked(await lookBack(join(dir, "x"), folder(), words, fast))).toMatchObject({ unread: new Date(NIGHT0 + DAY).toISOString(), backups: [{ entries: 40 }] });
+});
+
+test("a conversation that a newer Ducter brought further is labelled so, and isn't brought back by this one (D1300)", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  const db = new Database(join(data, "ducter.db"));
+  db.exec(`PRAGMA user_version = ${OPENS_SCHEMA + 1}`);
+  db.close();
+  expect(aboutHome(data, []).schema).toBe(OPENS_SCHEMA + 1);
+  await nightOf(data, 0);
+  expect(await lookBack(join(dir, "x"), folder(), words, fast)).toMatchObject({ ok: false, why: "newer" });
 });
 
 /** Does this passphrase open the place as it is now? */

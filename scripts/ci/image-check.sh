@@ -133,11 +133,11 @@ if docker logs $name 2>&1 | grep -E '\b[A-Z2-9]{4}-[A-Z2-9]{4}\b' >/dev/null; th
 docker exec $name ducter devices | grep check >/dev/null || fail "the device is gone after a new container"
 ok "a new container on the same folder is the same Ducter"
 
-# 4. It knows how it updates.
-docker exec $name ducter update --check --json | jq -e '.devices[0].how == "image"' >/dev/null || fail "ducter update doesn't know it is an image"
-ok "updates by a new image"
+# 4. It knows that it updates itself (image-update-check.sh has it do so).
+docker exec $name ducter update --check --json | jq -e '.devices[0].how == "self"' >/dev/null || fail "ducter update doesn't know it can in this image"
+ok "updates itself"
 
-# 5. What an updater beside it runs (design/box.md "Updating itself at night"), as it runs it: the image's own labels, through sh.
+# 5. What an updater beside it runs (design/box.md "The updater beside it"), as it runs it: the image's own labels, through sh.
 label() { docker inspect -f "{{index .Config.Labels \"com.centurylinklabs.watchtower.$1\"}}" $name; }
 [ "$(label scope) $(label enable) $(label lifecycle.pre-update-timeout)" = "ducter true 1" ] || fail "the container doesn't carry the updater's labels"
 hook() { docker exec $name sh -c "$(label "lifecycle.$1")" 2>&1; }

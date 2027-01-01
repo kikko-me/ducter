@@ -8,6 +8,7 @@ import { keepContainerYes } from "./browser/container-yes.ts";
 import { inImage } from "@ducter/protocol/src/image.ts";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { platform as osPlatform } from "node:os";
+import { boxHeard } from "./box-program.ts";
 import { saidHow } from "./update.ts";
 import { thisComputer, thisHost } from "./this-computer.ts";
 import { join } from "node:path";
@@ -551,7 +552,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
     const up = o.updates?.();
     const homeUpdate = o.self ? up?.view("local", o.self.version, o.self.how) : undefined;
     const byNight = homeUpdate && o.nightUpdater?.();
-    if (byNight) homeUpdate.nightly = byNight;
+    if (byNight && homeUpdate.how === "image") homeUpdate.nightly = byNight; // else this Ducter does it itself
     if (homeUpdate) home.update = homeUpdate;
     const online = new Map(o.workers.online().map((w) => [w.deviceId, w]));
     const away = o.workers.away();
@@ -578,7 +579,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
           ...(d.platform ? { platform: d.platform } : {}),
           ...(d.computer ? { computer: d.computer } : {}),
           ...((): { update?: DeviceView["update"] } => {
-            const u = up?.view(d.id, hello?.version, saidHow(hello?.how), { asksApp: Boolean(hello?.asksApp) });
+            const u = up?.view(d.id, hello?.version, saidHow(hello?.how), { asksApp: Boolean(hello?.asksApp), ...((b) => (b ? { box: b } : {}))(boxHeard(hello?.box)) });
             return u ? { update: u } : {};
           })(),
           harnesses: agentsView(
