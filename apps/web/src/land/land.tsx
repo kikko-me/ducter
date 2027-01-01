@@ -385,7 +385,14 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     if (over || asksBack === "there" || asksBack === "back") return;
     if (still()) return setAsksBack("back");
     const settles = rose.current ? 2 * MOVE : leans.current.by ? MOVE : w < BESIDE ? BACK + 140 : BACK; // rolled back, glided back, or only the paper
-    const x = asksBack === "comes" ? setTimeout(() => setAsksBack("back"), COMES) : setTimeout(() => setAsksBack("comes"), settles + 40);
+    // The clock says when to look; the land says whether it stands: a busy computer draws the same move later.
+    let x: ReturnType<typeof setTimeout>, was = NaN;
+    const stands = (tries = 0) => {
+      const r = roll.current, lean = r ? parseFloat(getComputedStyle(r).translate) || 0 : 0, top = r?.scrollTop ?? 0;
+      if (tries < 60 && (Math.abs(lean) > 0.01 || top !== was)) (was = top), (x = setTimeout(() => stands(tries + 1), 32));
+      else setAsksBack("comes");
+    };
+    x = asksBack === "comes" ? setTimeout(() => setAsksBack("back"), COMES) : setTimeout(stands, settles + 8);
     return () => clearTimeout(x);
   }, [over, asksBack]);
   const houseOf = (id: string) => [...things.values()].find((x) => x.main === id || x.tasks.includes(id));
