@@ -298,12 +298,12 @@ describe("reads and writes", () => {
       // tools: [] and read like "no actions here" (the to-do ask refused with 没有能写待办的工具).
       const none = JSON.stringify(await c.search(P, "待办"));
       for (const id of ["add_task", "list_tasks", "share_task"]) expect(none).toContain(id);
-      expect(none).toContain("No action's name or description matches those words; all 10");
+      expect(none).toContain("No action's name or description matches those words; all 11");
       // A half-fit ("tasks" matches two names) still shows the rest, with add_task present.
       const half = JSON.stringify(await c.search(P, "Tasks 清单 加 待办"));
       expect(half).toContain('"id":"list_tasks"');
       expect(half).toContain('"id":"add_task"');
-      expect(half).toContain("2 of 10 actions matched those words; the rest of the connection's actions follow.");
+      expect(half).toContain("2 of 11 actions matched those words; the rest of the connection's actions follow.");
       // D844: a tool whose own schema declares no fields says `input: "none"` (a fact from the
       // server's words), so the partner never invents an input for share_task (a recipient) or
       // asks for one after the guide.

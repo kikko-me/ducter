@@ -146,16 +146,18 @@ export function createAlways(o: {
 }
 
 /**
- * D774 (#353): a connection write's own card (the partner staged it), with nothing of the floor
- * on it: no task's ask, no payment, sign-in, key, calendar change, nothing another AI flagged, and no
+ * D774 (#353): a connection write's own card (the partner staged it, or D1301 a task that isn't
+ * marked untrusted), with nothing of the floor on it: no payment, sign-in, key, calendar change, nothing another AI flagged, and no
  * words that delete (D340) or merge. Code set `always` on it only for a write the service declares
  * stays in the person's own data; this checks the card again when it is tapped.
  */
 export function plainWrite(d: Bodies["decision"]): boolean {
-  if (!d.write || d.taskId) return false;
+  if (!d.write || d.untrusted) return false;
   if (d.pay || d.checkout || d.key || d.copyKey || d.bring || d.signIn || d.deviceSignIn || d.signInWhere || d.fill || d.phone || d.computer || d.handset || d.call || d.cal || d.src) return false;
   if (d.look?.left.length) return false;
-  return !destructiveChoice(d.question, d.goLabel) && !beyondStanding(d.question, d.goLabel);
+  // The question alone: what goes out is the person's own text, not what the card does.
+  const q = d.write.ask || d.question;
+  return !destructiveChoice(q, d.goLabel) && !beyondStanding(q, d.goLabel);
 }
 
 /** D601: what a task hears after a Go given with Always do this (model-visible). */

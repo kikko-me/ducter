@@ -913,7 +913,7 @@ func (a *App) standingRow(c *ui.Context, x protocol.StandingView) {
 		where = a.L.T("standing.where.owners", strings.Join(x.Orgs, sep))
 	}
 	title := a.L.T("standing." + x.Action)
-	undo := ""
+	undo, only, unsaid := "", "", ""
 	// D774 (#353): one write on one connection: the action, where
 	// (the connection, one account when bound) and whether Done for you
 	// can undo it.
@@ -930,19 +930,37 @@ func (a *App) standingRow(c *ui.Context, x protocol.StandingView) {
 		if x.Conn.Inverse != nil {
 			undo = a.L.T("standing.write.undo")
 		}
+		if x.Conn.Unsaid { // D1301: its one place, and what the service doesn't say
+			unsaid = a.L.T("standing.write.unsaid", x.Conn.Connection)
+			if x.Conn.Inverse == nil {
+				undo = ""
+			}
+			only = a.L.T("standing.write.onlyHere")
+			if x.Conn.At != nil && x.Conn.At.Name != "" {
+				only = a.L.T("standing.write.onlyAt", x.Conn.At.Name)
+			}
+		}
 	}
 	ui.Row(c.Key("standing:" + x.ID)).Gap(t.S3).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).Size(20, 20).Draw(mark).Shrink(0).Margin(1, 0, 0, 0)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
 			uiText(c, title).FontSize(t.MD).LineHeight(a.leading(1.45))
-			if undo != "" {
+			if undo != "" || unsaid != "" {
 				// Where, and whether Done for you can undo it: two facts, one line (D291).
 				ui.Row(c.Key("where:" + x.ID)).Gap(t.S2).Wrap().Children(func() {
 					if where != "" {
 						uiText(c, where).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 					}
-					uiText(c.Key("undo:"+x.ID), undo).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+					if only != "" {
+						uiText(c.Key("only:"+x.ID), only).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+					}
+					if undo != "" {
+						uiText(c.Key("undo:"+x.ID), undo).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+					}
 				})
+				if unsaid != "" {
+					uiText(c.Key("unsaid:"+x.ID), unsaid).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+				}
 			} else if where != "" {
 				uiText(c, where).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 			}

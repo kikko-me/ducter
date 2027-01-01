@@ -59,7 +59,7 @@ test("what the service declares decides: only own data, not destructive, not the
   // Reaches people: the service says open world, or Ducter's classification says it's a send.
   expect((await f("share_task")).reach).toBe("people");
   expect((await f("send_message")).reach).toBe("people");
-  // Destructive: marked so, or not marked at all (MCP's default for a write).
+  // Destructive: marked so. D1301: marked nothing at all, with an input nobody can read: it can't be told, so it asks.
   expect((await f("clear_done")).destructive).toBe(true);
   expect(await f("tag_task")).toMatchObject({ destructive: true, reach: "people" });
   // The floor: paying, deleting.
@@ -202,7 +202,7 @@ test("a failure is never retried: the same write asks next time, and two errors 
   expect((await wg.check({ connection: id, action: "add_task", input: { title: "c" }, own: true })).covered).toBeUndefined();
 });
 
-test("a burst stops the go and it asks again", async () => {
+test("a burst holds the next one and the go stays (D1301)", async () => {
   const { core, id } = await boot();
   const go = keep(core, id, "add_task");
   const wg = core.writeGoes!;
@@ -214,7 +214,7 @@ test("a burst stops the go and it asks again", async () => {
   const g = await wg.check({ connection: id, action: "add_task", input: { title: "one too many" }, own: true });
   expect(g.covered).toBeUndefined();
   expect(g.held).toBe("burst");
-  expect(core.standing.list()).toHaveLength(0);
+  expect(core.standing.list()).toHaveLength(1);
 });
 
 test("a go bounded to one account holds only there", async () => {
@@ -251,7 +251,7 @@ test("the one line: what went, the first time once more, a stop said plainly; th
   expect(toldLine("en", { done: ["a", "b", "c", "d", "e"] })).toBe("Done 5 without asking, as you said: a, b, c, and 2 more.");
   expect(toldLine("en", { done: [], stopped: { why: "errors", what: "Add “milk”" } })).toContain("failed twice in a row");
   expect(toldLine("en", { done: [] })).toBeUndefined();
-  expect(heldWords("zh", "lost", "Tasks")).toContain("Tasks 没回话");
+  expect(heldWords("zh", "lost", "Tasks")).toContain("说不准 Tasks 做成没有");
 });
 
 test("a second partner's writes get the same: Always do this on its card, and a kept go covers it", async () => {

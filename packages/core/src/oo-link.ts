@@ -256,13 +256,13 @@ const CATALOG_QUERIES = (s: string) => [s, `${s} list`, `${s} get`, `${s} search
  * The oo link. The cache lives here, across links (the broker opens one per use). The address is
  * ignored: there is only the one oo on this computer.
  */
-export function ooLinker(cli: OoCli, now: () => number = Date.now): Linker & { services(): Promise<OoService[]>; cached(): OoService[] | undefined } {
+export function ooLinker(cli: OoCli, now: () => number = Date.now): Linker & { services(fresh?: boolean): Promise<OoService[]>; cached(): OoService[] | undefined } {
   let apps: { at: number; services: OoService[] } | undefined;
   const catalogs = new Map<string, { at: number; actions: OoAction[] }>();
   const schemaCache = new Map<string, OoAction>();
 
-  const services = async () => {
-    if (apps && now() - apps.at < APPS_MS) return apps.services;
+  const services = async (fresh = false) => {
+    if (!fresh && apps && now() - apps.at < APPS_MS) return apps.services;
     apps = { at: now(), services: await cli.services() };
     return apps.services;
   };
@@ -321,15 +321,16 @@ export function ooLinker(cli: OoCli, now: () => number = Date.now): Linker & { s
       const hits = (await cli.search(q)).filter((a) => by.has(a.service) && (!service || a.service === service));
       return (await withSchemas(hits)).map((a) => toTool(a, by.get(a.service)!));
     },
-    async describe(name: string) {
+    async describe(name: string, fresh?: boolean) {
       const m = ACTION_ID.exec(name);
       if (!m) return;
       const svc = (await services()).find((s) => s.service === m[1]);
       if (!svc) return;
+      if (fresh) schemaCache.delete(name);
       const [a] = await withSchemas([{ service: m[1], name: m[2] }]);
       return schemaCache.has(name) ? toTool(a, svc) : undefined;
     },
-    async call(name, args) {
+    async call(name, args, o) {
       const m = ACTION_ID.exec(name);
       if (!m) return { isError: true, data: { error: { code: "bad_action", message: `${name} isn't an action id like gmail.fetch_emails` } } };
       const svc = (await services()).find((s) => s.service === m[1]);
@@ -340,7 +341,8 @@ export function ooLinker(cli: OoCli, now: () => number = Date.now): Linker & { s
         const want = connection.trim();
         const hit = svc.connections.find((c) => c.name === want || c.label.toLowerCase() === want.toLowerCase());
         if (!hit || !SAFE_NAME.test(hit.name)) return { isError: true, data: { error: { code: "unknown_account", message: `No ${svc.title} account "${want}" in oo. It has: ${svc.connections.map((c) => c.name).join(", ")}.` } } };
-        conn = hit.default ? undefined : hit.name;
+        // D1301: pinned: named even when it is the default, so another account made the default meanwhile never gets it.
+        conn = hit.default && !o?.pin ? undefined : hit.name;
       }
       return cli.run(m[1], m[2], input, conn);
     },

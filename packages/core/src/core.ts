@@ -2291,6 +2291,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     decisions,
     tasks,
     connections,
+    writeGoes: () => api.writeGoes,
+    shared: (taskId) => ((k) => !!k && !!(log.read({ kinds: ["keep"], text: k.id, limit: 1 })[0]?.body as Bodies["keep"] | undefined)?.spec)(keepsRef?.ofTask(taskId)),
     calendars: () => (calendarRef?.accounts().length ?? 0) > 0,
     media: () => mediaRef.store,
     call: opts.bringCall ?? computerCall(() => workersRef),
