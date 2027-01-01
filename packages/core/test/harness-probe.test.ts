@@ -372,7 +372,7 @@ test("D1299: Grok Build is 2.x; an older grok or Cursor's older command line is 
     const r = await probeHarnesses({ which: (c) => (c in bins ? `/bin/${c}` : null), exec, env: o.env ?? {}, home: "/h", dataDir: "/d", read: () => undefined, exists: o.exists ?? (() => false), only: ["grok"] });
     return { row: r[0], ran };
   };
-  const two = { grok: "grok 2.0.21 (f5c6f2a85b5a)\n" };
+  const two = { grok: "grok 2.0.21 (f5c6f2a85b5a, public 1.0.112)\n" };
   expect((await look(two, "You are logged in with grok.com.\n")).row).toMatchObject({ installed: true, loggedIn: true, canBePartner: false, version: "2.0.21", billing: "plan" });
   expect((await look(two, "You are not authenticated.\n", { exists: () => true })).row).toMatchObject({ installed: true, loggedIn: false });
   expect((await look(two, "You are not authenticated.\n", { env: { XAI_API_KEY: "x" } })).row).toMatchObject({ loggedIn: true, billing: "usage" });

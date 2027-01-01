@@ -358,7 +358,7 @@ function rank(inp: CandidateInput): { rows: Row[]; multi: boolean } {
         const nt = inp.settings.newTasks;
         const prefer = (nt?.where && isComputer(c, nt.where) ? 4 : 0) + (inp.partner && t.harness === inp.partner.agent ? 2 : 0) + (nt?.agent && t.harness === nt.agent ? 1 : 0);
         const key = [blocked ? 0 : 1, avoided ? 0 : 1, waits ? 0 : 1, word, access, inp.needs?.heavy && loadFull(c.cpu) ? 0 : 1, prefer, c.diskLow ? 0 : 1, inp.needs?.long && c.alwaysOn ? 1 : 0, inp.current?.device && isComputer(c, inp.current.device) ? 1 : 0, agent, c.home ? 1 : 0];
-        const reason: Candidate["reason"] = ruled ? { kind: "rule", ruleId: rule!.id, text: rule!.text } : { kind: t.kind === "smart" ? "fit" : "fast" };
+        const reason: Candidate["reason"] = ruled ? { kind: "rule", ruleId: rule!.id, text: rule!.text } : { kind: t.kind === "smart" ? "fit" : t.model ? "fast" : "left" };
         all.push({
           harness: t.harness,
           ...(t.model ? { model: t.model } : {}),

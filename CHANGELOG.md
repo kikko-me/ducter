@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.400 - 2027-01-01
+
+<!-- whats-new
+zh: 原来的 Cursor 现在叫 Grok Build，可以把任务交给它了
+en: Cursor is now Grok Build, and it can take your tasks
+-->
+
+**Grok Build, formerly Cursor, takes tasks**
+
+- Install it on one of your computers, sign in from its card in Your devices, and pick it when you start a task.
+- If Cursor's older command line or an older Grok is there, its card says so and Update moves it to Grok Build.
+- If you added Cursor to Ducter before, it stays, and its card offers the newer version when it needs one.
+- This was built from its documentation and not yet tried with a real account. If something looks wrong, tell us.
+
+## 0.1.399 - 2027-01-01
+
+<!-- whats-new
+zh: Mac 上，任务也在地图上面打开，关上就回到原处
+en: On the Mac too, tasks open over the map; close one and you are where you were
+-->
+
+**On the Mac, a task opens over the map**
+
+- Press a house and its task opens in a panel beside it, while the map stays in view.
+- Esc, Back, the map itself or the button at the top lead back to the same spot.
+- The whole page is one press away, and its way back leads to the map again.
+
 ## 0.1.398 - 2027-01-01
 
 <!-- whats-new

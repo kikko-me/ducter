@@ -125,6 +125,12 @@ func (a *App) taskCrumbs(c *ui.Context) {
 	if !rail {
 		a.sidebarToggle(c)
 	}
+	if a.land.task.page { // D1297: opened from the map, one way back, to it
+		if a.quietButton(c, "to-map", a.L.T("land.task.back"), "", true, -1) {
+			a.landBackTo()
+		}
+		return
+	}
 	if !a.compactBar() {
 		a.crumb(c, a.L.T("nav.conversation"), RouteConversation)
 	}

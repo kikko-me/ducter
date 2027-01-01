@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { DeviceHarness, ServerFrame } from "@ducter/protocol";
 import { HARNESS_FACTS } from "@ducter/protocol/src/harness-facts.ts";
 import type { HarnessId } from "@ducter/protocol/src/harnesses.ts";
-import { agentUpdatesFile, createAgentLatest, createAgentUpdates, createWorkerAgentUpdater, judgeAgent, nightTarget, parseLatest, readAgentUpdatesFile, updateAgent, updatePlan, type AgentLatest } from "../src/agents.ts";
+import { agentUpdatesFile, createAgentLatest, createAgentUpdates, createWorkerAgentUpdater, judgeAgent, latestUrl, nightTarget, parseLatest, readAgentUpdatesFile, updateAgent, updatePlan, type AgentLatest } from "../src/agents.ts";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { agentHow, detectAgent, type AgentInstall } from "../src/harness-probe.ts";
@@ -29,6 +29,10 @@ test("how: the real path decides the channel (research/42)", () => {
   expect(agentHow("codex", "/opt/homebrew/Caskroom/codex/0.167.0/codex-aarch64-apple-darwin", none)).toEqual({ how: "brew" });
   expect(agentHow("codex", "/home/u/.codex/packages/standalone/releases/0.167.0/bin/codex", none)).toEqual({ how: "installer" });
   expect(agentHow("codex", "/Applications/Codex.app/Contents/Resources/codex", none)).toEqual({ how: "app", app: "Codex" });
+  // D1299: the merged Grok Build's own layout; its updater and where its newest version is said.
+  expect(agentHow("grok", "/home/u/.grok/downloads/agent-host-2.0.31-linux-x86_64", none)).toEqual({ how: "installer" });
+  expect(updatePlan("grok", { how: "installer", path: "/home/u/.grok/bin/grok" } as never, "2.0.31", { latest: "2.0.31" })?.argv).toEqual(["/home/u/.grok/bin/grok", "update"]);
+  expect(latestUrl("grok", "installer")).toBe("https://x.ai/cli/unified/latest");
   expect(agentHow("claude-code", "/Users/u/.local/share/claude/versions/2.1.321", none)).toEqual({ how: "installer" });
   expect(agentHow("claude-code", "/Users/u/Library/Application Support/Claude/claude-code/2.1.284/claude", none)).toEqual({ how: "app", app: "Claude" });
   expect(agentHow("claude-code", "/opt/homebrew/Caskroom/claude-code/2.1.311/claude", none)).toEqual({ how: "brew" });

@@ -160,7 +160,7 @@ func (a *App) landNews(c *ui.Context, asks []landAsk) {
 	if !l.whole || !m.dusk.IsZero() || a.linkWords() != "" || c.WindowHidden() {
 		return
 	}
-	if len(asks) > 0 && l.near == "" && l.cardOf != asks[0].key {
+	if len(asks) > 0 && l.near == "" && l.cardOf != asks[0].key && l.task.id == "" {
 		return // its card is measured first: where all stands depends on it
 	}
 	was := l.before
@@ -194,7 +194,7 @@ func (a *App) landNews(c *ui.Context, asks []landAsk) {
 		return
 	}
 	still, s := c.Preferences().ReduceMotion, l.scene
-	calm := !still && was != nil && l.near == "" && l.since.Add(landWay).Before(now)
+	calm := !still && l.task.id == "" && was != nil && l.near == "" && l.since.Add(landWay).Before(now)
 	if q := landFirst(news, asks); calm && !had && q != "" && !s.Card.Pinned {
 		a.landEnd()
 		m.play = &landPlay{kind: "ask", id: q, at: now, long: landCardAt + 380*time.Millisecond, rest: landFind(was, "rest/body")}
@@ -654,7 +654,7 @@ func (l *landState) skyChange(now time.Time, still bool) {
 }
 
 // landLine is what is said of what happened, on a plate in the sky.
-func (a *App) landLine(c *ui.Context, w float32) {
+func (a *App) landLine(c *ui.Context, w, h float32) {
 	t, l, now := a.T, &a.land, c.Now()
 	m := &l.m
 	if m.said == "" || !now.Before(m.saidTo) {
@@ -664,7 +664,9 @@ func (a *App) landLine(c *ui.Context, w float32) {
 	still := c.Preferences().ReduceMotion
 	c.After(m.saidTo.Sub(now))
 	row := ui.Row(c.Key("told")).Absolute().Left(0).Top(t.S4).Width(w).Justify(ui.Center).PassThrough()
-	if l.near != "" {
+	if a.landOver() { // beside the panel, never under it
+		row.Left(t.S5).Top(h - 56).Width(panelRect(w, h).X - 2*t.S5).Justify(ui.Start)
+	} else if l.near != "" {
 		row.Top(72) // the place's name stands above it
 	} else if w < 1060 {
 		row.Justify(ui.End).PaddingRight(t.S4)

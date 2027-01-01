@@ -1229,9 +1229,10 @@ export const HARNESS_FACTS: Record<HarnessId, HarnessFacts> = {
       evidence: { kind: "DOCUMENTED", source: "OAR 0.161.0 runtimes/grok/index.js: capabilities { queue: { durable: false }, attribution: nested }, steer through _x.ai/interject, no task stop" },
     },
     channels: {
-      // It updates itself, and no page gives its latest version at an address Ducter could read.
-      value: {},
-      evidence: { kind: "DOCUMENTED", source: "https://docs.grok.com/build/overview: https://x.ai/cli/unified/install.sh and `grok update`; OAR 0.161.0 runtimes/grok/update.js asks `grok update --check --json`; no published address for the latest version was found" },
+      // ~/.grok/bin/grok links to agent-host, which links to ../downloads/agent-host-<version>-<platform>;
+      // on Windows they are copies, so that one stays "installed some other way".
+      value: { installer: { mark: "/downloads/agent-host-", update: ["grok", "update"], latest: "https://x.ai/cli/unified/latest" } },
+      evidence: { kind: "DOCUMENTED", source: "https://x.ai/cli/unified/install.sh (read 2027-01-01): the layout, the channel it records for `grok update`, its `latest` (a bare 2.0.31), and that `grok --version` prints that same number first, `grok X.Y.Z (<commit>, public <version>)`; OAR 0.161.0 runtimes/grok/update.js runs `grok update`" },
     },
   },
 };

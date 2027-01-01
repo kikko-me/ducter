@@ -29,6 +29,7 @@ type convState struct {
 type navAt struct {
 	route Route
 	task  string
+	land  int // D1297: 1 over the map, 2 a page opened from it
 }
 
 // convNav is the history of places: back, forward and the one shown.
@@ -112,6 +113,12 @@ func (a *App) navNote() {
 	at := navAt{route: a.Route}
 	if a.Route == RouteTask {
 		at.task = a.TaskID
+		switch {
+		case a.land.task.over:
+			at.land = 1
+		case a.land.task.page:
+			at.land = 2
+		}
 	}
 	if !n.started {
 		n.started, n.cur = true, at
@@ -119,6 +126,10 @@ func (a *App) navNote() {
 	}
 	if at == n.cur {
 		n.moving = false
+		return
+	}
+	if at.land == 1 && n.cur.land == 1 {
+		n.cur = at // another house: what the panel holds changed, no step further
 		return
 	}
 	if !n.moving {
@@ -180,7 +191,14 @@ func (a *App) navGo(to navAt) {
 	n.moving = true
 	switch to.route {
 	case RouteTask:
+		if to.land == 1 && a.TaskID == to.task && a.Route == RouteTask {
+			a.landBackTo()
+			break
+		}
 		a.OpenTask(to.task)
+		k := &a.land.task
+		k.over = to.land == 1 && a.Local.BoardLand() && a.landKnown()
+		k.page = to.land == 2 && !k.over
 	case RoutePast:
 		a.OpenPast("")
 	case RouteDid:
