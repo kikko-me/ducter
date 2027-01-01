@@ -261,3 +261,51 @@ func TestTaskOverTheMapFind(t *testing.T) {
 		t.Errorf("then Escape: route %v, aside %v", app.Route, app.land.aside)
 	}
 }
+
+// The question's card is the window's: gone while a task is open, and back only where it stands, once paper and map are still.
+func TestTaskOverTheMapCardWaits(t *testing.T) {
+	app, tt, press := landOpen(t)
+	for range 4 { // until the card is measured
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
+	card := func() (ui.Rect, bool) {
+		x, ok := tt.AccessByRole(ui.RoleButton, app.L.T("land.open")+", Pick a wick")
+		return x.Bounds, ok
+	}
+	stands, ok := card()
+	if !ok {
+		t.Fatalf("no card in %q", spots(tt))
+	}
+	press("Pour the wax, " + app.L.T("land.st.working"))
+	if _, ok := card(); ok {
+		t.Fatal("the card stands beside an open task")
+	}
+	tt.Key(0, ui.KeyEscape)
+	came := 0
+	for ms := 16; ms < 1000; ms += 16 {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		at, ok := card()
+		if !ok {
+			continue
+		}
+		if came == 0 {
+			came = ms
+			if app.land.task.id != "" || app.land.aside != 0 {
+				t.Errorf("%d ms: back while the paper is %q and the map %v aside", ms, app.land.task.id, app.land.aside)
+			}
+			// Pressed while it comes: nothing.
+			tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
+			if app.Route != RouteOnHand {
+				t.Error("it answered a press before it was there")
+			}
+		}
+		if at != stands {
+			t.Errorf("%d ms: at %+v, stands at %+v", ms, at, stands)
+		}
+	}
+	if came == 0 {
+		t.Error("it never came back")
+	}
+}

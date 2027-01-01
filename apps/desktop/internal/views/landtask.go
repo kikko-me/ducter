@@ -31,6 +31,8 @@ type landTask struct {
 	roseFrom      float32
 	roseTo        float32
 	down          ui.Point // where the ground was pressed
+	away          bool     // the question's card is away: it is the window's, and comes back when paper and map are still
+	asksAt        time.Time
 }
 
 type landPhase int
@@ -51,7 +53,8 @@ const (
 	panelHush  = 80 * time.Millisecond // and go before it
 	panelOut   = 320 * time.Millisecond
 	panelLeaf  = 200 * time.Millisecond
-	panelTurn  = 60 * time.Millisecond // the page's own words go first
+	panelAsks  = 160 * time.Millisecond // the card comes back where it stands
+	panelTurn  = 60 * time.Millisecond  // the page's own words go first
 	// landBeside is the pane from which there is room for a house beside the panel.
 	landBeside = 700
 )

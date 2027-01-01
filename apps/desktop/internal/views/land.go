@@ -724,24 +724,31 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 	a.landTaskStep(c, things, w, h, now, still)
 	over, k := a.landOver(), &l.task
 	aside, gliding := k.leanNow(now)
-	gone := span01(now.Sub(k.at), 160*time.Millisecond)
-	if k.id == "" {
-		gone = 1
+	// The question's card and who holds it are the window's: gone first when a task opens, and back only once its paper is gone
+	// and the map stands, never under a finger on the way.
+	away := over || k.id != "" || gliding || k.away && now.Sub(k.at) < panelIn && !still
+	if !away && k.away {
+		k.asksAt = now
 	}
-	if l.holder = gone; !over {
-		l.holder = 1 - gone
+	k.away = away
+	back := float32(1)
+	if !k.asksAt.IsZero() && !still {
+		back = span01(now.Sub(k.asksAt), panelAsks)
 	}
-	if still && over {
+	if l.holder = 1 - back; away {
 		l.holder = 1
+		if over && !still && k.phase == panelComes {
+			l.holder = span01(now.Sub(k.at), 160*time.Millisecond)
+		}
 	}
-	if gliding || gone < 1 && !still {
+	if gliding || back < 1 || away && !over {
 		c.AnimationFrame()
 	}
 	l.aside, l.wide = aside, 0
 	if k.id != "" || aside != 0 {
 		l.wide = w - panelRect(w, h).X*0.62
 	}
-	if over {
+	if away {
 		asks = nil // the opened task asks for itself
 	}
 	down, tip := "", ""
@@ -841,7 +848,7 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 		}
 		a.landHand(c, down != "")
 		if len(asks) > 0 && !s.Card.Pinned && l.near == "" && !(l.m.play != nil && l.m.play.kind == "ask" && now.Sub(l.m.play.at) < landCardAt) {
-			a.landCard(c, asks, ui.Rect{X: float32(s.Card.X), Y: float32(s.Card.Y), W: float32(s.Card.W)}, h)
+			a.landCard(c, asks, back, ui.Rect{X: float32(s.Card.X), Y: float32(s.Card.Y), W: float32(s.Card.W)}, h)
 		}
 		if s.Empty > 0 {
 			ui.Column(c.Key("start")).Absolute().Left(0).Top(float32(s.Empty)).Width(w).AlignItems(ui.Center).Gap(t.S4).Children(func() {
@@ -863,7 +870,7 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 	}
 	a.landHead(c, asks, things, now, still)
 	a.landLine(c, w, h)
-	if l.near == "" && !moving && !over {
+	if l.near == "" && !moving && !away {
 		a.landEdges(c, w, h, asks, still)
 	}
 	if len(asks) > 0 && s.Card.Pinned && l.near == "" && !moving {
@@ -879,12 +886,12 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 					}
 				})
 			}
-			peek("peek", l, 1)
+			peek("peek", l, back)
 			if l.fading() {
-				peek("peek coming", l.coming, l.dusk(now))
+				peek("peek coming", l.coming, back*l.dusk(now))
 			}
 		}
-		a.landCard(c, asks, at, h)
+		a.landCard(c, asks, back, at, h)
 	}
 	a.landTaskPanel(c, w, h, now, still)
 }
@@ -1007,13 +1014,15 @@ func (a *App) landEdges(c *ui.Context, w, h float32, asks []landAsk, still bool)
 }
 
 // landCard is the first question: the task's own card, whole, on this ground.
-func (a *App) landCard(c *ui.Context, asks []landAsk, at ui.Rect, h float32) {
+func (a *App) landCard(c *ui.Context, asks []landAsk, back float32, at ui.Rect, h float32) {
 	t, l, q := a.T, &a.land, asks[0]
 	most := h * 0.66
 	card := ui.Column(c.Key("card:"+q.key)).Absolute().Left(at.X).Top(at.Y).Width(at.W).Radius(t.RadiusLG).Background(t.Surface).
 		Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Shadow(0, 18, 34, -14, t.Scrim)
 	if l.cardOf != q.key {
 		card.Opacity(0) // until it is measured
+	} else if back < 1 {
+		card.Opacity(back).IgnoreInput(true)
 	}
 	if r := card.Bounds(); r.H > 0 && l.cardOf != q.key {
 		l.cardOf = q.key
