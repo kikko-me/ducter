@@ -215,7 +215,7 @@ jobs:
     needs: what
     if: ${{ !cancelled() && needs.what.outputs.same != 'true' && needs.what.outputs.desktop != 'false' }}
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/desktop
@@ -262,7 +262,8 @@ jobs:
       # One job again (it was two, D488): with the cache and no pictures painted, building it twice cost
       # more than the split saved (D1102).
       - name: go test
-        run: go test -count=1 ./...
+        # The views alone take about 8 of Go's own 10 minutes on a good runner; a slow one was cut in the middle.
+        run: go test -count=1 -timeout 16m ./...
 
   android:
     name: Android app (unit tests, debug APK)

@@ -1191,14 +1191,18 @@ func (a *App) sidebarRow(c *ui.Context, it sbItem) {
 			row.Border(2, t.Accent.Alpha(0.55)) // the drop ring: letting go makes a group
 		}
 	}
+	reveal := false
 	faded := it.done || (it.keep != nil && it.keep.Life != "on")
 	if opened && a.oh.sb.shownFor != key && !d.on {
 		a.oh.sb.shownFor = key
-		row.ScrollIntoView() // opened from anywhere: Find, the conversation, a key
+		reveal = true // opened from anywhere: Find, the conversation, a key
 	}
 	a.oh.sb.slots = append(a.oh.sb.slots, sbSlot{item: it, part: it.part, r: row.Bounds()})
 	lineH := t.SM * 1.45
 	row.Children(func() {
+		if reveal { // whole, clear of where the list fades
+			ui.Box(c.Key("reveal")).Absolute().Left(0).Right(0).Top(-t.S5 - 4).Bottom(-t.S5 - 4).AccessHidden(true).PassThrough().ScrollIntoView()
+		}
 		ui.Box(c.Key("mk")).Size(20, lineH).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 			if it.group != nil && !d.on && (row.Hovered() || row.FocusWithin()) {
 				a.sbGroupFold(c, it.group)

@@ -94,7 +94,7 @@ func (a *App) silentFor(task *store.Task) string {
 
 // noteOpened tells the home, once each time, that Tasks was opened: when and which face, nothing else.
 func (a *App) noteOpened() {
-	if a.Route != RouteOnHand {
+	if a.level() != RouteOnHand {
 		a.openedSaid = false
 		return
 	}
