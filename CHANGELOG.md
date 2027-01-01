@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.405 - 2027-01-01
+
+<!-- whats-new
+zh: Mac 地图上的长问题，文字不再叠在一起
+en: A long question on the Mac's map no longer draws over itself
+-->
+
+**A long question reads right on the Mac's map**
+
+- A long question with no question mark in it was drawn over its own buttons and details in the card on the map. Each line now has its own place.
+- The card on the map now measures words by its own width, so what Go does is always said whole there.
+
 ## 0.1.404 - 2027-01-01
 
 <!-- whats-new
