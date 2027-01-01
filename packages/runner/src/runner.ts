@@ -2884,6 +2884,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     for (const o of t.owed) (o.reasked = !o.had && !!o.maybe), (o.maybe = o.had);
     setState(t, currentAttention(t), t.running || got.more || bgHolds(t) ? "hot" : "warm");
     watchQuiet(t);
+    // Only a turn's end armed it, and a finished task has none to come: its agent would run on for ever (D1309).
+    armPark(t);
     logEvent(t, { role: "system", from: "runner", text: `Ducter restarted; carrying on in the same session${d ? ` on ${d.name}` : ""}`, raw: { attached: { key: row.key, n: row.n } } });
     if (stood(t)) stopThere(t); // it ran on while its computer, or this home, was away
     void (async () => {

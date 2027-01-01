@@ -10,8 +10,9 @@
 //
 // With a Ducter running here, the work goes through it (it waits for a safe point and logs every
 // step); without one (a worker machine, or Ducter stopped), this process does the staged update.
-import { localHeaders } from "@ducter/protocol/src/local-key.ts";
+import { localHeaders, localKeyMissing } from "@ducter/protocol/src/local-key.ts";
 import { existsSync } from "node:fs";
+import { createConnection } from "node:net";
 import pkg from "../package.json" with { type: "json" };
 import { arch as osArch, platform as osPlatform } from "node:os";
 import { thisComputer } from "@ducter/core/src/this-computer.ts";
@@ -200,6 +201,8 @@ export interface UpdateCtx {
   sys?: UpdateSys;
   /** Tests: connect to a Ducter (default: client.ts). */
   connect?: (target: Target | number) => Promise<Conn | undefined>;
+  /** Tests: whether a home of this person's holds that port. */
+  holds?: (port: number) => Promise<boolean>;
   /** Tests: a yes/no question in a terminal. */
   ask?: (q: string) => Promise<boolean>;
   log?: (s: string) => void;
@@ -265,6 +268,28 @@ async function waitFor(conn: Conn, id: string, ms: number, done: (u: DeviceUpdat
   return last;
 }
 
+/** How long a home that is there but says nothing is asked again before the update gives up, nothing changed. */
+const BUSY_HOME_MS = 90_000;
+
+/** Whether a Ducter of this person's holds that port: one too busy to answer does (the system takes the call for it), another program that answers doesn't. */
+export async function homeHolds(port: number, ms = 1500): Promise<boolean> {
+  if (localKeyMissing()) return false;
+  const taken = await new Promise<boolean>((resolve) => {
+    const s = createConnection({ host: "127.0.0.1", port });
+    const over = (is: boolean) => (s.destroy(), resolve(is));
+    s.setTimeout(ms, () => over(false));
+    s.once("connect", () => over(true)).once("error", () => over(false));
+  });
+  if (!taken) return false;
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/health`, { headers: localHeaders(), signal: AbortSignal.timeout(ms) });
+    const said = (await r.json().catch(() => undefined)) as { headSeq?: unknown } | undefined;
+    return typeof said?.headSeq === "number";
+  } catch {
+    return true;
+  }
+}
+
 export async function cmdUpdate(c: UpdateCtx): Promise<number> {
   const { t, style, args } = c;
   const say = c.log ?? ((s: string) => console.log(s));
@@ -280,7 +305,22 @@ export async function cmdUpdate(c: UpdateCtx): Promise<number> {
 
   const target: Target = c.target ?? { kind: "local", port: c.port };
   const remote = target.kind === "remote";
-  const conn = await (c.connect ?? ((p) => connect(p, { timeoutMs: remote ? 10_000 : 2000 })))(target);
+  const reach = c.connect ?? ((p: Target) => connect(p, { timeoutMs: remote ? 10_000 : 2000 }));
+  let conn = await reach(target);
+  // D1309: a home that holds the port is there, however busy: taken for none, its program is changed
+  // under it and the old one runs on. Another person's home, or another program, is not waited for.
+  const holds = c.holds ?? homeHolds;
+  if (!conn && target.kind === "local" && (await holds(target.port))) {
+    let there = true;
+    for (const end = sys.now() + BUSY_HOME_MS; !conn && there && sys.now() < end; there = !!conn || (await holds(target.port))) {
+      await sys.sleep(1000);
+      conn = await (c.connect ?? connect)(target);
+    }
+    if (!conn && there) {
+      say(args.json ? JSON.stringify({ ok: false, reason: "no_answer" }) : t("status.noAnswer", { port: target.port }));
+      return 1;
+    }
+  }
   if (args.agents) {
     // D156: the AI agents' own versions, not Ducter's.
     try {

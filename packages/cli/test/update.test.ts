@@ -2,7 +2,7 @@
 // install): --check --json for agents, and --yes required off a terminal.
 import { afterEach, expect, test } from "bun:test";
 import { parseArgs } from "../src/args.ts";
-import { cmdUpdate, createWorkerUpdater, itemState, lastOutcome, outcomeOnWelcome, selfReportAfterRestart } from "../src/update.ts";
+import { cmdUpdate, createWorkerUpdater, homeHolds, itemState, lastOutcome, outcomeOnWelcome, selfReportAfterRestart } from "../src/update.ts";
 import { planFile, readPlan, readResult, writePlan, writeResult } from "@ducter/core/src/update.ts";
 import { translator } from "../src/i18n.ts";
 import { ansiStyle } from "../src/doctor.ts";
@@ -117,6 +117,34 @@ test("--check with the home it follows unreachable says so before this computer'
   const sys = { fetch: async () => new Response(JSON.stringify({ tag_name: "v0.0.13" })), run: async () => ({ code: 0, out: "" }), freeBytes: () => undefined, sleep: async () => {}, now: () => Date.now() } as any;
   expect(await cmdUpdate({ t, style, args: args(["--check"]), port: 7777, dataDir: "/nonexistent", target, sys, connect: async () => undefined, log: (s) => out.push(s) })).toBe(0);
   expect(out[0]).toBe(t("update.unreached", { name: "hel.example" }));
+});
+
+test("D1309: a home too busy to greet is asked again, and its program is never changed behind its back; a port that isn't its own is no home", async () => {
+  const run = async (o: { listen?: (r: Request) => Response | Promise<Response>; greetsAt?: number }) => {
+    const srv = o.listen && Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: o.listen });
+    const port = srv ? srv.port! : 1;
+    const out: string[] = [];
+    let time = 0;
+    let asked = 0;
+    const fetched: string[] = [];
+    // `direct` is the way that changes the program by itself: it begins by looking for the latest release.
+    const sys = { fetch: async (u: string) => (fetched.push(u), new Response("{}", { status: 500 })), run: async () => ({ code: 0, out: "" }), freeBytes: () => undefined, sleep: async (ms: number) => void (time += ms), now: () => (time += 20_000) } as any;
+    const conn = { send() {}, next: async () => undefined, on: () => () => {}, close() {} } as any;
+    const code = await cmdUpdate({ t, style, args: args(["--yes"]), port, dataDir: "/nonexistent", sys, connect: async () => (++asked === o.greetsAt ? conn : undefined), log: (s) => out.push(s) });
+    await srv?.stop(true);
+    return { code, out: out.join("\n"), asked, direct: fetched.length > 0, port };
+  };
+  const ducter = () => Response.json({ ok: true, headSeq: 7 });
+  const busy = await run({ listen: ducter });
+  expect([busy.code, busy.direct, busy.out]).toEqual([1, false, t("status.noAnswer", { port: busy.port })]);
+  const late = await run({ listen: ducter, greetsAt: 3 });
+  expect([late.asked, late.direct]).toEqual([3, false]);
+  expect((await run({ listen: () => new Response("another program") })).direct).toBe(true);
+  expect((await run({})).direct).toBe(true);
+  // Its event loop is held: the system takes the call, and no answer comes.
+  const mute = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Promise<Response>(() => {}) });
+  expect(await homeHolds(mute.port!, 50)).toBe(true);
+  await mute.stop(true);
 });
 
 test("--to: a container that can't put in the latest one still goes to the version asked for; its Ducter has the word", async () => {
