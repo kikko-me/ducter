@@ -350,9 +350,12 @@ What the partner can still only answer with "open it and press". Each needs a do
   over half of it under 50 MB, on the home 40% of that a project's files without git; of the ones over 50 MB not one was named by nothing. Ways: what a task
   long over left loose is saved as one packed folder and then kept like saved work (loses nothing for 90 days, and costs: at half its size the home is still short); only
   what was told to the person keeps a file, not every word of the task's agent; or both end a week on without a save. The simulation needs the whole of it, big and small.
-- [ ] **A clone and the worktrees hanging on it, saved as one folder (D1303).** A worktree of a partial clone, or one with submodules, can't be saved alone, so both stay: 33 GB on
-  a worker on 2027-01-01, nearly half of its copies. They lie in the scratch of one task, so one save could hold them all and put each back in its place. Trigger: due, before the shallow saves below.
-- [ ] **A shallow clone's save carries a history of its own (D1304, D1303)**, about 140 MB each and some 35 a day on a worker, where the shared repository had taken them
+- [x] **A clone and the worktrees hanging on it, saved as one folder (D1303).** Built (`tidy.md` §8).
+- [ ] **A worktree with submodules that hangs on the person's own repository (D1303)** stays: its submodules' history is in that repository's record of it. 2 with 2.6 GB on a worker on 2027-01-01, 1 on the home, all a
+  day old or less. The save would hold the worktree and that record, and putting back would write into the person's repository. Trigger: over 10 GB on one computer.
+- [ ] **Refs of commits no branch had (D1303),** `refs/ducter/left/…` in the person's repository, never end, and `git log --all` shows them; every rebase in a worktree leaves a line. Trigger: over 200 in one repository, or somebody asks what they are.
+- [ ] **A clock that creeps ahead** by under 36 hours at a time, again and again, makes saved work look older than it is (D1303): each step alone looks like a day that passed. Trigger: one seen on a real computer.
+- [ ] **A shallow clone's save carries a history of its own (D1304, D1303)**, about 140 MB each and some 35 a day on a worker, and so does every folder save, some 7 GB a day, where the shared repository had taken them
   for nearly nothing. Not by leaving out what the remote gives when asked: that was built and taken out, since a commit served by its number is held by no branch and may be gone
   the day after the copy. What may work: shallow saves of one project cut at the same commit share one repository. Trigger: due, with the above.
 - [ ] **What is still kept and only said (D1303, D1304)** (`only there:` in the home's log, by reason and size): git data outside the copy, and folders over a

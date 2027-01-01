@@ -9,7 +9,7 @@ en: Big files, old saves and containers that tasks leave behind now go by themse
 
 **Ducter clears more of what it leaves on a disk**
 
-- Saved work is kept for 90 days once its task is over, then deleted for good. When the disk is short, the oldest goes first, never before 30 days.
+- Saved work is kept for at least 90 days after it was saved, and as long as its task isn't over, then deleted for good. When the disk is short, the oldest goes first, never before 30 days.
 - A week after a task finished, files over 50 MB it left outside its copies go, unless they, or anything beside them, were ever mentioned.
 - Containers a task starts with `docker run` or `docker create` from now on go a week after it finished, once they have been stopped for a day.
 - The first pass after this update only writes down what would go.
@@ -18,7 +18,8 @@ en: Big files, old saves and containers that tasks leave behind now go by themse
 **Nothing is cleared on a server's word**
 
 - Work in a submodule, or in a clone with only part of its history, was let go when the server had it on a branch. That branch can be deleted the next day, so it is now always saved first.
-- Some copies that can't be saved yet stay where they are, and take more room until they can.
+- A clone and the worktrees made from it are saved together and come back together. A worktree with submodules made from your own repository stays where it is.
+- Commits made in one of Ducter's worktrees on no branch stay in your repository when the worktree goes.
 
 ## 0.1.405 - 2027-01-01
 

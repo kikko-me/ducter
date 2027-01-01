@@ -120,8 +120,9 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
         await rm(aside, { recursive: true, force: true }).catch(() => {});
         gone.add(x);
         // For the home's log and the task itself, whenever they next hear from here (left-tidy.ts).
-        const went: Went = { id: `${x.s.id}-${Date.parse(x.s.at).toString(36)}`, task: x.s.task, path: relative(join(dataDir, "scratch", x.s.task), x.s.path), bytes: bytesOf(x), at: new Date(now).toISOString(), saved: x.s.at };
-        if (worked(x)) await withBook(dataDir, (b) => void b.gone.push(went)).catch(() => {});
+        const all = [x.s.path, ...(x.s.with ?? []).map((w) => w.path)];
+        const went = all.map((path, i): Went => ({ id: `${x.s.id}-${Date.parse(x.s.at).toString(36)}${i ? `-${i}` : ""}`, task: x.s.task, path: relative(join(dataDir, "scratch", x.s.task), path), bytes: i ? 0 : bytesOf(x), at: new Date(now).toISOString(), saved: x.s.at }));
+        if (worked(x)) await withBook(dataDir, (b) => void b.gone.push(...went)).catch(() => {});
         return true;
       })) ?? false;
     /** What all repositories take that saves share: an earlier Ducter's `copies.git` counts like the one that took over from it. */

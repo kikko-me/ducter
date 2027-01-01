@@ -322,8 +322,8 @@ remote goes after a day untouched. One with work in it goes after three, and tha
 first and put back if the task goes on. What is harder to save, such as a merge halfway or very large files, is
 saved after a week as the whole folder. A copy Ducter can't save and check stays where it is.
 
-Saved work is kept for 90 days once its task is over, then it is deleted for good. When that computer
-is short of room, the oldest goes first, but nothing before it was kept for 30 days. To get it back before then,
+Saved work is kept for at least 90 days after it was saved, and as long as its task isn't over, then it is deleted for good.
+When that computer is short of room, the oldest goes first, never before 30 days. To get it back before then,
 go on with the task: Ducter puts the copies back where they were.
 
 A week after a task finished, files over 50 MB it left outside its copies are deleted for good, unless they, or

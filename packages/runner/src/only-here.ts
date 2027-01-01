@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, open, readFile, readdir, readlink, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { rebuildable } from "./scratch-tidy.ts";
-import { git, isThere, must, names, type Ran, told, unpacks, Unsure, words, zs } from "./run-git.ts";
+import { each, git, isThere, must, names, type Ran, told, unpacks, Unsure, words, zs } from "./run-git.ts";
 
 /** Why a copy stays: a word for the count in the home's log. */
 export type OnlyHere =
@@ -70,7 +70,7 @@ export async function logged(logs: string, own = false): Promise<Set<string>> {
     }
   };
   if (!own) await walk(logs);
-  else if (await there(join(logs, "HEAD"))) await read(join(logs, "HEAD"));
+  else if (await isThere(join(logs, "HEAD"))) await read(join(logs, "HEAD"));
   return out;
 }
 
@@ -96,6 +96,38 @@ async function pushed(logs: string): Promise<string[]> {
   };
   await walk(join(logs, "refs/remotes"));
   return out;
+}
+
+/** Remote branches with nothing to tell who put them there: their record was emptied, or never kept. What came with the clone is in one file, without a record each. */
+async function unsaid(common: string, refs: { id: string; name: string }[]): Promise<string[]> {
+  return (await each(refs.filter((r) => r.name.startsWith("refs/remotes/") && !r.name.endsWith("/HEAD")), 8, async (r) => {
+    const log = join(common, "logs", r.name);
+    return (await isThere(log)) ? ((await words(log)).trim() ? [] : [r.id]) : (await isThere(join(common, r.name))) ? [r.id] : [];
+  })).flat();
+}
+
+/**
+ * Before the record of a worktree (`own`, in its repository's worktrees folder) goes: every line of commits only that record names gets
+ * a ref in the repository, which stays. It doesn't matter what HEAD is on now, nor what a remote has. Throws where anything can't be read or written.
+ */
+export async function keepLines(repo: string, own: string): Promise<void> {
+  if ((await modulesIn(own)).length) throw new Unsure("a submodule's own history is in it");
+  const ids = await logged(join(own, "logs"), true);
+  const one = (text: string) => /^[0-9a-f]{40,64}$/.test(text.trim()) && ids.add(text.trim());
+  const head = await readFile(join(own, "HEAD"), "utf8");
+  if (!head.startsWith("ref: ") && !one(head)) throw new Unsure("its HEAD can't be read");
+  for (const f of ["MERGE_AUTOSTASH", "rebase-merge/autostash", "rebase-apply/autostash"]) one(await words(join(own, f)));
+  const walk = async (dir: string): Promise<void> => {
+    for (const n of await names(dir)) (await lstat(join(dir, n))).isDirectory() ? await walk(join(dir, n)) : one(await words(join(dir, n)));
+  };
+  await walk(join(own, "refs"));
+  if (!ids.size) return;
+  const have = (await must(repo, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], 60_000, [...ids, ""].join("\n"), { GIT_NO_LAZY_FETCH: "1" })).split("\n").filter((l) => l.endsWith(" commit")).map((l) => l.split(" ")[0]!);
+  if (!have.length) return;
+  const only = (await must(repo, ["rev-list", "--parents", "--stdin", "--not", "--branches", "--tags", "--glob=refs/ducter/left/*"], 2 * 60_000, [...have, ""].join("\n"))).split("\n").filter(Boolean).map((l) => l.split(" "));
+  const before = new Set(only.flatMap((l) => l.slice(1)));
+  const tips = only.map((l) => l[0]!).filter((x) => !before.has(x));
+  if (tips.length) await must(repo, ["update-ref", "--stdin"], 60_000, tips.map((x) => `update refs/ducter/left/${x.slice(0, 12)} ${x}\n`).join(""));
 }
 
 /** What tools begin their own hooks with, and write again. Its very line: the name alone may stand in anybody's hook. */
@@ -162,6 +194,7 @@ export async function extras(copy: string, common: string, o: { linked?: string;
     ids.push(...(await pushed(join(common, "logs"))));
     // No record of what was done here: then nothing tells a commit made here from one that was fetched.
     if ((await told(copy, ["config", "--bool", "core.logAllRefUpdates"])) === "false") ids.push(...theirs);
+    else ids.push(...(await unsaid(common, refs)));
     // A worktree whose folder somebody deleted: what its HEAD was on is still here.
     for (const w of await names(join(common, "worktrees"))) ids.push(...(await logged(join(common, "worktrees", w, "logs"), true)));
   }

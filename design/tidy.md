@@ -220,7 +220,7 @@ file, folder and link, git's own data among them, without what a build is proven
 forget. It is unpacked beside the copy and compared name by name and byte by byte, and comes back as it was, halfway through its merge.
 
 - **Refused, and it stays:** a disk mounted in it, something that can't be read, git data that lies outside the folder (a worktree of a repository that
-  lives on, borrowed history), a name that can't be written down, or more than a hundredth of the disk (2 GB at least, 10 at most).
+  lives on, borrowed history), unless it lies in what is saved with it (below), a name that can't be written down, or more than a hundredth of the disk (2 GB at least, 10 at most).
 - **Written down first:** one pass names it (`would go`), a later one takes it, 50 minutes on at least, if nothing in it changed.
 - **Why it still stays** is tried again after an hour, then two, four, at most a day, and at once on a low disk. What took over five minutes and came to nothing
   isn't looked at again for a day, low disk or not: each such look holds up all the others. After a week it comes before whoever can do something (§12).
@@ -258,6 +258,10 @@ fetches anything later only down to there. So a shallow clone is saved into `wor
 where an earlier Ducter made `copies.git` so, it stays for the saves that rest on it and full copies go to `copies-full.git` (`repo` in `copy.json`). Proven after
 each fetch: the same names, the same parents behind every commit, and a walk over every object.
 
+**A worktree Ducter made** (D514, `integrate.ts`) goes with git's record of it, which may be the only thing that names a commit: made on no branch, or left behind by a reset. So first every line of commits only that
+record names gets a ref in the repository, `refs/ducter/left/<number>`, whatever HEAD is on by then, pushed or not. The same before the record of a folder somebody deleted is cleared. A record that can't be read, a ref that can't be written, or a
+submodule's history in it keeps the worktree, or its record.
+
 **What a second repository costs (D1303).** Where `copies.git` is shallow (2 to 10 GB on three real homes), a project's history is stored once more in `copies-full.git`,
 until the last save resting on the first is gone: 90 days, 30 on a low disk. Measured on one project (a 211 MB history, copies of 375 to 469 MB): the first full
 copy added 209 MB, the next one nothing, a shallow one 122 MB of its own each. Three rules keep that from surprising a nearly full disk: a save starts only
@@ -274,9 +278,25 @@ its save can be read, commits and all; without one it stays as long as the save 
 task, in `copy.json` or in a log has no key. Not saved: what git keeps for one worktree alone (`config.worktree` of a linked one), and extended attributes.
 
 **Partial clones and submodules** go as the folder they are, a week on. A bundle of what came after the remote's own branches (D1177) rested on those branches, and a submodule
-that went along because its remote had its commit (D1196) was lost when that branch was; a bundle an earlier Ducter made is still put back. *What it costs* (two computers, 2027-01-01): a
-partial clone's save is about half its size (1.5 of 3.0 GB) where the bundle was next to nothing. And a **worktree** of a partial clone, or one with submodules, has its git data in the clone it hangs on: it can't be saved alone, so it stays
-and its clone with it. On the worker that is 24 worktrees with 25 GB and at least seven clones with 8, nearly half of all its copies; on the home one with 1.4 GB (`todo.md`).
+that went along because its remote had its commit (D1196) was lost when that branch was; a bundle an earlier Ducter made is still put back.
+
+**A clone and the worktrees that hang on it are one save (D1303).** A worktree of a partial clone, or one with submodules, has its git data in the clone, so neither can be saved
+alone. Where they lie in the same task's scratch, they go together:
+
+- **Only when all of them may:** each untouched for the week, none in use, and nothing from outside hanging on any of them (another task's worktree, one elsewhere on the disk). Else all stay, and say which one it is.
+  A worktree the usual save can carry still goes on its own before that.
+- **One save, an archive each,** under the clone's name; `folder.json` names the others (`with`). All are unpacked beside each other and compared as one folder is, and read again right before they go.
+- **All or none, whenever Ducter is stopped.** They are moved aside one by one into a folder called `….part`, which nothing removes; it gets its real name when the last is in it. What is found
+  in a `.part` later goes back to its place, and the save made of it is dropped. Putting back is the same: all are built beside their places, then a mark is set, then they move in, and a mark that is found is carried on from.
+- **Each at its old path,** so a worktree and its clone find each other by the links they had. If anything stands at one of those paths, none is put back, and the task is told where the save is.
+
+**What git has isn't packed twice.** In a folder's save, a file whose very bytes are in the history that goes along is only listed: path, rights, and the object. Git's word on which files is only where to
+look; each is read and its number compared, so one with other line ends, or a filter's, is packed as it is. They are written out of the unpacked history again, by the same code when it is proven and when it is put back. *Measured* (a
+worker, 2027-01-01): such files are two thirds of these copies, and a save is about a quarter of them before packing, where it was about half.
+
+*What it costs, and what still stays* (the same worker): about 28 GB a day of such copies go, and some 7 GB a day of saves come, each with a history of its own. At 30 days that is over 200 GB, which is the
+least a low disk comes down to. Sharing history between them was left out: git keeps one list of where histories end for a whole repository, so one save could cut another short. A worktree with submodules whose clone is **not** in its task's scratch
+(the person's own repository) stays and is brought to the partner: 2 of 28 worktrees with 2.6 GB there, 1 on the home.
 
 **Carrying on** puts back every copy that held work, where it was: its branch, commits, stash, uncommitted files. The
 task hears that, which clean ones went and from where to clone them: the remote that has its branch, when that isn't origin (one with an `.env` or the like of its own is put back, D1304), and where the work is if one couldn't be put back.

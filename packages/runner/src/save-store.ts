@@ -3,7 +3,7 @@
 import { lstat, open, readdir, readFile, statfs } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { isThere, must, names, sh, Unsure } from "./run-git.ts";
+import { each, isThere, must, names, sh, Unsure } from "./run-git.ts";
 
 /** D1303: saved work is kept this long after its copy went, and never less than 30 days (saved-tidy.ts). */
 export const SAVED_KEEP_MS = 90 * 24 * 3600_000;
@@ -109,10 +109,13 @@ export async function unreadable(dataDir: string, s: Saved, commits = true): Pro
 
 /** A copy's name while it lies aside, which says its save: a task's own part is up to the last "-". */
 export const asideName = (task: string, id: string) => `${task}-${id.slice(task.length + 1).replaceAll("-", "_")}`;
+/** While a clone and its worktrees are moved aside one by one, their folder there is called this. */
+export const PART = ".part";
 /** Whether what lies aside may be removed: a copy only while its save is there and can be read. One that no longer has its git folder was being removed. */
 export async function asideMayGo(dataDir: string, task: string, at: string, name: string): Promise<boolean> {
   try {
-    if (!(await isThere(join(at, ".git")))) return true;
+    if (name.endsWith(PART)) return false; // copies on their way out together, none of them removed yet: they go back (copy-tidy.ts)
+    if (!(await isThere(join(at, ".git"))) && !(await each(await names(at), 8, (n) => isThere(join(at, n, ".git")))).some(Boolean)) return true;
     const saves: Saved[] = [];
     for (const id of await names(savedDir(dataDir)))
       if (id.startsWith(`${task}-`) && !id.endsWith(".new"))

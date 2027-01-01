@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CopiesTidied, copiesBack, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
+import { type CopiesTidied, copiesBack, copiesNote, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
+import { buildFolders } from "../src/folder-save.ts";
 
 const HOUR = 3600_000;
 const DAY = 24;
@@ -190,7 +191,7 @@ posix("a save that isn't the same as the folder is none: the copy stays, and is 
   const bin = join(d, "bin");
   mkdirSync(bin);
   const tar = Bun.which("tar")!;
-  writeFileSync(join(bin, "tar"), `#!/bin/bash\n${tar} "$@" || exit 1\nfor a; do if [ "$p" = -C ]; then [ -f "$a/n.bin" ] && [[ "$a" == */check ]] && printf x | dd of="$a/n.bin" conv=notrunc 2>/dev/null; fi; p=$a; done\nexit 0\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "tar"), `#!/bin/bash\n${tar} "$@" || exit 1\nfor a; do if [ "$p" = -C ]; then [ -f "$a/n.bin" ] && [[ "$a" == */check/0 ]] && printf x | dd of="$a/n.bin" conv=notrunc 2>/dev/null; fi; p=$a; done\nexit 0\n`, { mode: 0o755 });
   const was = process.env.PATH;
   process.env.PATH = `${bin}:${was}`;
   try {
@@ -354,13 +355,119 @@ posix("a partial clone whose remote is gone is kept whole", async () => {
   expect(g(at, "log", "--format=%s")).toBe("first");
 });
 
-posix("a worktree of a partial clone has its history in the clone, so neither can be saved alone: both stay, and say why", async () => {
-  const at = partial("a");
-  g(at, "worktree", "add", "-q", "-b", "side", join(data, "scratch/t1/side"));
-  const r = await twice(8 * DAY);
-  expect([r.gone, r.planned ?? [], r.kept]).toEqual([[], [], { only_here: 1, depended_on: 1 }]);
-  expect(r.stays?.map((s) => s.why).join()).toContain("somewhere else");
-});
+/** A partial clone with two worktrees beside it, one with a submodule cloned by hand and work in each of the four. */
+const together = () => {
+  const lib = join(d, "lib.git");
+  g(d, "clone", "-q", "--bare", seed, lib);
+  const at = partial("main");
+  const [wt, sub] = ["wt", "sub"].map((n) => join(data, "scratch/t1", n)) as [string, string];
+  g(at, "worktree", "add", "-q", "-b", "side", wt);
+  g(at, "worktree", "add", "-q", "-b", "with-lib", sub);
+  put(wt, "big.txt", randomBytes(2 * 1024 ** 2));
+  g(wt, "add", ".");
+  g(wt, "commit", "-qm", "only here");
+  put(wt, "a.txt", "changed\n");
+  put(wt, "staged.txt"), g(wt, "add", "staged.txt");
+  put(wt, ".env", "KEY=x\n");
+  put(at, "u.txt", "untracked\n");
+  put(wt, "run.sh", "#!/bin/sh\n"), chmodSync(join(wt, "run.sh"), 0o755), g(wt, "add", "run.sh");
+  g(sub, "submodule", "--quiet", "add", lib, "lib");
+  put(join(sub, "lib"), "l.txt", "in the submodule\n");
+  g(join(sub, "lib"), "add", "."), g(join(sub, "lib"), "commit", "-qm", "lib");
+  const state = () => [at, wt, sub, join(sub, "lib")].map((x) => [g(x, "rev-parse", "HEAD"), g(x, "status", "--porcelain"), g(x, "log", "--format=%s"), g(x, "rev-parse", "--path-format=absolute", "--git-common-dir")]).concat([[read(wt, "a.txt"), read(wt, ".env"), read(at, "u.txt"), `${statSync(join(wt, "run.sh")).mode}`, g(at, "worktree", "list")]]);
+  return { at, wt, sub, state, all: [at, sub, wt] };
+};
+const paths = (xs: { path: string }[] | undefined) => (xs ?? []).map((x) => x.path).sort();
+
+posix("a partial clone and the worktrees that hang on it go as one save and come back as they were, each at its place; what git has isn't packed twice", async () => {
+  const { wt, state, all } = together();
+  const was = state();
+  const first = await go(8 * DAY);
+  expect([first.gone, paths(first.planned)]).toEqual([[], all]);
+  const r = await go(8 * DAY + 1);
+  expect([paths(r.gone), r.kept, all.some((x) => existsSync(x))]).toEqual([all, {}, false]);
+  expect(readdirSync(join(data, "scratch/.going"))).toEqual([]);
+  const saves = await savedCopies(data, "t1");
+  expect(saves.length).toBe(1);
+  const size = readdirSync(join(data, "saved-work", saves[0]!.id)).filter((f) => f.startsWith("folder")).map((f) => statSync(join(data, "saved-work", saves[0]!.id, f)).size);
+  expect([size.length, size.reduce((a, b) => a + b) < 3 * 1024 ** 2]).toEqual([4, true]); // the 2 MB once, in the history; folder.json is the fourth
+  const back = await restoreCopies(data, "t1");
+  expect([back.failed, paths(back.back)]).toEqual([[], all]);
+  expect(state()).toEqual(was);
+  expect(readdirSync(join(data, "scratch/t1")).sort()).toEqual(["main", "sub", "wt"]);
+  g(wt, "fsck", "--connectivity-only");
+  expect(copiesNote(back)).toContain(`- ${wt}: put back as the folder it was`);
+}, 60_000);
+
+posix("one of them in use, just touched, changed meanwhile or wanted from elsewhere: all of them stay", async () => {
+  const { at, wt, all } = together();
+  const stands = (r: Awaited<ReturnType<typeof go>>) => expect([r.gone, all.every((x) => existsSync(x))]).toEqual([[], true]);
+  for (const used of [at, wt]) for (const h of [8 * DAY, 8 * DAY + 1]) stands(await go(h, { used: async () => [used] }));
+  let n = 0;
+  await go(8 * DAY);
+  stands(await go(8 * DAY + 1, { used: async () => (n++ && put(wt, "late.txt"), []) })); // written to while it was saved
+  expect(await savedCopies(data, "t1")).toEqual([]);
+  rmSync(join(wt, "late.txt"));
+  const far = join(data, "scratch/t2/far");
+  mkdirSync(join(far, ".."), { recursive: true });
+  g(at, "worktree", "add", "-q", "--detach", far);
+  await go(9 * DAY);
+  const r = await go(9 * DAY + 1);
+  stands(r);
+  expect(r.stays?.find((s) => s.path === far)?.why).toContain("somewhere else");
+  g(at, "worktree", "remove", far);
+  await go(10 * DAY);
+  expect(paths((await go(10 * DAY + 1)).gone)).toEqual(all);
+}, 60_000);
+
+posix("stopped while they were moved aside, or moved back: nothing is half there", async () => {
+  const { at, wt, sub, state, all } = together();
+  const was = state();
+  // Two of the three were moved when Ducter stopped.
+  await go(8 * DAY);
+  const part = join(data, "scratch/.going/t1-0123456789.part");
+  mkdirSync(part, { recursive: true });
+  const save = join(data, "saved-work/t1-0123456789");
+  mkdirSync(save, { recursive: true });
+  writeFileSync(join(part, "paths.json"), JSON.stringify({ id: "t1-0123456789", paths: [at, wt, sub] }));
+  renameSync(at, join(part, "0")), renameSync(wt, join(part, "1"));
+  await restoreCopies(data, "t1");
+  expect([state(), existsSync(part), existsSync(save)]).toEqual([was, false, false]);
+  // One can't be moved: all stay where they are.
+  chmodSync(join(data, "scratch/t1"), 0o555);
+  if (process.getuid?.()) expect((await twice(8 * DAY + 2)).gone).toEqual([]);
+  chmodSync(join(data, "scratch/t1"), 0o755);
+  expect([state(), await savedCopies(data, "t1")]).toEqual([was, []]);
+  await twice(12 * DAY);
+  expect(existsSync(at)).toBe(false);
+  // One of the three stood at its place again when Ducter stopped.
+  const dir = join(data, "saved-work", (await savedCopies(data, "t1"))[0]!.id);
+  const order = [at, ...(await savedCopies(data, "t1"))[0]!.with!.map((w) => w.path)];
+  expect(await buildFolders(dir, order.map((p) => `${p}.ducter-back`))).toBe(true);
+  writeFileSync(join(dir, "putting"), "");
+  renameSync(`${at}.ducter-back`, at);
+  const back = await restoreCopies(data, "t1");
+  expect([back.failed, paths(back.back), state()]).toEqual([[], all, was]);
+}, 60_000);
+
+posix("a file git has in other words (line ends), a read-only one and one whose text the history lost: each is packed as it is", async () => {
+  const at = midway(clone("t1", "app"));
+  put(at, ".gitattributes", "*.txt text eol=crlf\n");
+  put(at, "w.txt", "one\r\ntwo\r\n");
+  put(at, "-dash 'q' ü.md", "odd name\n");
+  put(at, "ro/x.md", "kept\n");
+  g(at, "add", ".");
+  g(at, "commit", "-qm", "words");
+  midway(at);
+  chmodSync(join(at, "ro/x.md"), 0o444), chmodSync(join(at, "ro"), 0o555);
+  await ends(at);
+  expect([read(at, "w.txt"), read(at, "-dash 'q' ü.md"), statSync(join(at, "ro/x.md")).mode & 0o777]).toEqual(["one\r\ntwo\r\n", "odd name\n", 0o444]);
+  chmodSync(join(at, "ro"), 0o755);
+  const gone = g(at, "rev-parse", "HEAD:-dash 'q' ü.md");
+  rmSync(join(at, ".git/objects", gone.slice(0, 2), gone.slice(2)));
+  await ends(at, 9 * DAY);
+  expect(read(at, "-dash 'q' ü.md")).toBe("odd name\n");
+}, 30_000);
 
 posix("a clone whose worktree lies deeper than the look goes, or in a folder reached by a link, is not held by it for good", async () => {
   const main = clone("t1", "main");

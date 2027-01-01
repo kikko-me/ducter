@@ -3,7 +3,7 @@
 // tasks, added back on Continue); every copy that matters stays, each for its reason.
 import { worktreesName } from "@ducter/protocol/src/ducter-folder.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies, Place } from "@ducter/protocol";
@@ -435,6 +435,55 @@ test("D1303: a commit made on no branch and pushed stays in the repository when 
   const tip = (await git(made!.worktree, ["rev-parse", "HEAD"])).out.trim();
   for (const p of [made!, looked!]) expect(await archiveWorktree(p, data)).toMatchObject({ removed: true });
   expect((await git(repo, ["for-each-ref", "--format=%(objectname)", "refs/ducter/left"])).out.trim()).toBe(tip);
+});
+
+/** A worktree of Ducter's, a commit made in it, and whether a commit is still there once git has cleaned up. */
+const lines = (name = "t") => {
+  const repo = repoWithOrigin();
+  const at = join(dir, "data/worktrees/repo", name);
+  sh(repo, "worktree", "add", "-q", at, "-b", `ducter/${name}`, "main");
+  const out = (...a: string[]) => Bun.spawnSync(["git", "-C", at, ...a]).stdout.toString().trim();
+  const commit = (f: string) => (writeFileSync(join(at, f), f), sh(at, "add", "."), sh(at, "commit", "-qm", f), out("rev-parse", "HEAD"));
+  const held = (id: string) => (sh(repo, "gc", "-q", "--prune=now"), Bun.spawnSync(["git", "-C", repo, "cat-file", "-e", id]).success);
+  const go = () => archiveWorktree({ kind: "repo", device: "local", repoPath: repo, worktree: at, branch: `ducter/${name}`, baseBranch: "main" }, join(dir, "data"));
+  return { repo, at, commit, held, go };
+};
+test("D1303: every line of commits only the worktree's record names stays, wherever its HEAD is when it goes", async () => {
+  const { repo, at, commit, held, go } = lines();
+  sh(at, "checkout", "-q", "--detach");
+  const a = commit("a.txt");
+  sh(at, "checkout", "-q", "--detach", "main");
+  const b = commit("b.txt");
+  sh(at, "checkout", "-q", "ducter/t");
+  expect(await go()).toMatchObject({ removed: true });
+  expect([held(a), held(b)]).toEqual([true, true]);
+  expect((await git(repo, ["for-each-ref", "--format=%(refname)", "refs/ducter/left"])).out.trim().split("\n").length).toBe(2);
+});
+test("D1303: the same when somebody deleted its folder, and with no record kept; one that can't be written keeps what there is", async () => {
+  const { repo, at, commit, held, go } = lines();
+  sh(at, "checkout", "-q", "--detach");
+  const a = commit("a.txt");
+  rmSync(at, { recursive: true });
+  writeFileSync(join(repo, ".git/refs/ducter"), `${a}\n`); // no ref fits under it
+  expect((await go()).gone).toBeUndefined();
+  expect((await git(repo, ["worktree", "list"])).out).toContain(at);
+  rmSync(join(repo, ".git/refs/ducter"));
+  const log = join(repo, ".git/worktrees/t/logs/HEAD"); // neither is one that can't be read an empty one
+  const was = readFileSync(log, "utf8");
+  rmSync(log), mkdirSync(log);
+  expect((await go()).gone).toBeUndefined();
+  rmSync(log, { recursive: true }), writeFileSync(log, was);
+  expect((await go()).gone).toBe(true);
+  expect(held(a)).toBe(true);
+
+  sh(repo, "config", "core.logAllRefUpdates", "false");
+  sh(repo, "worktree", "add", "-q", "--detach", at, "main");
+  rmSync(join(repo, ".git/worktrees/t/logs"), { recursive: true, force: true });
+  const b = commit("b.txt");
+  sh(at, "push", "-q", "origin", "HEAD:refs/heads/fix");
+  expect(await go()).toMatchObject({ removed: true });
+  sh(repo, "update-ref", "-d", "refs/remotes/origin/fix");
+  expect(held(b)).toBe(true);
 });
 
 test("what git status doesn't say: a rebase halfway, another branch, hidden changes, a repository in an ignored folder", async () => {

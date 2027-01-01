@@ -3,6 +3,7 @@
 // Never forces anything; every no a person can meet is a code with its facts and ways on
 // (protocol refusals.ts, D1159), its English sentence made from them.
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type { BranchChanges, CopyFacts, Place } from "@ducter/protocol";
@@ -15,7 +16,7 @@ import { forkPoint } from "./fork-point.ts";
 import { ghWithin as run, gitWithin, homeLimit, TooLong, type Limit } from "./long-git.ts";
 import { addressOf, nameOf, sendBranch, type Sent } from "./one-push.ts";
 import { expandHome, git } from "./places.ts";
-import { MADE_HERE } from "./copy-tidy.ts";
+import { keepLines } from "./only-here.ts";
 import { mountsIn } from "./remove-tree.ts";
 
 // Kept where callers have always found it (integrate's own stats and branchChanges); the one
@@ -732,13 +733,8 @@ export async function archiveWorktree(place: Place, dataDir: string, o: { unstar
   const bytes = await sizeOnDisk(wt);
   // D1304: git removes what is under it, another disk's files too.
   if ((await mountsIn(wt))?.length !== 0) return { ok: false, removed: false, message: `Kept the worktree ${wt}: a disk or another folder is mounted inside it.` };
-  // D1303: a commit made here on no branch, pushed or not: the record that names it goes with the worktree, and a remote's branch may go any day.
-  if (g.detached) {
-    const [head, log, far] = await Promise.all([git(wt, ["rev-parse", "HEAD"]), git(wt, ["log", "-g", "--format=%H %gs", "HEAD"]), git(wt, ["rev-list", "HEAD", "--not", "--branches", "--tags"])]);
-    const only = new Set(far.out.split("\n"));
-    const mine = log.out.split("\n").some((l) => only.has(l.split(" ")[0]!) && MADE_HERE.test(l.slice(l.indexOf(" ") + 1)));
-    if (!head.ok || !log.ok || !far.ok || (mine && !(await git(p.repoPath, ["update-ref", `refs/ducter/left/${head.out.trim().slice(0, 12)}`, head.out.trim()])).ok)) return { ok: false, removed: false, message: `Kept the worktree ${wt}: git couldn't keep the commits made in it on no branch.` };
-  }
+  // D1303: commits no branch or tag names: the record that does goes with the worktree, and a remote's branch may go any day.
+  if (!(await keptLines(p.repoPath, wt))) return { ok: false, removed: false, message: `Kept the worktree ${wt}: git couldn't keep the commits that are on no branch.` };
   const removed = await git(p.repoPath, ["worktree", "remove", wt]);
   if (!removed.ok) return { ok: false, removed: false, message: `Kept the worktree ${wt}: ${removed.err.split("\n")[0]}` };
   // D198: <worktrees>/<repo>/<slug>: the repo's folder goes once it holds nothing.
@@ -820,9 +816,32 @@ async function recorded(repoPath: string, wt: string): Promise<boolean> {
   return list.out.split("\n").some((l) => l.startsWith("worktree ") && resolve(l.slice(9)) === wt);
 }
 
+/** Keeps the commits only this worktree's record names (keepLines); false: it can't be said that they are. */
+async function keptLines(repoPath: string, wt: string): Promise<boolean> {
+  try {
+    const mine: string[] = [];
+    if (existsSync(wt)) {
+      const own = await git(wt, ["rev-parse", "--absolute-git-dir"]);
+      if (own.ok && own.out.trim()) mine.push(own.out.trim());
+    } else {
+      const common = (await git(repoPath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).out.trim();
+      for (const n of common ? await readdir(join(common, "worktrees")) : []) {
+        const own = join(common, "worktrees", n);
+        const at = (await readFile(join(own, "gitdir"), "utf8").catch(() => "")).trim(); // a broken record of somebody else's says nothing of this one
+        if (at && dirname(resolve(own, at)) === wt) mine.push(own);
+      }
+    }
+    if (!mine.length) return false;
+    for (const own of mine) await keepLines(repoPath, own);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** D514: the record of one of Ducter's worktrees whose folder is gone, and only that one. */
 async function dropRecord(repoPath: string, wt: string): Promise<boolean> {
-  if (!existsSync(repoPath) || !(await recorded(repoPath, wt))) return false;
+  if (!existsSync(repoPath) || !(await recorded(repoPath, wt)) || !(await keptLines(repoPath, wt))) return false;
   if ((await git(repoPath, ["worktree", "remove", wt])).ok) return true;
   // git checks a copy is clean before it removes it, which a missing folder can't answer; with
   // nothing on disk there is nothing to lose, so the record alone goes.
