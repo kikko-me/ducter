@@ -118,6 +118,8 @@ export function watchAnswers(win: Window, tell: (gone: boolean) => void) {
     e.preventDefault();
     e.stopImmediatePropagation();
     const was = reads.get(el);
-    pressRefused(el, !!was?.same && at - was.since < STANDS);
+    const own = !!was?.same && at - was.since < STANDS;
+    // A second tap on what opens the rest was no answer: nothing to say about it.
+    if (!(own && (e.target as Element | null)?.closest?.(".ask-rest"))) pressRefused(el, own);
   }, true);
 }

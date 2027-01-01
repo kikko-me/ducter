@@ -1,6 +1,6 @@
 // D1292 (2): when a question is said short, and where one that is gone to stands.
 import { expect, test } from "bun:test";
-import { foldsAsk, linesFor, mostFor, seatOf } from "../src/ask-fold.tsx";
+import { foldsAsk, goOffered, headFor, mostFor, seatOf } from "../src/ask-fold.tsx";
 import { askMark } from "../src/ask-guard.ts";
 import { TABLES } from "../src/i18n.ts";
 
@@ -13,7 +13,7 @@ test("a question that fits is drawn as it always was; one that takes over is sai
   expect(foldsAsk({ ...at, height: 200, lines: 1, extras: true })).toBe(false);
   // The same card on a big screen is whole.
   expect(foldsAsk({ most: mostFor(1300), lines: 8, extras: false, height: 431 })).toBe(false);
-  expect([568, 640, 844].map((h) => linesFor(mostFor(h)))).toEqual([2, 3, 3]);
+  expect([568, 640, 844].map((h) => headFor(mostFor(h)))).toEqual([1, 2, 2]);
   // A holder of its own says how much: a tray of 240.
   expect(foldsAsk({ ...at, height: 260, lines: 8, most: 240 })).toBe(true);
 });
@@ -31,4 +31,20 @@ test("opened whole it is another card to the answer guard, so a finger can't lan
 
 test("every kind the row can name is there in both languages", () => {
   for (const l of [TABLES.zh, TABLES.en]) for (const k of ["web", "account", "forwarded", "shared", "chat", "agent"]) expect(l[`ask.rest.from.${k}`]).toBeTruthy();
+});
+
+test("what a press does is never cut: folded, the card holds all its Go does, or there is no Go", () => {
+  const long = "Send the 214 letters first, then publish tonight at 11 and lead every old link to the new page";
+  for (const action of ["Publish", long, "", "Go"]) for (const label of ["Go", "Hand it to Codex"]) for (const l of [true, false]) for (const shut of [true, false]) for (const cut of [undefined, "short", "ends"] as const) for (const reversible of [true, false]) {
+    const does = label === "Go" ? (action === "Go" ? "" : action) : label;
+    const r = goOffered({ action, label, plain: "Go", long: l, shut, short: true, reversible, ...(cut ? { cut } : {}) });
+    if (!r.go) continue;
+    if (does) expect(r.label === does || r.does === does).toBe(true);
+    else expect(cut === undefined || (cut === "short" && reversible)).toBe(true); // all its words are there, or the ones that ask
+    // Opened, it is always offered.
+  }
+  expect(goOffered({ action: long, label: "Go", plain: "Go", long: true, shut: true, short: false, reversible: false })).toEqual({ label: "Go", does: long, go: true });
+  // The button never cuts it and the line never does.
+  const css = require("node:fs").readFileSync(new URL("../static/app.css", import.meta.url), "utf8") as string;
+  expect(/\.dk > \.dk-does \{[^}]*\}/.exec(css)![0]).not.toMatch(/clamp|ellipsis|overflow: hidden|nowrap/);
 });

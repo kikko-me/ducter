@@ -214,8 +214,9 @@ export function SmallPictures({ media, all, ctx, most = 3 }: { media: MediaRef[]
   return (
     <span class="pics-small">
       {show.map((ref, i) => (
-        <Tile key={ref.id} s={{ ref }} alone={false} corner="" style={{}} more={i === show.length - 1 && media.length > show.length ? media.length - show.length : undefined} onOpen={(el) => openViewer(ctx, ref, el, all)} />
+        <Tile key={ref.id} s={{ ref }} alone={false} corner="" style={{}} onOpen={(el) => openViewer(ctx, ref, el, all)} />
       ))}
+      {media.length > show.length && <span class="pics-more">+{media.length - show.length}</span>}
     </span>
   );
 }

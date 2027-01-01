@@ -1001,7 +1001,14 @@ func (a *App) partnerDecisionCard(c *ui.Context, d *store.DecisionState) {
 				uiText(c, a.S.PersonaName).FontSize(t.SM).FontWeight(700).TextColor(t.InkSoft)
 			})
 		}
-		a.askWords(c, d, a.questionOf(d), 4)
+		lines := 4
+		if openAsk(d) {
+			a.foldNow.id, a.foldNow.f = d.DecisionID, askFold{fold: true} // its Go is never said less than it is
+			if a.askAction(d) == "" {
+				lines = 0
+			}
+		}
+		a.askWords(c, d, a.questionOf(d), lines)
 		a.askFiles(c, d, "conv") // D640 (#254): what came with the question
 		a.askWarns(c, d)         // D1292
 		a.wroteUnder(c, d)       // D1265

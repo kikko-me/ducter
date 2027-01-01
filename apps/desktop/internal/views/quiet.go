@@ -507,7 +507,7 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 	// D1292: its task was put down: the question stays readable, asks nothing, and says how both come back.
 	if openAsk(d) && task != nil && task.Attention() == protocol.Dropped {
 		ui.Column(c.Key("ask:" + d.DecisionID)).Gap(t.S2).Children(func() {
-			a.partnerAskWords(c, d.DecisionID, words, askKind(d), 0)
+			a.partnerAskWords(c, d.DecisionID, words, askKind(d), askFold{})
 			if !inTask {
 				a.underBubble(c, func() { a.putDownAsk(c, task) })
 			}
@@ -551,7 +551,7 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 		}
 		// #379: a Keep's own ask names the Keep as the way to its page, as it does in Tasks.
 		a.keepAsker(c, d, false)
-		a.partnerAskWords(c, d.DecisionID, words, askKind(d), f.lines) // D599: its links and codes real; D642: its kind mark
+		a.partnerAskWords(c, d.DecisionID, words, askKind(d), f) // D599: its links and codes real; D642: its kind mark
 		if !f.short() {
 			a.askFiles(c, d, "conv") // D640 (#254): what came with the question
 		}

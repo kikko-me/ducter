@@ -49,8 +49,8 @@ func TestFoldsAsk(t *testing.T) {
 		height, room float32
 		lines        int
 		extras, want bool
-	}{{200, 600, 9, true, false}, {400, 600, 4, false, false}, {400, 600, 5, false, true}, {400, 600, 1, true, true}} {
-		if got := foldsAsk(x.height, x.room, x.lines, 3, x.extras); got != x.want {
+	}{{200, 600, 9, true, false}, {400, 600, 4, false, false}, {400, 600, 4, true, true}, {400, 600, 5, false, true}, {400, 600, 1, true, true}} {
+		if got := foldsAsk(x.height, x.room, x.lines, 4, x.extras); got != x.want {
 			t.Errorf("%+v: %v", x, got)
 		}
 	}
@@ -80,6 +80,48 @@ func TestLongAskSaidShort(t *testing.T) {
 	_, tt = foldApp(t, i18n.EN, foldAsk(i18n.EN, false), 860, 580)
 	if hasText(tt, "Read it all") {
 		t.Fatal("a short question got the row")
+	}
+}
+
+// What a press does is never cut: for every kind a folded card either holds all of what its Go does, or there is no Go to press.
+func TestFoldedGoSaysAllItDoes(t *testing.T) {
+	long := "Send the 214 confirmation letters first, then publish the new page tonight at 11, lead every old link to it and watch for ten minutes that nobody fails to sign up"
+	huge := strings.Repeat(long+", ", 30)
+	goes := &protocol.WriteAsk{Goes: &protocol.GoesOut{Facts: []protocol.GoesFact{{Label: "To", Value: "lin@example.com"}, {Label: "Cc", Value: "ming@example.com, desk@example.com"}}, Text: strings.Repeat("The new page goes live tonight.\n", 20)}}
+	for name, set := range map[string]func(*protocol.Decision){
+		"long":      func(d *protocol.Decision) { d.GoLabel = long },
+		"short":     func(d *protocol.Decision) { d.GoLabel = "Publish" },
+		"huge":      func(d *protocol.Decision) { d.GoLabel = huge },
+		"none":      func(d *protocol.Decision) { d.GoLabel = "Go" },
+		"words out": func(d *protocol.Decision) { d.GoLabel, d.Write = "Send it", goes },
+		"plain":     func(d *protocol.Decision) { d.GoLabel, d.Look, d.Untrusted = long, nil, nil },
+	} {
+		for _, w := range [][2]int{{380, 600}, {860, 580}} {
+			d := foldAsk(i18n.EN, true)
+			set(&d)
+			app, tt := foldApp(t, i18n.EN, d, w[0], w[1])
+			if !app.open["ask-fold:d_page"] {
+				t.Errorf("%s %v: not folded", name, w)
+				continue
+			}
+			label, does, ok := app.goOffered(app.S.Decisions["d_page"], app.askFoldOf(app.S.Decisions["d_page"], d.Question, 16, 260))
+			if want := name != "huge" && name != "none"; ok != want {
+				t.Errorf("%s %v: a Go offered: %v", name, w, ok)
+			}
+			if ok && label != d.GoLabel && does != d.GoLabel {
+				t.Errorf("%s %v: its Go says %q and %q, it does %q", name, w, label, does, d.GoLabel)
+			}
+			if does != "" && !hasText(tt, "Go means: "+d.GoLabel) {
+				t.Errorf("%s %v: what its Go does isn't on the card", name, w)
+			}
+			if name == "words out" && (!hasText(tt, "ming@example.com, desk@example.com") || !hasText(tt, "What goes out, word for word")) {
+				t.Errorf("%v: who gets it isn't on the card", w)
+			}
+			app.open["ask-whole:d_page"] = true
+			if _, _, ok := app.goOffered(app.S.Decisions["d_page"], askFold{fold: true, width: 260}); !ok {
+				t.Errorf("%s: opened, still no Go", name)
+			}
+		}
 	}
 }
 

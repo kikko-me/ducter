@@ -359,8 +359,12 @@ func (a *App) askWords(c *ui.Context, d *store.DecisionState, q string, lines in
 // partnerAskWords is an ask in the partner's bubble (D599): as partnerWords, but a link or a code
 // in it is real, and the card's one kind mark leads its words (D642). A calendar card answers
 // kind "" — its date leaf is the mark.
-func (a *App) partnerAskWords(c *ui.Context, key, text, kind string, lines int) {
+func (a *App) partnerAskWords(c *ui.Context, key, text, kind string, f askFold) {
 	t := a.T
+	whole := text
+	if f.words != "" {
+		text = f.words
+	}
 	// The mark sits on the first line's middle, not its top: a line is the size times its leading
 	// (1.75 with Chinese), taller than the 16-point mark (the author's nit, 2026-12-06).
 	mark := func() {
@@ -371,8 +375,8 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string, lines int) 
 			})
 		}
 	}
-	if lines > 0 || !askHasPieces(text) {
-		if kind == "" && lines == 0 {
+	if f.cut() || !askHasPieces(text) {
+		if kind == "" && !f.cut() {
 			a.partnerWords(c, text)
 			return
 		}
@@ -381,12 +385,19 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string, lines int) 
 		a.partnerBubble(c, a.takeJoin(), func() {
 			ui.Row(c.Key("ask-mark")).Gap(t.S2).AlignItems(ui.Start).Children(func() {
 				mark()
+				if f.head > 0 { // D1292: its two ends; links and codes are live once it is opened whole
+					a.askEnds(c, t.PartnerSize*leadingFor(text, 1.5), f.head, func(lines int) {
+						w := uiText(c, autospace(text)).Selectable().CopyData(autospaceCopy).FontSize(t.PartnerSize).
+							LineHeight(leadingFor(text, 1.5)).TextColor(t.OnPartnerBubble).MinWidth(0)
+						if lines > 0 {
+							a.replyMenu(c, w.MaxLines(lines), rt, whole)
+						}
+					})
+					return
+				}
 				w := uiText(c, autospace(text)).Selectable().CopyData(autospaceCopy).FontSize(t.PartnerSize).
 					LineHeight(leadingFor(text, 1.5)).TextColor(t.OnPartnerBubble).Grow(1).Basis(0).MinWidth(0)
-				if lines > 0 { // D1292: its first lines; links and codes are live once it is opened whole
-					w.MaxLines(lines)
-				}
-				a.replyMenu(c, w, rt, text)
+				a.replyMenu(c, w, rt, whole)
 			})
 		})
 		return

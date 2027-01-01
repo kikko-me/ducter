@@ -42,7 +42,7 @@ import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLin
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
 import { RenameLine } from "./rename-line.tsx";
-import { type AskFold, askOpened, AskRest, useAskFold } from "./ask-fold.tsx";
+import { type AskFold, askOpened, AskRest, AskSaid, goOffered, useAskFold } from "./ask-fold.tsx";
 import { askMark, askMarkAll } from "./ask-guard.ts";
 import { giveAnswer, useAskKeys } from "./ask-keys.ts";
 import { Keys } from "./keymap.tsx";
@@ -406,11 +406,31 @@ export function goLabel(d: DecisionState): string {
   return shortGo(d.goLabel);
 }
 
-/** D1292 (2): a question said short names its whole action: 好 / Go alone would agree to words that are put away. */
-const goSaid = (d: DecisionState, fold?: AskFold): string => {
-  const l = goLabel(d), whole = (d.goLabel ?? "").trim();
-  return fold?.fold && whole && l === t("decision.go") ? (A.L.style.cased ? whole.charAt(0).toUpperCase() + whole.slice(1) : whole) : l;
-};
+/** D1292 (2): what a folded card's Go says, and whether there is one. Whether the action fits the button in two lines, and a line of
+ *  its own in the view, is measured where it is drawn. */
+function useGoOffered(d: DecisionState, fold: AskFold | undefined, ref: { current: HTMLElement | null }): { label: string; does?: string; go: boolean } {
+  const plain = t("decision.go"), l = goLabel(d), whole = (d.goLabel ?? "").trim();
+  const action = A.L.style.cased ? whole.charAt(0).toUpperCase() + whole.slice(1) : whole;
+  const seen = useRef({ key: "", long: false, shut: false }).current;
+  const [, redraw] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!fold?.fold || !el || typeof getComputedStyle !== "function") return;
+    const key = `${action}:${l}:${el.clientWidth}:${getComputedStyle(el).fontSize}`;
+    if (seen.key !== key) {
+      const was = seen.long || seen.shut;
+      Object.assign(seen, { key, long: false, shut: false });
+      if (was) return redraw((n) => n + 1);
+    }
+    const lbl = el.querySelector<HTMLElement>(".dk-acts > .btn.primary .lbl"), does = el.querySelector<HTMLElement>(".dk-does");
+    if (!seen.long && lbl && lbl.scrollHeight > lbl.clientHeight + 1) seen.long = true;
+    else if (!seen.shut && does && does.offsetHeight > (el.closest(".ask-dock")?.clientHeight ?? innerHeight - 176) - 120) seen.shut = true;
+    else return;
+    redraw((n) => n + 1);
+  });
+  if (!fold?.fold) return { label: l, go: true };
+  return goOffered({ action, label: l, plain, long: seen.long, shut: seen.shut, short: fold.short, reversible: d.reversible, ...(fold.cut ? { cut: fold.cut } : {}) });
+}
 
 /** An ask's default (D127; D482: said once, the same sentence on every surface): what happens if
  *  the person doesn't answer, "不回的话，25 分钟后我就 rebase，之后还能改回来。", with a small timer of
@@ -449,11 +469,14 @@ function holdWords(d: DecisionState): string {
  * once, as a sentence. Reply… opens its field in place of the row: the composer pressed into the card
  * (D1184), 取消 / Cancel under it (Enter sends, Esc closes): nothing else sends while it is open.
  */
-export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: DecisionState; about: string; fold?: AskFold; sm?: boolean; foot?: ComponentChildren; dflt?: boolean; lead?: ComponentChildren }) {
+export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: DecisionState; about: string; fold?: AskFold; sm?: boolean; foot?: ComponentChildren; dflt?: boolean; lead?: ComponentChildren | ((label: string) => ComponentChildren) }) {
   const id = d.decisionId;
   const replying = A.replyOpen.has(id);
   const draft = A.replyDraft.get(id) ?? "";
   const size = sm ? "sm" : undefined;
+  const el = useRef<HTMLDivElement>(null);
+  const go = useGoOffered(d, fold, el);
+  const named = !lead || typeof lead === "function"; // its Go's own words, not another way in
   const lineId = `dk-${id}`;
   const close = () => {
     A.replyOpen.delete(id);
@@ -481,18 +504,25 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
     toggleReply();
   };
   return (
-    <div class={`dk${fold?.fold && !fold.short ? " whole" : ""}`} {...askMark(d, askOpened(id))}>
+    <div class="dk" ref={el} {...askMark(d, askOpened(id))}>
       {/* D601 (D61 GQ4): said go to this kind twice here: the offer leads, in one line. */}
       {d.always?.often && !replying && <div class="dl dk-often">{t("always.often")}</div>}
       {replying ? (
         <AnswerBox value={draft} autoFocus sm={sm} label={t("decision.reply.placeholder")} about={about} onInput={(v) => (A.replyDraft.set(id, v), A.changed())} onSend={send} onCancel={close} />
       ) : (
-        <div class="dk-acts" role="group" aria-describedby={lineId}>
+        <>
+        {/* D1292 (2): an action too long for the button, whole. */}
+        {go.does && !sr && named && (
+          <div class="dk-does" id={`does-${id}`} dir="auto">
+            {t("ask.rest.does", go.does)}
+          </div>
+        )}
+        <div class="dk-acts" role="group" aria-describedby={go.does ? `does-${id} ${lineId}` : lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goSaid(d, fold)} about={about} onClick={() => giveAnswer(d, "go")} />)}
+          {named && !go.go && !sr ? null : typeof lead === "function" ? lead(go.label) : lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={go.label} about={about} onClick={() => giveAnswer(d, "go")} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
-          {(d.always || d.handFrom) && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
+          {(d.always || d.handFrom) && go.go && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
               letters at the card's edge (never one word alone on a line, indented by its padding). */}
           {/* D1227: a question of fact: two equal answers, neither suggested. */}
@@ -522,6 +552,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
             </span>
           </span>
         </div>
+        </>
       )}
       {dflt ? <DefaultRow d={d} id={lineId}>{foot}</DefaultRow> : foot && <div class="dl dk-default" id={lineId}>{foot}</div>}
       {!replying && <LaterTimes d={d} />}
@@ -889,7 +920,7 @@ export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState
   if (open && d.later)
     return (
       <>
-        <div class={`q${f.words.class}`} ref={f.words.ref} style={f.words.style}>{!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}{d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : q}</div>
+        <div class="q" ref={f.words.ref}><AskSaid f={f} text={q} mark={!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}>{d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : q}</AskSaid></div>
         {!f.short && <AskFiles d={d} inTask={inTask} />}
         {rest}
         <LaterAway d={d} about={about} />
@@ -908,9 +939,8 @@ export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState
       {/* D722: 前因后果 / how we got here, one quiet line above the question. */}
       {open && <AskBackstory d={d} taskId={taskId} />}
       {/* D599: a task's own words keep their links and codes real (AskText); the card's own words are plain. */}
-      <div class={`q${f.words.class}`} ref={f.words.ref} style={f.words.style}>
-        {!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}
-        {chg ? chg.lead : wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={d.stalled && !d.said ? stalledWords(d, inTask).q : q} />}
+      <div class="q" ref={f.words.ref}>
+        <AskSaid f={f} mark={!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />} text={chg ? chg.lead : wa ? wa.question : q}>{chg ? chg.lead : wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={d.stalled && !d.said ? stalledWords(d, inTask).q : q} />}</AskSaid>
       </div>
       {chg?.box}
       {/* D1164: quieter than the question. Its last words stand right above the card on its own page. */}
@@ -924,7 +954,7 @@ export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState
       {open && <KeepRoundLine d={d} />}
       {d.routineId && <RoutineFacts routineId={d.routineId} />}
       {d.cal && <CalFacts d={d} />}
-      <div class={`ask-more${f.short ? " short" : ""}`} style={f.words.style}>
+      <div class={`ask-more${f.short ? " short" : ""}`}>
         {d.src && <SourceCardBody src={d.src} />}
         {/* D1134: a write in their account: who it goes to and its exact words. */}
         {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
@@ -936,7 +966,7 @@ export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState
       {/* D1077: a task's few settings at once: the fields, then its Send as the card's lead. */}
       {d.form && <TaskFormFields d={d} locked={!open} />}
       {open && d.form ? (
-        <DecideRow d={d} about={about} sm={sm} fold={f} dflt={false} lead={<Btn kind="primary" size={sm ? "sm" : undefined} two label={d.goLabel} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
+        <DecideRow d={d} about={about} sm={sm} fold={f} dflt={false} lead={(label) => <Btn kind="primary" size={sm ? "sm" : undefined} two label={label} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
       ) : open ? (
         // D482: the one grammar: the action first, the other ways as quiet text, the default once.
         <DecideRow d={d} about={about} sm={sm} dflt={!wa && !d.cal} fold={f} />
@@ -1958,8 +1988,8 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       {/* D599: a link or a code in the words is real. */}
       <div class={askLine(d)} dir="auto">
         <AskHeadMark d={d} />
-        <span class={`ask-words${f.words.class}`} ref={f.words.ref} style={f.words.style}>
-          {chg ? chg.lead : <AskText text={q} />}
+        <span class="ask-words" ref={f.words.ref}>
+          <AskSaid f={f} text={chg ? chg.lead : q}>{chg ? chg.lead : <AskText text={q} />}</AskSaid>
         </span>
         {/* #364: the hover pebble beside the question, as beside any of the partner's words. */}
         <HoverReply k={rk} />
@@ -1971,7 +2001,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       {/* D222: a calendar change: what, when, where and who hears, before one Go. */}
       {d.cal && <CalFacts d={d} />}
       {/* D341: a write-back to a to-do's app: the comment whole, as it goes out. */}
-      <div class={`ask-more${f.short ? " short" : ""}`} style={f.words.style}>
+      <div class={`ask-more${f.short ? " short" : ""}`}>
         {d.src && <SourceCardBody src={d.src} />}
         {/* D1134: a write in their account: who it goes to and its exact words. */}
         {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
@@ -2006,7 +2036,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
             <div class="tray dk-card">
               {rest}
               <TaskFormFields d={d} />
-              <DecideRow fold={f} d={d} about={about} sm dflt={false} lead={<Btn kind="primary" size="sm" two label={d.goLabel} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
+              <DecideRow fold={f} d={d} about={about} sm dflt={false} lead={(label) => <Btn kind="primary" size="sm" two label={label} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
             </div>
           ) : buttons ? (
             <div class="tray dk-card">

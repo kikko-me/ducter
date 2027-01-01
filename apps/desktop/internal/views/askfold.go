@@ -1,14 +1,16 @@
 package views
 
 // D1292 (2): a long question leaves the conversation readable. When a question with all it carries would take most of what is on
-// the screen, its card says its first lines, one line for each thing there is to know, its pictures small, and its answers;
-// 看全文 / Read it all opens the rest in the same place. A question that fits is drawn as it always was. The web's ask-fold.tsx.
+// the screen, its card says the question itself (in its own sentences, when the home read them; else its beginning and its end),
+// one line for each thing there is to know, its pictures small, and its answers; 看全文 / Read it all opens the rest in the same place. A question that fits is drawn as it always was. The web's ask-fold.tsx.
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
@@ -16,17 +18,82 @@ import (
 // askShare is how much of the conversation a question may take before it is said short.
 const askShare = 0.45
 
-// askFold is how a question is drawn: fold, it is one that is said short; lines, how many of its words now (0: all of it).
+// askTail is how many lines a short card says of the question's end, where the asking usually stands.
+const askTail = 2
+
+// askFold is how a question is drawn: fold, it is one that is said short; now, it is said short right now; words, its own asking
+// sentences, when those are what it says; head, else, how many lines of its beginning stand over its end (0: all its words).
 type askFold struct {
-	fold  bool
-	lines int
+	fold, now bool
+	words     string
+	head      int
+	width     float32
 }
 
-func (f askFold) short() bool { return f.lines > 0 }
+func (f askFold) short() bool { return f.now }
+
+// cut: not all its words are there.
+func (f askFold) cut() bool { return f.head > 0 || f.words != "" }
+
+// askAction is what a question's Go does, in words, or "" when nothing but the question says it.
+func (a *App) askAction(d *store.DecisionState) string {
+	l := a.goLabel(d)
+	if l != a.L.T("decision.go") {
+		return l
+	}
+	if g := strings.TrimSpace(d.GoLabel); g != l {
+		return g
+	}
+	return ""
+}
+
+// goOffered is what a folded card offers for its Go: the button's words, the action on a line of its own when the button hasn't the
+// room for it (never cut), and whether there is a Go at all. None until the card is opened when that line would fill the view, or
+// when nothing but the question says what it does and not all of that is there. The web's goOffered.
+func (a *App) goOffered(d *store.DecisionState, f askFold) (label, does string, ok bool) {
+	t := a.T
+	plain, action := a.L.T("decision.go"), a.askAction(d)
+	if !f.fold {
+		return a.goLabel(d), "", true
+	}
+	if f.width <= 0 && action == a.goLabel(d) { // a card of Tasks: its own short label stands
+		return action, "", true
+	}
+	if action == "" {
+		return plain, "", !(f.now && (f.head > 0 || f.words != "" && !d.Reversible))
+	}
+	if f.width > 0 && wordLines(action, t.MD, f.width-2*t.S5) <= 1 {
+		return action, "", true
+	}
+	h := a.winH
+	if h <= 0 {
+		h = 760
+	}
+	if f.now && float32(wordLines(a.L.T("ask.rest.does", action), t.SM, max(f.width, 200)))*t.SM*1.45 > h-ChromeH-130-120 {
+		return plain, "", false
+	}
+	return plain, action, true
+}
+
+// askSentences is the question in its own asking sentences, as the home read them out of it (D1259), while the card says it in the
+// task's words.
+func (a *App) askSentences(d *store.DecisionState) string {
+	if d.Said != "" || a.S.OnHand == nil || a.S.OnHand.Things == nil {
+		return ""
+	}
+	for _, x := range a.S.OnHand.Things.List {
+		for _, k := range x.Asks {
+			if k.DecisionID == d.DecisionID {
+				return k.Short
+			}
+		}
+	}
+	return ""
+}
 
 // foldsAsk: whether a question is said short: it takes too much, and something would really be put away.
 func foldsAsk(height, room float32, lines, most int, extras bool) bool {
-	return height > room*askShare && (extras || lines > most+1)
+	return height > room*askShare && (extras || lines > most)
 }
 
 // wordLines is about how many lines words take at size in width: a Chinese letter is as wide as the size, the others about half.
@@ -59,7 +126,7 @@ func (a *App) askFoldOf(d *store.DecisionState, words string, size, width float3
 		if h <= 0 {
 			h = 760
 		}
-		most := a.askWordLines()
+		most := a.askHead() + askTail
 		lines := wordLines(words, size, width)
 		text := func(s string, size, lead float32) float32 { return float32(wordLines(s, size, width)) * size * lead }
 		height := float32(lines)*size*leadingFor(words, 1.5) + 2*t.S3 + 116 // its words, the Go's row and the default under it
@@ -95,18 +162,36 @@ func (a *App) askFoldOf(d *store.DecisionState, words string, size, width float3
 			return askFold{}
 		}
 	}
+	f := askFold{fold: true, width: width}
 	if a.open["ask-whole:"+id] {
-		return askFold{fold: true}
+		return f
 	}
-	return askFold{fold: true, lines: a.askWordLines()}
+	f.now = true
+	if wordLines(words, size, width) > a.askHead()+askTail {
+		if f.words = a.askSentences(d); f.words == "" {
+			f.head = a.askHead()
+		}
+	}
+	return f
 }
 
-// askWordLines is how many lines of words a short card says; one fewer in a short window.
-func (a *App) askWordLines() int {
+// askHead is how many lines of its beginning a short card says; one fewer in a short window.
+func (a *App) askHead() int {
 	if a.winH > 0 && a.winH < 640 {
-		return 2
+		return 1
 	}
-	return 3
+	return 2
+}
+
+// askEnds is a question by its beginning and its end, the cut between them. draw draws all its words, lines 0 for no limit.
+func (a *App) askEnds(c *ui.Context, line float32, head int, draw func(lines int)) {
+	ui.Column(c.Key("ask-ends")).Grow(1).Basis(0).MinWidth(0).Gap(a.T.S1).Children(func() {
+		draw(head)
+		// The same words seen from their end: read aloud once, above.
+		ui.Column(c.Key("tail")).Height(askTail * line).Shrink(0).Clip().MinWidth(0).AccessHidden(true).Children(func() {
+			ui.Column(c.Key("end")).Absolute().Left(0).Right(0).Bottom(0).MinWidth(0).Children(func() { draw(0) })
+		})
+	})
 }
 
 // askRestRow is the row over the answers: what else there is, by kind, and the way to it.
@@ -114,6 +199,7 @@ func (a *App) askRestRow(c *ui.Context, d *store.DecisionState, f askFold, scope
 	if !f.fold {
 		return
 	}
+	a.foldNow.id, a.foldNow.f = d.DecisionID, f // the answers right under it go by it
 	t := a.T
 	id := d.DecisionID
 	pics, files := split(d.Media)
@@ -141,49 +227,63 @@ func (a *App) askRestRow(c *ui.Context, d *store.DecisionState, f askFold, scope
 			}
 		}
 	}
-	if f.short() && len(files) > 0 {
+	if g := goesOf(d); f.short() && g != nil && openAsk(d) {
+		// What goes out with the person's name on it: every file by its name.
+		var names []string
+		for _, m := range d.Media {
+			if m.Name != "" {
+				names = append(names, m.Name)
+			}
+		}
+		if len(names) > 0 {
+			sep := ", "
+			if a.L.Lang == i18n.ZH {
+				sep = "、"
+			}
+			facts = append(facts, fact{strings.Join(names, sep), false})
+		}
+	} else if f.short() && len(files) > 0 {
 		words := files[0].Name // which file, not only how many
 		if len(files) > 1 {
 			words = a.L.T("ask.rest.files", words, len(files))
 		}
 		facts = append(facts, fact{words, false})
 	}
-	// A question said short names its whole action: 好 / Go alone would agree to words that are put away.
-	if goes := strings.TrimSpace(d.GoLabel); openAsk(d) && goes != "" && a.goLabel(d) == a.L.T("decision.go") {
-		w := uiText(c.Key("ask-does"), autospace(a.L.T("ask.rest.does", goes))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
-		if f.short() {
-			w.MaxLines(2)
-		}
+	said := func() {
+		ui.Column(c.Key("facts")).Gap(1).Shrink(1).MinWidth(0).Children(func() {
+			for _, x := range facts {
+				w := uiText(c.Key(x.words), x.words).FontSize(t.SM).LineHeight(1.45).TextColor(ink).MinWidth(0)
+				if x.found {
+					w.FontWeight(600).TextColor(t.NeedsYou.Ink)
+				}
+			}
+		})
+	}
+	// With pictures too, the words have the card's whole width and the pictures stand beside the way to the rest.
+	two := f.short() && len(pics) > 0 && len(facts) > 0
+	if two {
+		said()
 	}
 	ui.Row(c.Key("ask-rest")).Gap(t.S3).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		if f.short() && len(pics) > 0 {
 			show := min(len(pics), 3)
-			if len(facts) > 0 {
-				show = 1
-			}
-			ui.Row(c.Key("pics")).Gap(t.S1).Shrink(0).Children(func() {
+			ui.Row(c.Key("pics")).Gap(t.S1).Shrink(0).AlignItems(ui.Center).Children(func() {
 				for i := range show {
-					more := 0
-					if i == show-1 {
-						more = len(pics) - show
-					}
 					ui.Box(c.Key(pics[i].ID)).Size(44, 44).Radius(t.RadiusSM).Clip().Children(func() {
-						a.mediaTile(c, "rest:"+id+":"+pics[i].ID, mediaItem{ref: &pics[i]}, 0, 0, 44, 44, more, func(from ui.Rect) {
+						a.mediaTile(c, "rest:"+id+":"+pics[i].ID, mediaItem{ref: &pics[i]}, 0, 0, 44, 44, 0, func(from ui.Rect) {
 							a.OpenViewerFrom(scope, pics[i].ID, from, pics)
 						})
 					})
 				}
-			})
-		}
-		if len(facts) > 0 {
-			ui.Column(c.Key("facts")).Gap(1).Shrink(1).MinWidth(0).Children(func() {
-				for _, x := range facts {
-					w := uiText(c.Key(x.words), x.words).FontSize(t.SM).LineHeight(1.45).TextColor(ink).MinWidth(0)
-					if x.found {
-						w.FontWeight(600).TextColor(t.NeedsYou.Ink)
-					}
+				if more := len(pics) - show; more > 0 {
+					uiText(c.Key("more"), "+"+strconv.Itoa(more)).FontSize(t.SM).FontWeight(600).TextColor(ink)
 				}
 			})
+		}
+		if len(facts) > 0 && !two {
+			said()
+		}
+		if len(facts) > 0 || f.short() && len(pics) > 0 {
 			ui.Spacer(c)
 		}
 		label, chev := a.L.T("ask.rest.open"), 1

@@ -78,9 +78,11 @@ brows when something needs you. Other themes render the same states in their own
 - **The decision card's measure and rhythm (D493):** docked over a composer it shares that composer's
   edges; inside its own task it carries no title; 24 around (16 on a phone), the question 16 above the
   row, the default 12 under it, its ring hanging at the column's edge on the first line.
-- **A long question (D1292):** one that would take over 45 % of the screen says three lines, pictures at 44 in one
-  row, a line for each kind of thing put away, and **看全文 / Read it all** at the row's end, over the Go. The web's
-  `useAskFold` and `AskRest` (`ask-fold.tsx`), the Mac's `askFoldOf` and `askRestRow` (`askfold.go`).
+- **A long question (D1292):** one that would take over 45 % of the screen says its own asking sentences, else its first and
+  last two lines; a line for each kind of thing put away at the card's whole width; pictures at 44, clean, in one row with
+  **看全文 / Read it all** at its end, over the Go. An action too long for two lines of button stands whole over a plain Go
+  (`.dk-does`, 13/600). The web's `useAskFold`, `AskSaid`, `AskRest` and `goOffered` (`ask-fold.tsx`), the Mac's `askFoldOf`,
+  `askEnds`, `askRestRow` and `goOffered` (`askfold.go`).
   A holder of its own (a tray on the map) says the height it may take: `DecisionBody most={px}`.
 
 ## Components and tokens (canonical; polish pass 2026-11-09)

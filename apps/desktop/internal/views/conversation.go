@@ -1208,7 +1208,14 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 	if genericAsk(d) && d.Cal == nil && d.Stalled == nil {
 		f = a.askFoldOf(d, question, t.AskSize, a.colWidth()-2*t.S5)
 	}
-	a.askWords(c, d, question, f.lines)
+	switch {
+	case f.words != "":
+		a.askWords(c, d, f.words, 0)
+	case f.head > 0:
+		a.askEnds(c, t.AskSize*1.45, f.head, func(lines int) { a.askWords(c, d, question, lines) })
+	default:
+		a.askWords(c, d, question, 0)
+	}
 	if a.autoAskLead(d) != "" {
 		ui.Column(c.Key("chg")).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.Surface).MinWidth(0).Children(func() { a.autoAskBox(c, d) }) // D1221
 	}
