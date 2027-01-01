@@ -698,10 +698,11 @@ func (a *App) needsCard(c *ui.Context, task *store.Task) {
 			a.stalledUnder(c, under)
 		}
 		if d != nil {
-			a.askFiles(c, d, "conv") // D640 (#254): what came with the question
-			a.wroteUnder(c, d)       // D1265
-			a.goesOutBox(c, d)       // D1134: who it goes to and its exact words
-			a.todoAskBody(c, d)      // D341: the comment as it goes out, or the to-do's chip
+			a.askFiles(c, d, "conv")  // D640 (#254): what came with the question
+			a.askWarns(c, d)          // D1292: never a Go here without what another AI found, or where it came from
+			a.wroteUnder(c, d)        // D1265
+			a.goesOutBox(c, d, false) // D1134: who it goes to and its exact words
+			a.todoAskBody(c, d)       // D341: the comment as it goes out, or the to-do's chip
 			a.whereLines(c, d)
 			// D493: the question 16 above the row (the card's gap of 12 and 4 more).
 			ui.Column(c).Padding(t.S4-t.S3, 0, 0, 0).Children(func() {
@@ -1002,8 +1003,16 @@ func (a *App) partnerDecisionCard(c *ui.Context, d *store.DecisionState) {
 				uiText(c, a.S.PersonaName).FontSize(t.SM).FontWeight(700).TextColor(t.InkSoft)
 			})
 		}
-		a.askWords(c, d, a.questionOf(d), 4)
+		lines := 4
+		if openAsk(d) {
+			a.foldNow.id, a.foldNow.f = d.DecisionID, askFold{fold: true} // its Go is never said less than it is
+			if a.askAction(d) == "" {
+				lines = 0
+			}
+		}
+		a.askWords(c, d, a.questionOf(d), lines)
 		a.askFiles(c, d, "conv") // D640 (#254): what came with the question
+		a.askWarns(c, d)         // D1292
 		a.wroteUnder(c, d)       // D1265
 		if d.RoutineID != "" {
 			a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)

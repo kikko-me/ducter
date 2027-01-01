@@ -1,6 +1,8 @@
 package views
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -17,7 +19,7 @@ func goesOf(d *store.DecisionState) *protocol.GoesOut {
 
 // goesOutBox (D1134) shows it exactly: who and what about, a quiet label
 // before each, then the words whole. The question stands above, the files with it.
-func (a *App) goesOutBox(c *ui.Context, d *store.DecisionState) {
+func (a *App) goesOutBox(c *ui.Context, d *store.DecisionState, short bool) {
 	g := goesOf(d)
 	if g == nil {
 		return
@@ -37,6 +39,10 @@ func (a *App) goesOutBox(c *ui.Context, d *store.DecisionState) {
 		if g.Text != "" {
 			if len(g.Facts) > 0 {
 				ui.Box(c.Key("rule")).Height(1).Background(t.LineSoft).AccessHidden(true)
+			}
+			if short { // D1292: two lines of its words; the rest is one press away on the same card
+				uiText(c, strings.Join(strings.Fields(g.Text), " ")).FontSize(t.SM).LineHeight(a.leading(1.45)).TextColor(t.Ink).MinWidth(0).MaxLines(2)
+				return
 			}
 			uiText(c, g.Text).FontSize(t.SM).LineHeight(a.leading(1.55)).TextColor(t.Ink).MinWidth(0).Selectable()
 		}

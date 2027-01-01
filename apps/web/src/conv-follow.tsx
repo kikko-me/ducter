@@ -35,6 +35,10 @@ export interface Follow {
   onScroll(el: HTMLElement): void;
 }
 
+/** Something is opened in place: where the reader is holds, though it was the end. */
+let letGo = () => {};
+export const unfollow = () => letGo();
+
 export function useFollow(scroller: { current: HTMLDivElement | null }, rows: readonly Entry[], pending: number): Follow {
   const [, redraw] = useState(0);
   const lite = rowsOf(rows);
@@ -47,6 +51,11 @@ export function useFollow(scroller: { current: HTMLDivElement | null }, rows: re
   const opened = useRef(place).current;
   const st = useRef({ following: place.kept ? place.following : true, mark: place.kept ? place.mark : last, lastTop: 0, landed: false, last, mine, far: false, glideUntil: 0 });
   const s = st.current;
+  letGo = () => {
+    s.following = false;
+    s.glideUntil = 0;
+    A.convAway = true;
+  };
 
   // The divider is set once the replay is in, from what this person had read.
   if (!place.opened && A.S.welcomed && rows.length) {

@@ -14,6 +14,7 @@ import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
 import { openPast } from "../past.tsx";
 import { needsStops } from "../sidebar.tsx";
 import type { DecisionState } from "../store.ts";
+import { ASK_SHARE, askOpened } from "../ask-fold.tsx";
 import { EASE, give, MOVE, slide, type Slide } from "../slide.ts";
 import { navMove } from "../nav.ts";
 import { rootScale } from "../text-scale.ts";
@@ -808,7 +809,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     waiting: stands.filter((x) => x.state === "waiting" || (x.state === "stopped" && !x.left)).length,
     failed: stands.filter((x) => x.state === "failed").length,
   };
-  const say = asks.length ? t("land.say.needs", asks.length) : list?.length || land?.slope.length ? t("land.say.none") : t("land.say.empty");
+  const say = asks.length ? A.L.n("land.say.needs", asks.length, asks.length) : list?.length || land?.slope.length ? t("land.say.none") : t("land.say.empty");
   // The link is down: what stands here is the last that was known, and says so in the list's own words.
   const cut = ["back", "restarting", "lost"].includes(A.link()) ? A.summary() : "";
   // On a phone what happened is said in the place of the counts, over no roof; further down the page, on a plate of its own.
@@ -859,11 +860,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     const n = cardBox.current?.offsetHeight, r = rests.current;
     if (n && Math.abs(n - cardH) > 2) setCardH(n);
     if (!tray.current || !n) return;
-    // One that would leave the land less than half of the page comes down to its first line; the land is what was opened.
-    if (judged.current !== firstKey && !near) (judged.current = firstKey), h - n < (h + sky) / 2 && !folded && setDown(true);
+    // One that would leave the land less than half of what the bar leaves comes down to its first line; the land is what was opened.
+    // (Measured at the frame: a long question has been said short by then.)
+    if (judged.current !== firstKey && !near) (judged.current = firstKey), requestAnimationFrame(() => h - (cardBox.current?.offsetHeight ?? 0) < h / 2 && !folded && setDown(true));
     firstLine(cardBox.current!);
     const to = folded ? 1 : 0, by = r.h ? n - r.h : 0;
     r.h = n;
+    if (folded) cardBox.current!.querySelector(".lc-in")!.scrollTop = 0; // down, it is its first line
     if (r.n !== to) (r.n = to), tray.current.glide(to);
     else if (by) tray.current.glide(to, to ? { now: true } : { by });
   });
@@ -930,7 +933,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
         </p>
         {/* It has only just come: by time, whatever moves. ask-guard.ts sees to one question in another's place. */}
         <div class="lc-body" onClickCapture={(e) => performance.now() - since.current < STANDS && (e.preventDefault(), e.stopPropagation(), pressRefused(e.currentTarget.closest(".land-card")))}>
-          <AskBody a={first} />
+          <AskBody a={first} most={Math.round(h * ASK_SHARE)} />
         </div>
       </div>
     </div>
@@ -1088,9 +1091,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
 }
 
 /** The task's own card, whole: what it asks and every way to answer it, a field for a key included. What asks without a question (a step only they can take) has the way to it, as its row in the list. */
-export const AskBody = ({ a }: { a: Pick<Ask, "d" | "ask" | "name" | "open"> }) =>
+export const AskBody = ({ a, most }: { a: Pick<Ask, "d" | "ask" | "name" | "open">; /** How tall a question may stand before it is said short. */ most?: number }) =>
   a.d ? (
-    <div class="decision" {...askMark(a.d)}><DecisionBody d={a.d} taskId={a.d.taskId} sm /></div>
+    <div class="decision" {...askMark(a.d, askOpened(a.d.decisionId))}><DecisionBody d={a.d} taskId={a.d.taskId} sm {...(most ? { most } : {})} /></div>
   ) : (
     <>
       <p class="lc-ask">{a.ask}</p>

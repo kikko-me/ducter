@@ -60,3 +60,37 @@ export function askTokens(s: string): AskToken[] {
 
 /** Whether an ask's words hold anything but plain words. */
 export const askHasPieces = (s: string) => askTokens(s).some((t) => t.kind !== "text");
+
+// What isn't the writer asking: code, a link's address, words quoted from somebody, and an aside in brackets.
+const NOT_ASKING = [/```[\s\S]*?(?:```|$)/g, /`[^`\n]*`/g, /\]\([^)\n]*\)/g, /https?:\/\/[^\s"'<>()\[\]{}「」『』（），。、；：！？]+/g, /(?:^|\n)[ \t]*>[^\n]*/g, /“[^”]*”|「[^」]*」|『[^』]*』|«[^»]*»|"[^"\n]*"/g, /\([^()\n]*\)|（[^（）\n]*）/g];
+const SENTENCE_END = /[。！？!?…]+|\.(?:\s|$)|\n/g;
+/** Words that end in a full stop and no sentence. */
+const SHORTENED = /(?:^|[^A-Za-z])(?:Dr|Mr|Mrs|Ms|Prof|St|No|vs|etc|approx|Inc|Ltd|e\.g|i\.e|[A-Za-z])$/;
+/** Half-width letters a question may take to stand for the whole of what is asked: about five lines on a phone. */
+const QUESTION_MAX = 160;
+
+/**
+ * The last whole sentence of an ask that ends in a question mark, word for word, or "" (D1292): which of the writer's own
+ * sentences a short card shows. It is display alone and never says what a Go does. asktext.go's lastQuestion is the same rule
+ * (test/ask-question-cases.json holds both).
+ */
+export function lastQuestion(s: string): string {
+  let m = s;
+  for (const re of NOT_ASKING) m = m.replace(re, (x) => "\0".repeat(x.length));
+  let from = 0, found = "";
+  for (const e of m.matchAll(SENTENCE_END)) {
+    const run = e[0].startsWith(".") ? "." : e[0];
+    let to = e.index! + run.length;
+    if (run === "." && SHORTENED.test(s.slice(from, e.index!))) continue;
+    if (/^[!?]+$/.test(run) && /^[A-Za-z0-9=&/]/.test(s.slice(to))) continue; // inside a name or an address
+    to += /^[”」』)）*_"'’]*/.exec(s.slice(to))![0].length;
+    if (/[?？]/.test(run)) found = s.slice(from, to).replace(/^[\s#]*(?:[-*•][ \t]+|\d+[.)][ \t]+)?/, "").trim();
+    from = to;
+  }
+  let w = 0;
+  for (const c of found) w += c.codePointAt(0)! >= 0x2e80 ? 2 : 1;
+  return w <= QUESTION_MAX && /\p{L}.*\p{L}/su.test(found) ? found : "";
+}
+
+/** A Go's label that only agrees: it doesn't say what the press does, so the question has to (D1292). asktext.go's onlyAgrees. */
+export const onlyAgrees = (label: string | undefined) => /^(?:go|go ahead|ok|okay|yes|yep|sure|do it|confirm|proceed|continue|approve|好|好的|好了|可以|行|是|是的|对|嗯|确认|同意|继续|没问题)?$/i.test((label ?? "").trim().replace(/[\s.。!！~]+$/, ""));

@@ -375,6 +375,12 @@ type App struct {
 	answering askRun
 	// asksAt is where questions stand in the window (D1291, askplace.go).
 	asksAt askPlaces
+	// foldNow is the question whose card is being drawn said short or opened whole (D1292, askfold.go).
+	foldNow struct {
+		id   string
+		f    askFold
+		open func()
+	}
 	// naming is the opened task whose name is being typed under its head (D1276).
 	naming, nameDraft string
 	mdLang            i18n.Lang // the language md's themes were made for
