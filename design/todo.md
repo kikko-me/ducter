@@ -6030,6 +6030,7 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 
 ## The land (D1288)
 
+- **A task over the map, seen and heard for real** (D1297): a running Mac window and a phone in the hand, and VoiceOver by ear on both; until then it is checked headless only. Trigger: the author uses it, or a turn in the iOS Simulator.
 - **A model says what a thing is about**, for the picture it wears: from its name and first words, once, when it arrives. Trigger: the web or the Mac draws the land, and calls are allowed again (2027-01-04 21:00 UTC). Those already in a plain house keep it.
 - **What moved in the morning, shown once** (`tidied` is in the frame; no client says it yet), and the moments: done, asked, answered. Trigger: the last word on their pictures.
 - **A thread's late answer after a restart (D1298).** The first answer to an @-mention lands in its thread however late, but where the words were said is kept in memory only: Ducter restarted in between, it goes to the person's own chat.

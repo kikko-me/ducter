@@ -42,7 +42,7 @@ import { attention, doneTodayOf, finished, LANE, laneOf, looksSecret, olderPage,
 import { harnessName, learnModelLabels, modelName, noteAgentNames, shownDeviceName, spoken, stamp, withoutStaleAgentUpdate, withoutStaleFailure } from "./format.ts";
 import { noteAcpAgents } from "./coin.tsx";
 import { canFillNow, currentSplit, wideNow } from "./fold.ts";
-import { kindOf, navMove, swapIn } from "./nav.ts";
+import { kindOf, landMove, navMove, overLand, still, swapIn } from "./nav.ts";
 import { forgetGlance, keepEvents, loadGlance, saveGlance, type Glance } from "./glance.ts";
 import { gotKeys } from "./media-fresh.ts";
 import { forgetCompose, keepCompose, keepDraft, keepLineQuotes, type LineDraft, readLineQuotes, keepTaskDrafts, readCompose, readDraft, readTaskDrafts, withoutGone } from "./follow.ts";
@@ -192,13 +192,26 @@ export const HANDHELD: Handheld = typeof navigator === "undefined" ? "phone" : d
 
 /** full (D184): wide, the level takes the whole screen as the Mac shows it, instead of standing
  *  beside the conversation. A phone ignores it. */
-export type Route = { name: "conv" } | { name: "onhand"; full?: boolean } | { name: "task"; id: string; full?: boolean };
+export type Route = { name: "conv" } | { name: "onhand"; full?: boolean } | { name: "task"; id: string; full?: boolean; /** D1297: opened from the land. "over": as a panel over it; "page": the whole page, the land one step back. */ land?: "over" | "page" };
 
 /** #onhand, #onhand/full, #task=<id>, #task=<id>/full (an id is encoded, so it holds no "/"). */
 export function routeHash(r: Route): string {
   const full = r.name !== "conv" && r.full ? "/full" : "";
-  return r.name === "onhand" ? `#onhand${full}` : r.name === "task" ? `#task=${encodeURIComponent(r.id)}${full}` : "";
+  return r.name === "onhand" ? `#onhand${full}` : r.name === "task" ? `#task=${encodeURIComponent(r.id)}${full}${r.land === "over" ? "/map" : r.land === "page" ? "/map-page" : ""}` : "";
 }
+
+/** D1297: the whole page's words, between it and its panel: "off" they go, "on" they come (app.css, data-leaf). Paper moves in between. */
+export function leafing(how: "off" | "on", ms: number, then?: () => void) {
+  const root = document.documentElement;
+  root.dataset.leaf = how;
+  leafing.busy = how === "off";
+  setTimeout(() => {
+    then?.();
+    if (root.dataset.leaf === how) delete root.dataset.leaf;
+    leafing.busy = false;
+  }, ms);
+}
+leafing.busy = false;
 
 const isFull = (r: Route) => r.name !== "conv" && !!r.full;
 /** A move that changes the layout (beside ↔ whole screen) on a wide screen. */
@@ -4233,20 +4246,27 @@ class AppState {
   go(r: Route, over = false) {
     // D184: a task opened from the whole-screen On hand (or from another whole-screen task) opens
     // at the whole screen too, as on the Mac; one opened from the conversation stands beside it.
+    // D1297: from the land every way into a task opens over it; from a page that came out of it, the next one is such a page too.
+    if (r.name === "task" && !r.land && this.route.name !== "conv" && this.landUp?.()) {
+      if (this.route.name === "onhand" || overLand(this.route)) return this.openOver(r.id);
+      if (this.route.land) r = { ...r, land: "page" };
+    }
     if (r.name === "task" && r.full === undefined && this.route.name !== "conv" && this.route.full) r = { ...r, full: true };
     if (r.name === "task" && this.route.name !== "task") this.taskFrom = this.route.name === "onhand" ? "onhand" : "conv";
-    const mark = r.name === "task" ? { from: this.taskFrom } : null;
+    const was0 = this.route, stepIn = r.name === "task" && !!r.land && (r.land === "over" ? was0.name === "onhand" : overLand(was0));
+    const mark = r.name === "task" ? { from: this.taskFrom, ...(stepIn ? { map: 1 } : {}) } : null;
     const hash = routeHash(r);
     // D578: a sheet's own entry on top (a task chosen in a sheet) gives its place to the route, so
     // Back from the task goes to the place under the sheet, never to a step with nothing on it.
     if (location.hash !== hash) {
-      if (over || isLayerEntry(history.state)) history.replaceState(mark, "", hash || location.pathname);
+      if (over || isLayerEntry(history.state)) history.replaceState(over && r.name === "task" && r.land && history.state ? history.state : mark, "", hash || location.pathname);
       else history.pushState(mark, "", hash || location.pathname);
     }
     if (over) return this.applyRoute(r);
     const was = this.route;
     // Taking the whole screen, or going back beside the conversation, morphs rather than jumps
     // (a view transition where the browser has one; none under reduced motion).
+    if (overLand(was) || overLand(r)) return landMove(was, r, () => this.applyRoute(r));
     if (morphs(was, r)) return morph(() => this.applyRoute(r));
     // D290: a level deeper, back, or one task to the next moves as its kind says (nav.ts).
     // Wide, the conversation and On hand beside it look the same: nothing moves between them.
@@ -4254,6 +4274,31 @@ class AppState {
     if (k === "task" || (k && isFull(was) && isFull(r))) return swapIn(() => this.applyRoute(r), r.name === "task" ? r.id : undefined);
     if (k) return navMove(k, () => this.applyRoute(r), r.name === "task" ? r.id : was.name === "task" ? was.id : undefined);
     this.applyRoute(r);
+  }
+
+  /** D1297: a thing on the land opens over it; another one takes its place there. */
+  landUp?: () => boolean;
+  /** The panel that stands now was the whole page a moment ago. */
+  fromPage = false;
+  openOver(id: string) {
+    const r = this.route;
+    this.go({ name: "task", id, ...(r.name !== "conv" && r.full ? { full: true } : {}), land: "over" }, overLand(r));
+  }
+  /** The panel as the whole page, workbench and all. */
+  overToPage() {
+    if (overLand(this.route)) this.go({ ...(this.route as Route & { name: "task" }), land: "page" });
+  }
+  /** One step back towards the land: the whole page into its panel, the panel into its house. */
+  landBack() {
+    const r = this.route;
+    if (r.name !== "task" || !r.land) return;
+    if (r.land === "page" && !leafing.busy && !still()) return leafing("off", 60, () => this.landBack());
+    leafing.busy = false;
+    // The step in was an entry of its own: Back and this are the same step, also after a reload.
+    if ((history.state as { map?: number } | null)?.map) return history.back();
+    const to: Route = r.land === "page" ? { ...r, land: "over" } : { name: "onhand", ...(r.full ? { full: true } : {}) };
+    history.replaceState(null, "", routeHash(to));
+    landMove(r, to, () => this.applyRoute(to));
   }
 
   /** D184: the level shown takes the whole screen (on) or goes back beside the conversation. */
@@ -4307,6 +4352,7 @@ class AppState {
     // conversation of the partner shown last; the list of partners opens only from its own control
     // (the others' faces), the edge swipe or #partners.
     if (r.name === "conv") this.partnersOpen = false;
+    this.fromPage = overLand(r) && this.route.name === "task" && this.route.land === "page" && this.route.id === (r as { id: string }).id;
     this.route = r;
     if (r.name !== "conv") this.markRead();
     if (r.name === "task") this.history(r.id);
@@ -4336,11 +4382,12 @@ class AppState {
     const task = /^#task=(.+)$/.exec(hash);
     const d = /^#d=(.+)$/.exec(hash);
     if (task) {
-      const [id, full] = task[1]!.split("/");
+      const [id, ...parts] = task[1]!.split("/");
+      const land = parts.includes("map") ? "over" : parts.includes("map-page") ? "page" : undefined;
       const from = (history.state as { from?: string } | null)?.from;
       if (from === "onhand" || from === "conv") this.taskFrom = from;
       else if (this.route.name !== "task") this.taskFrom = "conv"; // a link or a push: the conversation is under it
-      return this.applyRoute(full === "full" ? { name: "task", id: decodeURIComponent(id!), full: true } : { name: "task", id: decodeURIComponent(id!) });
+      return this.applyRoute({ name: "task", id: decodeURIComponent(id!), ...(parts.includes("full") ? { full: true } : {}), ...(land ? { land } : {}) });
     }
     // D513: #partners: a phone's list of partners (wide, the list is always beside: the conversation).
     if (hash === "#partners") {

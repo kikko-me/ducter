@@ -13,13 +13,14 @@ import { K, openKeep } from "../keep.tsx";
 import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
 import { openPast } from "../past.tsx";
 import { needsStops } from "../sidebar.tsx";
-import type { DecisionState } from "../store.ts";
+import { attention, type DecisionState } from "../store.ts";
 import { ASK_SHARE, askOpened } from "../ask-fold.tsx";
 import { EASE, give, MOVE, slide, type Slide } from "../slide.ts";
-import { navMove } from "../nav.ts";
+import { navMove, overLand } from "../nav.ts";
 import { rootScale } from "../text-scale.ts";
 import { currentMode } from "../theme.ts";
 import { Avatar, DecisionBody } from "../views.tsx";
+import { BACK, BESIDE, EDGE, LandTask, panelWidth } from "./land-task.tsx";
 import { AWAY, BREATH, FX, type Happened, happened, keepSeen, lastSeen, leads, looks, Moments, type Seen, told } from "./moments.ts";
 import { cameAt, fileOf, getFile, getPack, hasFile, packNow, softOf, type Env, type Pack } from "./pack.ts";
 import { holds, plan as planOf, type Plan, type PlanIn } from "./plan.ts";
@@ -162,7 +163,16 @@ const stays = new Map<string, { near?: string; cam: Cam; top: number; left: numb
 const winNow = (room: string) => `${room}/${innerWidth}/${innerHeight}`;
 /** Just touched, the page is somebody's: a question that comes then is only the line at the edge. */
 const BUSY = 1500;
-const taskOf = (x: ThingView) => x.asks?.find((a) => a.taskId)?.taskId ?? x.main ?? x.tasks[0];
+/** The task a press opens: what asks, else the work itself; once that no longer is as the house says, the part of it that is, so the two agree. */
+export const taskOf = (x: ThingView): string | undefined => {
+  const asks = x.asks?.find((a) => a.taskId)?.taskId, main = x.main ?? x.tasks[0];
+  if (asks || x.checking || !(x.state === "working" || x.state === "waiting")) return asks ?? main;
+  const is = (id?: string) => !!id && ((s) => s === x.state || (s === "blocked" && x.state === "waiting"))(((c) => c && attention(c))(A.S.tasks.get(id)));
+  return is(main) ? main : x.tasks.find(is) ?? main;
+};
+
+/** How long the card takes to come back. */
+const COMES = 160;
 
 /** Its size under the page's bar, and how high the bar is: on a phone it lies in the land's own sky. */
 function useSize(ref: { current: HTMLElement | null }): [number, number, number] {
@@ -310,7 +320,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
 
   function open(x: ThingView, task?: string) {
     if (x.auto) return openKeep(x.auto);
-    if (task) A.go({ name: "task", id: task, full: room === "full" });
+    if (task) A.openOver(task);
   }
 
   const text = Math.min(2, rootScale());
@@ -353,6 +363,76 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     if (p) kept.set(key, p);
     return scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: fitted.current.rows, held: fitted.current.held, folded, cardH, roomH, sky, ...(p ? { plan: p } : {}) });
   }, [pack, land, things, autos, env, w, h, near, askIds, !!cause, text, folded, cardH, sky]);
+  // ---------- a task over the land (land-task.tsx)
+  const over = A.route.name === "task" && overLand(A.route) ? A.route.id : undefined;
+  const [held, hold] = useState(over), stood0 = useRef(over);
+  if (over && held !== over) hold(over);
+  useEffect(() => {
+    if (over || !held) return;
+    stood0.current = undefined;
+    const at = `thing/${houseOf(held)?.id}`;
+    const x = setTimeout(() => {
+      hold(undefined);
+      box.current?.querySelector<HTMLElement>(`[data-spot="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+    }, still() ? 0 : BACK + (w < BESIDE ? 140 : 0));
+    return () => clearTimeout(x);
+  }, [over, held]);
+  // The question's card and who holds it are the window's: away while a task is open, and back only once its paper is gone and the
+  // land stands. Never under a finger on the way, and pressed only when they are there.
+  const [asksBack, setAsksBack] = useState<"away" | "comes" | "back" | "there">(over ? "away" : "there"), away = !!over || asksBack === "away";
+  if (over && asksBack !== "away") setAsksBack("away");
+  useEffect(() => {
+    if (over || asksBack === "there" || asksBack === "back") return;
+    if (still()) return setAsksBack("back");
+    const settles = rose.current ? 2 * MOVE : leans.current.by ? MOVE : w < BESIDE ? BACK + 140 : BACK; // rolled back, glided back, or only the paper
+    // The clock says when to look; the land says whether it stands: a busy computer draws the same move later.
+    let x: ReturnType<typeof setTimeout>, was = NaN;
+    const stands = (tries = 0) => {
+      const r = roll.current, lean = r ? parseFloat(getComputedStyle(r).translate) || 0 : 0, top = r?.scrollTop ?? 0;
+      if (tries < 60 && (Math.abs(lean) > 0.01 || top !== was)) (was = top), (x = setTimeout(() => stands(tries + 1), 32));
+      else setAsksBack("comes");
+    };
+    x = asksBack === "comes" ? setTimeout(() => setAsksBack("back"), COMES) : setTimeout(stands, settles + 8);
+    return () => clearTimeout(x);
+  }, [over, asksBack]);
+  const houseOf = (id: string) => [...things.values()].find((x) => x.main === id || x.tasks.includes(id));
+  const beside0 = w >= BESIDE, pw = panelWidth(w);
+  const one = over ?? held, house = (one && now?.spots.find((s) => s.kind === "thing" && s.id === houseOf(one)?.id)) || undefined;
+  const hx = house && cam.x + (house.x + house.w / 2) * cam.k, hy = house && cam.y + (house.y + house.h / 2) * cam.k - top.current;
+  const room1 = w - pw - EDGE;
+  // Said once for each house, when it opens: what happens on the land meanwhile moves nothing. One that is in view beside the
+  // panel moves nothing either; one that isn't is brought well inside what is left.
+  /** How far the land rolled by itself to show a house; on the way out it rolls back, unless somebody rolled it since. */
+  const rose = useRef<{ from: number; to: number }>();
+  useEffect(() => {
+    const r = rose.current;
+    if (over || !r) return;
+    rose.current = undefined;
+    if (roll.current && Math.abs(roll.current.scrollTop - r.to) < 4) roll.current.scrollTo({ top: r.from, behavior: still() ? "instant" : "smooth" });
+  }, [over]);
+  const leans = useRef({ id: "", w: 0, by: 0 }), by = leans.current;
+  if (!held) by.id = "", (by.by = 0);
+  else if (over && house && (by.id !== over || by.w !== w)) {
+    const half = Math.max(near ? 90 : 80, (house.w * cam.k) / 2); // with its name under it
+    const seen = hx! + by.by - half > 8 && hx! + by.by + half < room1 - 8;
+    leans.current = { id: over, w, by: !beside0 ? 0 : seen ? by.by : -Math.round(Math.max(0, hx! - room1 * 0.62)) };
+    // Opened from the list beside the map, or by its address: the house comes into view up and down too.
+    if (beside0 && roll.current && !near && (hy! < 60 || hy! > h - 60)) {
+      const y = Math.max(0, Math.min(roll.current.scrollHeight - h, top.current + hy! - h * 0.45));
+      rose.current ??= { from: top.current, to: y };
+      rose.current.to = y;
+      roll.current.scrollTo({ top: y, behavior: stood0.current === over || still() ? "instant" : "smooth" });
+    }
+  }
+  // Come by its address, or back from the whole page: the land stands leaned already.
+  const [atOnce, setAtOnce] = useState(!!over);
+  useEffect(() => {
+    if (!atOnce || !house) return;
+    const x = setTimeout(() => setAtOnce(false), 120);
+    return () => clearTimeout(x);
+  }, [atOnce, !!house]);
+  const lean = over && beside0 ? leans.current.by : 0;
+  A.landUp = landShown;
   // The place that was open has nothing left: back to the whole land.
   useEffect(() => {
     if (near && land && !land.places.some((p) => placeKey(p) === near)) home();
@@ -693,7 +773,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   useEffect(() => {
     if (!near) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || A.sheet) return;
+      if (e.key !== "Escape" || e.defaultPrevented || A.sheet || overLand(A.route)) return;
       e.preventDefault();
       e.stopPropagation();
       home();
@@ -796,6 +876,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const release = () => (give0.current.forEach((n) => n.classList.remove("pressed")), (give0.current = []));
 
   // An open place larger than the window is moved by hand.
+  const downAt = useRef([0, 0]);
   const drag = useRef<{ x: number; y: number; id: number }>();
   const pan = (dx: number, dy: number) => near && now && !now.narrow && !moving && setCam((c) => ((b) => (b ? panned(c, b, w, h, left.current, dx, dy) : c))(now.boxes.get(near)));
 
@@ -816,13 +897,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const inHead = line.on && !!now?.narrow && !near && top.current < 60;
   const at = (x: number, y: number) => ({ left: css(cam.x + x * cam.k), top: css(cam.y + y * cam.k) });
   const first = asks[0];
-  const pinned = !!now?.card.pinned && !!first && !(near && !edgeCard);
+  const pinned = !!now?.card.pinned && !!first && !(near && !edgeCard) && !away; // the opened task asks for itself
 
   // What asks out of sight is said at the edge, by name; a press goes there.
   type Edges = { up: [Ask, number][]; down: [Ask, number][]; beside: number };
   const edgesAt = (top: number): Edges => {
     const l: Edges = { up: [], down: [], beside: 0 };
-    if (!now || near || edgeCard) return l;
+    if (!now || near || edgeCard || away) return l;
     const cardSeen = pinned || (now.card.y < top + h - 80 && now.card.y + 200 > top);
     for (const a of asks) {
       if (a === first && cardSeen) continue;
@@ -888,6 +969,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   };
   const choose = useRef<() => void>();
   choose.current = () => {
+    if (away) return look(""); // a task is open (D1297): the card is away, and who holds it
     if (!isTray || !now || !ready || !cardBox.current || !words.current) return;
     if (M.playing || moving) return lookSoon(300);
     const o = words.current.getBoundingClientRect();
@@ -904,7 +986,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   // Last of all: where every name stands, for whatever moves next.
   useLayoutEffect(() => void (named.current = placed(words.current)));
   const card = first && now && pack && (pinned || (!near && !edgeCard)) && (
-    <div ref={cardBox} key={isTray ? "tray" : `${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}${folded ? " folded" : ""}`} style={pinned ? { width: css(now.card.w), ...(isTray ? { left: css(now.card.x) } : {}) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
+    <div ref={cardBox} key={isTray ? "tray" : `${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}${folded ? " folded" : ""}${asksBack === "comes" || asksBack === "back" ? " comes" : ""}`} inert={asksBack === "comes"} style={pinned ? { width: css(now.card.w), ...(isTray ? { left: css(now.card.x) } : {}) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
       {pinned && cardH < h - 110 && (
         <div class="land-peek" aria-hidden="true">
           <div class="lp">
@@ -940,15 +1022,18 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   );
 
   return (
-    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}`} data-sky={env} aria-label={t("land.name")} inert={!ready} onPointerDownCapture={hand} onTouchMove={hand} onInputCapture={hand} style={{ "--bar": css(sky) }}>
+    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}${over ? " tasked" : ""}${away ? " hushed" : ""}${atOnce ? " placed" : ""}`} style={beside0 ? { "--bar": css(sky), "--lean": `${lean}px`, "--beside": `${pw + EDGE}px`, "--land-w": `${w}px`, "--land-wide": `${Math.ceil(w - room1 * 0.62)}px` } : { "--bar": css(sky) }} data-sky={env} aria-label={t("land.name")} role={held ? "region" : undefined} inert={!ready && !held} onPointerDownCapture={hand} onTouchMove={hand} onInputCapture={hand}>
       {now && pack && <Beyond pack={pack} env={env} />}
       <div
         class="land-roll"
         ref={roll}
         onScroll={(e) => (scrolled.current!(e.currentTarget.scrollTop), isTray && glanced.current!())}
         onWheel={(e) => ((touched.current = performance.now()), near) && pan(-e.deltaX, -e.deltaY)}
-        onClick={onGround}
-        onPointerDownCapture={press}
+        onClick={(e) => {
+          if (!over) return onGround(e);
+          if (Math.hypot(e.clientX - downAt.current[0]!, e.clientY - downAt.current[1]!) < 6 && !(e.target as Element).closest("button, a")) A.landBack();
+        }}
+        onPointerDownCapture={(e) => ((downAt.current = [e.clientX, e.clientY]), press(e))}
         onPointerUpCapture={release}
         onPointerCancelCapture={release}
         onPointerLeave={release}
@@ -960,12 +1045,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
           drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
         }}
         onPointerUp={() => (drag.current = undefined)}
+        inert={!ready}
       >
         {now && pack && (
           <div class="land-in" ref={inner} style={{ height: css(now.height + sky) }}>
            <div class="land-face" style={{ top: css(sky), height: css(now.height) }}>
             <div class="land-world" ref={world} aria-hidden="true" style={{ transform: cam.k === 1 ? undefined : `translate(${css(cam.x)},${css(cam.y)}) scale(${cam.k.toFixed(4)})` }}>
-              <div class="lay soil" style={{ top: css(-sky), width: css(w), height: css(now.height + sky) }}>
+              <div class="lay soil" style={{ top: css(-sky), width: css(beside0 ? w + Math.ceil(w - room1 * 0.62) : w), height: css(now.height + sky) }}>
                 {now.tiles.map((x, n) => {
                   const g = blur(x.f) ? Object.values(pack.ground).find((g) => g[env] === x.f) : undefined, o = pack.soft;
                   if (!g?.q || !o) return null;
@@ -975,6 +1061,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 {now.tiles.map((x, n) => (
                   <i key={`tile${n}`} class={`tile${lately(x.f) && hasFile(x.f) ? " late" : ""}`} style={{ left: css(x.x), top: css(x.y + sky), width: css(x.w), height: css(x.h), ...(hasFile(x.f) ? { backgroundImage: `url(${fileOf(x.f)})` } : {}) }} />
                 ))}
+                {beside0 && now.tiles.map((x, n) => <i key={`more${n}`} class="tile" style={{ left: css(x.x + x.w - 1), top: css(x.y + sky), width: css(x.w), height: css(x.h), transform: "scaleX(-1)", ...(hasFile(x.f) ? { backgroundImage: `url(${fileOf(x.f)})` } : {}) }} />)}
               </div>
               {(["ground", "shade", "body"] as const).map((l) => (
                 <div class="lay" key={l}>
@@ -985,7 +1072,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 </div>
               ))}
             </div>
-            <Words box={words} now={now} at={at} k={cam.k} near={near} names={names} things={things} inPlace={inPlace} tip={tip} states={autos} cause={cause && { words: causeWords(cause), n: cause.tasks.length }} />
+            <Words box={words} open={over && house?.id} yields={!!lean && !!now.autos && now.autos.x + lean < 360} now={now} at={at} k={cam.k} near={near} names={names} things={things} inPlace={inPlace} tip={over && house && !house.named && !house.lone ? `thing/${house.id}` : tip} states={autos} cause={cause && { words: causeWords(cause), n: cause.tasks.length }} />
             <ul
               class="land-list"
               role="list"
@@ -1004,6 +1091,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 const says = x ? thingSays(x) : st ? t(st === "working" ? "land.st.working" : "land.st.needs") : keep ? (keep.nextAt ? t("land.next", when(A.L, keep.nextAt)) : t("land.rest")) : spoken(A.L, ...placeSays(inPlace(s.id)));
                 const press = (e: MouseEvent) => {
                   if (keep) return openKeep(keep.id);
+                  if (over && x && x === houseOf(over)) return A.landBack();
+                  if (over && x) return open(x, taskOf(x));
+                  if (over) return A.landBack();
                   if (s.kind === "place") return go(s.id, s.id);
                   // Near, alone on the meadow, or by a key or a reader: straight to it. Else its place first.
                   if (near || s.named || s.lone || s.done || !e.detail) return open(x!, taskOf(x!));
@@ -1018,6 +1108,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                       class="land-spot"
                       style={{ ...at(s.x, s.y), width: css(s.w * cam.k), height: css(s.h * cam.k) }}
                       aria-label={spoken(A.L, s.kind === "place" ? t("land.near", name) : name, says)}
+                      aria-current={over && x && house?.id === s.id ? "true" : undefined}
                       onClick={press}
                       onPointerEnter={(e) => e.pointerType === "mouse" && tell()}
                       onPointerLeave={() => setTip(undefined)}
@@ -1028,7 +1119,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 );
               })}
             </ul>
-            {!pinned && card}
+            {!pinned && !away && card}
             {/* How things are, in the sky: it goes with the land, and never lies over what is read further down. */}
             {!near && !now.empty && <div class="land-veil" aria-hidden="true" />}
             {!near && !!now.empty && (
@@ -1078,6 +1169,8 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
         </div>
       )}
       {pinned && card}
+      {/* Out of the house where it stands now, and back to where it will stand. */}
+      {held && w > 0 && <LandTask id={held} sheet={!beside0} from={hx === undefined ? undefined : { x: hx, y: hy! }} leaving={!over} still={stood0.current === held} width={pw} />}
       {(["up", "down"] as const).map((d) => {
         const l = edges[d];
         return l.length ? (
@@ -1198,6 +1291,10 @@ const Beyond = memo(function Beyond({ pack, env }: { pack: Pack; env: Env }) {
 }, (a, b) => a.pack === b.pack && a.env === b.env && false);
 
 interface WordsIn {
+  /** The window's own words stand where the Auto's plate came to lie. */
+  yields: boolean;
+  /** The thing whose task stands open. */
+  open?: string;
   box: { current: HTMLDivElement | null };
   now: Scene;
   at: (x: number, y: number) => { left: string; top: string };
@@ -1244,7 +1341,7 @@ function cutToFit(el: HTMLElement, name: string) {
 }
 
 /** What is written on the land: at its own size, never scaled. The list over it says the same to a reader. */
-function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states, cause }: WordsIn) {
+function Words({ box: ref, yields, open, now, at, k, near, names, things, inPlace, tip, states, cause }: WordsIn) {
   const autos = A.S.onHand?.keeps ?? [];
   // With every name written out, what stands there says how it is: a place says only which one it is.
   const spelt = now.spots.some((s) => s.named) || (!!near && now.narrow);
@@ -1335,7 +1432,7 @@ function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states
   });
   const ground = new Map((A.S.onHand?.land?.places ?? []).map((p) => [placeKey(p), p.ground]));
   const tag = (key: string, x: number, y: number, room: number, name: string, says: string, cls = "", state = "", place?: string) => (
-    <div key={key} data-w={key} data-ground={place && ground.get(place)} data-room={css(room)} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
+    <div key={key} data-w={key} data-of={place} data-ground={place && ground.get(place)} data-room={css(room)} class={`land-tag ${cls}${key === open ? " open" : ""}`} style={{ ...at(x, y), maxWidth: css(room) }}>
       <span class="lt-n" data-cut={name}>{name}</span>
       {says && <span class="lt-s" data-says={says} data-state={state}>{says}</span>}
     </div>
@@ -1367,10 +1464,10 @@ function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states
         const cls = x.state === "needs_you" ? "asks" : x.state === "working" ? "works" : x.state === "failed" ? "" : "rests", state = stateWord(x);
         if (near) return s.place === near ? tag(s.id, s.mid, s.foot, s.room * k, nameOf(x), thingSays(x), `two ${cls}`, state, s.place) : null;
         if (s.named) return tag(s.id, s.mid, s.foot, s.room, nameOf(x), s.named === "line" ? thingSays(x) : "", `two ${cls}`, state, s.place);
-        return s.lone ? <div key={s.id} data-w={s.id} class={`land-tag ${cls}${s.two ? " two" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n" data-cut={s.two ? nameOf(x) : undefined}>{nameOf(x)}</span></div> : null;
+        return s.lone ? <div key={s.id} data-w={s.id} class={`land-tag ${cls}${s.id === open ? " open" : ""}${s.two ? " two" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n" data-cut={s.two ? nameOf(x) : undefined}>{nameOf(x)}</span></div> : null;
       })}
       {!near && now.autos && (
-        <div class="land-sign mid" data-w="~auto" style={{ ...at(now.autos.x, now.autos.y), maxWidth: css(now.autos.x - 6) }}>
+        <div class={`land-sign mid${yields ? " yields" : ""}`} data-w="~auto" style={{ ...at(now.autos.x, now.autos.y), maxWidth: css(now.autos.x - 6) }}>
           <b>Auto</b>
           {now.autos.more && <small>{A.S.onHand?.land?.slope.length}</small>}
           {next && !now.autos.more && now.autos.x > 170 && <small data-next>{t("land.next", when(A.L, next))}</small>}
@@ -1382,7 +1479,7 @@ function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states
           <span>{((n) => (n > 1 ? n : "?"))(things.get(b.id)?.asks?.length ?? 1)}</span>
         </span>
       ))}
-      {of && about && !near && <div class={`land-tag two tip${about.asks ? " asks" : ""}`} data-l={6} data-mid={of.mid} data-r={(ref.current?.clientWidth ?? 9999) - 6} style={{ top: css(of.foot) }}><span class="lt-n">{about.name}</span><span class="lt-s">{about.says}</span></div>}
+      {of && about && !near && !(of.id === open && of.lone) && <div class={`land-tag two tip${open && of.id === open ? " open" : ""}${about.asks ? " asks" : ""}`} data-l={6} data-mid={of.mid} data-r={(ref.current?.clientWidth ?? 9999) - 6} style={{ top: css(of.foot) }}><span class="lt-n">{about.name}</span><span class="lt-s">{about.says}</span></div>}
     </div>
   );
 }

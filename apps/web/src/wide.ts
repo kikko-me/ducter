@@ -10,6 +10,7 @@ import { useEffect, useState } from "preact/hooks";
 import { A, type Route } from "./app.ts";
 import { canFill, currentSplit, markSplit, onFoldChange, WIDE, wideNow, type Split } from "./fold.ts";
 import { tellBack } from "./native.ts";
+import { overLand } from "./nav.ts";
 
 /** Two panes from WIDE (fold.ts): an iPad held across (1133–1366), a 13" iPad upright (1024–1032),
  *  a wide window. Under it, one column: a phone, Split View's thirds and halves, an 11" iPad
@@ -76,7 +77,7 @@ export function useFill(): boolean {
   const wide = useWide();
   const split = useSplit();
   const r = A.route;
-  return r.name !== "conv" && !!r.full && canFill(r.name, wide, split);
+  return r.name !== "conv" && !!r.full && canFill(overLand(r) ? "onhand" : r.name, wide, split);
 }
 
 /** Whether a level could take the whole screen here (the side pane's expand button). */
@@ -114,6 +115,7 @@ export function escUp(e: KeyboardEvent) {
   if (A.partnersUp()) return void (e.preventDefault(), A.hidePartners()); // D1183
   // D722: the subject lens leaves first; Esc never takes the conversation away under it.
   if (A.route.name === "conv" && A.lens) return void (e.preventDefault(), A.lensSet(undefined));
+  if (A.route.name === "task" && A.route.land) return A.landBack();
   const up = upFrom(A.route);
   if (up) A.go(up);
 }
@@ -228,6 +230,7 @@ export function backOne(): boolean {
   if (A.route.name === "conv" && A.lens) return A.lensSet(undefined), syncBack(), true;
   if (A.route.name === "task" && A.closeBenchSheet?.()) return syncBack(), true;
   if (A.route.name === "onhand" && (A.upInPlace?.() || A.wholeTasks?.())) return syncBack(), true;
+  if (A.route.name === "task" && A.route.land) return A.landBack(), syncBack(), true;
   const up = upFrom(A.route);
   if (up) {
     A.go(up);

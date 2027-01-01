@@ -80,8 +80,6 @@ export function mayTurn(was: Again | undefined, outside: string, now: number): A
 /** The window's width; 0 where there is no window to measure (a page drawn without a browser). */
 export const windowWidth = (): number => (typeof innerWidth === "number" ? innerWidth : 0);
 
-/** The window's width; 0 where there is no window (a test's own page). */
-export const windowWide = () => (typeof innerWidth === "number" ? innerWidth : 0);
 /**
  * The width a card stands in: what scrolls around it, edge to edge, its scrollbar included. Never the card's own, which its fold
  * changes: whole it makes its holder scroll and loses the scrollbar's width, short it gets it back.
