@@ -1,4 +1,5 @@
 // TaskRegistry: the TaskCard projection, rebuilt from the Log and kept live by subscription.
+import { causeOf, isTurnCause } from "@ducter/protocol/src/turn-door.ts";
 import { sameName } from "@ducter/protocol/src/task-name.ts";
 import { createStands, readStands } from "@ducter/protocol/src/stands.ts";
 import { plainCopy } from "./plain-copy.ts";
@@ -12,6 +13,13 @@ import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { CheckKind, TaskChecks } from "@ducter/protocol/src/task-name.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { source } from "./kept.ts";
+
+/** D1296: words to a task that answer what it asked: an answer brought to it, or the person's own to it. */
+const answers = (b: Bodies["task_event"]): boolean => {
+  const raw = b.raw as { cause?: unknown; answer?: boolean } | undefined;
+  const cause = causeOf({ from: b.from, ...(isTurnCause(raw?.cause) ? { cause: raw.cause } : {}), ...(raw?.answer ? { answer: true } : {}), ...(b.conversation ? { conversation: true } : {}) });
+  return cause === "answer" || cause === "person" || !!raw?.answer;
+};
 
 /** D120: the partner's call changed before its brief arrived, so this early open was dropped unstarted (runner.ts). */
 export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.attention === "dropped" && c.reason === "not started";
@@ -220,6 +228,12 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           if (raw?.acp && c0) c0.acp = raw.acp;
         }
         const b = e.body as Bodies["task_event"];
+        // D1296: its question was answered without a card (a push on an earlier Go, a yes kept): the answer itself is
+        // what is on the Log. The report asks nothing any more, or the task says 等你 with nowhere to answer.
+        if (b.role === "user" && b.taskId) {
+          const c0 = cards.get(b.taskId);
+          if (c0?.lastReport?.state === "needs_input" && !c0.reportAnswered && !c0.pendingDecision && answers(b)) (c0.reportAnswered = true), delete c0.waitsFor;
+        }
         if (b.taskId && isStepEvent(b)) latest.set(b.taskId, slimStep(e)), lookedUp.add(b.taskId);
         // D651 (private research, 2026-11-28): an imported task's day is the source's, not when this home
         // happened to copy it in. A later grown thread moves it to its newest message's time.
@@ -464,11 +478,13 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const c = cards.get(b.taskId);
         if (!c) return;
         const was = c.attention;
-        c.attention = b.attention;
+        // D1296: an older Ducter wrote 等你 again for a question that was answered: it rests, and waits for what it waits for.
+        const over = b.attention === "needs_you" && !!b.waitsFor && !!c.reportAnswered && !c.pendingDecision;
+        c.attention = over ? "blocked" : b.attention;
         c.residency = b.residency;
         c.reason = b.reason;
         // D645 (private research, 2026-11-27 §3.7, B4): what it waits for when the person owes it an answer.
-        if (b.waitsFor) c.waitsFor = b.waitsFor;
+        if (b.waitsFor && !over) c.waitsFor = b.waitsFor;
         else delete c.waitsFor;
         // D395: why it couldn't start, until it is started again.
         if (b.cant) c.cant = b.cant;
@@ -621,6 +637,15 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   };
 
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: PROJECTED_KINDS.filter((k) => k !== "task_gist") })) apply(e);
+  // D1296: turns aren't read above; for the few live ones whose question has no card, whether it was answered is.
+  for (const c of cards.values()) {
+    if (c.lastReport?.state !== "needs_input" || c.reportAnswered || c.pendingDecision || !isActive(c.attention)) continue;
+    const since = log.read({ stream: taskStream(c.taskId), kinds: ["task_event"], text: '"role":"user"', fromSeq: reportSeqOf.get(c.taskId) ?? 0, limit: 200 });
+    if (!since.some((e) => ((b) => b.role === "user" && answers(b))(e.body as Bodies["task_event"]))) continue;
+    c.reportAnswered = true;
+    if (c.attention === "needs_you" && c.waitsFor) c.attention = "blocked";
+    delete c.waitsFor;
+  }
   // Each card's line (task_gist), one for every report there ever was, is read when the card is first shown:
   // the newest in one go, the rest each by its task.
   const lineRead = new Set<string>();
@@ -649,7 +674,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     const b = e.body as { taskId?: string; decisionId?: string; from?: { task?: string }; raw?: { acp?: unknown } };
     switch (e.kind) {
       case "task_event":
-        if (b.taskId && (b.raw?.acp || cards.get(b.taskId)?.imported)) cardMoved.changed(b.taskId);
+        if (b.taskId && (b.raw?.acp || cards.get(b.taskId)?.imported || cards.get(b.taskId)?.reportAnswered)) cardMoved.changed(b.taskId);
         return;
       case "handoff":
         return void (b.from?.task && cardMoved.changed(b.from.task));

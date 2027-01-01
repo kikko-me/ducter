@@ -62,7 +62,7 @@ beforeAll(() => {
         const reply = core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: text.includes("记住") ? "好，记下了，周五下午发周报。" : "你好！我在。", replyTo: e.seq } });
         // D709: a save and a recall on the same reply; the CLI says one quiet line, the recall's.
         if (text.includes("记住")) {
-          core.log.append({ stream: "channel", origin: "partner", kind: "memory_recalled", body: { memoryId: "m1", title: "周报每周五下午发", by: "said", date: "2026-11-10", aboutSeq: reply.seq, replyTo: e.seq } });
+          core.log.append({ stream: "channel", origin: "partner", kind: "memory_recalled", body: { memoryId: "m1", title: "周报每周五下午发", by: "said", date: NOV_10, aboutSeq: reply.seq, replyTo: e.seq } });
           core.log.append({ stream: "channel", origin: "partner", kind: "memory_noted", body: { title: "周报每周五下午发", memoryId: "m1", replyTo: e.seq } });
         }
         core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d_hello", question: "要我先看看 tinycart 的 CI 吗？", goLabel: "看 CI", defaultOption: "hold", reversible: true } });
@@ -80,6 +80,9 @@ function ctx(over: Partial<TalkCtx> & { rest: string[] }): TalkCtx & { lines: st
   const lines: string[] = [];
   return { t: zh, port: core.port, json: false, cmd: commandWith({ port: core.port }), print: (s) => void lines.push(s), lines, ...over };
 }
+
+// This year's, whichever year it is: a date of another year is said with its year.
+const NOV_10 = `${new Date().getFullYear()}-11-10`;
 
 describe("args", () => {
   test("the new commands take their words and flags", () => {
@@ -247,7 +250,7 @@ describe("lines", () => {
     expect(channelLine({ ...ev({ text: "hi" }, "ai_msg"), origin: "peer", stream: "channel" }, "D", en, () => undefined)).toBeNull();
     expect(channelLine(ev({ title: "周报每周五下午发" }, "memory_noted"), "D", zh, () => undefined)).toBe("  记下了「周报每周五下午发」");
     expect(channelLine(ev({ title: "Weekly report every Friday", waiting: "k-1" }, "memory_noted"), "D", en, () => undefined)).toBeNull();
-    expect(channelLine(ev({ memoryId: "m1", title: "t", by: "said", date: "2026-11-10", aboutSeq: 1 }, "memory_recalled"), "D", en, () => undefined)).toBe("  Remembered from what you said on Nov 10");
+    expect(channelLine(ev({ memoryId: "m1", title: "t", by: "said", date: NOV_10, aboutSeq: 1 }, "memory_recalled"), "D", en, () => undefined)).toBe("  Remembered from what you said on Nov 10");
   });
 });
 
