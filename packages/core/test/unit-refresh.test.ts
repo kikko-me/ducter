@@ -39,9 +39,9 @@ function fakeSys(files: Record<string, string>, reload = { code: 0, out: "" }) {
 describe("unit refresh (D524)", () => {
   test("an older unit gets OOMPolicy and MemoryMax after RestartSec; everything else stays", () => {
     const next = refreshUnitText(OLD)!;
-    expect(next).toMatch(/^RestartSec=3\n# A task's child.*\nOOMPolicy=continue\n# Memory runs short.*\nMemoryMax=90%\nWorkingDirectory=%h$/m);
+    expect(next).toMatch(/^RestartSec=3\n# Exit 3.*\nRestartPreventExitStatus=3 78\n# A task's child.*\nOOMPolicy=continue\n# Memory runs short.*\nMemoryMax=90%\nWorkingDirectory=%h$/m);
     expect(next).not.toContain("MemoryHigh");
-    const without = next.split("\n").filter((l) => !/^(OOMPolicy|MemoryMax)=|^# (A task's child|Memory runs short)/.test(l)).join("\n");
+    const without = next.split("\n").filter((l) => !/^(OOMPolicy|MemoryMax|RestartPreventExitStatus)=|^# (Exit 3|A task's child|Memory runs short)/.test(l)).join("\n");
     expect(without).toBe(OLD);
     // Once is enough: the refreshed unit is already up to date.
     expect(refreshUnitText(next)).toBeUndefined();
@@ -54,6 +54,12 @@ describe("unit refresh (D524)", () => {
     const edited = refreshUnitText(fresh.replace("MemoryMax=90%", "MemoryMax=50%"))!;
     expect(edited).toBe(fresh);
     expect(refreshUnitText(OLD.replace("# Written by", "# Mine"))).toBeUndefined();
+  });
+
+  test("a worker's unit from before D1300 has its line once, with both", () => {
+    const now = systemdUnit({ execStart: ["ducter"], dataDir: "/root/.ducter", path: "/usr/bin", port: 7777, worker: true });
+    const was = now.replace(/# Exit 3.*\nRestartPreventExitStatus=.*\n/, "").replace("RestartSec=3\n", "# Exit 3: the main revoked this worker. Pair again; don't retry.\nRestartPreventExitStatus=3\nRestartSec=3\n");
+    expect(refreshUnitText(was)).toBe(now);
   });
 
   test("writes the unit, daemon-reloads (never restarts), logs one line and leaves the record doctor reads", async () => {

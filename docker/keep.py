@@ -19,14 +19,16 @@ and tries Ducter again now and then. What a dead one leaves running ends with it
 It runs as the folder's owner, never as root. Everything in the folder may have been written by a task: names are
 matched, no file's text is read, and no link is followed.
 """
-import ctypes, http.client, http.server, os, re, signal, stat, sys, threading, time
+import ctypes, errno, http.client, http.server, os, re, signal, stat, sys, threading, time
 
 TIMES, WITHIN = 3, 600  # so many deaths in so many seconds
 WAITS = (300, 600, 1200, 1800)  # until it is tried again; the last one from then on
-WELL = 600  # up for this long, it counts as well again
+WELL = 600  # up for this long, it has run well
 SOON = 60  # an end nobody asked for, with nothing wrong, this early is a death too
 UP_BY = 300  # so long without being up and without working at it, a new version is taken for one that can't
-WORKS = 5  # so many seconds of the processor is work; so is anything read from or written to the disk
+WORKS = 30  # so many seconds of the processor in that time is work
+MOVES = 8 << 20  # and so are so many bytes of the disk: a slow one's 30 small reads a second are four times that
+SAYS = 300  # a start that is still at work says so this often
 AT_MOST = 7200  # and by then it is up, whatever it does
 AGAIN = 75  # Ducter's own end when it has put a newer one in place (EXIT_UPDATE in packages/core/src/update.ts)
 OLDER = 78  # it is older than what the folder's conversation was written by, and changed nothing (EXIT_OLDER in packages/core/src/log.ts)
@@ -60,18 +62,13 @@ def image():
         return ""
 
 
-never = set()  # those whose mark couldn't be written: not again while this runs
+never = set()  # not again while this runs: a mark that couldn't be written, or a program that can't be started at all
 
 
-def pick(own, above=None):
-    """The program to run and its version: the image's, or the newest good one of the folder. What was put in over a
-    newer image than this one is passed over: the person named an older image. above: the newest past that version,
-    marked or not, or None."""
-    base = image()
-    best = (order(base), own, base) if above is None else (above, None, None)
-    if order(base) is None or os.geteuid() == 0:
-        return best[1:]
-    fds = []
+def found(base):
+    """Every program of the folder that was put in over the image `base` or an older one: what sorts it, its path, its
+    version, and its marks with their times."""
+    fds, out = [], []
 
     def into(name, at=None, follow=False):
         fds.append(os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | (0 if follow else os.O_NOFOLLOW), dir_fd=at))
@@ -80,15 +77,13 @@ def pick(own, above=None):
         return fds[-1]
 
     def look(at, over, v):
-        nonlocal best
-        o = order(v)
         path = os.path.join(opts["data"], "program", over, v, "ducter")
-        if o is None or o <= best[0] or path in never:
+        if order(v) is None or path in never:
             return
         d = into(v, at)
         f = os.stat("ducter", dir_fd=d, follow_symlinks=False)
-        if stat.S_ISREG(f.st_mode) and f.st_uid == os.geteuid() and f.st_size and f.st_mode & 0o100 and (above is not None or not {"bad", "no"} & set(os.listdir(d))):
-            best = (o, path, v)
+        if stat.S_ISREG(f.st_mode) and f.st_uid == os.geteuid() and f.st_size and f.st_mode & 0o100:
+            out.append((order(v), path, v, {n: os.stat(n, dir_fd=d, follow_symlinks=False).st_mtime_ns for n in {"ok", "bad", "no"} & set(os.listdir(d))}))
 
     try:
         # The folder itself may be a link: the person's own, to another disk. Nothing in it may.
@@ -110,6 +105,20 @@ def pick(own, above=None):
     finally:
         for fd in fds:
             os.close(fd)
+    return out
+
+
+def pick(own, above=None):
+    """The program to run and its version: the image's, or the newest good one of the folder. What was put in over a
+    newer image than this one is passed over: the person named an older image. above: the newest past that version,
+    marked or not, or None."""
+    base = image()
+    best = (order(base), own, base) if above is None else (above, None, None)
+    if order(base) is None or os.geteuid() == 0:
+        return best[1:]
+    for o, path, v, marks in found(base):
+        if o > best[0] and (above is not None or not {"bad", "no"} & marks.keys()):
+            best = (o, path, v)
     return best[1:]
 
 
@@ -123,9 +132,26 @@ def choose(own, floor):
     return path, version
 
 
+def back(own, floor, version):
+    """What to go back to from `version`, which doesn't run here: the good one a person left for it
+    (`ducter update --to`), unless what is chosen has run well since; else what is chosen."""
+    path, v = choose(own, floor)
+    if path == own and os.geteuid() == 0 or order(version) is None:
+        return path, v
+    there = found(image())
+    ran = max((m.get("ok", 0) for _, p, _, m in there if p == path), default=0)
+    left = [(m["no"], o, p, x) for o, p, x, m in there if o > order(version) and m.keys() == {"ok", "no"} and m["no"] > ran]
+    if left:
+        _, _, path, v = max(left)
+        forgive(path)
+    return path, v
+
+
 def can():
     """Whether a program in the folder would be taken and would run. Only a plain no is one: for want of room, say, the
     update itself says why."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(1))  # by way of `finally`
     d = os.path.join(opts["data"], f".try-{os.getpid()}")
     f = os.path.join(d, "ducter")
     try:
@@ -141,11 +167,28 @@ def can():
     except OSError:
         return True
     finally:
-        for gone in (os.unlink, f), (os.rmdir, d):
-            try:
-                gone[0](gone[1])
-            except OSError:
-                pass
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        tried(d)
+
+
+def tried(d):
+    for gone in (os.unlink, os.path.join(d, "ducter")), (os.rmdir, d):
+        try:
+            gone[0](gone[1])
+        except OSError:
+            pass
+
+
+def tidy():
+    """What a can() that was killed left in the folder."""
+    try:
+        for n in os.listdir(opts["data"]):
+            d = os.path.join(opts["data"], n)
+            if re.fullmatch(r"\.try-[0-9]+", n) and not os.path.islink(d):
+                tried(d)
+    except OSError:
+        pass
 
 
 def note(path, name, text=""):
@@ -197,15 +240,22 @@ def answers():
 
 
 def work(pid):
-    """What it has done so far: seconds of the processor, bytes of the disk. None where nobody can say."""
+    """What it has done so far: seconds of the processor, bytes of the disk. 0 where nobody can say: some systems show
+    only the one."""
+    cpu = disk = 0
     try:
         with open(f"/proc/{pid}/stat") as f:
             t = f.read().rpartition(")")[2].split()
+        cpu = (int(t[11]) + int(t[12])) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
         with open(f"/proc/{pid}/io") as f:
             io = dict(line.split(": ") for line in f.read().splitlines())
-        return (int(t[11]) + int(t[12])) / os.sysconf("SC_CLK_TCK"), int(io["read_bytes"]) + int(io["write_bytes"])
-    except (OSError, ValueError, IndexError, KeyError):
-        return None
+        disk = int(io["read_bytes"]) + int(io["write_bytes"])
+    except (OSError, ValueError, KeyError):
+        pass
+    return cpu, disk
 
 
 def once(own, args):
@@ -236,8 +286,9 @@ def send(pid, sig):
         pass
 
 
-def run(program, new=False, home=True):
-    """Ducter, until it ends: its exit code, and whether it was ended here because it never came up. new: not proven yet.
+def run(program, new=None, home=True):
+    """Ducter, until it ends: its exit code, and whether it was ended here because it never came up. new: the
+    version of one that isn't proven yet.
     Whatever loses its own parent meanwhile ends up here and is seen off."""
     global child
     late = threading.Event()
@@ -247,23 +298,24 @@ def run(program, new=False, home=True):
         pass
     was = alive()
     env = {**os.environ, "DUCTER_KEPT": str(os.getpid())}  # it may end with AGAIN: somebody starts it again
-    child = pid = os.posix_spawnp(program[0], program, env, setsigdef=[signal.SIGPIPE, signal.SIGXFSZ])
+    child = pid = os.posix_spawn(program[0], program, env, setsigdef=[signal.SIGPIPE, signal.SIGXFSZ])
     if asked.is_set():  # it came while there was nobody to pass it on to
         send(child, signal.SIGTERM)
 
     def watch():
-        began = moved = time.monotonic()
-        up, done = False, work(pid)
+        began = moved = said = time.monotonic()
+        up, done = None, work(pid)  # up: since when
         while child == pid and not asked.wait(pace):
             now = time.monotonic()
-            up = up or alive() not in (was, None) or (home and answers())
-            if up:
-                if now - began >= WELL * pace:
+            if up is None and (alive() not in (was, None) or (home and answers())):
+                up = now
+            if up is not None:
+                if now - up >= WELL * pace:
                     note(program[0], "ok")
                     return
                 continue
             w = work(pid)
-            if w and done and (w[1] != done[1] or w[0] - done[0] >= WORKS * pace):
+            if w[1] - done[1] >= MOVES * pace or w[0] - done[0] >= WORKS * pace:
                 moved, done = now, w  # bringing a big conversation forward can be one long step, which says nothing meanwhile
             if now - moved > UP_BY * pace or now - began > AT_MOST * pace:
                 late.set()
@@ -272,6 +324,9 @@ def run(program, new=False, home=True):
                 if child == pid and not asked.is_set():
                     send(pid, signal.SIGKILL)
                 return
+            if now - said >= SAYS * pace:
+                said, m = now, round((now - began) / pace / 60)
+                say(f"Ducter {new} is still starting, and at work: {m} minutes so far.", f"Ducter {new} 还在启动，一直在忙：已经 {m} 分钟。")
 
     if new:
         threading.Thread(target=watch, daemon=True).start()
@@ -418,6 +473,7 @@ def main(own, args):
         ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: left() finds them
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT, signal.SIGUSR1, signal.SIGUSR2):
         signal.signal(sig, pass_on)
+    tidy()
     home = args[:1] == ["up"]  # else it does tasks for another Ducter: nobody opens a page here, and Docker starts it again
     deaths, holds, last, floor, again = [], 0, None, None, False
     while not asked.is_set():
@@ -427,9 +483,16 @@ def main(own, args):
             deaths, holds, last, again = [], 0, path, False
         began, late = time.monotonic(), False
         try:
-            code, late = run([path, *args], put and not proven(path), home)
+            code, late = run([path, *args], version if put and not proven(path) else None, home)
         except OSError as err:
             say(f"Ducter can't be started: {err}", f"Ducter 启动不了：{err}")
+            if put and err.errno not in (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ETXTBSY, errno.EINTR):
+                # Another processor's, a folder no program may run from now, a damaged file: no use in trying it again, and
+                # nothing it did, so no mark. The next start of the container looks at it afresh.
+                never.add(path)
+                then = back(own, floor, version)
+                say(f"Going on with {then[1]}.", f"接着用 {then[1]}。")
+                continue
             code = 126
         code = 128 - code if code < 0 else code
         lived = time.monotonic() - began
@@ -447,7 +510,8 @@ def main(own, args):
         if lived >= WELL * pace:
             holds = 0
         now = time.monotonic()
-        deaths = [t for t in deaths if now - t < WITHIN * pace] + [now]
+        # One that isn't proven gets so many in all: it may take longer than that over each.
+        deaths = [t for t in deaths if now - t < WITHIN * pace or (put and not proven(path))] + [now]
         older = code == OLDER and order(version) is not None
         if older:
             floor = max(floor or order(version), order(version))
@@ -461,7 +525,7 @@ def main(own, args):
             why = f"it wasn't up after {m} minutes" if late else f"it stopped {n} times (exit {code})"
             if not note(path, "bad", why):
                 never.add(path)
-            then = choose(own, floor)
+            then = back(own, floor, version)
             if then[0] != path:
                 say(f"Ducter {version} doesn't run here: {why}. Going back to {then[1]}.", f"Ducter {version} 在这里跑不起来：{f'过了 {m} 分钟还没好' if late else f'停了 {n} 次，退出码 {code}'}。换回 {then[1]}。")
                 continue

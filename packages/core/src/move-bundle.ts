@@ -49,7 +49,9 @@ import { dirname, join, posix, resolve, sep } from "node:path";
 import { type FileHandle, open } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { addMove, renameInFiles } from "./home-moves.ts";
+import { OPENS_SCHEMA, schemaIn } from "./log.ts";
 import { addDevice, newPlace } from "./auth.ts";
 import { machineId } from "./machine.ts";
 import { thisComputer } from "./this-computer.ts";
@@ -146,6 +148,8 @@ export type BundleError =
   | "not_empty"
   | "wrong_passphrase"
   | "tampered"
+  /** Its conversation is a newer Ducter's, which this one can't open (D1300). */
+  | "older"
   | "no_space"
   | "autofill_key"
   | "passphrase";
@@ -956,6 +960,8 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
       return { ok: false, error: broke ? BROKE : "tampered" };
     }
 
+    // Said now, while the old one still has it all: this Ducter would only refuse it at its start (log.ts).
+    if ((schemaIn(join(staging, "ducter.db")) ?? 0) > OPENS_SCHEMA) return { ok: false, error: "older", detail: DUCTER_VERSION };
     // The Log's own count and last-event hash, from the imported snapshot.
     const log = logFacts(join(staging, "ducter.db"));
     if (log.events !== manifest.log.events || log.last.seq !== manifest.log.last.seq || log.last.hash !== manifest.log.last.hash) return { ok: false, error: "tampered" };

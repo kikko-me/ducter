@@ -486,7 +486,7 @@ describe("the files agree", () => {
     // Dockerfile's number), and containers ask for the new image. If an older image does as well, only put the new sum here.
     const sum = createHash("sha256");
     for (const f of ["Dockerfile", "ducter.sh", "keep.py", "fence.py"]) sum.update(read(`docker/${f}`));
-    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "80941af5c8ec6d6f" });
+    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "fb537ea31ca30eaf" });
   });
 
   test("a release says what it needs of the image, in its own list of sums", () => {

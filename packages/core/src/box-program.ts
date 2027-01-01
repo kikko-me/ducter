@@ -83,7 +83,8 @@ function mark(b: Box, v: string, name: "no") {
 
 /** Newer ones than `version` are put aside, so that it is the one chosen: going back is a person's own word. */
 export function putAside(b: Box, version: string): void {
-  for (const v of versions(b)) if (compareVersions(v, version) > 0 && good(b, v)) mark(b, v, "no");
+  // The one that runs is the newest, and is marked last: docker/keep.py goes back to it when this one doesn't run.
+  for (const v of versions(b).reverse()) if (compareVersions(v, version) > 0 && good(b, v)) mark(b, v, "no");
 }
 
 /** It is here already, whole and good (the one before). */
@@ -152,18 +153,21 @@ export function settlePrograms(b: Box, version: string): void {
   (setTimeout(() => tidyPrograms(b, version), TIDY_MS) as { unref?: () => void }).unref?.();
 }
 
-/** The one that runs and the one before it stay; of one that is marked only the mark does. */
+/** The one that runs and the one before it stay; of one that is marked only the mark does, but for the good one a person
+ * left for this one, until this one has run well. */
 export function tidyPrograms(b: Box, version: string): void {
   try {
     const gone = (...p: string[]) => rmSync(join(root(b), ...p), { recursive: true, force: true });
     const keep = new Set(versions(b).filter((v) => good(b, v) && compareVersions(v, version) <= 0).slice(0, 2));
     const count = images(b);
+    const unsure = compareVersions(version, b.image) > 0 && !has(b, version, "ok");
+    const wayBack = (v: string) => unsure && compareVersions(v, version) > 0 && has(b, v, "ok") && !has(b, v, "bad");
     for (const i of names(b)) {
       if (!count.includes(i)) gone(i); // the person went back to an older image
       for (const v of names(b, i)) {
         const dir = join(root(b), i, v);
         if (!isVersion(v) || compareVersions(v, b.image) <= 0 || dir !== dirOf(b, v)) gone(i, v);
-        else if (!good(b, v)) rmSync(join(dir, "ducter"), { force: true });
+        else if (!good(b, v)) wayBack(v) || rmSync(join(dir, "ducter"), { force: true });
         else if (!keep.has(v) && compareVersions(v, version) < 0) gone(i, v);
       }
       if (i !== b.image && !names(b, i).length) gone(i);

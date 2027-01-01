@@ -30,7 +30,7 @@ import { ANYTHING, type Cloud, type Leaves, mayLeave, notYet, readUp, standing }
 import { isClockRight, isDoubt } from "./backup-clock.ts";
 import { canForget, emptyDigests, type Forget, wordsIn } from "./forget.ts";
 import { holesIn, LEFT_OUT, leftView, type Now, readLeft } from "./left-out.ts";
-import { SCHEMA_VERSION } from "./log.ts";
+import { SCHEMA_VERSION, schemaIn } from "./log.ts";
 import { machineId } from "./machine.ts";
 import { type Met, metIn, withKnown } from "./media-met.ts";
 import { type BundleItem, carried, newPassphrase, snapshotDb, someOf } from "./move-bundle.ts";
@@ -667,7 +667,7 @@ export function aboutHome(dataDir: string, redo: BundleItem[]): About {
     left: { dir: resolve(dataDir), ...(machine ? { machine } : {}) },
     redo,
     version: DUCTER_VERSION,
-    schema: SCHEMA_VERSION,
+    schema: schemaIn(join(dataDir, "ducter.db")) ?? SCHEMA_VERSION, // its own, which may be past what this Ducter writes
   };
 }
 

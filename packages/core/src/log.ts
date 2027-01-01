@@ -58,6 +58,12 @@ export function refuseNewerLog(path: string): void {
   using db = new Database(path, { readwrite: true });
   refuseNewer(db);
 }
+/** The schema a Log is at; undefined where there is none. Only reads. */
+export function schemaIn(path: string): number | undefined {
+  if (!existsSync(path)) return undefined;
+  using db = new Database(path, { readwrite: true });
+  return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+}
 const CANDIDATES = 50; // per ranked list, before fusion
 
 const MAX_INDEXED_CHARS = 16_000;

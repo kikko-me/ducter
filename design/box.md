@@ -259,20 +259,24 @@ and so do sessions in a process of their own (`ducter hold`). A kill anywhere le
 **Before a download, `keep.py` tries a tiny program in the folder.** A folder mounted `noexec`, or whose files show another owner (a
 share that maps everyone to one user), gets the image's line and no Update, before a tap and before 100 MB.
 
-**Going back by itself.** A new program is *unproven* until it has run well for ten minutes. An unproven one is marked and the one before it starts, when it dies
-three times in ten minutes, or isn't up after five minutes *in which it did nothing either*: processor time or the disk count as work
-(`/proc`), since bringing a big conversation forward can be one long statement that can say nothing meanwhile. After two hours it is ended whatever it does. Up is
-its own word (`updates/alive.json`; one that does tasks for another Ducter says it when it dials its home,
-whether or not that one answers, since Update all restarts both) or an answer on `/health`, which a full
-disk doesn't stop. The next start turns the mark into
-the failed update that a card on any computer shows, once, with Try again and the image's line. A night never tries that version again; a person's tap does, since what
-failed may have been the day.
+**Going back by itself.** A new program is *unproven* until it has been up for ten minutes without a break. An unproven one is marked and
+the one before it starts when it has died three times, however long it took over each, or isn't up after five minutes *in which it did
+little either*: 30 seconds of the processor or 8 MB of the disk count as work (`/proc`, either one where a system shows only that), since
+bringing a big conversation forward can be one long statement that can say nothing meanwhile. The log says every five minutes that it is
+still at it, and after two hours it is ended whatever it does. Up is its own word (`updates/alive.json`; one that does tasks for another
+Ducter says it when it dials its home, whether or not that one answers, since Update all restarts both) or an answer on `/health`, which a
+full disk doesn't stop. The next start turns the mark into the failed update that a card on any computer shows, once, with Try again and
+the image's line. A night never tries that version again; a person's tap does, since what failed may have been the day. When the one that
+doesn't run is an older one a person asked for (`ducter update --to`), the good one they left for it runs again, and its program is kept until the
+older one is proven.
 
 **A proven one is never given up.** What stops a program that ran for months is a full disk or too little memory, and an older one would
-meet the same, or open what a newer one wrote. It is held and tried again like the image's own ("When it keeps dying"), and the page ends as soon as another program is put in.
+meet the same, or open what a newer one wrote. It is held and tried again like the image's own ("When it keeps dying"), and the page ends as
+soon as another program is put in. Only one the system can't start at all (a folder brought to another kind of processor, or mounted
+`noexec` since; a damaged file), proven or not, is passed over until the container starts again, and nothing is marked.
 
 **An older Ducter never writes a newer one's conversation.** Each knows the newest schema it can open (`OPENS_SCHEMA`, `log.ts`). Past that it
-changes nothing, says so in one line and ends with 78. `keep.py` doesn't count that as a crash: it goes on with the newest in the folder that is newer, marked or
+changes nothing, says so in one line and ends with 78. A server's service doesn't start it again for that (`RestartPreventExitStatus`), a move is refused while the old computer still has everything, and a backup says which schema its conversation is at. `keep.py` doesn't count that as a crash: it goes on with the newest in the folder that is newer, marked or
 not, and with none it holds, its page saying that a newer version is needed. **So a schema takes two releases:** one that can open it, and a later one that
 writes it. Then the version before can always take over, on a server too. A test keeps the two numbers in order; the two releases are for whoever raises them (`release/README.md`).
 

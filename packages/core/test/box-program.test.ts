@@ -197,6 +197,20 @@ describe("after a start", () => {
     expect([c.next().endsWith("0.6.0/0.7.0/ducter"), triedIn(box), existsSync(join(c.box.dataDir, "program/0.5.0/0.7.0"))]).toEqual([true, [], false]);
   });
 
+  test("a good one a person went back from stays until the older one has run well: it is the way back", async () => {
+    const c = container();
+    await c.update("0.7.0");
+    const at = (v: string) => dirname(c.is(v));
+    writeFileSync(join(at("0.7.0"), "ok"), "");
+    await c.update("0.6.0", { current: "0.7.0", explicit: true });
+    expect([c.next(), c.marks("0.7.0").sort()]).toEqual([c.is("0.6.0"), ["no", "ok"]]);
+    tidyPrograms(c.box, "0.6.0");
+    expect(existsSync(join(at("0.7.0"), "ducter"))).toBe(true);
+    writeFileSync(join(at("0.6.0"), "ok"), "");
+    tidyPrograms(c.box, "0.6.0");
+    expect(existsSync(join(at("0.7.0"), "ducter"))).toBe(false);
+  });
+
   test("the one that runs and the one before stay; of a marked one the mark; what was for another image goes", async () => {
     const c = container();
     for (const v of ["0.6.0", "0.7.0", "0.8.0", "0.9.0"]) await c.update(v);
