@@ -540,10 +540,10 @@ export const SAVE_BEFORE_COMPACT =
  * D1216: said once to a task whose command just took long on a computer with far more running than its
  * cores can take. What is so, and what can be weighed; nothing it may do changes by it.
  */
-export function overloadedNote(l: ComputerLoad): string {
+export function overloadedNote(l: ComputerLoad, folders: { name: string; path: string }[] = []): string {
   const one = (x: { load: number; cores: number }) => `load ${x.load} on ${x.cores} cores`;
   const free = l.free.length ? `The user's other computers with room now: ${l.free.map((x) => `${x.name} (${one(x)})`).join(", ")}.` : "None of the user's other computers is known to have room now.";
-  return `From Ducter, about where you work: ${l.name}, the computer you run on, is overloaded (${one(l)} over the last five minutes), so commands here take much longer than they need. ${free} Worth weighing for heavy work still ahead (test suites, builds, browser checks): a narrower run, one at a time, or CI or a freer computer on a commit that is already pushed, where you can reach one. What you may push or reach stays as it was, and light work is fine here.`;
+  return `From Ducter, about where you work: ${l.name}, the computer you run on, is overloaded (${one(l)} over the last five minutes), so commands here take much longer than they need. ${free} Worth weighing for heavy work still ahead (test suites, builds, browser checks): a narrower run, one at a time, or CI or a freer computer on a commit that is already pushed, where you can reach one. What you may push or reach stays as it was, and light work is fine here.${folders.length ? ` Over ssh, this task's own folder is ${folders.map((f) => `${f.path} on ${f.name}`).join(", ")}: make it there and keep the task's files in it.` : ""}`;
 }
 
 /**

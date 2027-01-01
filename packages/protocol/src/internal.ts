@@ -1183,6 +1183,9 @@ export interface WorkerInfo {
   harnesses?: { id: string; installed: boolean; loggedIn: boolean; /** D549 */ trouble?: { kind: string } }[];
   /** D157: it said it was going to sleep before its socket went (online false). */
   asleep?: boolean;
+  /** D1306: its host name, and the folder its tasks' scratch folders are in (an older one says neither). */
+  host?: string;
+  scratch?: string;
   /** D157: how it browses for tasks (its 上网), when it is on. */
   web?: "chrome" | "ducter";
   /** D157: it doesn't sleep. */

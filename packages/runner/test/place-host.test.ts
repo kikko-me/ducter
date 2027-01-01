@@ -473,6 +473,9 @@ const CASES: Record<string, Case> = {
     expect(r!.map((x) => [x.task, x.big])).toEqual([["t1", []]]); // under 50 MB: no file worth naming
     return [r!.map((x) => x.task), await s.ops.scratchSizes(1024 ** 4)];
   },
+  async taskFolders(s) {
+    return s.ops.taskFolders(["no-such-task"]); // whose folders are found: work-elsewhere.test.ts
+  },
   async leftTidy(s) {
     const at = join(s.data, "scratch", "t1", "a.bin");
     put(dirname(at), "a.bin", "x".repeat(51 * 1024 ** 2));

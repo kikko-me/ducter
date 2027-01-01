@@ -400,6 +400,17 @@ counts here too, and is looked at again every day. Never deleted unproven.
 **Folders a container left as another user** (1 GB in all, there for a week): Ducter can't move or save them. The partner names them to the person once ever, with
 the one line to run there (`sudo chown -R …`); after it they go like any other. Never where a disk is mounted in such a folder: the line would reach into it.
 
+**What a task puts on another computer by itself (D1306).** A task on one computer may use another one of the person's over plain `ssh`, and nothing here saw it: one made a folder of 98 GB in a worker's home folder,
+named after its own id, because its own computer was overloaded. Who is there: somebody with two computers who never thinks about either disk.
+
+- **A task has one place of its own on every computer: its scratch there,** `<data>/scratch/<task id>`. Builds there go by their own age, and copies are saved first, as anywhere (§11, and above).
+- **It hears so when it matters, not in its brief** (`work-elsewhere.ts`): once per computer, when a command of its own names one of the person's computers over `ssh`, `scp`, `sftp` or `rsync`, by its name or its host name; and in the note that
+  says its computer is overloaded and which ones are free (D1216), which comes before the first command. Most tasks never leave their computer, and read nothing more. The worker says where the folder is; an older one doesn't, and then nothing is said.
+  A name only the person's ssh settings know isn't recognized.
+- **A folder that was made beside it is counted:** right in the home folder, with the whole id of a task this home knows in its name, nothing of a word next to it, never by the look of a name. It is measured on every connected computer, one no task
+  runs on too, with the sizes, and stands in the account and the day's line apart from scratch (`outside`).
+- **Nothing in it is cleared.** Everything else here rests on a folder being Ducter's; the person, or the task on their word, may have meant this one to stay. Ending builds and saved copies in it is the author's call (`todo.md`).
+
 **One way to turn it off:** `DUCTER_TIDY_COPIES=plan` only says what would go, `off` does nothing: copies, saved work, loose files and
 containers alike.
 

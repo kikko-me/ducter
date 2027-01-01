@@ -7,6 +7,7 @@ import type { LeftAsk, LeftTidied } from "./left-tidy.ts";
 import type { CarryCall } from "./carry-host.ts";
 import type { CopiesBack, CopiesTidied, Made } from "./copy-tidy.ts";
 import type { ScratchSize } from "./scratch-size.ts";
+import type { TaskFolder } from "./work-elsewhere.ts";
 import { randomBytes } from "node:crypto";
 import type { AcpPermission } from "@ducter/protocol/src/acp.ts";
 import { basename } from "node:path";
@@ -59,6 +60,8 @@ export interface PlaceOps {
   made(a: { taskId: string; cwd: string; since?: number }): Promise<Made[] | undefined>;
   /** D1174: the tasks whose scratch on that computer holds at least `min` bytes, and their big files; undefined: an older worker. */
   scratchSizes(min: number): Promise<ScratchSize[] | undefined>;
+  /** D1306: folders right in that computer's home folder that carry one of these tasks' ids, and their sizes; undefined: an older worker. */
+  taskFolders(ids: string[]): Promise<TaskFolder[] | undefined>;
   /** D1303: big loose files and ended containers of tasks long over: written down first, gone with a later call. */
   leftTidy(o: LeftAsk): Promise<LeftTidied | undefined>;
   scratchTidy(taskId: string, since?: string, idleMs?: number): Promise<{ removed: string[]; bytes: number; live?: number } | undefined>;
@@ -420,6 +423,7 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
     copyFacts: (place, brief) => (brief ? look("copyBrief", { place }, 15_000) : look("copyFacts", { place }, 60_000)),
     copiesTidy: (o) => look("copiesTidy", o, 40 * 60_000),
     scratchSizes: (min) => look("scratchSizes", { min }, 20 * 60_000),
+    taskFolders: (ids) => look("taskFolders", { ids }, 20 * 60_000),
     leftTidy: (o) => look("leftTidy", o, 20 * 60_000),
     made: (a) => look("made", a, 30_000),
     copiesBack: (taskId) => ask<CopiesBack | undefined>("copiesBack", { taskId }, 20 * 60_000).catch((err) => (isOldOp(err) ? undefined : Promise.reject(err))),

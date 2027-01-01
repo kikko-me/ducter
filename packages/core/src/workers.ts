@@ -45,6 +45,9 @@ export interface BoxHello {
 
 export interface WorkerHello {
   t: "hello";
+  /** D1306: its host name, and the folder its tasks' scratch folders are in. */
+  host?: string;
+  scratch?: string;
   /** D1100: it numbers its sessions' frames and answers a request asked again (2). */
   link?: number;
   /** D1253: it passes on that a session's background jobs live. */
@@ -504,6 +507,8 @@ export function createWorkers(opts: {
           name,
           online,
           ...(asleep ? { asleep: true } : {}),
+          ...(typeof hello.host === "string" ? { host: hello.host } : {}),
+          ...(typeof hello.scratch === "string" ? { scratch: hello.scratch } : {}),
           ...(hello.os ? { os: hello.os } : {}),
           ...(hello.arch ? { arch: hello.arch } : {}),
           ...(hello.harnesses ? { harnesses: hello.harnesses } : {}),
