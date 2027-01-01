@@ -49,7 +49,13 @@ func TestAskFilesOnCard254(t *testing.T) {
 	refs := askFilesRefs(t, h)
 	app.Receive(protocol.ServerFrame{T: "events", Events: askFilesEvents(refs)})
 	// The conversation: the question's card carries the image tile and every file row.
+	// D1292: with all it carries it would take most of the page: the file is named, how many there are, and all of them a press away.
 	tt := mediaTester(app, 1150, 1000)
+	if !hasText(tt, "季度报告.pdf 等 4 个文件") {
+		t.Errorf("said short, the files are not named: %q", tt.Texts())
+	}
+	app.open["ask-whole:d_ask"] = true
+	tt = mediaTester(app, 1150, 1000)
 	for _, want := range []string{"季度报告.pdf", "README.md", "数据.csv", "交付.zip"} {
 		if !hasText(tt, want) {
 			t.Errorf("conversation card: no %q in %q", want, tt.Texts())

@@ -43,6 +43,8 @@ type askPlaces struct {
 	refused   string    // the question a press fell on that didn't count
 	ringTo    time.Time // how long that is shown
 	say       string    // the line that is owed
+	turned    string    // the question opened whole or said short last (D1292), and when
+	turnedAt  time.Time
 }
 
 // askRinged is how long a press that didn't count is seen on the question.
@@ -128,6 +130,9 @@ func (a *App) answers(id string) bool {
 		return true
 	}
 	p.refuse(id, a.Now())
+	if p.justTurned(id) {
+		p.say = "" // the same question, only longer or shorter now: ringed, not said to be another
+	}
 	return false
 }
 
@@ -177,6 +182,9 @@ func (p *askPlaces) takes(id string) bool {
 	if p.id != "" && p.id != id {
 		return false
 	}
+	if p.justTurned(id) {
+		return false
+	}
 	// This pass has already laid id under the pointer, and the one before had another there.
 	if here, _ := askAt(p.next, id, p.x, p.y); here {
 		if mine, other := askAt(p.now, id, p.x, p.y); !mine && other != "" {
@@ -189,6 +197,11 @@ func (p *askPlaces) takes(id string) bool {
 		}
 	}
 	return true
+}
+
+// justTurned: the press came while id's card was still growing or shrinking under it (D1292).
+func (p *askPlaces) justTurned(id string) bool {
+	return p.turned == id && p.at.After(p.turnedAt) && p.at.Sub(p.turnedAt) < askStands
 }
 
 // askStandsAt marks el, rounded by radius, as what holds d's answers.

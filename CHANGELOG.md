@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.394 - 2027-01-01
+
+<!-- whats-new
+zh: 长问题不再占满屏幕，前面的对话一直看得见
+en: A long question no longer fills the screen; the conversation stays in view
+-->
+
+**A long question leaves room for the conversation**
+
+- When a question would take most of the screen, its card shows what it asks, its pictures small, and your answers. Read it all opens the rest in the same place.
+- Before you answer, the card says what else there is: what an independent check found, where the task came from, a file, or the exact words that go out.
+- Going to a question that needs you puts it low on the screen, with what was said before it above.
+- What Go does is always said in full, on the button or on a line above it. If there is too much to show, the card says so, and Read it all stands where Go would until you open it. This is so for short questions too.
+- In the list of tasks, the Mac's menu bar and notifications, a Go too long to read there is no longer cut short. Open the question to answer it.
+- On the Mac, a question's card in Tasks also says what an independent check found, and where the task came from.
+- Pictures that come with a question now show in the conversation. They took no room there and were never seen.
+- A short question looks as it did.
+
 ## 0.1.393 - 2027-01-01
 
 <!-- whats-new

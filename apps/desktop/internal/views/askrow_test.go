@@ -90,7 +90,8 @@ func TestAskGoWords(t *testing.T) {
 		label, want string
 	}{
 		{i18n.EN, "Keep it", "Keep it"},
-		{i18n.EN, "Keep the old iterator for one more release", "Keep the old iterator for…"},
+		{i18n.EN, "Keep the old iterator for one more release", ""}, // D1292: never a part of it
+		{i18n.ZH, "OK", ""},
 		{i18n.EN, "Wait for you to sign in, then continue.", ""},
 		{i18n.ZH, "先留着", "好，先留着"},
 		{i18n.ZH, "等待你完成登录后继续。", ""},

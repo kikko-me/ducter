@@ -10755,7 +10755,7 @@ a.cal-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .askq.record { width: 100%; min-width: 0; max-width: min(100%, 46rem); }
 .askq.record > .ask-words { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--ink-soft); font-size: var(--sm); line-height: 1.55; }
 .askq.record > .ask-words .ask-text { font-size: inherit; }
-.decision .q > .kind-mark { vertical-align: -2px; margin-inline-end: 8px; color: var(--needs-ink); opacity: 0.7; }
+.decision .q > .kind-mark, .decision .q > .ask-head > .kind-mark { vertical-align: -2px; margin-inline-end: 8px; color: var(--needs-ink); opacity: 0.7; }
 
 /* After Go or Hold: the card settles in place. */
 .cal-settle { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 32px; padding-inline-start: var(--s4); font-size: var(--sm); font-weight: 700; color: var(--ink-soft); animation: settle 320ms var(--spring); }
@@ -20586,6 +20586,7 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
   border-radius: var(--r-md);
   background: var(--surface-sunken);
 }
+.talk-card .talk-does { flex: 1 0 100%; margin: 0; font-size: var(--sm); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .talk-card .talk-q {
   margin: 0;
   font-size: var(--body);
@@ -32580,3 +32581,58 @@ button.lc-name span {
   outline-offset: 3px;
 }
 :is(.dk, .partner)[data-refused] { border-radius: var(--r-md); }
+
+/* ---------- D1292 (2): a long question said short (ask-fold.tsx) ---------- */
+/* The beginning and the end of its words, the cut between them; the words that go out keep two lines; the rest opens in the same place. */
+.ask-head, .ask-more.short .goes > p, .ask-more.short .src-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--ask-lines, 2); overflow: hidden; }
+.ask-tail { display: flex; flex-direction: column; justify-content: flex-end; height: 2lh; overflow: hidden; }
+.ask-cut { display: block; margin-block: var(--s1); border-top: 1px dashed currentColor; opacity: 0.35; }
+.ask-tail > span { flex: none; }
+/* Two lines of them are two lines of words, never a greeting and an empty line. */
+.ask-more.short .goes > p, .ask-more.short .src-quote { -webkit-line-clamp: 2; white-space: normal; }
+.ask-more.short .goes { gap: 2px; margin-block: 0; padding-block: var(--s2); line-height: 1.45; }
+.ask-more.short .goes dl { gap: 0; }
+.ask-more.short .goes dl + p { padding-top: 0; border-top: 0; }
+.ask-more { display: contents; }
+/* What else there is, over the answers: pictures small, one line for each thing, the way to all of it. */
+.ask-rest { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-width: 0; min-height: 44px; margin-block: 0 var(--s2); font-size: var(--sm); line-height: 1.4; }
+.ask-rest > .tb { flex: none; border-radius: var(--r-sm); min-height: 44px; margin-inline-start: auto; }
+.ask-rest.bare > .tb { margin-inline-start: 0; }
+/* No Go until it is opened: the way in is the one button, where the Go would stand. */
+:is(.askq, .decision):has(.dk-first) .ask-rest > .tb, :is(.askq, .decision):has(.dk-first) .ask-rest.bare { display: none; }
+.ask-rest-facts { display: flex; flex-direction: column; gap: 1px; flex: 1 1 0; min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+/* With pictures too, the words have the card's whole width and the pictures stand beside the way to the rest. */
+.ask-rest.two { padding-top: var(--s1); }
+.ask-rest.two > .ask-rest-facts { flex-basis: 100%; }
+.ask-rest-facts > [data-kind="found"] { font-weight: 600; color: var(--needs-ink); }
+.decision .ask-rest-facts, .decision .ask-rest > .tb { color: var(--needs-ink); }
+.pics-small { display: flex; flex: none; gap: 4px; }
+.pics-small > .tile { position: relative; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; background: var(--sunken); cursor: zoom-in; }
+.pics-small > .pics-more { align-self: center; padding-inline: var(--s1); font-weight: 600; color: var(--ink-soft); }
+.pics-small > .tile > :is(img, .ph) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Over a composer the card is as close as its lines allow. */
+.decision > .ask-rest { margin-block: -6px 2px; }
+.ask-dock > .decision:has(> .ask-rest) { padding-block: var(--s4); }
+/* A small phone: a letter with all it goes to has its Go in sight without a scroll. */
+@media (max-height: 639px) {
+  .ask-dock:has(> .decision > .ask-rest) { max-height: 68vh; }
+  .ask-more.short .goes > p { -webkit-line-clamp: 1; }
+}
+/* Answered: no card holds the row any more. */
+.askq > .ask-rest { max-width: min(88%, var(--bubble-measure)); margin-block: 2px; }
+/* What a Go does, whole, when the button hasn't the room (D1292 (2)). Never cut; nor is another choice's own button. */
+.dk > .dk-does { font-size: var(--sm); font-weight: 600; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.dk-acts :is(.btn.secondary, .btn.text).two > .lbl { -webkit-line-clamp: none; }
+@media (max-width: 599px) {
+  .dk > .dk-does { margin-bottom: var(--s1); }
+}
+@media (max-width: 350px) {
+  /* The narrowest phone: the three quiet ways stand on one line. */
+  .dk-quiet > .btn.text { padding-inline: 8px; }
+  .dk-acts > .dk-quiet, .dk-acts:has(> .btn.sm) > .dk-quiet { margin-inline-start: -8px; }
+}
+/* In the conversation what the task showed had no width of its own, so its pictures were never seen. */
+.askq > .ask-files { align-self: stretch; }
+/* What was found and where it came from end where the card under them ends. */
+.askq > :is(.look-line, .first-meet, .untrusted-line) { max-width: calc(min(88%, var(--bubble-measure)) - 14px); }
+.askq > .ask-more.short > * { max-width: min(88%, var(--bubble-measure)); }
