@@ -27,5 +27,8 @@ export const nameShort = (x: Task) => ((n) => (n === title(x) ? shortTitle(n) ||
 /** The name and its word as one string: a menu's line, a label, a toast. Never through shortTitle: it drops what stands in brackets, the word. */
 export const nameWords = (x: Task) => ((w) => (w ? A.L.t("task.role.of", nameShort(x), w) : nameShort(x)))(roleWord(x));
 
+/** In the panel over the map (D1297): its house's name, so the two say the same. A part of the work that isn't the work itself has its own. */
+export const houseName = (x: Task) => A.S.onHand?.things?.list.find((h) => !h.auto && (h.main === x.id || (h.tasks.length === 1 && h.tasks[0] === x.id)))?.name.trim() || nameWords(x);
+
 /** The word beside a name: small, muted and never cut. */
 export const RoleWord = ({ word }: { word?: string }) => (word ? <span class="t-role">{word}</span> : null);

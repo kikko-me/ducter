@@ -7,9 +7,8 @@ import { Spread } from "../board.tsx";
 import { Chev, IconBtn } from "../controls.tsx";
 import { still } from "../nav.ts";
 import { EASE, MOVE, slide, type Slide } from "../slide.ts";
-import { title } from "../store.ts";
 import { TaskMenu } from "../task-menu.tsx";
-import { shortTitle } from "../transcript.tsx";
+import { houseName, wholeTitle } from "../task-name.tsx";
 import { TaskView } from "../views.tsx";
 import { benchOpen, Close, toggleBench } from "../workbench.tsx";
 
@@ -75,13 +74,13 @@ export function LandTask({ id, sheet, from, leaving, still: at, width }: { id: s
   // Its workbench needs the room of the whole page.
   const bench = benchOpen(task);
   useEffect(() => void (bench && !leaving && toPage()), [bench]);
-  const name = (task && shortTitle(title(task))) || t("task.unknown"), back = t("land.task.back");
+  const name = (task && houseName(task)) || t("task.unknown"), back = t("land.task.back");
   return (
     <section ref={el} tabIndex={-1} class={`land-task${sheet ? " low" : ""}`} style={sheet ? undefined : { width: `${width}px` }} aria-label={name} inert={leaving}>
       <div ref={words} class="desk-col" data-col={id}>
         <header class="lt-bar">
           {sheet && <span class="grip" aria-hidden="true" />}
-          <h2 title={task && title(task)}>{name}</h2>
+          <h2 title={task && wholeTitle(task)}>{name}</h2>
           {task && <TaskMenu task={task} state={name} />}
           <IconBtn label={t("land.task.page")} onClick={toPage}>
             <Spread out />
