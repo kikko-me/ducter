@@ -201,7 +201,7 @@ posix("another Ducter's git is dropping what an expired save had: a copy with th
   const src = join(d, "src");
   g(d, "clone", "-q", origin, src);
   g(src, "remote", "set-url", "origin", "https://example.com/acme/site.git");
-  writeFileSync(join(src, "b.txt"), "both\n");
+  for (let i = 0; i < 120; i++) writeFileSync(join(src, `b${i}.txt`), `both ${i}\n`); // from 100 objects on a fetch stays one pack, which goes whole; loose ones are asked about once more
   g(src, "add", "."), g(src, "commit", "-qm", "both");
   const lay = (task: string) => (mkdirSync(join(data, "scratch", task), { recursive: true }), Bun.spawnSync(["cp", "-Rp", src, join(data, "scratch", task, "app")]), join(data, "scratch", task, "app"));
   const clear = (day: number) => tidyCopies(data, { now: T0 + day * DAY, used: async () => [] });
