@@ -27,7 +27,7 @@
 - **The Ducter tool server** goes into every harness. It is small (well under 20 tools) and
   fixed at session start.
   **A task's session never runs without it (D985).** A task asks for it as required
-  (`SessionSpec.requireOwnTools`). On Codex, Ducter's server is `required = true` with a 30 s
+  (`SessionSpec.requireOwnTools`). On Codex, Ducter's server is `required = true` with a 120 s
   start, so a server that didn't come up fails `thread/start` instead of leaving a session blind
   (Codex otherwise starts the thread and only reports the server's startup "failed"; VERIFIED on
   0.175). The runner starts it once more after 5 s; a second refusal is the start's failure
