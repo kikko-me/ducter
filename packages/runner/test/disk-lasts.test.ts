@@ -135,7 +135,7 @@ test("what has stayed a week comes up once a week, across a restart: to its task
     const a = await b.account({ device: "w", name: "box", sizes: [{ task: "t1", bytes: 10 * GB, outside: GB, loose: GB, big: [] }], copies: { looked: 3, gone: [], kept: {}, bytes: 0, copyBytes: 5 * GB, savedBytes: GB, stays } as never, rows: [] });
     return [a, b.news(a, (s) => s.path === "/live" && !!tell.push(s.path)).map((s) => s.path)] as const;
   };
-  const stays = [copy("/big"), copy("/live"), copy("/lender", { keep: "depended_on", follows: true }), copy("/open", { keep: "in_use" })];
+  const stays = [copy("/big"), copy("/live"), copy("/lender", { keep: "depended_on", follows: true }), copy("/open", { keep: "in_use" }), copy("/tree", { keep: "only_here", why: "the git data of it is somewhere else" }), copy("/clone", { keep: "only_here", why: "/x/tree hangs on it" })];
   const [a, none] = await round(stays);
   expect(a).toMatchObject({ scratch: 9 * GB, copies: 5 * GB, loose: GB, builds: 3 * GB, trees: GB, saved: GB });
   expect(none).toEqual([]); // six days

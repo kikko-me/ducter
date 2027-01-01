@@ -19,6 +19,9 @@ const DAY = 24 * 3600_000;
 /** What has stayed this long comes before whoever can do something, when it adds up to this much. */
 export const STAYS_MS = 7 * DAY;
 const WORTH = GB;
+/** A worktree whose git data lies in the clone it hangs on, and that clone (folder-save.ts): Ducter is to learn to save the two together
+ *  (todo.md). Until then there is nothing for a task or the partner to see to, so nobody is asked. */
+const OURS = /is somewhere else$|hangs on it$/;
 /** Two computers' clocks are never quite the same. */
 const SKEW_MS = 10 * 60_000;
 /** How many files one pass asks about: the rest have the next one. */
@@ -183,7 +186,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
   /** What has stayed over a week, when it is worth a look and this computer's week is over. Those whose task goes on go to it (`tell`). */
   function news(a: DiskAccount, tell: (s: DiskStay) => boolean): DiskStay[] {
     const now = d.now();
-    const old = a.stays.filter((s) => !s.follows && !s.giveTo && s.keep !== "in_use" && now - Date.parse(s.since) >= STAYS_MS);
+    const old = a.stays.filter((s) => !s.follows && !s.giveTo && s.keep !== "in_use" && !OURS.test(s.why ?? "") && now - Date.parse(s.since) >= STAYS_MS);
     if (sum(old) < WORTH || now - (st.told[a.device] ?? Number.NEGATIVE_INFINITY) < STAYS_MS) return [];
     st.told[a.device] = now;
     save();

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.406 - 2027-01-01
+
+<!-- whats-new
+zh: 任务留下的大文件、旧存档和容器，到时间会自己清掉
+en: Big files, old saves and containers that tasks leave behind now go by themselves
+-->
+
+**Ducter clears more of what it leaves on a disk**
+
+- Saved work is kept for 90 days once its task is over, then deleted for good. When the disk is short, the oldest goes first, never before 30 days.
+- A week after a task finished, files over 50 MB it left outside its copies go, unless they, or anything beside them, were ever mentioned.
+- Containers a task starts with `docker run` or `docker create` from now on go a week after it finished, once they have been stopped for a day.
+- The first pass after this update only writes down what would go.
+- Heavy work goes to another computer, or waits, when a disk is nearly full.
+
+**Nothing is cleared on a server's word**
+
+- Work in a submodule, or in a clone with only part of its history, was let go when the server had it on a branch. That branch can be deleted the next day, so it is now always saved first.
+- Some copies that can't be saved yet stay where they are, and take more room until they can.
+
 ## 0.1.405 - 2027-01-01
 
 <!-- whats-new
