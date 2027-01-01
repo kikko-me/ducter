@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.395 - 2027-01-01
+## 0.1.396 - 2027-01-01
 
 <!-- whats-new
 zh: 手机上的地图像一幅画，跟着手走
@@ -14,6 +14,7 @@ en: On a phone the map is one picture that moves with your hand
 - Names are written on the ground and are easier to read, by day and by night. What needs you is the one that stands out.
 - A question sits in a tray at the bottom that follows your finger, up to answer it, down to one line. On a small phone it starts as that line, so you see the map first.
 - A question that arrives while you are moving the map waits at the edge, and a press never lands on something that has just changed under your finger.
+- Fixed: in a browser, a long question could freeze the page, in the conversation, in an opened task and on the map.
 
 ## 0.1.394 - 2027-01-01
 
