@@ -43,7 +43,7 @@ import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLin
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
 import { RenameLine } from "./rename-line.tsx";
-import { type Again, type AskFold, askOpened, AskRest, AskSaid, goOffered, mayTurn, openAskWhole, widthAround, useAskFold } from "./ask-fold.tsx";
+import { type Again, type AskFold, askOpened, AskRest, AskSaid, goOffered, mayTurn, openAskWhole, widthAround, useAskFold, windowWidth } from "./ask-fold.tsx";
 import { askMark, askMarkAll } from "./ask-guard.ts";
 import { giveAnswer, useAskKeys } from "./ask-keys.ts";
 import { Keys } from "./keymap.tsx";
@@ -421,7 +421,7 @@ function useGoOffered(d: DecisionState, fold: AskFold | undefined, ref: { curren
     const el = ref.current;
     if (!el || typeof getComputedStyle !== "function") return;
     // The width it stands in, never its own: with the line the card may scroll, without it not (ask-fold.tsx's widthAround).
-    const outside = `${action}:${l}:${innerWidth}`, key = `${outside}:${widthAround(el)}:${getComputedStyle(el).fontSize}`;
+    const outside = `${action}:${l}:${windowWidth()}`, key = `${outside}:${widthAround(el)}:${getComputedStyle(el).fontSize}`;
     if (seen.key !== key) {
       const was = seen.long || seen.shut, again = was ? mayTurn(seen.again, outside, performance.now()) : undefined;
       seen.key = key;
