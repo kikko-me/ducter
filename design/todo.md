@@ -350,7 +350,7 @@ What the partner can still only answer with "open it and press". Each needs a do
   over half of it under 50 MB, on the home 40% of that a project's files without git; of the ones over 50 MB not one was named by nothing. Ways: what a task
   long over left loose is saved as one packed folder and then kept like saved work (loses nothing for 90 days, and costs: at half its size the home is still short); only
   what was told to the person keeps a file, not every word of the task's agent; or both end a week on without a save. The simulation needs the whole of it, big and small.
-- [x] **A clone and the worktrees hanging on it, saved as one folder (D1303).** Built (`tidy.md` §8).
+- [x] **A clone and the worktrees hanging on it, saved as one folder (D1303).** Built (`tidy.md`, A task's own copies).
 - [ ] **A worktree with submodules that hangs on the person's own repository (D1303)** stays: its submodules' history is in that repository's record of it. 2 with 2.6 GB on a worker on 2027-01-01, 1 on the home, all a
   day old or less. The save would hold the worktree and that record, and putting back would write into the person's repository. Trigger: over 10 GB on one computer.
 - [ ] **Refs of commits no branch had (D1303),** `refs/ducter/left/…` in the person's repository, never end, and `git log --all` shows them; every rebase in a worktree leaves a line. Trigger: over 200 in one repository, or somebody asks what they are.

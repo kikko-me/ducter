@@ -14,7 +14,7 @@ import { chmod, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile,
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { sameEntry } from "./only-here.ts";
 import { mountsIn } from "./remove-tree.ts";
-import { each, git, isThere, names, none, packs, sh, Unsure, unpacks, within, words, zs } from "./run-git.ts";
+import { each, git, isThere, must, names, none, packs, sh, Unsure, unpacks, within, words, zs } from "./run-git.ts";
 import { holdsWork, rebuildable } from "./scratch-tidy.ts";
 
 const ENTRIES = 600_000;
@@ -192,7 +192,7 @@ async function outOfGit(at: string, n: number, to: string[], done: (x: string) =
       // A repository of its own that only reads theirs: nothing of their settings, nor of where they lay, counts.
       const from = turn[0]![3];
       const bare = join(tmp, from.id.length === 64 ? "b" : "a");
-      if (!(await isThere(bare)) && !(await git(tmp, ["init", "-q", "--bare", "--template=", `--object-format=${from.id.length === 64 ? "sha256" : "sha1"}`, bare])).ok) throw new Unsure("git can't be asked");
+      if (!(await isThere(bare))) await must(tmp, ["init", "-q", "--bare", "--template=", `--object-format=${from.id.length === 64 ? "sha256" : "sha1"}`, bare]);
       const out = join(tmp, "out");
       const r = await sh(["sh", "-c", 'exec git --git-dir "$0" cat-file --batch > "$1"', bare, out], { ms: 60 * 60_000, input: turn.map((e) => `${e[3].id}\n`).join(""), env: { GIT_OBJECT_DIRECTORY: join(to[from.in]!, from.objects), GIT_ALTERNATE_OBJECT_DIRECTORIES: "", GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" } });
       if (!r.ok) throw new Unsure("its files can't be read out of its history");

@@ -761,9 +761,13 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
     if (!main) return [c];
     return [main, ...(await each(its, 8, async (x) => (x !== main && (await at(x)) === common ? [x] : []))).flat()];
   };
+  /** A clone and its worktrees that had to stay, by the clone: each of the others stays for the same reason, and isn't looked at all over again. */
+  const refused = new Map<string, Pick<Facts, "keep" | "why" | "words"> & { slow?: boolean }>();
+  let asked: string | undefined;
   /** One copy whose time has come. True: it is gone. */
   const take = async (c: Facts): Promise<boolean> => {
     took = 0;
+    asked = undefined;
     /** What stands in the way of the usual save. */
     let hard: { keep: CopyKeep; why?: OnlyHere; words?: string } | undefined = c.keep ? { keep: c.keep } : undefined;
     let it = c;
@@ -797,6 +801,9 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
       const why = `${hard.words ?? WORDS[hard.why ?? hard.keep] ?? hard.keep}; `;
       try {
         all = await together(c);
+        const no = all.length > 1 ? refused.get(all[0]!.path) : undefined;
+        if (no) return stop(c, no.keep!, no.why, no.words), no.slow && slow.add(c.path), false;
+        if (all.length > 1) asked = all[0]!.path;
         for (const x of all) {
           if (x !== c && (await holds(x, used))) return stop(c, "in_use", undefined, `${x.path}, which goes with it, is in use`), false;
           const on = [...(leans.get(x.path) ?? [])].find((p) => ![...gone, ...all.map((y) => y.path)].some((g) => within(p, g)));
@@ -879,6 +886,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
       const from = Date.now();
       const went = await take(c).catch(() => (stop(c, "not_saved", "not_compared"), false)); // a full disk, or nothing may be written: the others have their turn
       if (!went && c.why !== "no_room" && Date.now() - from > SLOW_MS) slow.add(c.path);
+      if (!went && asked && c.keep && !ahead.has(c.path)) refused.set(asked, { keep: c.keep, why: c.why, words: c.words, slow: slow.has(c.path) });
       if (!went) continue;
       gone.add(c.path);
       more = true;

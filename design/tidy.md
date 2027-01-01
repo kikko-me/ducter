@@ -292,7 +292,7 @@ alone. Where they lie in the same task's scratch, they go together:
 
 **What git has isn't packed twice.** In a folder's save, a file whose very bytes are in the history that goes along is only listed: path, rights, and the object. Git's word on which files is only where to
 look; each is read and its number compared, so one with other line ends, or a filter's, is packed as it is. They are written out of the unpacked history again, by the same code when it is proven and when it is put back. *Measured* (a
-worker, 2027-01-01): such files are two thirds of these copies, and a save is about a quarter of them before packing, where it was about half.
+worker, 2027-01-01): such files are about three quarters of these copies, and a save is about a quarter of them before packing, where it was about half.
 
 *What it costs, and what still stays* (the same worker): about 28 GB a day of such copies go, and some 7 GB a day of saves come, each with a history of its own. At 30 days that is over 200 GB, which is the
 least a low disk comes down to. Sharing history between them was left out: git keeps one list of where histories end for a whole repository, so one save could cut another short. A worktree with submodules whose clone is **not** in its task's scratch
