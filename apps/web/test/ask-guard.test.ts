@@ -103,7 +103,9 @@ describe.if(!!CHROME)("in the real client", () => {
         await until(tab, "two more", `/3/.test(${more})`);
         expect(await tab.probe<unknown[]>(`[document.activeElement.value, document.querySelector(".land-card")?.getAttribute("aria-label")]`)).toEqual(["half a thought", was]);
         await click(tab, await steady(tab, "Cancel"));
-        const p = await steady(tab, go);
+        // It comes back to where it was; on a phone the tray takes a moment to settle.
+        let p = await steady(tab, go);
+        for (let i = 0; i < 60 && Math.abs(p.x - at.x) + Math.abs(p.y - at.y) >= 2; i++) await sleep(50), (p = await steady(tab, go));
         expect(Math.abs(p.x - at.x) + Math.abs(p.y - at.y)).toBeLessThan(2);
         // Answered elsewhere: the next one takes its place, and what was aimed at the first answers neither.
         await mouse(tab, "mousePressed", p);

@@ -16,6 +16,7 @@ import { doJob, type Job, type StartJob, type Step } from "../src/backup-job.ts"
 import { FakeClock } from "../src/clock.ts";
 import { readUp } from "../src/backup-up.ts";
 import { startCore } from "../src/core.ts";
+import { sendLock } from "../src/move-state.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -338,8 +339,12 @@ test("a place where this Ducter goes on somewhere else: said, and a new passphra
   const was = readConfig(join(root, "two"))!.on!.place.at;
   writeStatus(join(root, "two"), { ...readStatus(join(root, "two")), trouble: { why: "another", since: "2026-12-01T00:00:00Z", days: [], tries: 1 }, tried: new Date().toISOString() });
   expect((await two.door({ do: "use", fresh: true })).backup).toMatchObject({ at: "passphrase", fresh: true, place: { name: "disk" } });
+  // The first night may have the key files in hand at that moment: then whoever looks next makes the change (takeNext).
+  const unlock = sendLock(join(root, "two"), "backup-key.lock");
   await two.door({ do: "written" });
-  expect(readConfig(join(root, "two"))!.on!.place.at).not.toBe(was);
+  if (unlock) expect(readConfig(join(root, "two"))!.on!.place.at).toBe(was);
+  unlock?.();
+  await until(async () => (await two.door()) && readConfig(join(root, "two"))!.on!.place.at !== was);
   expect(readdirSync(join(root, "disk"))).toHaveLength(3);
   expect(readSaid(join(root, "two")).tell).toEqual({ what: "passphrase" });
 
