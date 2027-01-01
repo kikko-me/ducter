@@ -1064,7 +1064,7 @@ function DucterLine({ dv }: { dv: DeviceView }) {
       {offer && !here && u.nightly && <NightLine dv={dv} />}
       {offer && !here && !u.nightly && (
         <>
-          <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t("devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
+          <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t(u.newImage ? "devup.how.newimage" : "devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
           {/* D690 (#280): never a dead end: the one line to run on that computer, with Copy. */}
           {updateLine(dv) && <CopyLine text={updateLine(dv)} kind="line" />}
         </>

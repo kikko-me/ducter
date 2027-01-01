@@ -175,7 +175,7 @@ export function offerFrom(devices: DeviceView[], o: { night?: boolean; at?: stri
     }
     if (behindDucter && u) {
       // The night takes only what updates by itself (D148 (10)); a Mac app is updated by day.
-      if (ducterTakes(dv) && !(night && u.how !== "self") && !skip(ducterKey(dv.id), u.latest!)) {
+      if (ducterTakes(dv) && !(night && (u.how !== "self" || u.tried)) && !skip(ducterKey(dv.id), u.latest!)) {
         ducter.push({ key: ducterKey(dv.id), kind: "ducter", device: dv.id, deviceName: dv.name, from: u.current, to: u.latest!, state: "queued", at });
       } else if (!ducterTakes(dv)) {
         notNow.push({ device: dv.id, deviceName: dv.name, why: u.how === "app" ? "app_old" : u.how === "source" || u.how === "image" ? u.how : "manual", items: 1 });

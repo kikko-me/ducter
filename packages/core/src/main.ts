@@ -1,4 +1,5 @@
 // `bun run up`: boots core, then runner and partner (stubs if they're missing or fail).
+import { EXIT_UPDATE } from "./update.ts";
 import { watchStart } from "./sampler.ts";
 import type { CoreApi, Partner, Runner } from "@ducter/protocol/src/internal.ts";
 import { startCore, type Core } from "./core.ts";
@@ -275,7 +276,8 @@ export async function main(mods: BootModules = {}) {
     stopping = true;
     console.log(`[ducter] ${sig}: shutting down`);
     const move = sig === "move"; // D1210: its folder says so already: whatever starts here next is no home
-    const force = setTimeout(() => process.exit(1), move ? 20_000 : 5000);
+    const again = sig === "update"; // D1300: docker/keep.py starts the newer one in its place
+    const force = setTimeout(() => process.exit(again ? EXIT_UPDATE : 1), move ? 20_000 : 5000);
     // D1057: the apps say "restarting, back in a moment" and dial again every second, never
     // "can't reach" with 15 s between tries while the home comes back.
     try {
@@ -294,7 +296,7 @@ export async function main(mods: BootModules = {}) {
     if (move) await mods.stopSessions?.().catch((err) => console.warn("[ducter] its agents' process didn't stop:", (err as Error).message));
     await core.stop();
     clearTimeout(force);
-    if (!move || !mods.stoodDown) process.exit(0);
+    if (!move || !mods.stoodDown) process.exit(again ? EXIT_UPDATE : 0);
     process.off("SIGINT", onInt);
     process.off("SIGTERM", onTerm);
     mods.stoodDown();
@@ -303,7 +305,7 @@ export async function main(mods: BootModules = {}) {
   const onTerm = () => void shutdown("SIGTERM");
   process.on("SIGINT", onInt);
   process.on("SIGTERM", onTerm);
-  core.onStill(() => void shutdown("move"));
+  core.onStill((why) => void shutdown(why ?? "move"));
   return { core, runner, partner, identitySource: source, identity, shutdown };
 }
 

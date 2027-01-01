@@ -155,10 +155,9 @@ services:
   root-owned folder to user 1000, and drops to that user before Ducter starts. No PUID/PGID to set. With
   compose's own `user:` it starts as that user and changes nothing. A folder it can't write is said in one line,
   with the line that fixes it.
-- **Updating is a new image**, never a program that replaces itself: `docker compose pull && docker compose up
-  -d --force-recreate`, or the NAS's own update button. In a container, Ducter's Update shows that line and says what is new; it
-  never downloads a binary there. Going back is the previous tag. Tags: `latest`, `0.1`, `0.1.330`. At night, by
-  itself: the next section.
+- **It updates itself, and the image stays the floor** (D1300; "It updates itself" below). A new image does it too:
+  `docker compose pull && docker compose up -d --force-recreate`, or the NAS's own update button. Tags: `latest`, `0.1`,
+  `0.1.330`; the one the person names always counts.
 - **A replaced container loses no work.** Stop is SIGTERM: turns in flight are recorded, and the next start
   resumes every session by its id, told what was cut off (D1203). `ducter` is PID 1's only child under a tiny
   init; the image carries a `HEALTHCHECK` that asks `/health`; compose waits 30 s at a stop.
@@ -166,7 +165,7 @@ services:
   fonts with Chinese, Poppler, Chrome's libraries. Debian slim, amd64 and arm64. AI agents are not in it: they are the person's own
   programs, installed into `/data` from the page, so they outlive an image and update on their own.
 - **It knows it is in a container** (a file the image carries, never a guess): `doctor` drops the service and
-  `apt` lines, Update shows the image line, the code is in the container's log.
+  `apt` lines, the code is in the container's log.
 - **How it is made** (`docker/`): `ducter` on the image's PATH is the start step itself, so `docker compose exec
   ducter ducter pair` drops to the folder's owner too and never leaves root's files there. ssh needs a name
   for the user id and reads home from `/etc/passwd`: the image names every ordinary id `ducter`, at home in
@@ -226,16 +225,63 @@ services:
   is why the Mac stays on as a computer that does tasks. No Docker socket is ever asked for: it would hand a
   task the whole NAS, only to save one line at an update.
 
-## Updating itself at night (D1232)
+## It updates itself (D1300)
 
-*Who:* someone who put Ducter on a NAS and doesn't want to go back to a terminal for every version. *What they feel:*
-before, a line to run each time; after, nothing: it was new in the morning, and nothing of theirs was cut. *How it
-starts:* one more service in their compose file (`docs/install.md`), optional.
+*Who:* someone who put Ducter on a NAS and doesn't want to go back to a terminal for every version, nor hand a second
+program control of Docker. *What they feel:* before, a line to run each time; after, the same Update as on any computer, or
+nothing at all: it was new in the morning. *How it starts:* it is there; the one switch is 自动更新 / Update automatically.
 
-**Another container does it, and asks first.** Ducter can't replace its own container without Docker's socket, and
-never gets it. Beside it runs [Watchtower](https://github.com/nicholas-fedor/watchtower) (the maintained one,
-Apache-2.0, pinned to 1.26.0), which has the socket. The image's own labels tell it all it needs, so `ducter:` in
-the compose file doesn't change:
+**Where a newer program lives:** `/data/.ducter/program/<the image's version>/<version>/ducter` (`box-program.ts`). The path says
+over which image it was put there, so there is no record to trust or to lose. A mark beside it is a file's name:
+`ok` (it has been up here), `bad` (it didn't run here, not told yet), `no` (told, or put aside by going back). The one that
+runs and the one before it stay; older ones, and what was for another image, go five minutes after a start. A move and
+a backup leave the folder out, and it alone doesn't make a computer used.
+
+**Which one runs** is `docker/keep.py`'s choice, at every start and for every `docker compose exec ducter ducter …`:
+the newest without a mark that is newer than the image, under the image's own version; else the image's. So a pulled image, newer or
+older, wins by itself: nothing was put there over it.
+
+**Nothing of the folder is run, read or followed as root.** A task can write anything there. `ducter.sh` starts as root with the
+system's own PATH, drops to the folder's owner, and only then does `keep.py` choose: names match a strict pattern, no file's text is
+read, no link is followed at any level, and the program must be the owner's own file. What Docker runs in there as root (the entrypoint,
+the health check, a label's line) is named by full path or found in the system's folders first, and curl reads no `~/.curlrc`. A
+program planted there by a task runs as the folder's owner, which is what the task is already.
+
+**The update** is a server's (`update.ts`): release feed, checksums, room, the new one's own `--version` and `doctor`, the
+wait for rest (`at-rest.ts`, below), the same steps on the card. Then, in place of the swap: written beside, synced, one rename; `keep.py`
+is asked what would start, and only when that is the new one does Ducter end, with code 75, "choose again". The container goes on,
+and so do sessions in a process of their own (`ducter hold`). A kill anywhere leaves the old one chosen, or the new one whole.
+
+**Going back by itself.** A program from the folder that hasn't said it is up within five minutes (`updates/alive.json`; a NAS is slow),
+or dies three times in ten, is marked and the one before it starts: another from the folder, or the image's. The next start turns the mark into
+the failed update that a card on any computer shows, once. A night never tries that version again; a person's tap does, since what
+failed may have been the day. Only when the image's own program dies like that does the page of "When it keeps dying" come, and it
+ends as soon as a newer program is put in.
+
+**What the image provides is one number** (`IMAGE_LEVEL` in `packages/protocol/src/image.ts`, the second line of
+`/etc/ducter-image`). A release says what it needs in a comment line of `SHA256SUMS.txt`, `# ducter-image N`. Needs more than the
+image has: nothing is downloaded, and the card shows the image's line and why. The sum of `docker/`'s files is
+held by a test, so whoever changes them decides whether the number goes up.
+
+**When it can't,** the image's line stands in Update's place, with why: a version for a newer image, a folder mounted
+`noexec`, a program that fails its check, too little room. An image from before this has no number and shows the line as ever: run
+once, and from then on it updates itself.
+
+**An updater beside it keeps its night.** When one looked within three days and six hours (next section), the card, the
+switch and the night are as they were with it. After three nights without the new version, Ducter does it itself.
+
+**A container that only does tasks for another Ducter** updates from its home like any computer that does.
+
+**Known limits.** To go back to the very version the image already is, `ducter update --to <version>` in the container: naming it in the
+compose file changes no image. Going back runs an older program on a newer Log, as on a server. For a second
+after the rename a line run in the container is already the new program while the old one ends. Where the folder's disk has no hard links, a
+session's own process runs from the program's file, which is kept one version long.
+
+## The updater beside it, for who has one (D1232)
+
+No longer offered (D1300): who set it up keeps it, unchanged. It is
+[Watchtower](https://github.com/nicholas-fedor/watchtower) (the maintained one, Apache-2.0), which has Docker's socket; Ducter never gets it. The
+image's own labels tell it all it needs:
 
 | Label | Does |
 |---|---|
@@ -277,7 +323,7 @@ failure, and no card says one.
 **What the person sees** (`DeviceUpdate.nightly`): in the place of the line, that it updates itself at night and when
 it last looked; the line one tap away. After three nights with a newer version out it says so once, there, with
 why: something ran each night, or something else (a version named in the compose file, a new version that doesn't
-start). Nothing is ever cut by force. No look for three days and six hours: the updater is gone, and the line is back.
+start). Nothing is ever cut by force. No look for three days and six hours: the updater is gone, and Ducter updates itself.
 
 **Trial** (2026-12-29, a real Docker and the real Watchtower on a shared server, held to our own containers by scope and
 label): other containers seen and passed over, monitor-only first; every change it asked
@@ -296,8 +342,8 @@ went in, was held after three deaths (one start of the container, unhealthy afte
 good version went in by itself at the next look, 44 seconds after it was pushed. The line repaired a held one, a stopped one, and a stopped
 one under another name. After an update the conversation says once what is new, on the person's first visit.
 
-**When it keeps dying** (`docker/keep.py`, what the container's own start runs Ducter in). A new version that dies right
-after its start would leave a container that Docker restarts for ever. The updater can't ask one like that anything
+**When it keeps dying** (`docker/keep.py`, what the container's own start runs Ducter in): the image's own program, with none
+in the folder that runs. One that dies right after its start would leave a container that Docker restarts for ever. The updater can't ask one like that anything
 and passes over it, so no later, good version would go in either. So the container stays up:
 
 - A death is started again at once, in the same container, and said in its log. Whatever it left running ends first,
@@ -309,7 +355,7 @@ and passes over it, so no later, good version would go in either. So the contain
 - It is tried again after 5, 10, 20 and then every 30 minutes; up for ten minutes, it counts as well again.
 - **Nothing is hidden.** `/health` answers 503, so Docker says unhealthy. What it does change: Docker's own count of
   restarts stays at 0, because the container never ends. The log has every death with its code.
-- It runs as the folder's owner and writes nothing. A stop from outside goes to Ducter as before, and an ordinary
+- It runs as the folder's owner and writes nothing but a mark beside a program in the folder. A stop from outside goes to Ducter as before, and an ordinary
   end after the first minute ends the container. A folder it can't write still ends it with one line: no version
   would help there.
 
@@ -317,16 +363,12 @@ and passes over it, so no later, good version would go in either. So the contain
 in the docs, on that page and in the log. Without the last word it left the name of a half-made container behind. It
 makes every container in that compose file anew, not only Ducter's.
 
-**What the person hands over** is said before the compose lines, not after: whoever controls the updater's container
-controls the computer. Its version is fixed, so nothing of another project's comes in unseen; a newer one is a
-number the person changes.
-
 **Known gaps.** The labels are there from 0.1.343: beside an older image the updater passes over Ducter without a word, until the
-person has run the line once (install.md says it first). Killed in the second between stopping the old container and renaming it, the updater leaves Ducter
+person has run the line once. Killed in the second between stopping the old container and renaming it, the updater leaves Ducter
 stopped, and its next look doesn't start it (it passes over stopped containers, and has to: a Ducter that moved away must
 stay stopped); the line does. A new version that runs and then misbehaves isn't undone. A look that comes in the few
 seconds in which a dying Ducter is being tried again is a no, and the next night's is a yes.
-A container that only does tasks for another Ducter has no such answer and is never updated this way.
+A container that only does tasks for another Ducter has no such answer: it is never updated this way, and does it itself.
 
 ## Order
 

@@ -14,6 +14,9 @@
 //            it reads the file again when it changes (updates.ts) and judges it against the
 //            version it runs (judgeResult): never "didn't update" while it runs the target.
 //
+// In Ducter's own container (D1300, box-program.ts) the checked program goes into the person's folder instead, and this
+// process ends with EXIT_UPDATE: docker/keep.py, which started it, chooses again, and goes back if it doesn't run.
+//
 // Every side effect goes through UpdateSys, so tests drive it with fakes (no network, no
 // systemctl). A Linux end-to-end needs a real systemd box; a Windows one, a real Scheduled Task
 // or Run-key worker (design/windows-worker.md).
@@ -23,6 +26,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { UpdateHow, UpdatePhase, UpdateReason } from "@ducter/protocol";
 import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
+import { isHere, nextProgram, programOf, putAside, putIn, type Box } from "./box-program.ts";
 import { REPO, type Fetch } from "./release.ts";
 import { downloadFile } from "./download.ts";
 import { readAhead } from "./log.ts";
@@ -40,7 +44,7 @@ export const ARCHIVE_TRIES = 4;
 /** Free space wanted in the staging folder: three times the download, and never under 300 MB. */
 export const MIN_FREE_BYTES = 300 * 1024 * 1024;
 /**
- * D690 (#280): the exit code a Windows worker leaves after its swap. The Scheduled Task's
+ * D690 (#280): the exit code a Windows worker leaves after its swap, and (D1300) a Ducter in its container's keep.py. The Scheduled Task's
  * RestartOnFailure and the Run key's --keep parent both start the new binary after a non-zero
  * exit; the helper starts it at once when it can. Distinct from EXIT_REFUSED (3), which the
  * supervisors turn into 0.
@@ -130,9 +134,9 @@ export const realSys: UpdateSys = {
 };
 
 /** How this ducter is updated (D148 (2); D690: a compiled Windows binary too, #280; `image`: inImage()). */
-export function updateHow(o: { compiled: boolean; platform: string; execPath: string; image?: boolean }): UpdateHow {
+export function updateHow(o: { compiled: boolean; platform: string; execPath: string; image?: boolean; /** D1300: a container that is started again when it ends for a newer program. */ box?: Box }): UpdateHow {
   if (!o.compiled) return "source";
-  if (o.image) return "image";
+  if (o.image) return o.box?.kept ? "self" : "image";
   if (o.platform === "darwin") return /\.app\/Contents\//.test(o.execPath) ? "app" : "source";
   return o.platform === "linux" || o.platform === "win32" ? "self" : "source";
 }
@@ -180,6 +184,12 @@ export function sumFor(listing: string, name: string): string | undefined {
   }
 }
 
+/** What an image has to provide for this release (IMAGE_LEVEL), as its SHA256SUMS.txt says in a comment; none said: nothing new. */
+export function imageNeeds(listing: string): number {
+  const m = /^# ducter-image (\d{1,6})\s*$/m.exec(listing);
+  return m ? Number(m[1]) : 0;
+}
+
 export type Fail = { ok: false; reason: UpdateReason; detail?: string };
 export type Phase = (phase: UpdatePhase, progress?: number) => void;
 
@@ -195,6 +205,8 @@ export interface StageInput {
   /** Tests and a local mirror: where the release's files are (http://127.0.0.1 only). */
   base?: string;
   onPhase?: Phase;
+  /** D1300: Ducter's own container: the release may need a newer image than this one. */
+  box?: Box;
 }
 
 const fail = (reason: UpdateReason, detail?: string): Fail => ({ ok: false, reason, ...(detail ? { detail } : {}) });
@@ -243,7 +255,10 @@ export async function stage(sys: UpdateSys, i: StageInput): Promise<{ ok: true; 
     const r = await getChecked(sys, `${base}/SHA256SUMS.txt`, local);
     if (r.status === 404) return bail(fail("no_asset", "the release has no SHA256SUMS.txt"));
     if (!r.ok) return bail(fail("network", `SHA256SUMS.txt: ${r.status}`));
-    want = sumFor(await r.text(), name);
+    const listing = await r.text();
+    want = sumFor(listing, name);
+    const needs = imageNeeds(listing);
+    if (i.box && needs > i.box.gives) return bail(fail("image", `${i.to} needs a newer image (${needs}, this one is ${i.box.gives})`));
   } catch (err) {
     return bail(fail(/refused/.test(String(err)) ? "failed" : "network", (err as Error).message));
   }
@@ -327,6 +342,8 @@ export async function stage(sys: UpdateSys, i: StageInput): Promise<{ ok: true; 
     chmodSync(binary, 0o755);
   } catch {}
   const v = await sys.run([binary, "--version"], { timeoutMs: 20_000 });
+  // A folder mounted without leave to run programs: the tar was fine, and nothing in it can start.
+  if (i.box && v.code !== 0 && /EACCES|permission denied/i.test(v.out)) return bail(fail("noexec", `programs can't run in ${i.dataDir}`));
   if (v.code !== 0 || !v.out.includes(`ducter ${i.to}`)) return bail(fail("selfcheck", `--version: ${v.out.split("\n")[0] || `exit ${v.code}`}`));
   // doctor in a scratch folder: proves the new binary loads its core paths without touching ours.
   const scratch = join(dir, "doctor-data");
@@ -761,7 +778,54 @@ export type RunOutcome =
   | { ok: true; restarting: false; target: string } // swapped; nothing to restart (no service)
   | Fail;
 
+/**
+ * D1300: the update of a Ducter in its container. Nothing is swapped: the program goes beside the image's, and what
+ * starts next is asked of docker/keep.py itself before this one ends for it.
+ */
+async function runBox(sys: UpdateSys, i: RunInput, box: Box): Promise<RunOutcome> {
+  const pre = precheck(i);
+  if (pre) return pre;
+  const back = compareVersions(i.to, box.image);
+  if (back < 0) return fail("image", `older than the image (${box.image}): name ${i.to} in compose.yaml`);
+  let staged: { binary: string; dir: string } | undefined;
+  if (back > 0 && !isHere(box, i.to)) {
+    const s = await stage(sys, i);
+    if (!s.ok) return s;
+    staged = s;
+  }
+  const done = <T>(r: T) => (staged && rmSync(staged.dir, { recursive: true, force: true }), r);
+  if (i.role === "home") readAhead(join(i.dataDir, "ducter.db")); // D1205
+  if (i.settle) {
+    i.onPhase?.("waiting");
+    const f = await i.settle();
+    if (f) return done(f);
+  }
+  const was = readResult(i.dataDir);
+  try {
+    // Said first: whoever starts next knows what it was for. Cut off before the rename, it is settled at the next start.
+    writeResult(i.dataDir, { from: i.current, to: i.to, ok: true, at: new Date(sys.now()).toISOString() });
+    if (staged) putIn(box, staged.binary, i.to);
+    putAside(box, i.to);
+  } catch (err) {
+    if (was) writeResult(i.dataDir, was);
+    return done(fail(/ENOSPC|EDQUOT/.test(String(err)) ? "disk" : "failed", (err as Error).message));
+  }
+  done(undefined);
+  const next = await nextProgram(box, sys);
+  const want = back > 0 ? programOf(box, i.to) : box.pick.at(-1);
+  if (next !== want) {
+    if (staged) rmSync(dirname(programOf(box, i.to)), { recursive: true, force: true });
+    if (was) writeResult(i.dataDir, was);
+    else rmSync(resultFile(i.dataDir), { force: true });
+    return fail("failed", `${i.to} is in the folder, and ${next ?? "nothing"} would start`);
+  }
+  if (!box.kept) return { ok: true, restarting: false, target: want! };
+  i.onPhase?.("restarting");
+  return { ok: true, restarting: true };
+}
+
 export async function runUpdate(sys: UpdateSys, i: RunInput): Promise<RunOutcome> {
+  if (i.box) return runBox(sys, i, i.box);
   const staged = await stage(sys, i);
   if (!staged.ok) return staged;
   if (i.settle) {

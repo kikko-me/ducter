@@ -126,7 +126,7 @@ func TestUpdateAllRunningAndFinished(t *testing.T) {
 			t.Errorf("finished: no %q in %q", w, tt.Texts())
 		}
 	}
-	why := "新版本重启后三分钟里都没应答，所以换回了原来的。可以再试一次。"
+	why := "新版本在这里没能跑起来，所以换回了原来的。可以再试一次。"
 	if hasText(tt, why) {
 		t.Error("the why shows before the tap")
 	}

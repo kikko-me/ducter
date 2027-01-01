@@ -7,9 +7,11 @@ import type { Bodies, DeviceUpdate, Settings, UpdateHow, UpdatePhase, UpdateReas
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { compareVersions, DUCTER_VERSION, isVersion } from "@ducter/protocol/src/version.ts";
 import { FRESH_MS, hasNotes, type Release, type ReleaseWatch } from "./release.ts";
-import { judgeResult, readResult, resultFile, runUpdate, writeResult, type Fail, type RunInput, type UpdateResult, type UpdateSys } from "./update.ts";
+import { judgeResult, MIN_FREE_BYTES, readResult, resultFile, runUpdate, writeResult, type Fail, type RunInput, type UpdateResult, type UpdateSys } from "./update.ts";
+import { settlePrograms, triedIn, type Box } from "./box-program.ts";
 import { inQuiet } from "./push.ts";
 import { askApp } from "./app-update.ts";
+import type { BoxHello } from "./workers.ts";
 import { createUpdatedLine, type UpdatedLine } from "./updated-line.ts";
 
 /** How long 回来了 / Back stays on a card, and how long a failure does. */
@@ -45,7 +47,7 @@ export interface WorkerUpdateFrame {
 
 export interface WorkerSide {
   /** Online workers: id, name, version and how they update (from their hello). */
-  online(): { id: string; name: string; version?: string; how?: UpdateHow; asksApp?: boolean }[];
+  online(): { id: string; name: string; version?: string; how?: UpdateHow; asksApp?: boolean; box?: BoxHello }[];
   /** Sends the update op; resolves with the worker's first answer (accepted or why not). */
   update(id: string, args: { to: string; explicit?: boolean; night?: boolean; asking?: number }): Promise<{ ok: boolean; reason?: UpdateReason; detail?: string }>;
 }
@@ -58,6 +60,11 @@ export interface UpdatesDeps {
   /** This process: what it is and how it updates. */
   self: { execPath: string; how: UpdateHow; arch: string; port: number; env?: Record<string, string | undefined> };
   name: () => string; // the home's name
+  /** D1300: this Ducter's container, and how this process ends for a newer program in its folder. */
+  box?: Box;
+  again?: () => void;
+  /** D1232: an updater beside the container does it at night, as it did before: everything is left to it. */
+  leftToUpdater?: () => boolean;
   workers?: () => WorkerSide | undefined;
   /** The runner's critical sections (merge, undo, keep, archive) and its hold (D148 (4)). */
   critical?: () => string[];
@@ -82,7 +89,7 @@ export interface UpdatesDeps {
 
 export interface Updates {
   /** What a device's card shows. id "local" is the home. asksApp: a worker that can ask its Mac's app (D187). */
-  view(id: string, current: string | undefined, how: UpdateHow | undefined, o?: { asksApp?: boolean }): DeviceUpdate | undefined;
+  view(id: string, current: string | undefined, how: UpdateHow | undefined, o?: { asksApp?: boolean; box?: BoxHello }): DeviceUpdate | undefined;
   /** Update a device. Resolves once it is under way (or refused); progress comes as changes. */
   start(id: string, o?: { to?: string; by?: "user" | "night" }): Promise<{ ok: true } | Fail>;
   /** A worker's update frame (its socket) or the result in its hello. */
@@ -203,6 +210,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
     return p === "downloading" || p === "verifying" || p === "waiting" || p === "restarting";
   };
 
+  if (d.box) settlePrograms(d.box, version);
   absorb();
   const watchMs = d.resultWatchMs ?? 15 * 60_000;
   const watch = watchMs > 0 ? setInterval(absorb, 3000) : undefined;
@@ -239,7 +247,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
   // This Ducter itself, newer than the last answer (a home updated by hand).
   queueMicrotask(() => sawVersion(version));
 
-  function view(id: string, current: string | undefined, how: UpdateHow | undefined, vo: { asksApp?: boolean } = {}): DeviceUpdate | undefined {
+  function view(id: string, current: string | undefined, how: UpdateHow | undefined, vo: { asksApp?: boolean; box?: BoxHello } = {}): DeviceUpdate | undefined {
     if (!current) return undefined;
     if (id === "local") absorb();
     sawVersion(current);
@@ -278,7 +286,23 @@ export function createUpdates(d: UpdatesDeps): Updates {
         });
       }
     }
+    const box = id === "local" ? d.box && { gives: d.box.gives, tried: triedIn(d.box) } : vo.box;
+    if (box && out.how === "self") inBox(id, box, out);
     return out;
+  }
+
+  /** D1300: what a container can't do by itself is a new image's line, with why. */
+  const BY_IMAGE: UpdateReason[] = ["image", "noexec", "selfcheck", "disk"];
+  function inBox(id: string, box: BoxHello, out: DeviceUpdate) {
+    if (id === "local" && d.leftToUpdater?.()) return void (out.how = "image");
+    if (!out.available) return;
+    if ((d.release.needs() ?? 0) > box.gives) return void ((out.how = "image"), (out.newImage = true));
+    if (box.tried.includes(out.latest!)) out.tried = true;
+    if (out.phase !== "failed" || !out.reason || !BY_IMAGE.includes(out.reason)) return;
+    // Room again since: it can go in after all.
+    if (out.reason === "disk" && id === "local" && (d.sys.freeBytes(d.dataDir) ?? 0) >= 2 * MIN_FREE_BYTES) return;
+    out.how = "image";
+    if (out.reason === "image") out.newImage = true;
   }
 
   /** The safe point: no merge or undo mid-way (new ones are held), turns get a short grace. At night a turn is never cut: another night. */
@@ -304,6 +328,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
   async function startHome(to: string, explicit: boolean, by?: "user" | "night"): Promise<{ ok: true } | Fail> {
     if (d.self.how === "app") return startViaApp(to, by);
     if (d.self.how !== "self") return { ok: false, reason: d.self.how };
+    if (!explicit && d.box && d.leftToUpdater?.()) return { ok: false, reason: "image" };
     const name = d.name();
     const run = d.run ?? ((i: RunInput) => runUpdate(d.sys, i));
     set("local", name, { phase: "downloading", progress: 0, from: version, to });
@@ -318,6 +343,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
         role: "home",
         port: d.self.port,
         env: d.self.env,
+        ...(d.box ? { box: d.box } : {}),
         settle: settle(by),
         onPhase: (phase, progress) => set("local", name, { phase, from: version, to, ...(progress !== undefined ? { progress } : {}) }, phase === "downloading" && states.get("local")?.phase === "downloading"),
       }).catch((err): Fail => ({ ok: false, reason: "failed", detail: (err as Error).message }));
@@ -330,6 +356,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
         d.holdCritical?.(undefined);
         set("local", name, { phase: "done", from: version, to, detail: "restart Ducter to run it" });
       }
+      else if (d.box) d.again?.();
       // restarting: this process is about to be replaced; the new one logs the outcome.
     })();
     return { ok: true };

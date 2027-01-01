@@ -247,6 +247,10 @@ test("the offer is in the one safe order: the home, the other computers, then ea
     { device: "old-mac", deviceName: "old-mac", why: "app_old", items: 1 },
     { device: "asleep", deviceName: "asleep", why: "offline", items: 2 },
   ]);
+  // D1300: a version that didn't run in a container is offered to a person, and a night leaves it.
+  const tried = device("local", { home: true, how: "self" });
+  tried.update!.tried = true;
+  expect([false, true].map((night) => offerFrom([tried], { night }).offer.length)).toEqual([1, 0]);
   // In the container image: its agents still update from here, its Ducter comes with a new image.
   const boxed = offerFrom([device("local", { home: true, how: "image", harnesses: [agent("claude-code", "2.1.319", "2.1.322")] })]);
   expect(boxed.offer.map((i) => i.key)).toEqual(["agent:local:claude-code"]);

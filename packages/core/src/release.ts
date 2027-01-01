@@ -5,6 +5,7 @@
 // rate-limited or refused: silent, the last answer stays. DUCTER_UPDATE_CHECK=off never asks.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { downloadBase, imageNeeds, mirrorBase, SUM_TIMEOUT_MS } from "./update.ts";
 import { bareVersion, compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
 
 export const REPO = "wey-gu/ducter";
@@ -112,6 +113,8 @@ export interface ReleaseWatch {
   checkedAt(): string | undefined;
   /** Reads GitHub again when the last answer is older than an hour (force: now). Never throws. */
   check(force?: boolean): Promise<Release | undefined>;
+  /** D1300: what the newest release needs of a container's image; undefined until it has been read (this asks for it). */
+  needs(): number | undefined;
   /** latest is newer than v. */
   newer(v: string): boolean;
   /** Told after every answer (the version, or only when it was read, changed). */
@@ -169,6 +172,26 @@ export function createReleaseWatch(o: { dataDir: string; fetch?: Fetch; now?: ()
     return inflight;
   };
 
+  // Read once per version, and only where a container asks; not read, it is asked again in an hour.
+  const needed = new Map<string, number>();
+  let askedAt = -Infinity;
+  let askedFor = "";
+  const needs = (): number | undefined => {
+    const v = saved?.release?.version;
+    if (!v || off) return undefined;
+    const n = needed.get(v);
+    if (n !== undefined || (askedFor === v && now() - askedAt < every)) return n;
+    (askedFor = v), (askedAt = now());
+    void fetchFn(`${mirrorBase(env, v) ?? downloadBase(v)}/SHA256SUMS.txt`, { headers: { "user-agent": "ducter-updater" }, signal: AbortSignal.timeout(SUM_TIMEOUT_MS) })
+      .then(async (r) => {
+        if (!r.ok) return;
+        needed.set(v, imageNeeds(await r.text()));
+        for (const fn of fns) queueMicrotask(fn);
+      })
+      .catch(() => {});
+    return undefined;
+  };
+
   const timer = o.timer === false || off ? undefined : setInterval(() => void check(), Math.min(every, 60 * 60_000));
   (timer as any)?.unref?.();
   if (o.timer !== false) void check();
@@ -177,6 +200,7 @@ export function createReleaseWatch(o: { dataDir: string; fetch?: Fetch; now?: ()
     latest: () => saved?.release,
     checkedAt: () => saved?.checkedAt,
     check,
+    needs,
     newer: (v) => Boolean(saved?.release && compareVersions(saved.release.version, v) > 0),
     onChange(fn) {
       fns.add(fn);

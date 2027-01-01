@@ -2,11 +2,12 @@
 // what its files say to each other. The image itself is built and run by scripts/ci/image-check.sh.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHROME_PACKAGES } from "@ducter/core/src/browser/chrome.ts";
-import { IMAGE_DATA, IMAGE_MARK, IMAGE_UPDATE } from "@ducter/protocol/src/image.ts";
+import { IMAGE_DATA, IMAGE_LEVEL, IMAGE_MARK, IMAGE_UPDATE } from "@ducter/protocol/src/image.ts";
 
 setDefaultTimeout(20_000); // a dozen small programs a start, and a Mac looks at each new one
 
@@ -34,17 +35,18 @@ function start(o: { as?: string; owner?: string; files?: string[]; shut?: boolea
     fake("mountpoint", `exit ${o.mounted === false ? 1 : 0}`);
     fake("setpriv", `shift 5\nexec "$@"`);
     fake("test", `exit ${o.shut ? 1 : 0}`);
-fake("awk", `cat >/dev/null\nexit ${o.held ? 0 : 1}`);
-    fake("ducter-real", `${log}`);
+    fake("awk", `cat >/dev/null\nexit ${o.held ? 0 : 1}`);
+    fake("ducter-real", `${log}\necho "$PATH" >"${d}/path"`);
+    fake("keep", `${log}\n[ "$1" != --once ] || shift\nexec "$@"`);
     const script = join(d, "ducter.sh");
-    const text = read("docker/ducter.sh").replace("data=/data", `data=${data}`).replace("ducter=/usr/local/lib/ducter/ducter", `ducter=${join(bin, "ducter-real")}`).replace("keep=/usr/local/lib/ducter/keep.py", "keep=env").replaceAll("/etc/passwd", passwd);
+    const text = read("docker/ducter.sh").replace("data=/data", `data=${data}`).replace("ducter=/usr/local/lib/ducter/ducter", `ducter=${join(bin, "ducter-real")}`).replace("keep=/usr/local/lib/ducter/keep.py", `keep=${join(bin, "keep")}`).replace("\nPATH=/usr/sbin", `\nPATH=${bin}:/usr/sbin`).replaceAll("/etc/passwd", passwd);
     // `test` is a shell builtin: only the start step's own check, as that user, goes through the fake.
     writeFileSync(script, text.replace("$as test -w", `$as ${join(bin, "test")} -w`).replaceAll("setpriv --reuid", "trace setpriv --reuid"));
     fake("trace", `echo "$*" >>"${calls}"\nexec "$@"`);
     chmodSync(script, 0o755);
     const r = spawnSync("sh", [script, ...(o.args ?? ["up", "--headless"])], { env: { PATH: `${bin}:/usr/bin:/bin`, ...(o.locale ? { DUCTER_LOCALE: o.locale } : {}) }, encoding: "utf8" });
     const did = readFileSync(calls, "utf8").replaceAll(d, "").trim().split("\n");
-    return { code: r.status, said: r.stderr.replaceAll(d, "").trim(), out: r.stdout, did, last: did.at(-1), passwd: readFileSync(passwd, "utf8").replaceAll(d, "") };
+    return { code: r.status, said: r.stderr.replaceAll(d, "").trim(), out: r.stdout, did, last: did.at(-1), path: existsSync(join(d, "path")) ? readFileSync(join(d, "path"), "utf8").replaceAll(d, "").trim() : "", passwd: readFileSync(passwd, "utf8").replaceAll(d, "") };
   } finally {
     rmSync(d, { recursive: true, force: true });
   }
@@ -55,7 +57,7 @@ describe("who Ducter runs as", () => {
   test("an empty folder of root's goes to user 1000, the folder alone", () => {
     const r = start({});
     expect(r.did.filter((l) => l.startsWith("chown"))).toEqual(["chown 1000:1000 /data"]);
-    expect(drop(r)).toBe("setpriv --reuid 1000 --regid 1000 --clear-groups /bin/ducter-real up --headless");
+    expect(drop(r)).toBe(`setpriv --reuid 1000 --regid 1000 --clear-groups env PATH=/data/.local/bin:${r.path.slice("/data/.local/bin:".length)} /bin/keep --once /bin/ducter-real up --headless`);
     expect(r).toMatchObject({ code: 0, said: "", last: "ducter-real up --headless" });
   });
 
@@ -68,7 +70,7 @@ describe("who Ducter runs as", () => {
 
   test("with user: set it starts as that user and changes nothing", () => {
     const r = start({ as: "4321:4321", owner: "4321:4321" });
-    expect(r.did).toEqual(["ducter-real up --headless"]);
+    expect(r.did).toEqual(["keep --once /bin/ducter-real up --headless", "ducter-real up --headless"]);
   });
 
   test("a folder of root's with something in it keeps its owner", () => {
@@ -100,9 +102,9 @@ describe("what it says", () => {
 
 describe("when Ducter keeps dying", () => {
   test("the container's own start is watched, as the folder's owner; a line run in it isn't", () => {
-    expect(drop(start({ owner: "1234:100", args: ["--container", "up", "--headless"] }))).toBe("setpriv --reuid 1234 --regid 100 --clear-groups env /bin/ducter-real up --headless");
+    for (const what of ["up", "worker"]) expect(drop(start({ owner: "1234:100", args: ["--container", what, "--headless"] }))).toMatch(new RegExp(`^setpriv --reuid 1234 --regid 100 --clear-groups env PATH=\\S+ /bin/keep /bin/ducter-real ${what} --headless$`));
     expect(start({ as: "1026:100", owner: "1026:100", args: ["--container", "up"] })).toMatchObject({ code: 0, last: "ducter-real up" });
-    expect(drop(start({ owner: "1234:100", args: ["--container", "pair"] }))).toEndWith("--clear-groups /bin/ducter-real pair");
+    expect(drop(start({ owner: "1234:100", args: ["--container", "pair"] }))).toEndWith(" /bin/keep --once /bin/ducter-real pair");
   });
 
   test("held up without it, the updater is told to go; every other line is Ducter's own", () => {
@@ -184,12 +186,170 @@ describe("when Ducter keeps dying", () => {
   });
 });
 
+/** A folder with an image's mark and programs in it: keep.py's choice among them. */
+function box(image = "0.5.0") {
+  const d = mkdtempSync(join(tmpdir(), "ducter-pick-"));
+  const [data, mark, own] = [join(d, "data"), join(d, "mark"), join(d, "own")];
+  mkdirSync(data);
+  writeFileSync(mark, `${image}\n1\n`);
+  const sh = (body: string) => `#!/bin/sh\n${body}\n`;
+  writeFileSync(own, sh("echo own"), { mode: 0o755 });
+  const put = (v: string, o: { over?: string; body?: string; mode?: number; marks?: string[] } = {}) => {
+    const at = join(data, "program", o.over ?? image, v);
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, "ducter"), o.body ?? sh(`echo ${v} "$@"`), { mode: o.mode ?? 0o755 });
+    for (const m of o.marks ?? []) writeFileSync(join(at, m), "");
+    return join(at, "ducter");
+  };
+  const keep = (...args: string[]) => spawnSync("python3", ["-IS", join(root, "docker/keep.py"), `--data=${data}`, `--mark=${mark}`, ...args], { encoding: "utf8" });
+  const pick = () => keep("--pick", own).stdout.trim().replace(own, "own").replace(join(data, "program") + "/", "");
+  return { d, data, mark, own, put, keep, pick, sh, clean: () => rmSync(d, { recursive: true, force: true }) };
+}
+
+describe("which Ducter runs (D1300)", () => {
+  const cases: [string, (b: ReturnType<typeof box>) => void, string][] = [
+    ["an empty folder: the image's", () => {}, "own"],
+    ["a newer one over this image", (b) => b.put("0.6.0"), "0.5.0/0.6.0/ducter"],
+    ["the newest, by number and not by letter", (b) => ["0.6.0", "0.10.0", "0.9.9", "0.10.0-rc.1"].forEach((v) => b.put(v)), "0.5.0/0.10.0/ducter"],
+    ["the image changed, newer or older: what was put over another one is nothing", (b) => (b.put("0.9.0", { over: "0.4.0" }), b.put("0.9.0", { over: "0.6.0" })), "own"],
+    ["the image's own version, or an older one, is the image's", (b) => (b.put("0.5.0"), b.put("0.4.9"), b.put("0.5.0-rc.9")), "own"],
+    ["one that didn't run here: the one before it", (b) => (b.put("0.6.0"), b.put("0.7.0", { marks: ["bad"] }), b.put("0.8.0", { marks: ["ok", "no"] })), "0.5.0/0.6.0/ducter"],
+    ["half put in", (b) => (b.put("0.6.0.new"), b.put("0.6.0.old"), mkdirSync(join(b.data, "program/0.5.0/0.7.0"))), "own"],
+    ["empty, or not to be run", (b) => (b.put("0.6.0", { body: "" }), b.put("0.7.0", { mode: 0o644 })), "own"],
+    ["a folder where the program should be", (b) => mkdirSync(join(b.data, "program/0.5.0/0.6.0/ducter"), { recursive: true }), "own"],
+    ["a link for the program", (b) => (mkdirSync(join(b.data, "program/0.5.0/0.6.0"), { recursive: true }), symlinkSync("/bin/sh", join(b.data, "program/0.5.0/0.6.0/ducter"))), "own"],
+    ["a link for its folder", (b) => (b.put("0.6.0", { over: "0.1.0" }), mkdirSync(join(b.data, "program/0.5.0")), symlinkSync(join(b.data, "program/0.1.0/0.6.0"), join(b.data, "program/0.5.0/0.6.0"))), "own"],
+    ["a link for all of it", (b) => (b.put("0.6.0", { over: "0.1.0" }), symlinkSync("0.1.0", join(b.data, "program/0.5.0"))), "own"],
+    ["names that are no version", (b) => ["9", "9.9", "9.9.9 ", "9.9.9\n", " 9.9.9", "09.9.9", "9.9.9-", "9.9.9+x", "9.9.9-a b", "٩.٩.٩", "9999999999.0.0", "..."].forEach((v) => b.put(v)), "own"],
+    ["a file where the folder should be", (b) => writeFileSync(join(b.data, "program"), "0.9.0"), "own"],
+    ["an image that says no version, or something else", (b) => (b.put("0.6.0"), writeFileSync(b.mark, "../../x\n1\n")), "own"],
+  ];
+  test.each(cases)("%s", (_, set, want) => {
+    const b = box();
+    try {
+      set(b);
+      expect(b.pick()).toBe(want);
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("a line run in it is the same program, with what was asked; one that can't start leaves it to the image's", () => {
+    const b = box();
+    try {
+      b.put("0.6.0");
+      expect(b.keep("--once", b.own, "pair", "a b").stdout).toBe("0.6.0 pair a b\n");
+      b.put("0.7.0", { body: "#!/no/such/thing\n" });
+      expect(b.keep("--once", b.own, "pair").stdout).toBe("own\n");
+    } finally {
+      b.clean();
+    }
+  });
+});
+
+describe("a newer one that doesn't run here (D1300)", () => {
+  /** keep.py over such a folder, until it ends; a minute is 0.6 s, or as asked (a Mac takes its time over each new program). */
+  function runs(b: ReturnType<typeof box>, what = "up", pace = 0.01) {
+    const r = spawnSync("python3", ["-IS", join(root, "docker/keep.py"), `--pace=${pace}`, `--data=${b.data}`, `--mark=${b.mark}`, b.own, what], { encoding: "utf8", env: { PATH: process.env.PATH!, DUCTER_HOST: "127.0.0.1", DUCTER_PORT: "0" } });
+    return { code: r.status, said: r.stderr, ran: r.stdout.trim().split("\n") };
+  }
+  const marks = (b: ReturnType<typeof box>, v: string) => readdirSync(join(b.data, "program/0.5.0", v)).filter((n) => n !== "ducter").sort();
+  const stays = (b: ReturnType<typeof box>, name: string) => b.sh(`echo ${name}\nsleep 0.8`); // longer than SOON
+  const up = (b: ReturnType<typeof box>) => `mkdir -p "${b.data}/updates"; echo x >"${b.data}/updates/alive.json"`;
+
+  test("three deaths: marked with why, and the one before it runs; then that one too, and the image's", () => {
+    const b = box();
+    try {
+      writeFileSync(b.own, stays(b, "own"), { mode: 0o755 });
+      b.put("0.6.0", { body: b.sh("echo 6\nexit 4") });
+      b.put("0.7.0", { body: b.sh("echo 7\nkill -9 $$") });
+      const r = runs(b);
+      expect(r).toMatchObject({ code: 0, ran: ["7", "7", "7", "6", "6", "6", "own"] });
+      expect(readFileSync(join(b.data, "program/0.5.0/0.7.0/bad"), "utf8")).toBe("it stopped 3 times (exit 137)");
+      expect(r.said).toContain("Going back to 0.6.0.");
+      expect(r.said).toContain("Going back to 0.5.0.");
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("it runs and never says it is up: ended, marked; one that says so is kept as good", () => {
+    const b = box();
+    try {
+      writeFileSync(b.own, stays(b, "own"), { mode: 0o755 });
+      b.put("0.6.0", { body: b.sh("trap '' TERM\necho 6\nwhile :; do sleep 0.02; done") });
+      expect(runs(b, "up", 0.005).ran).toEqual(["6", "own"]);
+      expect(marks(b, "0.6.0")).toEqual(["bad"]);
+      b.put("0.7.0", { body: b.sh(`echo 7\nsleep 0.05\n${up(b)}\nsleep 0.8`) });
+      expect(runs(b).ran).toEqual(["7"]);
+      expect(marks(b, "0.7.0")).toEqual(["ok"]);
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("75 with a newer one in place starts that one at once; 75 with nothing new is a death like any other", () => {
+    const b = box();
+    try {
+      const next = b.put("0.6.0", { body: stays(b, "6"), marks: ["ok"] });
+      writeFileSync(b.own, b.sh(`echo own\nmv "${next}.later" "${next}" && exit 75`), { mode: 0o755 });
+      spawnSync("mv", [next, `${next}.later`]);
+      const r = runs(b);
+      expect(r).toMatchObject({ code: 0, ran: ["own", "6"] });
+      expect(r.said).toBe("Ducter 0.6.0 is in place. Starting it.\n");
+      b.put("0.7.0", { body: b.sh("echo 7\nexit 75") });
+      expect(runs(b).ran).toEqual(["7", "7", "7", "6"]);
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("a computer that does tasks: the same way back; its own end, refused by its home, ends the container with that code", () => {
+    const b = box();
+    try {
+      writeFileSync(b.own, b.sh("echo own\nexit 3"), { mode: 0o755 });
+      b.put("0.6.0", { body: b.sh("echo 6\nexit 9") });
+      expect(runs(b, "worker")).toMatchObject({ code: 3, ran: ["6", "6", "6", "own"] });
+      b.put("0.7.0", { body: b.sh("echo 7\nexit 3") });
+      expect(runs(b, "worker")).toMatchObject({ code: 3, ran: ["7"] });
+    } finally {
+      b.clean();
+    }
+  });
+
+  // Only Linux says whose child a process is, in /proc.
+  test.if(process.platform === "linux")("what keeps its sessions goes on under the newer one; anything else left running ends", async () => {
+    const b = box();
+    try {
+      writeFileSync(join(b.d, "hold"), `sleep 20\n`);
+      b.put("0.6.0", { body: b.sh(`echo 6\npgrep -f "^sh hold" | wc -l\npgrep -f "^sleep 4321" | wc -l\npkill -f "^sh hold"\nsleep 0.8`), marks: ["ok", "no"] });
+      writeFileSync(b.own, b.sh(`cd "${b.d}"\nsetsid sh hold >/dev/null 2>&1 &\nsetsid sleep 4321 >/dev/null 2>&1 &\nsleep 0.1\nrm "${b.data}/program/0.5.0/0.6.0/no"\nexit 75`), { mode: 0o755 });
+      expect(runs(b).ran.map((l) => l.trim())).toEqual(["6", "1", "0"]);
+    } finally {
+      b.clean();
+    }
+  });
+
+  test("a mark that can't be written is kept in mind", () => {
+    const b = box();
+    try {
+      writeFileSync(b.own, stays(b, "own"), { mode: 0o755 });
+      b.put("0.6.0", { body: b.sh("echo 6\nexit 4") });
+      chmodSync(join(b.data, "program/0.5.0/0.6.0"), 0o555);
+      expect(runs(b).ran).toEqual(["6", "6", "6", "own"]);
+    } finally {
+      chmodSync(join(b.data, "program/0.5.0/0.6.0"), 0o755);
+      b.clean();
+    }
+  });
+});
+
 describe("the files agree", () => {
   const dockerfile = read("docker/Dockerfile");
   const compose = read("docker/compose.yaml");
 
   test("the mark, the folder and the port are the ones the program knows", () => {
-    expect(dockerfile).toContain(`>${IMAGE_MARK}`);
+    expect(dockerfile).toContain(`printf '%s\\n' "$VERSION" ${IMAGE_LEVEL} >${IMAGE_MARK}`);
     expect(dockerfile).toContain(`HOME=${IMAGE_DATA} `);
     expect(read("docker/ducter.sh")).toContain(`data=${IMAGE_DATA}\n`);
     expect(compose).toContain(`:${IMAGE_DATA}"]`);
@@ -207,6 +367,26 @@ describe("the files agree", () => {
     const has = run.split(/[\s\\]+/).filter(Boolean).map((p) => p.replace(/t64(?=-|$)/, ""));
     expect(from).toBeGreaterThan(0);
     expect(has.sort()).toEqual([...CHROME_PACKAGES].sort());
+  });
+
+  test("nothing root runs in it comes from the folder first (D1300)", () => {
+    expect(/\n {4}PATH=(\S+) /.exec(dockerfile)![1]!.split(":").at(-1)).toBe("/data/.local/bin");
+    expect(dockerfile).toContain('ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/ducter"');
+    expect(dockerfile).toContain("CMD /usr/bin/curl -q ");
+    const sh = read("docker/ducter.sh");
+    expect(sh.indexOf("\nPATH=/usr/sbin:/usr/bin:/sbin:/bin\n")).toBeLessThan(sh.indexOf("$("));
+  });
+
+  test("what the image provides is a number somebody decided on (IMAGE_LEVEL in packages/protocol/src/image.ts)", () => {
+    // These files changed: does a Ducter of this version need the change to run? Then raise IMAGE_LEVEL (and the
+    // Dockerfile's number), and containers ask for the new image. If an older image does as well, only put the new sum here.
+    const sum = createHash("sha256");
+    for (const f of ["Dockerfile", "ducter.sh", "keep.py", "fence.py"]) sum.update(read(`docker/${f}`));
+    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "124a5b4c844cce42" });
+  });
+
+  test("a release says what it needs of the image, in its own list of sums", () => {
+    expect(read(".github/workflows/release.yml")).toContain("# ducter-image $(");
   });
 
   test("the line that gets a newer image is the docs' and both apps'", () => {
@@ -231,7 +411,7 @@ describe("the files agree", () => {
     expect(read("scripts/ci/released-linux.sh")).toContain("sha256sum -c -");
     expect(release.match(/packages: write/g)).toHaveLength(1);
     expect(release.indexOf("packages: write")).toBeGreaterThan(release.indexOf("\n  image:\n"));
-    for (const f of ["scripts/ci/image.sh", "scripts/ci/image-check.sh"]) expect(existsSync(join(root, f))).toBe(true);
+    for (const f of ["scripts/ci/image.sh", "scripts/ci/image-check.sh", "scripts/ci/image-update-check.sh"]) expect(existsSync(join(root, f))).toBe(true);
   });
 });
 
@@ -239,12 +419,9 @@ describe("the updater beside it (D1232)", () => {
   const file = read("docker/Dockerfile");
   const label = (k: string) => new RegExp(`com\\.centurylinklabs\\.watchtower\\.${k.replaceAll(".", "\\.")}="([^"]*)"`).exec(file)?.[1];
   test("the image says who may replace it, and what to ask first", () => {
-    expect(["scope", "enable", "lifecycle.pre-check", "lifecycle.pre-update", "lifecycle.pre-update-timeout"].map(label)).toEqual(["ducter", "true", "ducter updater look", "ducter updater ready", "1"]);
+    expect(["scope", "enable", "lifecycle.pre-check", "lifecycle.pre-update", "lifecycle.pre-update-timeout"].map(label)).toEqual(["ducter", "true", "/usr/local/bin/ducter updater look", "/usr/local/bin/ducter updater ready", "1"]);
   });
-  test("the docs' lines are that updater's: its scope, labels only, asking first, a pinned version, never Ducter with the socket", () => {
-    const part = /```yaml\n( {2}updates:[\s\S]*?)```/.exec(read("docs/install.md"))![1]!;
-    for (const want of [/watchtower:\d+\.\d+\.\d+\n/, /watchtower\.scope: ducter/, /LABEL_ENABLE: "true"/, /LIFECYCLE_HOOKS: "true"/]) expect(part).toMatch(want);
-    expect(part.split("docker.sock").length).toBe(3);
-    expect(read("docker/compose.yaml")).not.toContain("docker.sock");
+  test("nobody is asked for Docker's socket any more, in the file people copy or in the docs (D1300)", () => {
+    for (const f of ["docker/compose.yaml", "docs/install.md"]) expect(read(f)).not.toContain("docker.sock");
   });
 });

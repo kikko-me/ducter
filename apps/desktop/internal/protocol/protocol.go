@@ -4202,9 +4202,9 @@ type HomeKey struct {
 }
 
 // DeviceUpdate is a device's version against the latest release, and an
-// update under way (D148). How: self (it updates itself, a Linux server) |
+// update under way (D148). How: self (it updates itself: a Linux server, a container) |
 // app (through Ducter.app on that Mac) | source (run from source) | image (its
-// container image: a new version is a new image) | manual
+// container can't put this version in by itself: a new image) | manual
 // (too old to update from here). Phase: downloading | verifying | waiting |
 // restarting | done | failed; empty when idle.
 type DeviceUpdate struct {
@@ -4230,6 +4230,8 @@ type DeviceUpdate struct {
 	CheckedAt  string  `json:"checkedAt,omitempty"`
 	// Nightly (how "image"): an updater beside the container replaces it at night; nil: none came by lately.
 	Nightly *NightUpdater `json:"nightly,omitempty"`
+	// NewImage (D1300, how "image"): this version needs something the container's image hasn't got.
+	NewImage bool `json:"newImage,omitempty"`
 }
 
 // NightUpdater is when the updater beside a Ducter in a container last looked, and the nights a newer

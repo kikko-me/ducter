@@ -20,17 +20,28 @@ import (
 // A Ducter in its container image (design/box.md) updates with a new image: About says so once, with
 // the line to run, and offers no 更新 for it.
 func TestImageUpdateSaysTheLine(t *testing.T) {
-	for _, lg := range []i18n.Lang{i18n.ZH, i18n.EN} {
+	for _, tc := range []struct {
+		newImage bool // D1300: it updates itself, but not to a version that needs a newer image
+		why      string
+	}{{false, "devup.how.image.one"}, {true, "devup.how.newimage.one"}} {
+		for _, lg := range []i18n.Lang{i18n.ZH, i18n.EN} {
+			imageSaysTheLine(t, lg, tc.newImage, tc.why)
+		}
+	}
+}
+
+func imageSaysTheLine(t *testing.T, lg i18n.Lang, newImage bool, why string) {
+	{
 		app, sent := iaApp(t, lg)
 		app.Receive(protocol.ServerFrame{T: "devices",
 			Devices: []protocol.DeviceView{{ID: "local", Name: "NAS", Kind: "server", Home: true, State: protocol.DeviceAwake, Version: "0.1.330",
-				Update: &protocol.DeviceUpdate{Current: "0.1.330", Latest: "0.1.331", Available: true, How: "image"}}},
+				Update: &protocol.DeviceUpdate{Current: "0.1.330", Latest: "0.1.331", Available: true, How: "image", NewImage: newImage}}},
 			UpdateAll: &protocol.UpdateAllView{NotNow: []protocol.UpdateAllNotNow{{Device: "local", DeviceName: "NAS", Why: "image", Items: 1}}}})
 		app.Receive(protocol.ServerFrame{T: "settings", Settings: &protocol.Settings{}})
 		app.openTab(TabAbout)
 		tt := ui.NewTesterWith(app.View, 1280, 1800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		tt.Frame()
-		for _, w := range []string{updateLineImage, app.L.T("devup.available", "0.1.331"), keepClauses(app.L.T("devup.how.image.one", "NAS"))} {
+		for _, w := range []string{updateLineImage, app.L.T("devup.available", "0.1.331"), keepClauses(app.L.T(why, "NAS"))} {
 			if !hasText(tt, w) {
 				t.Errorf("%s: no %q in %q", lg, w, tt.Texts())
 			}

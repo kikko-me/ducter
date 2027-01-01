@@ -10,7 +10,9 @@ import { createReleaseWatch } from "../src/release.ts";
 import { ducterMidUpdate } from "../src/update-all.ts";
 import { createUpdates } from "../src/updates.ts";
 import { readResult, realSys, writeResult, type RunInput, type RunOutcome } from "../src/update.ts";
+import type { Box } from "../src/box-program.ts";
 import { createWorkerUpdater } from "../../cli/src/update.ts";
+import { FakeClock } from "../src/clock.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -27,9 +29,9 @@ const probes: Partial<DeviceProbes> = {
 };
 const feed = (version = "0.0.4") => async () => new Response(JSON.stringify({ tag_name: `v${version}`, body: "## What's new\n- Update in place, from any device\n- Device cards you can rename\n<!-- whats-new\nzh: 在任何设备上原地更新\nzh: 设备卡片可以改名\nen: Update in place, from any device\nen: Device cards you can rename\n-->\n" }), { status: 200 });
 
-function boot(o: { how?: UpdateHow; version?: string; run?: (i: RunInput) => Promise<RunOutcome>; dir?: string } = {}): Core {
+function boot(o: { box?: Box; needs?: number; clock?: FakeClock; how?: UpdateHow; version?: string; run?: (i: RunInput) => Promise<RunOutcome>; dir?: string } = {}): Core {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
-  const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5, sweepMs: 50, deviceProbes: probes, update: { fetch: feed(), how: o.how ?? "self", version: o.version ?? "0.0.3", ...(o.run ? { run: o.run } : {}), autoEveryMs: 0, graceMs: 50 } });
+  const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5, sweepMs: 50, deviceProbes: probes, ...(o.clock ? { clock: o.clock } : {}), update: { ...(o.box ? { box: { ...o.box, dataDir: t.dir } } : {}), fetch: o.needs === undefined ? feed() : async (u) => (u.endsWith("/SHA256SUMS.txt") ? new Response(`# ducter-image ${o.needs}\n`) : feed()()), how: o.how ?? "self", version: o.version ?? "0.0.3", ...(o.run ? { run: o.run } : {}), autoEveryMs: 0, graceMs: 50 } });
   stops.push(t.cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
   return core;
@@ -411,4 +413,54 @@ test("a computer that does tasks from the image says so too, and refuses the upd
   await u.handle({ id: 1, args: { to: "0.0.4" } } as any, ((x: object) => frames.push(x)) as any, { critical: () => 0, turning: () => 0 } as any);
   expect(frames).toEqual([{ t: "res", id: 1, ok: true, result: { ok: false, reason: "image" } }]);
   expect(ran).toBe(0);
+});
+
+// D1300: the same card, button and steps as on a server; only what a container can't do by itself is the image's line.
+const aBox: Box = { dataDir: "", image: "0.0.3", gives: 1, kept: true, pick: [] };
+const homeCard = async (core: Core, pred: (u: NonNullable<DeviceView["update"]>) => boolean) => {
+  const c = await client(core.url);
+  c.send({ t: "devices" });
+  return homeOf(await c.until<Devices>((x) => x.t === "devices" && Boolean(homeOf(x as Devices).update?.latest) && pred(homeOf(x as Devices).update!))).update!;
+};
+
+test("a container that updates itself: Update as on a server, and its process ends for the newer one", async () => {
+  let asked: unknown;
+  let why: unknown;
+  const core = boot({ box: aBox, needs: 1, run: async (i) => ((asked = i.box?.image), { ok: true, restarting: true }) });
+  core.onStill((w) => (why = w));
+  await core.release.check(true);
+  expect(await homeCard(core, () => true)).toMatchObject({ how: "self", available: true });
+  const c = await client(core.url);
+  c.send({ t: "device_update", device: "local" });
+  expect(await c.until((x) => x.t === "update_result")).toMatchObject({ ok: true });
+  for (let i = 0; i < 200 && !why; i++) await Bun.sleep(5);
+  expect([asked, why]).toEqual(["0.0.3", "update"]);
+});
+
+test("a container whose image is too old for this version says so before anything is tapped", async () => {
+  const core = boot({ box: aBox, needs: 2 });
+  await core.release.check(true);
+  expect(await homeCard(core, (u) => u.how === "image")).toMatchObject({ how: "image", newImage: true, available: true });
+});
+
+test("where no program can run in its folder, the image's line comes with why", async () => {
+  const core = boot({ box: aBox, needs: 1, run: async () => ({ ok: false, reason: "noexec" }) });
+  await core.release.check(true);
+  const c = await client(core.url);
+  c.send({ t: "device_update", device: "local" });
+  expect(await homeCard(core, (u) => u.phase === "failed")).toMatchObject({ how: "image", reason: "noexec" });
+});
+
+test("an updater beside the container keeps the night, and the card, until it has missed some", async () => {
+  const clock = new FakeClock(Date.parse("2026-12-29T02:00:00Z"));
+  const core = boot({ box: aBox, needs: 1, clock });
+  await core.release.check(true);
+  const look = () => fetch(`http://127.0.0.1:${core.port}/updater`, { method: "POST", body: JSON.stringify({ ask: "look" }) });
+  await look();
+  const u = await homeCard(core, () => true);
+  expect(u).toMatchObject({ how: "image", nightly: { lookedAt: "2026-12-29T02:00:00.000Z" } });
+  expect(u.newImage).toBeUndefined();
+  for (let n = 0; n < 2; n++) clock.advance(24 * 3600_000), await look();
+  const after = await homeCard(core, (x) => x.how === "self");
+  expect(after.nightly).toBeUndefined();
 });
