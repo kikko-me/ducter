@@ -15,6 +15,7 @@ import { forkPoint } from "./fork-point.ts";
 import { ghWithin as run, gitWithin, homeLimit, TooLong, type Limit } from "./long-git.ts";
 import { addressOf, nameOf, sendBranch, type Sent } from "./one-push.ts";
 import { expandHome, git } from "./places.ts";
+import { mountsIn } from "./remove-tree.ts";
 
 // Kept where callers have always found it (integrate's own stats and branchChanges); the one
 // implementation lives in fork-point.ts, beside the workbench and the Mac's diff.
@@ -711,7 +712,7 @@ export async function archiveWorktree(place: Place, dataDir: string, o: { unstar
     const cleared = await dropRecord(p.repoPath, wt);
     return { ok: true, removed: false, ...(cleared ? { gone: true } : {}), message: cleared ? "The worktree was already gone; its record is cleared." : "The worktree was already gone." };
   }
-  const status = await git(wt, ["status", "--porcelain"]);
+  const status = await git(wt, ["status", "--porcelain", "--untracked-files=normal"]); // whatever its settings say to hide (D1304)
   if (!status.ok) return { ok: false, removed: false, message: `Kept the worktree ${wt}: git couldn't read it (${status.err.split("\n")[0]}).` };
   if (status.out) {
     const n = status.out.split("\n").filter(Boolean).length;
@@ -728,6 +729,8 @@ export async function archiveWorktree(place: Place, dataDir: string, o: { unstar
   if (ahead === null) return { ok: false, removed: false, message: `Kept the worktree ${wt}: git couldn't say whether its commits are pushed.` };
   if (ahead > 0) return { ok: false, removed: false, message: `Kept the worktree ${wt}: it has ${ahead} commit${ahead === 1 ? "" : "s"} not pushed anywhere and not in ${p.baseBranch ?? "its base"}. ${p.branch} stays.` };
   const bytes = await sizeOnDisk(wt);
+  // D1304: git removes what is under it, another disk's files too.
+  if ((await mountsIn(wt))?.length !== 0) return { ok: false, removed: false, message: `Kept the worktree ${wt}: a disk or another folder is mounted inside it.` };
   const removed = await git(p.repoPath, ["worktree", "remove", wt]);
   if (!removed.ok) return { ok: false, removed: false, message: `Kept the worktree ${wt}: ${removed.err.split("\n")[0]}` };
   // D198: <worktrees>/<repo>/<slug>: the repo's folder goes once it holds nothing.
@@ -828,7 +831,7 @@ export async function copyFacts(place: Place, dataDir: string, brief?: boolean):
   const wt = resolve(p.worktree!);
   if (!worktreesRootOf(wt, dataDir)) return { ours: false, exists: existsSync(wt), dirty: 0, unpushed: 0 };
   if (!existsSync(wt)) return { ours: true, exists: false, dirty: 0, unpushed: 0 };
-  const status = await git(wt, ["status", "--porcelain"]);
+  const status = await git(wt, ["status", "--porcelain", "--untracked-files=normal"]);
   if (!status.ok) return { ours: true, exists: true, dirty: 0, unpushed: null };
   const g = await copyGuards(wt, p.branch!);
   const dirty = status.out.split("\n").filter(Boolean).length + g.hidden;

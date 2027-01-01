@@ -319,7 +319,8 @@ and when, and why the others stay. To keep one whatever its age, star the task, 
 
 Tasks also clone projects into a folder of their own. A copy with nothing in it that isn't on its
 remote goes after a day untouched. One with work in it goes after three, and that work is saved
-first, kept for 30 days, and put back if the task goes on.
+first, kept for 30 days, and put back if the task goes on. A copy holding something Ducter can't
+save whole, such as work inside a submodule, stays where it is.
 
 Ducter keeps about a tenth of each computer's disk free. When one runs low it clears sooner, and gives
 new tasks to another computer that can do them. If that still isn't enough, your partner tells you once,

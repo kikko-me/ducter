@@ -20,9 +20,13 @@
 // the walk at once and waits for the one rename under way, never for the removing (`takeScratch`); while a turn runs
 // nothing is walked. What goes is moved out first, beside the scratches (`scratch/.going`): never a half of it where a
 // build looks, and never a folder of ours in a clone, where a `git add -A` would take it in.
-import { access, chmod, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, readdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HarnessPort, HarnessSession } from "@ducter/protocol/src/internal.ts";
+import { survey } from "./only-here.ts";
+import { mountsIn, removeTree } from "./remove-tree.ts";
+import { asideMayGo } from "./save-store.ts";
+import { git } from "./run-git.ts";
 
 const MARK = ".ducter-tidied";
 /** The rules a marker was written under: one from before is looked at again. */
@@ -60,8 +64,9 @@ async function sizeOf(dir: string): Promise<number> {
 
 /** D1078: what a build makes again. A tagged cache; node_modules; a Bazel output base (its
  *  DO_NOT_BUILD_HERE or execroot), and a Bazel disk cache (cas and ac side by side). */
-async function rebuildable(p: string, name: string): Promise<boolean> {
-  if (name === "node_modules") return true;
+export async function rebuildable(p: string, name: string): Promise<boolean> {
+  // An install's own mark, never the name alone (D1304): a folder somebody filled by hand has none.
+  if (name === "node_modules") return (await Promise.all([".package-lock.json", ".yarn-integrity", ".yarn-state.yml", ".modules.yaml", ".bun", ".bin"].map((m) => there(join(p, m))))).some(Boolean);
   if (await tagged(p)) return true;
   if (name === ".next" && ((await there(join(p, "build-manifest.json"))) || await there(join(p, "cache")))) return true; // Next.js (D1107)
   // Bazel's download cache (D1111): every file in it is named by its own hash and fetched again.
@@ -84,23 +89,21 @@ async function live(p: string, now: number, idleMs: number, depth = 0): Promise<
   }
 }
 
-/** Bazel leaves its trees read-only: a removal that fails is made writable, never following a link, and tried once more. */
-async function remove(p: string) {
-  try {
-    await rm(p, { recursive: true, force: true });
-    return;
-  } catch {}
-  const stack = [p];
-  while (stack.length) {
-    const d = stack.pop()!;
-    try {
-      const s = await lstat(d);
-      if (!s.isDirectory()) continue;
-      await chmod(d, 0o755);
-      for (const n of await readdir(d)) stack.push(join(d, n));
-    } catch {}
+/**
+ * D1304: whether a build's folder holds somebody's work too: in a repository, when git has files of it (vendored, and perhaps
+ * patched) or would take some; and when a repository lies in it. An install that git isn't told to ignore is one all the same. Any doubt is a yes.
+ */
+async function holdsWork(scratch: string, parent: string, name: string): Promise<boolean> {
+  const env = { GIT_CEILING_DIRECTORIES: await realpath(scratch).catch(() => scratch) };
+  const top = await git(parent, ["rev-parse", "--is-inside-work-tree"], 20_000, undefined, env);
+  const inRepo = top.ok || !/not a git repository/i.test(top.err);
+  if (inRepo) {
+    const has = await git(parent, ["--literal-pathspecs", "ls-files", "-z", ...(name === "node_modules" ? [] : ["-c", "-o", "--exclude-standard"]), "--", name], 60_000, undefined, env);
+    if (!has.ok || has.err || has.out) return true;
   }
-  await rm(p, { recursive: true, force: true });
+  if (!inRepo && name !== "node_modules") return false; // a cache of a tool's own, as uv's, keeps what it cloned
+  const inside = await survey(join(parent, name));
+  return !!inside.why || inside.repos.length > 0;
 }
 
 /** Moved out in one step. A folder made read-only (Bazel's own) can't be moved to another parent, nor out of one, until it is writable. */
@@ -132,6 +135,12 @@ const heldAt = (root: string): Held => holders.get(root) ?? (holders.set(root, {
 const letGo = (root: string, h: Held) => void (!h.taking && !h.turns.size && !h.walk && holders.get(root) === h && holders.delete(root));
 const inUse = (h: Held) => h.taking > 0 || [...h.turns].some((busy) => busy());
 const rootOf = (dataDir: string, taskId: string) => join(dataDir, "scratch", taskId);
+
+/** Whether the task has its scratch in hand here: its agent is starting, or is in a turn. */
+export const scratchInHand = (dataDir: string, taskId: string): boolean => ((h) => !!h && inUse(h))(holders.get(rootOf(dataDir, taskId)));
+/** A new name beside the scratches for something of this task's on its way out. What is left there is removed with the task's next tidying. */
+export const goingDir = (dataDir: string) => join(dataDir, "scratch", GOING);
+const goingName = (dataDir: string, taskId: string) => join(goingDir(dataDir), `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
 /** The task goes on: a walk of its scratch ends here. The promise is the move under way; none: nothing to wait for. */
 export function takeScratch(dataDir: string, taskId: string): Promise<unknown> | undefined {
@@ -238,8 +247,14 @@ async function tidyNow(dataDir: string, taskId: string, root: string, stopped: (
   const out = join(dataDir, "scratch", GOING);
   // What was moved out before and not removed: Ducter stopped meanwhile, or something in it couldn't go.
   for (const name of (await readdir(out).catch(() => [] as string[])).filter((n) => n.slice(0, n.lastIndexOf("-")) === taskId)) {
+    // A copy, whose save may have been cut off with the power: then this is the only one there is.
+    if (!(await asideMayGo(dataDir, taskId, join(out, name), name))) {
+      stay++;
+      continue;
+    }
     const b = await sizeOf(join(out, name));
-    await remove(join(out, name)).then(() => (removed.push(`${GOING}/${name}`), (bytes += b)), () => stay++);
+    if (await removeTree(join(out, name))) removed.push(`${GOING}/${name}`), (bytes += b);
+    else stay++;
   }
   try {
     if (!(await stat(root)).isDirectory()) return { removed, bytes };
@@ -273,6 +288,9 @@ async function tidyNow(dataDir: string, taskId: string, root: string, stopped: (
           stay++;
           continue;
         }
+        if (stopped()) return;
+        // D1304: a disk mounted in it is somebody else's, and files git has, or would take, are somebody's work.
+        if ((await mountsIn(p))?.length !== 0 || (await holdsWork(join(dataDir, "scratch"), d, name))) continue;
         await mkdir(out, { recursive: true }).catch(() => {});
         const aside = join(out, `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
         if (stopped()) return; // looked at and moved in one go: whoever takes the scratch waits for this move, or finds it before
@@ -287,7 +305,7 @@ async function tidyNow(dataDir: string, taskId: string, root: string, stopped: (
         const b = await sizeOf(aside);
         removed.push(p.slice(root.length + 1));
         bytes += b;
-        await remove(aside).catch(() => stay++);
+        if (!(await removeTree(aside))) stay++;
         continue;
       }
       if (depth < DEPTH) await walk(p, depth + 1);
