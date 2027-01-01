@@ -138,7 +138,7 @@ posix("stopped between its note and the removal: what was moved goes and is told
 posix("a full disk, where nothing can be written down: nothing goes", async () => {
   const p = big("a.bin");
   const files = await seen();
-  mkdirSync(join(data, "tidy-book.json.new")); // the book can't be written
+  mkdirSync(join(data, "tidy-book.json.tmp")); // the book can't be written
   for (const h of [0, 2, 4]) expect((await go(h, files)).gone).toEqual([]);
   expect(existsSync(p)).toBe(true);
 });
