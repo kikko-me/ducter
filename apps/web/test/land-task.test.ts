@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { A, routeHash, type Route } from "../src/app.ts";
 import { panelWidth } from "../src/land/land-task.tsx";
+import { taskOf } from "../src/land/land.tsx";
 import { depth, hashDepth, kindOf, overLand } from "../src/nav.ts";
+import { houseName } from "../src/task-name.tsx";
 
 const over: Route = { name: "task", id: "t/1", land: "over" }, page: Route = { name: "task", id: "t/1", land: "page" };
 const g = globalThis as Record<string, any>;
@@ -34,6 +36,22 @@ afterEach(() => {
 });
 
 describe("a task over the map (D1297)", () => {
+  test("the house and the panel say the same: its name, and the part that is as it says", () => {
+    const S = A.S as any, had = [S.tasks, S.onHand];
+    const task = (id: string, state: string) => ({ id, events: [], card: { taskId: id, title: `The whole sentence that asked for ${id}`, attention: state, truth: { state } } });
+    const x = { id: "w", main: "w", tasks: ["w", "cut"], name: "Pour the wax", state: "working" } as any;
+    try {
+      S.tasks = new Map([["w", task("w", "done")], ["cut", task("cut", "working")]]);
+      S.onHand = { things: { list: [x] } };
+      expect(taskOf(x)).toBe("cut");
+      expect(taskOf({ ...x, checking: true })).toBe("w");
+      expect(taskOf({ ...x, state: "needs_you", asks: [{ taskId: "w" }] })).toBe("w");
+      expect(houseName(S.tasks.get("w"))).toBe("Pour the wax");
+      expect(houseName(S.tasks.get("cut"))).toContain("cut");
+    } finally {
+      [S.tasks, S.onHand] = had;
+    }
+  });
   test("both addresses say where it stands, and read back", () => {
     expect(routeHash(over)).toBe("#task=t%2F1/map");
     expect(routeHash({ ...page, full: true } as Route)).toBe("#task=t%2F1/full/map-page");

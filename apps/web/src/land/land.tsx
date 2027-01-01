@@ -13,7 +13,7 @@ import { K, openKeep } from "../keep.tsx";
 import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
 import { openPast } from "../past.tsx";
 import { needsStops } from "../sidebar.tsx";
-import type { DecisionState } from "../store.ts";
+import { attention, type DecisionState } from "../store.ts";
 import { EASE, give, MOVE, slide, type Slide } from "../slide.ts";
 import { navMove, overLand } from "../nav.ts";
 import { rootScale } from "../text-scale.ts";
@@ -162,7 +162,13 @@ const stays = new Map<string, { near?: string; cam: Cam; top: number; left: numb
 const winNow = (room: string) => `${room}/${innerWidth}/${innerHeight}`;
 /** Just touched, the page is somebody's: a question that comes then is only the line at the edge. */
 const BUSY = 1500;
-const taskOf = (x: ThingView) => x.asks?.find((a) => a.taskId)?.taskId ?? x.main ?? x.tasks[0];
+/** The task a press opens: what asks, else the work itself; once that no longer is as the house says, the part of it that is, so the two agree. */
+export const taskOf = (x: ThingView): string | undefined => {
+  const asks = x.asks?.find((a) => a.taskId)?.taskId, main = x.main ?? x.tasks[0];
+  if (asks || x.checking || !(x.state === "working" || x.state === "waiting")) return asks ?? main;
+  const is = (id?: string) => !!id && ((s) => s === x.state || (s === "blocked" && x.state === "waiting"))(((c) => c && attention(c))(A.S.tasks.get(id)));
+  return is(main) ? main : x.tasks.find(is) ?? main;
+};
 
 /** Its size under the page's bar, and how high the bar is: on a phone it lies in the land's own sky. */
 function useSize(ref: { current: HTMLElement | null }): [number, number, number] {
@@ -1448,7 +1454,7 @@ function Words({ box: ref, yields, open, now, at, k, near, names, things, inPlac
           <span>{((n) => (n > 1 ? n : "?"))(things.get(b.id)?.asks?.length ?? 1)}</span>
         </span>
       ))}
-      {of && about && !near && <div class={`land-tag two tip${open && of.id === open ? " open" : ""}${about.asks ? " asks" : ""}`} data-l={6} data-mid={of.mid} data-r={(ref.current?.clientWidth ?? 9999) - 6} style={{ top: css(of.foot) }}><span class="lt-n">{about.name}</span><span class="lt-s">{about.says}</span></div>}
+      {of && about && !near && !(of.id === open && of.lone) && <div class={`land-tag two tip${open && of.id === open ? " open" : ""}${about.asks ? " asks" : ""}`} data-l={6} data-mid={of.mid} data-r={(ref.current?.clientWidth ?? 9999) - 6} style={{ top: css(of.foot) }}><span class="lt-n">{about.name}</span><span class="lt-s">{about.says}</span></div>}
     </div>
   );
 }

@@ -32003,7 +32003,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land:not(.narrow) .land-roll {
   right: calc(-1 * var(--land-wide, 0px));
   translate: var(--lean, 0px) 0;
-  transition: translate 420ms cubic-bezier(.22, .8, .2, 1);
+  transition: translate 420ms cubic-bezier(.3, .05, .1, 1); /* it has far to go: it sets off softly */
 }
 .land.placed .land-roll,
 .land.placed .land-in > .land-head {
@@ -32012,7 +32012,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 /* What says how things are is the window's, not the ground's: it stays where it is. */
 .land:not(.narrow) .land-in > .land-head {
   translate: calc(-1 * var(--lean, 0px)) 0;
-  transition: translate 420ms cubic-bezier(.22, .8, .2, 1);
+  transition: translate 420ms cubic-bezier(.3, .05, .1, 1); /* it has far to go: it sets off softly */
 }
 .land-task {
   position: absolute;
