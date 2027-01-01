@@ -10,7 +10,7 @@ name=${CHECK_NAME:-ducter-update-check}
 port=${CHECK_PORT:-17778}
 work=$(mktemp -d)
 me="$(id -u):$(id -g)"
-trap 'docker rm -f $name >/dev/null 2>&1 || true; rm -rf "$work" 2>/dev/null || docker run --rm --user 0 --entrypoint rm -v "$work:/w" "$image" -rf /w/home /w/rel; rm -rf "$work"' EXIT
+trap 'docker rm -f $name $name-helper >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 fail() { echo "::error::image update check: $1"; docker logs $name 2>&1 | tail -40 || true; exit 1; }
 ok() { echo "ok: $1"; }
 home=$work/home rel=$work/rel
@@ -162,3 +162,22 @@ if docker exec $name ducter update --yes >"$work/said" 2>&1; then fail "it updat
 grep noexec "$work/said" >/dev/null || fail "what it says where no program can run: $(cat "$work/said")"
 runs "$a"
 ok "a folder mounted noexec says so, and $a runs on"
+
+# 8. A container that does tasks for that one: Update all takes the home first, and then it, from there.
+start; runs "$next"
+mkdir "$work/helper"
+code=$(docker exec $name ducter pair --worker 2>&1 | grep -oE '\b[A-Z2-9]{4}-[A-Z2-9]{4}\b' | head -1) || fail "no code for a computer that does tasks"
+at=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $name)
+docker run -d --name $name-helper --restart unless-stopped -e DUCTER_MEMORY=off -e DUCTER_UPDATE_FEED=http://127.0.0.1:17000/feed -e DUCTER_UPDATE_MIRROR=http://127.0.0.1:17000/releases \
+  -v "$work/helper:/data" -v "$rel:/rel:ro" "$image" worker "http://$at:7777" --code "$code" >/dev/null
+docker exec -d $name-helper /usr/bin/python3 -I /rel/serve.py
+helper() { docker exec $name ducter update --check --json 2>/dev/null | jq -r '.devices[]|select(.home|not)|[.current,.how,.online]|map(tostring)|join(" ")'; }
+for _ in $(seq 60); do [ "$(helper)" = "$a self true" ] && break; sleep 1; done
+[ "$(helper)" = "$a self true" ] || { docker logs $name-helper 2>&1 | tail -20; fail "the one that does tasks: $(helper)"; }
+began=$(docker inspect -f '{{.State.StartedAt}}' $name-helper)
+docker exec $name ducter update --all --yes >"$work/said" 2>&1 || { docker logs $name-helper 2>&1 | tail -20; fail "ducter update --all: $(cat "$work/said")"; }
+runs "$after"
+for _ in $(seq 60); do [ "$(helper)" = "$after self true" ] && break; sleep 1; done
+[ "$(helper)" = "$after self true" ] || { docker logs $name-helper 2>&1 | tail -20; fail "the one that does tasks is $(helper), not $after: $(cat "$work/said")"; }
+[ "$(docker inspect -f '{{.State.StartedAt}}' $name-helper)" = "$began" ] || fail "its container was started again"
+ok "the one that does tasks for it updates from its home, in its own container"
