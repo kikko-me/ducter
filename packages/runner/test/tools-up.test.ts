@@ -6,13 +6,13 @@
 // session has Ducter's server up or its start fails; the runner starts it once more after a short
 // wait, and a second refusal is the start's failure, said with `cant.tools` (never run blind).
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type { Bodies } from "@ducter/protocol";
 import type { HarnessPort, SessionSpec } from "@ducter/protocol/src/internal.ts";
-import { adaptSpec, codexOwnServers, createOarHarnessPort, toolsDown } from "../src/oar.ts";
+import { adaptSpec, CODEX_OWN_STARTUP_S, codexOwnServers, createOarHarnessPort, toolsDown } from "../src/oar.ts";
 import { createRunner, registerTaskTools } from "../src/index.ts";
 import { createFakeCore, type FakeCore } from "./fake-core.ts";
 
@@ -37,12 +37,13 @@ const taskSpec = (over: Partial<SessionSpec> = {}): SessionSpec => ({
 });
 
 describe("Ducter's own server is required in a task's Codex session", () => {
-  test("through OAR's thread config: marked as the host's server, which OAR makes required with a 30 s start", () => {
+  test("through OAR's thread config: marked as the host's server, which OAR makes required, with the 120 s start our patch gives it", () => {
     const a = adaptSpec(taskSpec(), { dataDir: dir, env: { CODEX_HOME: join(dir, "none") } });
     const own = a.options.mcpServers!.find((m) => m.name === "ducter")!;
     expect(own).toMatchObject({ origin: "serveMcpTools" });
-    // OAR 0.141.3 runtimes/codex/open.js: `origin === "serveMcpTools"` → `required: true, startup_timeout_sec: 30`
-    // (not exported; the live test below runs it through the real Codex).
+    // Not exported, so read where it is written; the live test below runs it through the real Codex.
+    const open = readFileSync(join(dirname(Bun.resolveSync("@botiverse/oar", import.meta.dir)), "runtimes/codex/open.js"), "utf8");
+    expect(open).toContain(`server.origin === "serveMcpTools" ? { required: true, startup_timeout_sec: ${CODEX_OWN_STARTUP_S} }`);
   });
 
   test("under the clean setup (D512's launch table): required = true there", () => {
