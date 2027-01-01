@@ -77,6 +77,11 @@ export function mayTurn(was: Again | undefined, outside: string, now: number): A
   return was.n < TURNS ? { n: was.n + 1, at: now, outside } : undefined;
 }
 
+/** The window's width; 0 where there is no window to measure (a page drawn without a browser). */
+export const windowWidth = (): number => (typeof innerWidth === "number" ? innerWidth : 0);
+
+/** The window's width; 0 where there is no window (a test's own page). */
+export const windowWide = () => (typeof innerWidth === "number" ? innerWidth : 0);
 /**
  * The width a card stands in: what scrolls around it, edge to edge, its scrollbar included. Never the card's own, which its fold
  * changes: whole it makes its holder scroll and loses the scrollbar's width, short it gets it back.
@@ -84,7 +89,7 @@ export function mayTurn(was: Again | undefined, outside: string, now: number): A
 export function widthAround(root: HTMLElement): number {
   let el = root.parentElement;
   while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
-  return Math.round(el && el !== document.documentElement && el !== document.body ? el.offsetWidth : innerWidth);
+  return Math.round(el && el !== document.documentElement && el !== document.body ? el.offsetWidth : windowWidth());
 }
 const opened = new Set<string>();
 
@@ -161,7 +166,7 @@ export function useAskFold(d: DecisionState, asks: boolean, place: string, most?
     const root = w?.closest?.<HTMLElement>(".askq, .decision");
     if (!asks || !w || !root || opened.has(id) || typeof getComputedStyle !== "function") return;
     if (!root.clientWidth) return; // not drawn
-    const outside = `${innerWidth}:${(d.said || d.question).length}:${extras}:${A.L.lang}`;
+    const outside = `${windowWidth()}:${(d.said || d.question).length}:${extras}:${A.L.lang}`;
     const key = `${widthAround(root)}:${outside}:${most ?? ""}`;
     const at = decided.get(slot);
     if (at?.key === key) return;
