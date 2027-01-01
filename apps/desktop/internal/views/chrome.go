@@ -346,7 +346,7 @@ func (a *App) page(c *ui.Context, body func()) func() {
 		// replay the page's entrance (the launch's visible switch).
 		// D290: nor by the task: one task to the next keeps the page (the
 		// bar and the rail stay) and moves the task's own column alone.
-		key := fmt.Sprintf("page:%d", a.Route)
+		key := fmt.Sprintf("page:%d", a.level())
 		if a.movePage() != "" && !a.conn.open {
 			key = "page:move" // D1211: one page from the first step to the last
 		}

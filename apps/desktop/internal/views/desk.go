@@ -74,7 +74,7 @@ func (a *App) deskFor(id string) *desk {
 
 // deskNow is the layout drawn now.
 func (a *App) deskNow() *desk {
-	if a.Route != RouteTask {
+	if a.level() != RouteTask {
 		return nil
 	}
 	return a.deskFor(a.TaskID)
@@ -466,6 +466,7 @@ func (a *App) GoTasks() { a.goTasks() }
 // PickBeside is View › Open Side by Side (⌘\): the list of what to put beside the task open; from
 // anywhere else, beside what was open last.
 func (a *App) PickBeside() {
+	a.landWhole() // D1297: side by side needs the page
 	if a.Route != RouteTask {
 		id := a.lastFront()
 		if id == "" {
@@ -489,6 +490,7 @@ func (a *App) placeAt(id string, to tabTo) {
 		a.OpenTask(id)
 		return
 	}
+	a.landWhole()
 	a.deskPut(a.TaskID, id, to)
 	a.deskTab(id)
 }

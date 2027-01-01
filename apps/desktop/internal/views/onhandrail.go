@@ -299,7 +299,7 @@ func (a *App) ToggleSidebar() {
 		return
 	}
 	shown := sidebarOn(w)
-	if a.Route == RouteTask {
+	if a.level() == RouteTask {
 		if task := a.S.Task(a.TaskID); task != nil {
 			shown, _, _ = a.taskPanes(w, task)
 		}

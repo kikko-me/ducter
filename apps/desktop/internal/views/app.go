@@ -878,7 +878,7 @@ func (a *App) View(c *ui.Context) {
 			a.setupView(c)
 		case !a.shown() && a.Failed:
 			a.firstRun(c)
-		case a.Route == RouteOnHand:
+		case a.level() == RouteOnHand:
 			a.onHand(c)
 		case a.Route == RouteTask:
 			a.task(c)
@@ -1066,6 +1066,14 @@ func (a *App) shortcuts(c *ui.Context) {
 func (a *App) Up() {
 	switch a.Route {
 	case RouteTask:
+		if a.landOver() { // D1297: back into its house
+			a.Route, a.back = RouteOnHand, nil
+			return
+		}
+		if a.land.task.page {
+			a.landBackTo()
+			return
+		}
 		// A task the user just opened (New task, `ducter open`): back to
 		// where they were.
 		if b := a.back; b != nil && b.task == a.TaskID {
@@ -1335,6 +1343,7 @@ func (a *App) OpenTask(id string) {
 
 // showTask is the route to a task, and what it needs asked for.
 func (a *App) showTask(id string) {
+	a.landTakes() // D1297: over the map while that is what is looked at
 	a.Route, a.TaskID = RouteTask, id
 	a.pieces.look = listLook{} // a fresh look at it
 	a.dsk.pick = deskPick{}

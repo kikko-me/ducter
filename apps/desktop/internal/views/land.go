@@ -64,6 +64,14 @@ type landState struct {
 	before *land.Scene // as it stood before what changed
 	whole  bool        // it stands: every shape of it can be drawn
 
+	task    landTask // the task that stands over it (landtask.go)
+	open    string   // whose house that is
+	openTip string   // named while it is open, though no name stands under it
+	openAt  ui.Point // where the house is in the pane, were it not aside
+	aside   float32  // how far all of it stands aside in this frame
+	wide    float32  // how far its ground goes on past the pane
+	holder  float32  // how much of the partner is gone: with its question, while a task is open
+
 	packed, packing bool // the home's index was asked for
 	packFail        time.Time
 	awaits          time.Time // Show the map was pressed and its shapes aren't here yet
@@ -89,7 +97,7 @@ func (a *App) landKnown() bool {
 
 // landHere: All tasks can be the map now: not narrowed, not finding, no Auto's page.
 func (a *App) landHere() bool {
-	return a.Route == RouteOnHand && a.landKnown() && a.oh.keep.open == "" && a.narrowedTo() == "" && !a.finding()
+	return a.level() == RouteOnHand && a.landKnown() && a.oh.keep.open == "" && a.narrowedTo() == "" && !a.finding()
 }
 
 func (a *App) landShown() bool { return a.landHere() && a.Local.BoardLand() }
@@ -111,6 +119,12 @@ func (a *App) landTell(hidden bool) {
 	if look := on && !hidden; look != a.land.looked && a.Status == client.Connected && a.Send != nil {
 		a.land.looked = look
 		_ = a.Send(protocol.ThingsLook{T: "things_look", On: look, Again: look && a.land.stayed})
+	}
+	if k := &a.land.task; !on && k.id != "" {
+		was := *k
+		if *k = (landTask{over: k.over, page: k.page}); k.page { // where the map stood for it, for the way back
+			k.lean, k.leanID, k.leanW, k.rose, k.roseFrom, k.roseTo = was.lean, was.leanID, was.leanW, was.rose, was.roseFrom, was.roseTo
+		}
 	}
 	a.land.stayed = on && !hidden && (a.land.stayed || a.land.looked)
 	a.landLeft(on)
@@ -136,7 +150,7 @@ func (a *App) landLeft(on bool) {
 			l.near, l.was, l.to = "", "", land.Cam{K: 1}
 		}
 	case a.Now().Sub(l.left) > landHold:
-		*l = landState{art: landArt{pack: l.art.pack, gen: l.art.gen + 1}, kept: l.kept, looked: l.looked, packed: l.packed, left: l.left}
+		*l = landState{art: landArt{pack: l.art.pack, gen: l.art.gen + 1}, kept: l.kept, looked: l.looked, packed: l.packed, left: l.left, task: l.task}
 	}
 }
 
@@ -248,6 +262,9 @@ func (a *App) landSwitch(c *ui.Context) {
 
 func (a *App) landTurnTo(c *ui.Context, on bool) {
 	a.land.awaits = time.Time{}
+	if a.landOver() {
+		a.Route, a.land.task = RouteOnHand, landTask{}
+	}
 	a.Local.SetBoardLand(on)
 	if !c.Preferences().ReduceMotion {
 		a.land.turned = c.Now()
@@ -605,7 +622,7 @@ func (l *landState) go_(place string, now time.Time, still bool) {
 
 // landEsc goes back to the whole land from a place.
 func (a *App) landEsc() bool {
-	if !a.landShown() || a.land.near == "" || a.land.scene == nil {
+	if a.landOver() || !a.landShown() || a.land.near == "" || a.land.scene == nil {
 		return false
 	}
 	a.land.go_("", a.Now(), false)
@@ -637,6 +654,7 @@ func (a *App) landStands(c *ui.Context, root ui.Element, w, h float32) bool {
 	asks := a.landAsks()
 	pane := ui.Local(ui.Box(c.Key("land-size")).Height(0), "size", func() ui.Rect { return ui.Rect{W: w, H: h} })
 	if !a.landReady(pane.W, pane.H, asks, c.Now(), c.Preferences().ReduceMotion) {
+		a.landWhole() // D1297: nothing left to stand over
 		*pane = ui.Rect{W: w, H: h}
 		if !a.land.packFail.IsZero() && a.land.art.pack == nil || !a.land.art.fail.IsZero() {
 			c.After(21 * time.Second) // the list meanwhile, and the pictures asked for again
@@ -689,23 +707,62 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 		things[a.S.OnHand.Things.List[i].ID] = &a.S.OnHand.Things.List[i]
 	}
 	words := a.landWords(things, asks)
+	a.landTaskStep(c, things, w, h, now, still)
+	over, k := a.landOver(), &l.task
+	aside, gliding := k.leanNow(now)
+	gone := span01(now.Sub(k.at), 160*time.Millisecond)
+	if k.id == "" {
+		gone = 1
+	}
+	if l.holder = gone; !over {
+		l.holder = 1 - gone
+	}
+	if still && over {
+		l.holder = 1
+	}
+	if gliding || gone < 1 && !still {
+		c.AnimationFrame()
+	}
+	l.aside, l.wide = aside, 0
+	if k.id != "" || aside != 0 {
+		l.wide = w - panelRect(w, h).X*0.62
+	}
+	if over {
+		asks = nil // the opened task asks for itself
+	}
 	down, tip := "", ""
 	inner := func() {
-		ui.Box(c.Key("drawing")).Absolute().Left(0).Top(0).Size(w, float32(s.Height)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+		ui.Box(c.Key("drawing")).Absolute().Left(0).Top(0).Size(w+l.wide, float32(s.Height)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 			l.paint(p, r, t, words, still)
 		})
 		if l.fading() {
 			f := l.dusk(now)
-			ui.Box(c.Key("coming")).Absolute().Left(0).Top(0).Size(w, float32(s.Height)).AccessHidden(true).Opacity(f).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box(c.Key("coming")).Absolute().Left(0).Top(0).Size(w+l.wide, float32(s.Height)).AccessHidden(true).Opacity(f).Draw(func(p *ui.Painter, r ui.Rect) {
+				l.coming.wide, l.coming.holder = l.wide, l.holder
 				l.coming.world(p, r, true)
 			})
-			ui.Box(c.Key("names")).Absolute().Left(0).Top(0).Size(w, float32(s.Height)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box(c.Key("names")).Absolute().Left(0).Top(0).Size(w+l.wide, float32(s.Height)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 				l.lettering(p, r, t, words, still)
 			})
 			c.AnimationFrame()
 		}
 		if moving {
 			return // nothing to press on the way
+		}
+		if over {
+			// The ground closes it; a drag over it doesn't.
+			g := ui.Box(c.Key("ground")).Absolute().Left(0).Top(0).Size(w+l.wide, float32(s.Height)).AccessHidden(true)
+			x, y, _ := g.PointerPosition()
+			if at := (ui.Point{X: x, Y: y}); g.Pressed() && k.down == (ui.Point{}) {
+				k.down = at
+			} else if g.Clicked() {
+				if k.down == (ui.Point{}) || absf(at.X-k.down.X)+absf(at.Y-k.down.Y) < 8 {
+					a.Route = RouteOnHand
+				}
+			}
+			if !g.Pressed() {
+				k.down = ui.Point{}
+			}
 		}
 		for i := range s.Spots {
 			sp := &s.Spots[i]
@@ -715,7 +772,13 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 			label, do := "", func() {}
 			switch sp.Kind {
 			case "place":
-				label, do = a.L.T("land.near", words.names[sp.ID]), func() { l.go_(sp.ID, now, still) }
+				label, do = a.L.T("land.near", words.names[sp.ID]), func() {
+					if over {
+						a.Route = RouteOnHand
+						return
+					}
+					l.go_(sp.ID, now, still)
+				}
 			case "auto":
 				say := words.auto(sp.ID)
 				label, do = say.name+", "+say.says, func() { a.openKeep(sp.ID) }
@@ -726,15 +789,24 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 				}
 				label = x.Name + ", " + a.thingSays(x)
 				do = func() {
-					if sp.Named == "" && l.near == "" && sp.Place != "" && !sp.Done {
+					if !over && sp.Named == "" && l.near == "" && sp.Place != "" && !sp.Done {
 						l.go_(sp.Place, now, still)
+					} else if over && sp.ID == l.open {
+						a.Route = RouteOnHand // pressed again: back into it
 					} else {
 						a.openThing(x, thingTask(x))
 					}
 				}
 			}
-			k := l.to.K
-			b := a.landSpot(c, sp.Kind+"/"+sp.ID, label, ui.Rect{X: float32(l.to.X + sp.X*k), Y: float32(l.to.Y + sp.Y*k), W: float32(sp.W * k), H: float32(sp.H * k)})
+			z := l.to.K
+			at := ui.Rect{X: float32(l.to.X + sp.X*z), Y: float32(l.to.Y + sp.Y*z), W: float32(sp.W * z), H: float32(sp.H * z)}
+			if over && at.X+at.W/2-k.lean > panelRect(w, h).X {
+				continue // the panel lies over it
+			}
+			b := a.landSpot(c, sp.Kind+"/"+sp.ID, label, at)
+			if over && sp.ID == l.open {
+				b.Current(ui.CurrentItem)
+			}
 			if b.Pressed() {
 				down = sp.ID
 			}
@@ -750,7 +822,9 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 		} else if down == "" && l.pressed != "" && l.freeAt.IsZero() {
 			l.freeAt = now
 		}
-		l.tip = tip
+		if l.tip = tip; tip == "" && over {
+			l.tip = l.openTip
+		}
 		a.landHand(c, down != "")
 		if len(asks) > 0 && !s.Card.Pinned && l.near == "" && !(l.m.play != nil && l.m.play.kind == "ask" && now.Sub(l.m.play.at) < landCardAt) {
 			a.landCard(c, asks, ui.Rect{X: float32(s.Card.X), Y: float32(s.Card.Y), W: float32(s.Card.W)}, h)
@@ -767,15 +841,15 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 		}
 	}
 	if l.near == "" && !moving {
-		ui.Scroll(c.Key("roll")).Absolute().Left(0).Top(0).Size(w, h).TrackScroll(&l.roll).Children(func() {
-			ui.Box(c.Key("in")).Size(w, float32(s.Height)).Children(inner)
+		ui.Scroll(c.Key("roll")).Absolute().Left(-aside).Top(0).Size(w+l.wide, h).TrackScroll(&l.roll).Children(func() {
+			ui.Box(c.Key("in")).Size(w+l.wide, float32(s.Height)).Children(inner)
 		})
 	} else {
-		ui.Box(c.Key("still")).Absolute().Left(0).Top(-l.roll.Y).Size(w, float32(s.Height)).Children(inner)
+		ui.Box(c.Key("still")).Absolute().Left(-aside).Top(-l.roll.Y).Size(w+l.wide, float32(s.Height)).Children(inner)
 	}
 	a.landHead(c, asks, things, now, still)
-	a.landLine(c, w)
-	if l.near == "" && !moving {
+	a.landLine(c, w, h)
+	if l.near == "" && !moving && !over {
 		a.landEdges(c, w, h, asks, still)
 	}
 	if len(asks) > 0 && s.Card.Pinned && l.near == "" && !moving {
@@ -798,6 +872,7 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 		}
 		a.landCard(c, asks, at, h)
 	}
+	a.landTaskPanel(c, w, h, now, still)
 }
 
 // landHead is what the page says first: what needs the person, then what stands here in which state.
@@ -811,6 +886,7 @@ func (a *App) landHead(c *ui.Context, asks []landAsk, things map[string]*protoco
 		})
 		return
 	}
+	asks = a.landAsks() // said also while a task is open
 	say := a.L.T("land.say.none")
 	if len(asks) > 0 {
 		say = a.L.T("land.say.needs", strconv.Itoa(len(asks)))
@@ -837,7 +913,11 @@ func (a *App) landHead(c *ui.Context, asks []landAsk, things map[string]*protoco
 		}
 	}
 	head := ui.Column(c.Key("head")).Absolute().Left(t.S5).Top(t.S4).PassThrough()
-	if r := head.Bounds(); absf(r.W-l.headW) > 1 || absf(r.H-l.headH) > 1 {
+	over := a.landOver()
+	if over { // beside the panel: a count that no longer fits whole goes
+		head.Width(max(120, panelRect(l.w, l.h).X-2*t.S5))
+	}
+	if r := head.Bounds(); !over && (absf(r.W-l.headW) > 1 || absf(r.H-l.headH) > 1) {
 		l.headW, l.headH = r.W, r.H
 		c.Invalidate()
 	}
@@ -847,7 +927,11 @@ func (a *App) landHead(c *ui.Context, asks []landAsk, things map[string]*protoco
 			uiText(c, cut).FontSize(t.SM + 1).FontWeight(500).TextColor(t.InkSoft).SingleLine()
 			return
 		}
-		ui.Row(c).Gap(t.S3 + 2).Children(func() {
+		row := ui.Row(c).Gap(t.S3 + 2)
+		if over {
+			row.Wrap().Height((t.SM + 1) * 1.5).Clip()
+		}
+		row.Children(func() {
 			for i, k := range []string{"land.sub.working", "land.sub.waiting", "land.sub.failed"} {
 				if n[i] > 0 {
 					uiText(c, a.L.T(k, strconv.Itoa(n[i]))).FontSize(t.SM + 1).FontWeight(500).TextColor(t.InkSoft).SingleLine()
@@ -1139,7 +1223,13 @@ func (l *landState) world(p *ui.Painter, r ui.Rect, still bool) (busy bool) {
 			}
 			if pic != nil {
 				y0, y1 := groundAt(n)
-				p.ImageRegion(pic.bm, ui.Rect{}, ui.Rect{X: r.X + float32(x.X), Y: r.Y + float32(x.Y+y0*x.H), W: float32(x.W), H: float32((y1 - y0) * x.H)}, tinted(f))
+				to := ui.Rect{X: r.X + float32(x.X), Y: r.Y + float32(x.Y+y0*x.H), W: float32(x.W), H: float32((y1 - y0) * x.H)}
+				p.ImageRegion(pic.bm, ui.Rect{}, to, tinted(f))
+				if l.wide > 0 { // aside, its ground goes on past the pane
+					more := tinted(f)
+					to.X, more.FlipX = to.X+to.W-1, true
+					p.ImageRegion(pic.bm, ui.Rect{}, to, more)
+				}
 			}
 		}
 		for _, i := range l.order {
@@ -1159,7 +1249,7 @@ func (l *landState) world(p *ui.Painter, r ui.Rect, still bool) (busy bool) {
 			} else if ok {
 				l.posed(p, x, r, q, ox, oy, 1)
 			} else {
-				l.sprite(p, x, r, near, dim(x.Place)*l.lampAt(x, now))
+				l.sprite(p, x, r, near, dim(x.Place)*l.lampAt(x, now)*l.held01(x))
 			}
 		}
 		l.helpers(p, r, now)
@@ -1168,6 +1258,14 @@ func (l *landState) world(p *ui.Painter, r ui.Rect, still bool) (busy bool) {
 		}
 	})
 	return moving || springing || greets || l.lights(now) || l.m.play != nil
+}
+
+// held01 is how much is seen of who holds a question up: none of it while a task is open.
+func (l *landState) held01(x *land.Sprite) float32 {
+	if l.holder > 0 && (strings.HasPrefix(x.Key, "me/") || strings.HasPrefix(x.Key, "rest/") || strings.HasPrefix(x.Key, "held/")) {
+		return 1 - l.holder
+	}
+	return 1
 }
 
 // squash is how far the pressed thing is pressed in: down at once, back with one small bounce.
@@ -1194,8 +1292,9 @@ func (l *landState) squash(now time.Time, still bool) (float32, bool) {
 func (l *landState) veil(p *ui.Painter, r ui.Rect, t *theme.Tokens) {
 	const w, h = 520, 130
 	y := r.Y + l.roll.Y
-	p.Transform(ui.Scaling(1, h/float32(w)), r.X, y, func() {
-		p.FillRadialGradient(ui.Rect{X: r.X, Y: y, W: w, H: w}, ui.RadialGradient{Center: ui.Point{X: 0.0001, Y: 0.0001}, Radius: w, Stops: []ui.GradientStop{
+	x := r.X + l.aside // the window's own
+	p.Transform(ui.Scaling(1, h/float32(w)), x, y, func() {
+		p.FillRadialGradient(ui.Rect{X: x, Y: y, W: w, H: w}, ui.RadialGradient{Center: ui.Point{X: 0.0001, Y: 0.0001}, Radius: w, Stops: []ui.GradientStop{
 			{Color: t.Bg.Alpha(0.9), At: 0.25}, {Color: t.Bg.Alpha(0), At: 1},
 		}}, 0)
 	})
@@ -1267,6 +1366,7 @@ func (l *landState) nameLines(p *ui.Painter, name string, sp ui.Span, room float
 }
 
 type landPlate struct {
+	open        bool // its task stands open
 	name        string
 	big         bool // a place's
 	low         bool // the smallest land: a place's name in the size of a thing's
@@ -1340,6 +1440,9 @@ func (l *landState) plate(p *ui.Painter, t *theme.Tokens, q landPlate, a float32
 	} else {
 		p.Fill(box, bg.Alpha(a), radius)
 	}
+	if q.open {
+		p.Stroke(box, t.Ink.Alpha(a), radius, 2)
+	}
 	y := box.Y + 1
 	for _, x := range lines {
 		sp.Text = x
@@ -1382,7 +1485,7 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 	tag := func(sp *land.Spot, room float32, line bool) {
 		x := say.things[sp.ID]
 		cx, y := at(sp.Mid, sp.Foot)
-		q := landPlate{name: x.name, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", cx: cx, y: y, lo: cx - room/2, hi: cx + room/2}
+		q := landPlate{name: x.name, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", open: sp.ID == l.open, cx: cx, y: y, lo: cx - room/2, hi: cx + room/2}
 		if line {
 			q.small = says(x, room)
 		}
@@ -1401,11 +1504,14 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		case sp.Lone:
 			x := say.things[sp.ID]
 			_, y := at(sp.Mid, sp.Foot)
-			l.plate(p, t, landPlate{name: x.name, one: !sp.Two, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", cx: r.X + float32(sp.Mid), y: y, lo: r.X + float32(sp.Left), hi: r.X + float32(sp.Right)}, a)
+			l.plate(p, t, landPlate{name: x.name, one: !sp.Two, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", open: sp.ID == l.open, cx: r.X + float32(sp.Mid), y: y, lo: r.X + float32(sp.Left), hi: r.X + float32(sp.Right)}, a)
 		}
 	}
 	if l.near != "" {
 		cx := r.X + l.w/2
+		if l.open != "" { // in the middle of what is left beside the panel, clear of the way back
+			cx = r.X + l.aside + max(200, panelRect(l.w, l.h).X/2)
+		}
 		y := r.Y + l.roll.Y + t.S4
 		sp := ui.Span{Text: say.names[l.near], Font: t.Display, Size: t.XL, Weight: 700, Color: t.Ink.Alpha(a)}
 		w, h := p.MeasureText(0, sp)
@@ -1454,7 +1560,7 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		}
 		l.plate(p, t, q, a)
 	}
-	if s.Autos != (land.Point{}) {
+	if s.Autos != (land.Point{}) && (l.aside < 1 || float32(s.Autos.X)-l.aside > 360) { // it yields to the page's first words
 		q := landPlate{name: "Auto", big: true, beside: true, cx: r.X + float32(s.Autos.X), y: r.Y + float32(s.Autos.Y), lo: r.X, hi: r.X + float32(s.Autos.X)}
 		if say.next != "" {
 			q.small = []string{say.next}
@@ -1482,8 +1588,8 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 			x = say.autos[id]
 		}
 		cx, y := at(sp.Mid, sp.Foot)
-		lo := max(r.X+6, min(cx-150, r.X+r.W-306))
-		l.plate(p, t, landPlate{name: x.name, small: says(landLine{says: x.says, word: x.word}, 300), asks: x.state == "needs_you", cx: cx, y: y, lo: lo, hi: lo + 300}, a)
+		lo := max(r.X+6, min(cx-150, r.X+l.w-306))
+		l.plate(p, t, landPlate{name: x.name, small: says(landLine{says: x.says, word: x.word}, 300), asks: x.state == "needs_you", open: id == l.open, cx: cx, y: y, lo: lo, hi: lo + 300}, a)
 	}
 }
 

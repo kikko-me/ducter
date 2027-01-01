@@ -81,7 +81,7 @@ func navOrder(r Route) float32 {
 // it (the same until the next move).
 func (a *App) navStep(c *ui.Context) navDir {
 	n := &a.nav
-	r, task := a.Route, ""
+	r, task := a.level(), ""
 	if r == RouteTask {
 		task = a.TaskID
 	}
@@ -97,8 +97,8 @@ func (a *App) navStep(c *ui.Context) navDir {
 		n.left = n.task
 	}
 	switch d0, d1 := navDepth(from), navDepth(r); {
-	case r == RouteTask && from == RouteTask:
-		n.dir = navTask
+	case r == RouteTask && from == RouteTask, r == RouteTask && a.land.task.page && from == RouteOnHand, from == RouteTask && a.landOver():
+		n.dir = navTask // D1297: between the map's panel and the page the paper itself goes, nothing else travels
 	case d1 > d0:
 		n.dir = navDeeper
 	case d1 < d0:
@@ -169,8 +169,14 @@ func (a *App) navLanding(c *ui.Context) time.Duration {
 func (a *App) pageTransition(d navDir) ui.ElementTransition {
 	_, exit := a.navMotions(d)
 	exit.Opacity = 1
+	enter := a.T.EnterDur
+	if k := &a.land.task; d == navTask && k.over { // D1297: the same paper, so only its words change
+		enter = panelTurn
+	} else if d == navTask && k.page {
+		enter = panelWords
+	}
 	return ui.ElementTransition{
-		Duration:     a.T.EnterDur,
+		Duration:     enter,
 		Ease:         ui.EaseOut,
 		ExitDuration: a.T.Nav.Leave,
 		ExitEase:     ui.EaseOut,
