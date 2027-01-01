@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { Bodies, GroupHandView, LogEvent, Place, SourceItemRef, TaskCard, TaskGroupFrame, TaskGroupView, GroupMember, GroupOrder } from "@ducter/protocol";
 import { GROUP_CHECKS_MAX, GROUP_FULL, GROUP_MEMBERS_MAX, GROUP_NAME_MAX, GROUPS_MAX, HAND_MAX, isHeld, ownGroup } from "@ducter/protocol";
 import type { Runner, TaskRegistry } from "@ducter/protocol/src/internal.ts";
+import { untrustedJoin, untrustedOf, type UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
 import { isActive } from "./registry.ts";
 
 export const GROUPS_FILE = "task-groups.json";
@@ -42,7 +43,7 @@ export interface TaskGroups {
   /** D1250: the person's word on a held one, by its key: start it now, drop it, or something to add to it. */
   startHeld(persona: string, key: string): Promise<TaskCard | { error: string }>;
   dropHeld(persona: string, key: string): { title: string; /** what was to follow it now follows what it followed. */ next: string[] } | undefined;
-  addToHeld(persona: string, key: string, words: string): string | undefined;
+  addToHeld(persona: string, key: string, words: string, /** D1301: what was read from outside goes along, as at an opening (D780). */ outside?: UntrustedFrom[]): string | undefined;
   /**
    * The computer that has the unmerged work of `after`, when `place` is the same repository on another one: a task there
    * would start without it (D1250), so it is not held that way.
@@ -500,10 +501,10 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
       void pump();
       return { title: x.h.title, next };
     },
-    addToHeld(persona, key, words) {
+    addToHeld(persona, key, words, outside) {
       const x = heldOf(persona, key);
       if (!x) return undefined;
-      x.h.open = { ...x.h.open, brief: `${x.h.open.brief}\n\n${words}` };
+      x.h.open = { ...x.h.open, brief: `${x.h.open.brief}\n\n${words}`, ...((u) => (u ? { untrusted: u } : {}))(untrustedJoin(x.h.open.untrusted, outside && untrustedOf({ from: outside }))) };
       save();
       return x.h.title;
     },

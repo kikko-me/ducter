@@ -58,9 +58,15 @@ record. Silence still means success.
 > data (MCP `openWorldHint: false`), that it doesn't mark destructive and that isn't the floor can
 > get a standing go for that one action on that connection, by the person's words or their tap on
 > **Always do this**; it then runs and is told in one line at the end of the turn, and is in Done
-> for you with Undo only where an inverse exists. A write that reaches people, or whose reach
-> nobody declared, keeps asking. A write in a turn that read something outside first (a mail, a
-> page, another agent) gets its card even under a go. A burst or two errors in a row stop the go.
+> for you with Undo only where an inverse exists. A write that reaches people keeps asking. A write in
+> a turn that read something outside first (a mail, a page, another agent) gets its card even under a go.
+> Two errors in a row stop the go.
+>
+> **D1301 (#1054, 2027-01-01): where nobody declared a write's reach, the person may allow adding more like it**, never changing what is there: the same
+> call in the same account and the one place it goes, with only its plain words different, by a tap on its card, told before the press that the service doesn't say who can
+> see it or whether it can be undone. Words for people, sharing, publishing, telling, permissions, paying, signing in or taking
+> away in its name, description or fields keep it asking; so does a schema code can't read. Names looked up
+> in the same account aren't "something outside". A burst is one question (**接着写 / Keep going**, **先停下 / Stop here**), and the go stays.
 
 > **D832 (research/271 §4.1, 2026-12-04): your own words are the Go.** When the person's words
 > in this turn give both what to send and to whom ("回她：好的，周五见"), they are the Go for that one

@@ -35,8 +35,10 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { redact } from "@ducter/protocol/src/redact.ts";
 import { cutAtWord } from "@ducter/protocol/src/names.ts";
 import { memoryLineLink, notedLine, recallLineWords } from "@ducter/protocol/src/memory-line.ts";
+import { unsaidScope } from "@ducter/protocol/src/write-told.ts";
 import { DEFAULT_PARTNER, channelOf, partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import { wasThereBefore } from "../cause.ts";
+import { GO_WORDS, HOLD_WORDS } from "../go-words.ts";
 import { realClock, type Clock } from "../clock.ts";
 import type { MediaStore } from "../media.ts";
 import { defaultLine, inQuiet, quietEndsAt, type Quiet } from "../push.ts";
@@ -75,9 +77,6 @@ export const THREAD_WAIT_MS = 2_500;
 /** A typed 好 / ok answers the one open card with buttons only while it is this fresh. */
 export const GO_WORD_MS = 24 * 3600_000;
 const DAY_MS = 24 * 3600_000;
-
-const GO_WORDS = /^(好|好的|好啊|行|可以|嗯|ok|okay|go|yes|sure)[\s!！。.~～]*$/i;
-const HOLD_WORDS = /^(先等等|等等|先别|先不|不用|hold|wait|not now|no)[\s!！。.~～]*$/i;
 
 // The hub's own words in a chat app (D292: zh and en; any other language falls back, ko → en).
 const HUB_WORDS = {
@@ -1103,13 +1102,15 @@ export function createChannels(deps: ChannelDeps): Channels {
       if (d.always?.often) card.words = `${W.often()}\n\n${card.words}`;
       // D1292: a chat app cuts a long button, so what the Go does is said whole over it.
       const does = buttoned && !onlyAgrees(d.goLabel) && !shortVerb(d.goLabel.trim()) ? `\n\n${W.does(d.goLabel.trim())}` : "";
-      text = `${card.words}${does}\n\n_${defaultLine(d, deps.lang(), clock.now(), buttoned && d.goLabel ? W.go(d.goLabel) : undefined)}_`;
+      // D1301: what Always do this would cover, before the press, where there is one to press.
+      const scope = buttoned && deps.always ? unsaidScope(deps.lang(), d.always?.conn) : undefined;
+      text = `${card.words}${does}${scope ? `\n\n${scope}` : ""}\n\n_${defaultLine(d, deps.lang(), clock.now(), buttoned && d.goLabel ? W.go(d.goLabel) : undefined)}_`;
       // No buttons there (WeChat): say which words answer it; the hub reads them (GO_WORDS).
       if (!buttoned) text += `\n\n${W.reply(d.goLabel)}`;
       // D837: a teammate's ask also offers 以后 {name} 交来的都接 / Always take from {name}
       // (the tap keeps the rule and takes this one; core's always dep carries it out).
       const second = d.always && deps.always ? { label: W.always(d), data: tapData("always", d.decisionId) } : d.handFrom && deps.always ? { label: W.takeFrom(d.handFrom.name), data: tapData("always", d.decisionId) } : undefined;
-      buttons = [{ label: W.go(d.goLabel), data: tapData("go", d.decisionId), style: "primary" }, ...(second ? [second] : []), { label: W.hold(), data: tapData("hold", d.decisionId) }];
+      buttons = [{ label: W.go(d.goLabel), data: tapData("go", d.decisionId), style: "primary" }, ...(second ? [second] : []), { label: holdWords(d), data: tapData("hold", d.decisionId) }];
     }
     text += hintOf(kind);
     void say(kind, text, { buttons, seq, who, ...(r.chat ? { chat: r.chat } : {}), ...(r.thread ? { replyTo: r.thread } : {}) }).then((ids) => {
@@ -1119,12 +1120,14 @@ export function createChannels(deps: ChannelDeps): Channels {
     });
   };
 
+  /** D1301: a run's question is held in its own words (先停下 / Stop here). */
+  const holdWords = (d: Bodies["decision"] | undefined) => (d?.write?.more && d.holdLabel ? d.holdLabel : W.hold());
   const endLine = (r: Bodies["decision_resolved"], d: Bodies["decision"] | undefined) => {
     if (r.by === "ended") return W.settled(); // D481: closed by what happened
     if (r.by === "default") return W.byDefault();
     if (r.option === "go" && r.always && d) return W.alwaysSaid(W.always(d));
     if (r.option === "go") return W.said(W.go(d?.goLabel ?? ""));
-    if (r.option === "hold") return W.said(W.hold());
+    if (r.option === "hold") return W.said(holdWords(d));
     return W.said((r.text ?? "").slice(0, 120));
   };
   const resolvedOf = new Map<string, Bodies["decision_resolved"]>();

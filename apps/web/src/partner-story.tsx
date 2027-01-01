@@ -6,6 +6,7 @@
 import { accountKey, FREE_TIERS, HARNESSES, isHarnessId, moreAccounts, switchedOn, tasksDevice, tasksOn, tasksWhere, troubleWay, type AiTrouble, type TaskAccounts, type DeviceHarness, type DeviceView, type FreeBudget, type OutsideAgent, type PeersSettings, type StandingView } from "@ducter/protocol";
 import { PARTNER_RESERVE, type RuleView } from "@ducter/protocol/src/loadout.ts";
 import { words } from "@ducter/protocol/src/lang.ts";
+import { unsaidKept } from "@ducter/protocol/src/write-told.ts";
 import { useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { landOn } from "./set-land.ts";
@@ -869,6 +870,7 @@ export function writeName(c: { connection: string; title?: string; kind?: string
 function WriteGoRow({ x }: { x: StandingView }) {
   const c = x.conn!;
   const what = writeName(c, "go");
+  const kept = unsaidKept(A.L.lang, c); // D1301: its one place, and what the service doesn't say
   return (
     <li>
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -880,8 +882,11 @@ function WriteGoRow({ x }: { x: StandingView }) {
         <small class="tapped">
           {/* The connection is in the name when the service gives the action none. */}
           {(c.title || c.account) && <span>{c.account ? t("standing.write.account", c.connection, c.account) : t("standing.write.where", c.connection)}</span>}
-          <span class={c.title || c.account ? "when" : undefined}>{t(c.inverse ? "standing.write.undo" : "standing.write.noUndo")}</span>
+          {kept && <span>{kept.where}</span>}
+          {/* What the service didn't say about undoing is its own line under this one. */}
+          {(c.inverse || !kept) && <span class={c.title || c.account || kept ? "when" : undefined}>{t(c.inverse ? "standing.write.undo" : "standing.write.noUndo")}</span>}
         </small>
+        {kept && <small>{kept.unsaid}</small>}
         {x.by === "tap" ? (
           <small class="tapped">
             <span>{t("standing.tapped", x.text)}</span>

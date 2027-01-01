@@ -57,7 +57,8 @@ export function registerConnectionTools(mcp: CoreMcpHub, c: ConnectionsStore) {
       } catch (err) {
         return { ok: false, error: (err as Error).message };
       }
-      return c.read(who(ctx as Ctx), str(a.connection), str(a.action), input, str(a.account) || undefined);
+      const r = await c.read(who(ctx as Ctx), str(a.connection), str(a.action), input, str(a.account) || undefined);
+      return r.ok ? { ok: r.ok, op: r.op, result: r.result } : r;
     },
     any,
   );

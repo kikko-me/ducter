@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { STANDING_ACTIONS, STANDING_COVERS, fill, words, type ConnGo, type LangTag, type StandingAction, type StandingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import { sameCall } from "./write-reach.ts";
 
 export const STANDING_FILE = "standing.json";
 
@@ -38,9 +39,19 @@ export type StandingSaying =
   | { kind: "grant"; action: StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; conn?: ConnGo }
   | { kind: "revoke"; action: StandingAction; quote: string; taskId?: string; conn?: { connectionId: string; action: string; account?: string } };
 
-/** D774 (#353): the same bound: one connection, one action, the same account (or none). */
-const sameConn = (a: { connectionId: string; action: string; account?: string }, b: { connectionId: string; action: string; account?: string }) =>
-  a.connectionId === b.connectionId && a.action === b.action && (a.account ?? "") === (b.account ?? "");
+/** D774 (#353): the same bound: one connection, one action, the same account (or none); D1301: the same place and account behind it. */
+type ConnBound = Pick<ConnGo, "connectionId" | "action" | "account" | "unsaid" | "at" | "who">;
+/** D1301: the calls one go holds (each was on a card they tapped); the oldest make room. */
+const SHAPES_MAX = 12;
+const samePlace = (a?: { ids: string[] }, b?: { ids: string[] }) => (a?.ids ?? []).join("\n") === (b?.ids ?? []).join("\n");
+const sameConn = (a: ConnBound, b: ConnBound) =>
+  a.connectionId === b.connectionId && a.action === b.action && (a.account ?? "") === (b.account ?? "") && !!a.unsaid === !!b.unsaid && samePlace(a.at, b.at) && (a.who ?? "") === (b.who ?? "");
+
+/** D1301 (#1054): what a go for a write its service says nothing about must fit: the account now, the catalog's words now, and the call itself. */
+export interface WriteFit {
+  taskId?: string;
+  unsaid?: { who: string; form?: string; shape?: string };
+}
 
 export interface StandingStore {
   list(): StandingView[];
@@ -63,9 +74,10 @@ export interface StandingStore {
   tap(action: StandingAction, where: string[], at: string, label: string, opts?: { quiet?: boolean }): StandingView | undefined;
   /**
    * D774 (#353): the go that lets this write on this connection run without a card: one kept
-   * for this connection and action, for this account or for any account in it.
+   * for this connection and action, for this account or for any account in it. D1301: a write its
+   * service says nothing about goes only as a call they saw, with other words in it, in the same account.
    */
-  coversWrite(connectionId: string, action: string, account?: string): StandingView | undefined;
+  coversWrite(connectionId: string, action: string, account?: string, fit?: WriteFit): StandingView | undefined;
   /** D774 (#353): kept by a tap on a connection write's Always do this (by "tap", the label as its text). */
   tapWrite(conn: ConnGo, at: string, label: string): StandingView | undefined;
   /** D1120: this Auto's reviewed PRs in these repositories (owner/repo) may leave draft without asking. */
@@ -196,14 +208,27 @@ export function openStanding(o: {
       const mine = st.items.find((s) => fits(s) && s.taskId === at.taskId && live(s));
       return mine ?? st.items.find((s) => s.action === action && !s.taskId && !s.keepId && holds(s)) ?? st.items.find((s) => fits(s) && !s.taskId && holds(s));
     },
-    coversWrite(connectionId, action, account) {
-      if (asksFirst()) return undefined;
-      return st.items.find((s) => s.action === "connection_write" && s.conn?.connectionId === connectionId && s.conn.action === action && (!s.conn.account || s.conn.account === account));
+    coversWrite(connectionId, action, account, fit) {
+      if (asksFirst(fit?.taskId)) return undefined;
+      const u = fit?.unsaid;
+      return st.items.find(({ action: a, conn: c }) => {
+        if (a !== "connection_write" || !c || c.connectionId !== connectionId || c.action !== action || !!c.unsaid !== !!u) return false;
+        if (!u) return !c.account || c.account === account;
+        return !!u.shape && c.who === u.who && !!c.form && c.form === u.form && !!c.shapes?.some((s) => sameCall(s, u.shape!));
+      });
     },
     tapWrite(conn, at, label) {
       if (!conn.connectionId || !conn.action) return undefined;
+      if (conn.unsaid && !(conn.at && conn.who && conn.form && conn.shapes?.length)) return undefined;
       const had = st.items.find((x) => x.action === "connection_write" && x.conn && sameConn(x.conn, conn));
-      if (had) return had;
+      if (had && !conn.unsaid) return had;
+      if (had) {
+        // Another way of writing there, seen on its own card: one permission, not a second line in Settings.
+        const before = had.conn!.form === conn.form ? (had.conn!.shapes ?? []) : [];
+        had.conn = { ...conn, shapes: [...new Set([...before, ...conn.shapes!])].slice(-SHAPES_MAX) };
+        changed();
+        return had;
+      }
       const kept: StandingView = { id: `st_${randomBytes(5).toString("hex")}`, action: "connection_write", conn: { ...conn }, text: label.slice(0, 80), createdAt: at, by: "tap" };
       st.items = [...st.items, kept];
       changed();
@@ -241,6 +266,7 @@ export function openStanding(o: {
       // D774 (#353): a connection write: one go per connection, action and account; taken back by the same bound.
       if (s.action === "connection_write") {
         if (!s.conn?.connectionId || !s.conn.action) return undefined;
+        if (s.kind === "grant" && s.conn.unsaid) return undefined; // D1301: only their tap on its card (tapWrite)
         const c = s.conn;
         if (s.kind === "revoke") {
           const gone = st.items.filter((x) => x.action === "connection_write" && x.conn && x.conn.connectionId === c.connectionId && x.conn.action === c.action && (!c.account || x.conn.account === c.account));
