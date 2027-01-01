@@ -34,7 +34,8 @@ export interface Source {
 const LISTS = ["own", "far"] as const;
 const width = (p: { sha256?: true }) => (p.sha256 ? 32 : 20);
 const hexes = (b: Buffer, w: number): string[] => Array.from({ length: b.length / w }, (_, i) => b.toString("hex", i * w, (i + 1) * w));
-const env = (objects: string, also: string[] = []) => ({ GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: also.join(":"), GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" });
+/** Read beside an empty repository's own, never as its own: `pack-objects` writes what it is at into the folder it reads from. */
+const env = (...objects: string[]) => ({ GIT_ALTERNATE_OBJECT_DIRECTORIES: objects.map((x) => JSON.stringify(x)).join(":"), GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" });
 const LONG = 60 * 60_000;
 const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -57,13 +58,13 @@ async function idsIn(tmp: string, idx: string, sha256: boolean): Promise<string[
 }
 /**
  * One pack of exactly these objects, out of `from`, each hashed again from what was written: `index-pack` names an object by what is in it.
- * Throws where one is missing or isn't what its name says.
+ * Throws where one is missing or isn't what its name says. `keep`: it stays in the pool, so it is worth the time to make it small.
  */
-async function packOf(tmp: string, sha256: boolean, ids: string[], from: NodeJS.Dict<string>): Promise<string> {
+async function packOf(tmp: string, sha256: boolean, ids: string[], from: NodeJS.Dict<string>, keep = false): Promise<string> {
   const bare = await asker(tmp, sha256);
   const at = join(tmp, `p${Math.random().toString(36).slice(2)}`);
   await mkdir(at);
-  const made = await git(tmp, ["--git-dir", bare, "-c", "pack.threads=2", "-c", "pack.packSizeLimit=0", "-c", "pack.writeReverseIndex=false", "pack-objects", "-q", join(at, "pack")], LONG, ids.map((id) => `${id}\n`).join(""), from as Record<string, string>);
+  const made = await git(tmp, ["--git-dir", bare, "-c", "pack.threads=2", "-c", "pack.packSizeLimit=0", "-c", "pack.writeReverseIndex=false", "pack-objects", "-q", ...(keep ? [] : ["--window=0"]), join(at, "pack")], LONG, ids.map((id) => `${id}\n`).join(""), from as Record<string, string>);
   const pack = (await names(at)).find((n) => n.endsWith(".pack"));
   if (!made.ok || !pack) throw new Unsure("not every object can be read");
   const file = join(at, pack);
@@ -98,8 +99,7 @@ export const poolsFor = async (saved: string, pool: string) => [pool, ...(await 
 const objectsOf = (saved: string, pool: string) => join(poolsDir(saved), pool, "objects");
 /** Reading from one pool, with the project's others behind it: git takes an object from there where this one's is damaged. */
 async function reading(saved: string, pool: string) {
-  const [first, ...others] = (await poolsFor(saved, pool)).map((n) => objectsOf(saved, n));
-  return env(first!, others);
+  return env(...(await poolsFor(saved, pool)).map((n) => objectsOf(saved, n)));
 }
 async function lacking(tmp: string, sha256: boolean, ids: string[], from: Record<string, string>): Promise<string[]> {
   const r = await must(tmp, ["--git-dir", await asker(tmp, sha256), "cat-file", "--batch-check=%(objectname)"], LONG, ids.map((id) => `${id}\n`).join(""), from);
@@ -133,6 +133,8 @@ export async function intoPool(at: string, sources: Source[], room: (bytes: numb
       const said = lines(await must(tmp, ["--git-dir", bare, "cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objectsize:disk)"], LONG, undefined, from)).map((l) => l.split(" ") as [string, string]);
       const size = new Map(said.map(([id, b]) => [id, Number(b)]));
       const packsIn = await names(join(s.path, "pack"));
+      // Git sees no object in half a pack; what may be in it isn't nothing.
+      if (packsIn.some((x) => /\.(pack|idx)$/.test(x) && !packsIn.includes(x.endsWith("idx") ? x.replace(/idx$/, "pack") : x.replace(/pack$/, "idx")))) throw new Unsure("a pack in it has no index");
       const far = new Set((await each(packsIn.filter((x) => x.endsWith(".promisor") && packsIn.includes(x.replace(/promisor$/, "idx"))), 1, (x) => idsIn(tmp, join(s.path, "pack", x.replace(/promisor$/, "idx")), sha256))).flat());
       const key = await keyOf(s, sha256);
       const p: Pooled = { in: s.in, objects: s.objects, pool: (await poolsOf(saved, key))[0] ?? `${key}-1.git`, ...(sha256 ? { sha256: true as const } : {}) };
@@ -154,7 +156,7 @@ export async function intoPool(at: string, sources: Source[], room: (bytes: numb
       const sha256 = !!t.p.sha256;
       await mkdir(poolsDir(saved), { recursive: true, mode: 0o700 });
       if (!(await isThere(objectsOf(saved, t.p.pool)))) await begin(t.p.pool, sha256);
-      if (t.new.length) await place(await packOf(tmp, sha256, t.new, t.from), objectsOf(saved, t.p.pool));
+      if (t.new.length) await place(await packOf(tmp, sha256, t.new, t.from, true), objectsOf(saved, t.p.pool));
       // Every one is read back and hashed, also what other saves put there. Where that fails and the pool is the reason, this copy begins a new one with all
       // it has: no save rests on a damaged pool from then on, and the older ones find there what they have in common with it.
       const back = await packOf(tmp, sha256, t.ids, env(objectsOf(saved, t.p.pool))).catch((e) => (e instanceof Unsure ? undefined : Promise.reject(e)));
@@ -164,7 +166,7 @@ export async function intoPool(at: string, sources: Source[], room: (bytes: numb
         await writeFile(join(at, "pool.json"), JSON.stringify(out), { mode: 0o600 });
         await room(all, all);
         await begin(t.p.pool, sha256);
-        await place(await packOf(tmp, sha256, t.ids, t.from), objectsOf(saved, t.p.pool));
+        await place(await packOf(tmp, sha256, t.ids, t.from, true), objectsOf(saved, t.p.pool));
       }
       if (back) await rm(dirname(back), { recursive: true, force: true });
     }
@@ -232,6 +234,16 @@ export async function poolBytes(saved: string): Promise<number> {
   return n;
 }
 
+const readers = new Map<string, number>();
+/** While a task's copies are put back out of the pools, nothing is taken out of them. */
+export async function readingPools<T>(saved: string, f: () => Promise<T>): Promise<T> {
+  readers.set(saved, (readers.get(saved) ?? 0) + 1);
+  try {
+    return await f();
+  } finally {
+    readers.set(saved, readers.get(saved)! - 1);
+  }
+}
 const turns = new Map<string, Promise<unknown>>();
 /** One at a time: a save, from asking what the pool has to having its name, and a clearing. */
 export async function inPool<T>(saved: string, f: () => Promise<T>): Promise<T> {
@@ -273,6 +285,7 @@ async function clearNow(saved: string, free: () => Promise<number | undefined>):
         for (const b of [own, far]) for (let i = 0, w = width(s.p); i < b.length; i += w) need.add(b.toString("latin1", i, i + w));
         await breathe();
       }
+      if (readers.get(saved)) return false;
       if (!need.size) {
         // Its name goes first: half a pool would pass for a damaged one.
         for (const p of mine) await rename(join(poolsDir(saved), p), join(tmp, p));
@@ -306,10 +319,11 @@ async function clearNow(saved: string, free: () => Promise<number | undefined>):
       const room = await free();
       if ((spent <= bytes / 4 && twice <= need.size / 4 && left.length < 200) || (room !== undefined && room < 2 * bytes)) continue;
       const into = mine.sort((a, b) => Number(b.slice(k.length + 1, -4)) - Number(a.slice(k.length + 1, -4)))[0]!;
-      const made = await packOf(tmp, sha256, [...need].map((x) => Buffer.from(x, "latin1").toString("hex")), await reading(saved, into)).catch(() => undefined);
+      const made = await packOf(tmp, sha256, [...need].map((x) => Buffer.from(x, "latin1").toString("hex")), await reading(saved, into), true).catch(() => undefined);
       if (!made) return false; // one of them is damaged: what there is stays as it is
       const name = join(objectsOf(saved, into), "pack", basename(made, ".pack"));
       await place(made, objectsOf(saved, into));
+      if (readers.get(saved)) return false; // both stay, and the next clearing finds the one for nothing
       for (const p of left) if (p.at !== name) await drop(p.at);
     }
     return true;

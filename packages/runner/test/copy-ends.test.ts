@@ -232,7 +232,7 @@ posix("put back once, and deleted by the task since: not put back again; a save 
   writeFileSync(join(dir, first, "folder.json"), "");
   put(clone("t1", "app"), "b.txt");
   await go(20 * DAY);
-  expect([existsSync(at), existsSync(join(dir, first, "folder.tgz")), readdirSync(dir).filter((n) => n.startsWith("t1-")).length]).toEqual([false, true, 2]);
+  expect([existsSync(at), existsSync(join(dir, first, "tree-0.tgz")), readdirSync(dir).filter((n) => n.startsWith("t1-")).length]).toEqual([false, true, 2]);
 });
 
 posix("a Ducter from before keeps each save as long as this one does, and sees no folder it can't put back", async () => {
@@ -242,7 +242,7 @@ posix("a Ducter from before keeps each save as long as this one does, and sees n
   await tidyCopies(data, { now: now + 216 * HOUR, used: async () => [] });
   await tidyCopies(data, { now: now + 217 * HOUR, used: async () => [] });
   const dir = join(data, "saved-work");
-  const jsons = readdirSync(dir).filter((n) => n.startsWith("t1-")).flatMap((n) => readdirSync(join(dir, n)).filter((x) => x.endsWith(".json")).map((x) => [x, JSON.parse(read(join(dir, n), x))] as const));
+  const jsons = readdirSync(dir).filter((n) => n.startsWith("t1-")).flatMap((n) => readdirSync(join(dir, n)).filter((x) => x === "copy.json" || x === "folder.json").map((x) => [x, JSON.parse(read(join(dir, n), x))] as const));
   expect(jsons.map(([n]) => n).sort()).toEqual(["copy.json", "folder.json"]);
   // It lets go 30 days after `at`: that is the 90th day.
   for (const [, j] of jsons) expect(Date.parse(j.at) + 30 * DAY * HOUR - Date.parse(j.savedAt)).toBe(90 * DAY * HOUR);
@@ -389,8 +389,8 @@ posix("a partial clone and the worktrees that hang on it go as one save and come
   expect(readdirSync(join(data, "scratch/.going"))).toEqual([]);
   const saves = await savedCopies(data, "t1");
   expect(saves.length).toBe(1);
-  const size = readdirSync(join(data, "saved-work", saves[0]!.id)).filter((f) => f.startsWith("folder")).map((f) => statSync(join(data, "saved-work", saves[0]!.id, f)).size);
-  expect([size.length, size.reduce((a, b) => a + b) < 3 * 1024 ** 2]).toEqual([4, true]); // the 2 MB once, in the history; folder.json is the fourth
+  const size = readdirSync(join(data, "saved-work", saves[0]!.id)).filter((f) => f.endsWith(".tgz")).map((f) => statSync(join(data, "saved-work", saves[0]!.id, f)).size);
+  expect([size.length, size.reduce((a, b) => a + b) < 1024 ** 2]).toEqual([3, true]); // the 2 MB once, in the pool
   const back = await restoreCopies(data, "t1");
   expect([back.failed, paths(back.back)]).toEqual([[], all]);
   expect(state()).toEqual(was);
@@ -464,6 +464,11 @@ posix("a file git has in other words (line ends), a read-only one and one whose 
   expect([read(at, "w.txt"), read(at, "-dash 'q' ü.md"), statSync(join(at, "ro/x.md")).mode & 0o777]).toEqual(["one\r\ntwo\r\n", "odd name\n", 0o444]);
   chmodSync(join(at, "ro"), 0o755);
   const gone = g(at, "rev-parse", "HEAD:-dash 'q' ü.md");
+  // Its history came back in a pack.
+  const packs = join(at, ".git/objects/pack");
+  const held = readdirSync(packs).filter((n) => n.endsWith(".pack")).map((n) => readFileSync(join(packs, n)));
+  rmSync(packs, { recursive: true }), mkdirSync(packs);
+  for (const b of held) Bun.spawnSync(["git", "-C", at, "unpack-objects", "-q"], { stdin: b });
   rmSync(join(at, ".git/objects", gone.slice(0, 2), gone.slice(2)));
   await ends(at, 9 * DAY);
   expect(read(at, "-dash 'q' ü.md")).toBe("odd name\n");

@@ -20,7 +20,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
-import { inPool, intoPool, notPooled, poolBytes, poolsFor } from "./object-pool.ts";
+import { inPool, intoPool, notPooled, poolBytes, poolsFor, readingPools } from "./object-pool.ts";
 import { buildFolders, type FolderLook, lookFolder, printFolder, saveFolders, saveMost } from "./folder-save.ts";
 import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, survey } from "./only-here.ts";
 import { ownedByOther, mountsIn, removeTree } from "./remove-tree.ts";
@@ -1179,7 +1179,7 @@ export async function copiesBack(dataDir: string, task: string): Promise<CopiesB
   wanted.set(key, ++asks);
   await moving.get(key);
   if (!(await names(savedDir(dataDir)).catch(() => [] as string[])).some((n) => n.startsWith(`${task}-`) && !n.endsWith(".new"))) return undefined;
-  const going = back.get(key) ?? restoreCopies(dataDir, task).finally(() => back.delete(key));
+  const going = back.get(key) ?? readingPools(savedDir(dataDir), () => restoreCopies(dataDir, task)).finally(() => back.delete(key));
   back.set(key, going);
   return going;
 }
