@@ -215,7 +215,7 @@ jobs:
     needs: what
     if: ${{ !cancelled() && needs.what.outputs.same != 'true' && needs.what.outputs.desktop != 'false' }}
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/desktop
