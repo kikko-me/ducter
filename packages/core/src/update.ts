@@ -561,7 +561,7 @@ export const writeResult = (dataDir: string, r: UpdateResult) => writeJson(resul
 export const readResult = (dataDir: string) => readJson<UpdateResult>(resultFile(dataDir));
 export const writePlan = (p: FinishPlan) => writeJson(planFile(p.dataDir), p);
 export const readPlan = (path: string) => readJson<FinishPlan>(path);
-/** A worker that reached its main (worker.ts), or a home once it listens (core.ts), writes this; the helper waits on it. */
+/** A worker that dials its main, whether or not it answers (worker.ts), or a home once it listens (core.ts), writes this; the helper waits on it. */
 export const writeAlive = (dataDir: string, version: string, at = new Date().toISOString()) => writeJson(aliveFile(dataDir), { version, at, pid: process.pid });
 export const readAlive = (dataDir: string) => readJson<{ version: string; at: string }>(aliveFile(dataDir));
 

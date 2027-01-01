@@ -507,8 +507,6 @@ export async function cmdWorker(o: {
     up({ t: "res", id: f.id, ok: true, result: { ok: true } });
   };
   const code = await stayConnected(s, hello, t, style, makeHost, linkStore, held, updater, agentUpdater, file, onSetup, () => {
-    // Reached the main: a restart after an update is healthy now (update.ts waitHealthy).
-    writeAlive(dataDir, pkg.version);
     // D690 (#280): if the Windows helper was cut off with the old instance, this process is the
     // proof the update took; say it before the hello does.
     selfReportAfterRestart(dataDir, pkg.version);
@@ -553,6 +551,12 @@ export async function cmdWorker(o: {
     (agentsTimer as any).unref?.();
     agentsFull ??= setInterval(agents, 30 * 60_000);
     (agentsFull as any).unref?.();
+  }, () => {
+    // Up, for whoever started a new version here (update.ts waitHealthy, docker/keep.py): it read its settings and dials.
+    // Not that the home answered: Update all restarts both, and a home may take long over its first start.
+    try {
+      writeAlive(dataDir, pkg.version);
+    } catch {}
   });
   return refusedExit(code, process.env);
 }
@@ -593,9 +597,12 @@ async function stayConnected(
   file: string,
   onSetup?: (f: any, up: (x: object) => void) => Promise<void>,
   onWelcome?: () => void,
+  /** It dials its home for the first time, whoever answers. */
+  onDial?: () => void,
 ): Promise<number> {
   let backoff = 1000;
   let announced = false;
+  let dialed = false;
   // D994: one line when the link goes, one when it is back (research/316).
   const outage = createOutage({
     clock: realClock,
@@ -635,6 +642,7 @@ async function stayConnected(
     const outcome = await new Promise<"closed" | "refused" | "app">((resolve) => {
       const ws = new WebSocket(`${wsBase(s.url)}/worker`, { headers: { authorization: `Bearer ${s.token}` } } as any);
       current = ws;
+      if (!dialed) (dialed = true), onDial?.();
       // D994: a dial that never opens is given up after DIAL_MS (it closes; the loop dials again).
       const opened = dialDeadline({
         clock: realClock,

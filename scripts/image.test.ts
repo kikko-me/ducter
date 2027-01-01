@@ -327,6 +327,21 @@ describe("a newer one that doesn't run here (D1300)", () => {
     }
   });
 
+  test("one that does tasks is up by its own word, however long its home is away; one that never says it goes back", () => {
+    const b = box();
+    try {
+      writeFileSync(b.own, b.sh("echo own\nexit 3"), { mode: 0o755 });
+      b.put("0.6.0", { body: b.sh(`echo 6\n${up(b)}\nsleep 4.5\nexit 3`) }); // fifteen minutes
+      expect(runs(b, "worker", 0.005)).toMatchObject({ code: 3, ran: ["6"] });
+      expect(marks(b, "0.6.0")).toEqual(["ok"]);
+      b.put("0.7.0", { body: b.sh("echo 7\nexec sleep 30") });
+      expect(runs(b, "worker", 0.005).ran).toEqual(["7", "6"]);
+      expect(marks(b, "0.7.0")).toEqual(["bad"]);
+    } finally {
+      b.clean();
+    }
+  });
+
   test("one that has run well is never given up for a passing trouble: held, and tried again", () => {
     const b = box();
     try {

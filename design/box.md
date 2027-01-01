@@ -262,7 +262,9 @@ share that maps everyone to one user), gets the image's line and no Update, befo
 **Going back by itself.** A new program is *unproven* until it has run well for ten minutes. An unproven one is marked and the one before it starts, when it dies
 three times in ten minutes, or isn't up after five minutes *in which it did nothing either*: processor time or the disk count as work
 (`/proc`), since bringing a big conversation forward can be one long statement that can say nothing meanwhile. After two hours it is ended whatever it does. Up is
-its own word (`updates/alive.json`) or an answer on `/health`, which a full disk doesn't stop. The next start turns the mark into
+its own word (`updates/alive.json`; one that does tasks for another Ducter says it when it dials its home,
+whether or not that one answers, since Update all restarts both) or an answer on `/health`, which a full
+disk doesn't stop. The next start turns the mark into
 the failed update that a card on any computer shows, once, with Try again and the image's line. A night never tries that version again; a person's tap does, since what
 failed may have been the day.
 
@@ -290,8 +292,7 @@ switch and the night are as they were with it. After three nights without the ne
 to be back before one counts as away.
 
 **Known limits.** Two releases in a row with a schema each can't go back past the first. For a second
-after the rename a line run in the container is already the new program while the old one ends. A computer that does
-tasks says it is up once it has reached its home: with the home away for the first five minutes, it goes back, as elsewhere. Where the folder's disk has no hard links, a
+after the rename a line run in the container is already the new program while the old one ends. Where the folder's disk has no hard links, a
 session's own process runs from the program's file, which is kept one version long.
 
 ## The updater beside it, for who has one (D1232)
