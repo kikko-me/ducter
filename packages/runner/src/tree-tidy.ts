@@ -19,7 +19,7 @@ import { homedir, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type InUse, inUse } from "./copy-tidy.ts";
 import { mountsIn, removeTree } from "./remove-tree.ts";
-import { each, sh, within } from "./run-git.ts";
+import { each, none, sh, within } from "./run-git.ts";
 
 const HOUR = 3600_000;
 export const TREE_GONE_MS = HOUR;
@@ -70,7 +70,7 @@ async function truePath(p: string): Promise<{ path: string; there: boolean } | u
     try {
       await lstat(cur);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT" || cur === dirname(cur)) return undefined;
+      if (!none(e as NodeJS.ErrnoException) || cur === dirname(cur)) return undefined;
       rest.unshift(basename(cur));
       continue;
     }

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { copiesBack, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
 import { clearPools, inPool, poolBytes, readingPools } from "../src/object-pool.ts";
 import { asideMayGo, asideName, unreadable } from "../src/save-store.ts";
-import { lockWaits } from "../src/saved-lock.ts";
+import { lockWaits, NoLock, saysOn } from "../src/saved-lock.ts";
 import { tidySaved } from "../src/saved-tidy.ts";
 
 const HOUR = 3600_000, DAY = 24;
@@ -71,6 +71,8 @@ async function other(f: string): Promise<{ let: () => Promise<string>; kill: () 
   }
   return { let: () => (writeFileSync(`${mark}.go`, ""), new Response(p.stdout).text()), kill: () => (p.kill("SIGKILL"), p.exited) };
 }
+/** Breaks the list of what a save has. */
+const cutList = (id: string) => ((f) => writeFileSync(f, readFileSync(f).subarray(0, 37)))(join(saved(), id, "ids-0-own"));
 const drop = async (task: string) => rmSync(join(saved(), (await savedCopies(data, task))[0]!.id), { recursive: true });
 
 posix("three copies of a project take the room of one; each comes back with the very objects it had, whatever else went", async () => {
@@ -340,4 +342,77 @@ posix("what the way back couldn't remove beside a copy goes with a later pass", 
   put(`${at}.ducter-back.pool`, "pack");
   await go(1);
   expect([existsSync(`${at}.ducter-back.pool`), existsSync(at)]).toEqual([false, true]);
+}, 60_000);
+
+posix("one big file in a pack of many small ones: what it took comes back when its save is over", async () => {
+  const src = join(d, "src");
+  g(d, "clone", "-q", origin, src);
+  for (let i = 0; i < 300; i++) put(src, `f/${i}.txt`, `${i}\n`);
+  g(src, "add", "."), g(src, "commit", "-qm", "many"), g(src, "push", "-q", "origin", "HEAD:main");
+  const t1 = copy("t1");
+  put(t1, "own.bin", randomBytes(3 * 1024 ** 2)), g(t1, "add", "own.bin"), g(t1, "commit", "-qm", "own");
+  await saveAll();
+  const t2 = copy("t2");
+  const was = state(t2);
+  await saveAll(20 * DAY);
+  await drop("t1");
+  expect(takes()).toBeGreaterThan(4 * 1024 ** 2);
+  expect(await clearPools(saved(), async () => undefined)).toBe(true);
+  expect(takes()).toBeLessThan(1.3 * 1024 ** 2);
+  expect((await copiesBack(data, "t2"))?.failed).toEqual([]);
+  expect(state(t2)).toEqual(was);
+}, 60_000);
+
+posix("a save that can't be read holds up its own project only, whichever of its files is broken", async () => {
+  const first = origin;
+  const own = (at: string) => (put(at, "own.bin", randomBytes(1024 ** 2)), g(at, "add", "own.bin"), g(at, "commit", "-qm", "own"));
+  own(copy("t1")), copy("t2");
+  await saveAll();
+  origin = join(d, "another.git");
+  Bun.spawnSync(["cp", "-Rp", first, origin]);
+  own(copy("u1"));
+  const u2 = copy("u2");
+  const was = state(u2);
+  await saveAll(20 * DAY);
+  const of = (k: string) => packs().filter((p) => p.includes(k)).reduce((n, p) => n + statSync(p).size, 0);
+  const [[t], [u]] = await Promise.all([savedCopies(data, "t2"), savedCopies(data, "u2")]);
+  const key = (id: string) => (JSON.parse(readFileSync(join(saved(), id, "pool.json"), "utf8")) as { pool: string }[])[0]!.pool.slice(0, 16);
+  const [kt, ku] = [key(t!.id), key(u!.id)];
+  await drop("t1");
+  const before = of(kt);
+  cutList(t!.id);
+  expect(await clearPools(saved(), async () => undefined)).toBe(false);
+  await drop("u1");
+  rmSync(join(saved(), t!.id, "pool.json")); // now it can't even say where its history is
+  expect(await clearPools(saved(), async () => undefined)).toBe(false);
+  expect([of(kt), of(ku) < 1.1 * 1024 ** 2]).toEqual([before, true]);
+  expect((await copiesBack(data, "u2"))?.failed).toEqual([]);
+  expect(state(u2)).toEqual(was);
+}, 60_000);
+
+posix("a lock file that can't be written is no lock: a copy stays, nothing is cleared, and a task still gets its copy", async () => {
+  if (!process.getuid?.()) return; // root writes it all the same
+  const t1 = copy("t1");
+  const was = state(t1);
+  await saveAll();
+  await copiesBack(data, "nobody");
+  const files = readdirSync(join(saved(), "locks")).map((n) => join(saved(), "locks", n));
+  for (const f of files) chmodSync(f, 0o444);
+  const why = await Promise.all([1, 2].map(() => inPool(saved(), async () => "in").catch((e) => (e as NoLock).busy)));
+  expect(why).toEqual([false, false]);
+  const t2 = copy("t2");
+  expect([await saveAll(20 * DAY), existsSync(t2), await clearPools(saved(), async () => undefined)]).toEqual([0, true, false]);
+  expect((await copiesBack(data, "t1"))?.failed).toEqual([]);
+  expect(state(t1)).toEqual(was);
+}, 60_000);
+
+posix("a task that another Ducter wakes while its copy is on the way out keeps it", async () => {
+  const at = copy("t1");
+  await go(8 * DAY);
+  let n = 0;
+  const r = await tidyCopies(data, { now: Date.now() + (8 * DAY + 1) * HOUR, used: async () => {
+    if (++n === 2) await Bun.sleep(5), await saysOn(saved(), "t1"); // what the other one writes down; this process knows nothing of it
+    return [];
+  } });
+  expect([n, r.gone, existsSync(at), await savedCopies(data, "t1")]).toEqual([2, [], true, []]);
 }, 60_000);

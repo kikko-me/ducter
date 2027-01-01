@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.407 - 2027-01-02
+
+<!-- whats-new
+zh: 任务存下来的工作，占的地方小多了
+en: Saved work from tasks takes much less room
+zh: 一个读不了的文件夹，不再让整台电脑停止清理
+en: One odd folder no longer stops a computer's clean-up
+-->
+
+**Saved work takes much less room**
+
+- When Ducter saves a working copy before clearing it, the project's history is now kept once for all its copies. Before, many copies each kept their own.
+- Two Ducters that share one data folder can no longer undo each other's saves. While one is saving or clearing, the other waits or leaves things as they are.
+- A copy that came back to its place stays there with whatever its task wrote in it, even when another copy beside it couldn't come back.
+- If one save can't be read, only that project's saved history stays as it is, and the log says which save it is.
+
+**Clearing no longer stops because of one odd folder**
+
+- Since 0.1.404, a single leftover folder that looked unreadable could keep Ducter from clearing any task's copies on that computer. Such folders are now read right, and the others are cleared again.
+- If a folder really can't be read, only the copies it may depend on stay. The log says which folder it is and why, and after a day your partner sees to it.
+
+**A task has its own place on other computers too**
+
+- A task that works on another of your computers over ssh is told which folder there is its own, so what it leaves is cleared like the rest.
+- Folders a task made beside that one are counted in the disk account. Nothing in them is deleted.
+
 ## 0.1.406 - 2027-01-01
 
 <!-- whats-new

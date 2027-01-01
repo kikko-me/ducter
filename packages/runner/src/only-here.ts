@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, open, readFile, readdir, readlink, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { rebuildable } from "./scratch-tidy.ts";
-import { each, git, gitAt, isThere, must, names, type Ran, told, unpacks, Unsure, words, zs } from "./run-git.ts";
+import { each, git, gitAt, isThere, must, names, none, type Ran, told, unpacks, Unsure, words, zs } from "./run-git.ts";
 
 /** Why a copy stays: a word for the count in the home's log. */
 export type OnlyHere =
@@ -48,7 +48,7 @@ export async function survey(top: string): Promise<{ repos: string[]; why?: Only
 export async function modulesIn(gitDir: string): Promise<string[]> {
   const out: string[] = [];
   const walk = async (d: string): Promise<void> => {
-    const es = await readdir(d, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? [] : Promise.reject(e)));
+    const es = await readdir(d, { withFileTypes: true }).catch((e) => (none(e) ? [] : Promise.reject(e)));
     if (es.some((e) => e.name === "HEAD") && es.some((e) => e.name === "objects")) return out.push(d), walk(join(d, "modules"));
     for (const e of es) if (e.isDirectory()) await walk(join(d, e.name));
   };
@@ -63,7 +63,7 @@ export async function logged(logs: string, own = false): Promise<Set<string>> {
     for (const l of (await readFile(p, "utf8")).split("\n")) for (const id of l.slice(0, 129).split(" ", 2)) if (/^[0-9a-f]{40,64}$/.test(id) && !/^0+$/.test(id)) out.add(id);
   };
   const walk = async (d: string): Promise<void> => {
-    for (const e of await readdir(d, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? [] : Promise.reject(e)))) {
+    for (const e of await readdir(d, { withFileTypes: true }).catch((e) => (none(e) ? [] : Promise.reject(e)))) {
       // A branch of one's own may be called remotes/…, too.
       if (e.isDirectory()) join(d, e.name) !== join(logs, "refs/remotes") && (await walk(join(d, e.name)));
       else await read(join(d, e.name));
@@ -327,7 +327,7 @@ export async function borrowsFrom(common: string): Promise<string[]> {
 /** The git folder a copy shares with its worktrees, read by hand where git won't say. Undefined: there is none any more. */
 export async function commonByHand(copy: string): Promise<string | undefined> {
   const at = join(copy, ".git");
-  const s = await lstat(at).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
+  const s = await lstat(at).catch((e) => (none(e) ? undefined : Promise.reject(e)));
   if (!s) return undefined;
   const own = s.isFile() ? /^gitdir: (.+)$/m.exec(await words(at))?.[1]?.trim() : at;
   if (!own) return undefined;

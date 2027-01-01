@@ -732,3 +732,47 @@ test("a copy lying aside whose own save is gone stays, beside another good save 
   utimesSync(aside, new Date(0), new Date(0));
   expect([await asideMayGo(data, "t1", aside, asideName("t1", good!.id)), await asideMayGo(data, "t1", aside, "t1-0123456789"), await asideMayGo(data, "t1", aside, "t1-0123456789_mjx1abc2")]).toEqual([true, false, false]);
 });
+
+/** An idle clone of another task, which nothing keeps. */
+const idle = (task: string) => clone(task, "idle");
+/** A copy whose `.git` is a file (a worktree moved there from elsewhere), and a submodule in it whose own `.git` still points through that. */
+const moved = () => {
+  const at = join(data, "scratch/t1/moved");
+  put(at, ".git", "gitdir: /nowhere/app/.git/worktrees/moved\n");
+  put(at, "forks/rig/.git", `gitdir: ${join(at, ".git/modules/forks/rig")}\n`);
+  put(at, "forks/rig/a.txt");
+  return at;
+};
+posix("a submodule's pointer that leads through a file is no folder that can't be read: the copies beside it go", async () => {
+  const [at, other] = [moved(), idle("t2")];
+  const r = await go();
+  expect([r.gone.map((c) => c.path), r.kept, r.stopped, existsSync(at)]).toEqual([[other], { cant_tell: 1 }, undefined, true]);
+});
+
+posix("one folder that really can't be read keeps what it may lean on and nothing else, and it is said which, why and since when", async () => {
+  if (!process.getuid?.()) return; // root reads it all the same
+  const [bad, main] = [clone("t1", "bad"), idle("t2")];
+  const tree = join(data, "scratch/t3/tree");
+  mkdirSync(join(tree, ".."), { recursive: true });
+  g(main, "worktree", "add", "-q", "--detach", tree);
+  const shut = join(bad, ".git/modules/lib");
+  mkdirSync(shut, { recursive: true }), chmodSync(shut, 0o000);
+  const first = await go();
+  expect([first.gone.map((c) => c.path), first.kept]).toEqual([[tree], { depended_on: 1, only_here: 1 }]);
+  expect(first.stopped).toEqual([{ path: bad, task: "t1", why: expect.stringContaining(`EACCES`), n: 1, bytes: expect.any(Number), since: expect.any(String) }]);
+  expect(first.stays!.find((s) => s.path === main)).toMatchObject({ keep: "depended_on", follows: true, why: expect.stringContaining(`${bad} can't be read`) });
+  expect((await go(130)).stopped![0]!.since).toBe(first.stopped![0]!.since!);
+  chmodSync(shut, 0o755);
+  const r = await go(131);
+  expect([r.gone.map((c) => c.path).includes(main), r.stopped]).toEqual([true, undefined]);
+});
+
+posix("a computer that can't say what is in use, or a pass that breaks off, is stopped since then, not only for this pass", async () => {
+  idle("t1");
+  const at = async (h: number) => (await tidyCopies(data, { now: Date.now() + h * 3600_000, used: async () => undefined })).stopped;
+  const first = await at(100);
+  expect(first).toMatchObject([{ path: join(data, "scratch"), n: 1, why: expect.stringContaining("in use") }]);
+  expect((await at(130))![0]!.since).toBe(first![0]!.since!);
+  const r = await tidyCopies(data, { now: Date.now() + 131 * 3600_000, used: () => Promise.reject(new Error("no more files")) });
+  expect(r.stopped).toMatchObject([{ path: join(data, "scratch"), n: 0, why: expect.stringContaining("no more files"), since: first![0]!.since! }]);
+});

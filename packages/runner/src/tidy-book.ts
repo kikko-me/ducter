@@ -46,6 +46,10 @@ interface Book {
   clock?: { at: number; since: number };
   /** When a clock that was believed first saw each save. */
   saw?: Record<string, number>;
+  /** Projects whose saved histories can't be cleared (object-pool.ts): when that was last tried, and last said. */
+  stuck?: Record<string, { why: string; tried: number; said: number }>;
+  /** What went left something in the shared repositories or the pools that wasn't cleared yet. */
+  shed?: true;
 }
 
 const bookAt = (dataDir: string) => join(dataDir, "tidy-book.json");
@@ -63,7 +67,7 @@ export function withBook<T>(dataDir: string, f: (b: Book) => T): Promise<T> {
   const before = turns.get(dataDir) ?? Promise.resolve();
   const mine = before.catch(() => {}).then(async () => {
     const j = parsed(await readFile(bookAt(dataDir), "utf8").catch(() => ""));
-    const b: Book = { stays: j.stays ?? {}, plans: j.plans ?? {}, gone: j.gone ?? [], ...(j.clock ? { clock: j.clock } : {}), ...(j.saw ? { saw: j.saw } : {}) };
+    const b: Book = { stays: j.stays ?? {}, plans: j.plans ?? {}, gone: j.gone ?? [], ...(j.clock ? { clock: j.clock } : {}), ...(j.saw ? { saw: j.saw } : {}), ...(j.stuck ? { stuck: j.stuck } : {}), ...(j.shed ? { shed: true as const } : {}) };
     const was = JSON.stringify(b);
     const r = f(b);
     const now = JSON.stringify(b);

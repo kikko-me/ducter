@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CopiesTidied, copiesBack, copiesNote, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
 import { buildFolders } from "../src/folder-save.ts";
+import { lockWaits } from "../src/saved-lock.ts";
 
 const HOUR = 3600_000;
 const DAY = 24;
@@ -651,3 +652,58 @@ posix("stopped between the move and the removal: the next pass goes on from ther
   expect(existsSync(at)).toBe(false);
   expect(readdirSync(join(data, "saved-work")).filter((n) => n.startsWith("t1-")).length).toBe(2);
 });
+
+// Two processes, the first stopped between two of its moves: with a lock for it the second waits, and on a disk that gives none neither removes what the other put in place.
+for (const locks of [true, false])
+  posix(`two Ducters give a task its copies back at once, ${locks ? "one after the other" : "on a disk without locks"}: what the task does in them stays`, async () => {
+    if (!locks && !process.getuid?.()) return;
+    const { at, wt, state, all } = together();
+    const was = state();
+    await twice(8 * DAY);
+    expect(existsSync(at)).toBe(false);
+    if (!locks) for (const n of [...readdirSync(join(data, "saved-work/locks")), ""]) chmodSync(join(data, "saved-work/locks", n), n ? 0o444 : 0o500);
+    const mark = join(d, "hold");
+    const src = (n: string) => JSON.stringify(join(import.meta.dir, "../src", n));
+    const code = `const { mock } = await import("bun:test"); const real = { ...(await import("node:fs/promises")) }; const { existsSync, writeFileSync } = await import("node:fs");
+      let moved = 0; mock.module("node:fs/promises", () => ({ ...real, rename: async (a, b) => { if (String(a).endsWith(".ducter-back") && ++moved === 2) { writeFileSync(${JSON.stringify(mark)}, ""); while (!existsSync(${JSON.stringify(`${mark}.go`)})) await Bun.sleep(10); } return real.rename(a, b); } }));
+      const r = await (await import(${src("copy-tidy.ts")})).copiesBack(${JSON.stringify(data)}, "t1"); console.log(r.back.length, r.failed.length);`;
+    const p = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "inherit" });
+    const waits = { ...lockWaits };
+    try {
+      while (!existsSync(mark) && p.exitCode === null) await Bun.sleep(10);
+      expect([existsSync(mark), existsSync(at), existsSync(wt)]).toEqual([true, true, false]);
+      lockWaits.back = 100;
+      const r = await copiesBack(data, "t1");
+      expect(paths(r!.failed).includes(wt)).toBe(locks); // not now, and its work is safe
+      expect(r!.failed.every((s) => !s.bad)).toBe(true);
+      writeFileSync(join(at, "next.txt"), "what the task did next");
+      writeFileSync(`${mark}.go`, "");
+      const said = (await new Response(p.stdout).text()).trim();
+      if (locks) expect(said).toBe(`${all.length} 0`);
+      lockWaits.back = waits.back;
+      await copiesBack(data, "t1"), await copiesBack(data, "t1");
+      expect(readFileSync(join(at, "next.txt"), "utf8")).toBe("what the task did next");
+      rmSync(join(at, "next.txt"));
+      expect(state()).toEqual(was);
+    } finally {
+      Object.assign(lockWaits, waits);
+      p.kill("SIGKILL");
+      if (!locks) chmodSync(join(data, "saved-work/locks"), 0o700);
+    }
+  }, 60_000);
+
+posix("put back halfway, and something else stands in one place since: that and what came back stay as they are", async () => {
+  const { at, wt, all } = together();
+  await twice(8 * DAY);
+  const [s] = await savedCopies(data, "t1");
+  const dir = join(data, "saved-work", s!.id);
+  const order = [at, ...s!.with!.map((w) => w.path)];
+  expect(await buildFolders(dir, order.map((p) => `${p}.ducter-back`))).toBe(true);
+  writeFileSync(join(dir, "putting"), "");
+  renameSync(`${at}.ducter-back`, at);
+  writeFileSync(join(at, "next.txt"), "next");
+  put(wt, "new.txt", "another");
+  const r = await copiesBack(data, "t1");
+  expect([paths(r!.failed), paths(r!.back)]).toEqual([[wt], all.filter((p) => p !== wt)]);
+  expect([readFileSync(join(at, "next.txt"), "utf8"), readdirSync(wt), existsSync(`${wt}.ducter-back`), (await savedCopies(data, "t1"))[0]!.back !== undefined]).toEqual(["next", ["new.txt"], false, true]);
+}, 60_000);

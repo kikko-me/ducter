@@ -308,13 +308,17 @@ held 15.7 GB of objects, and 1.7 GB of different ones. Packed for real for the f
   was only theirs is lost, and the task hears that its history can't be read.
 - **One at a time, of all Ducters on the folder** (`saved-lock.ts`): a save, from asking what the pool has to having its name, a clearing, and an expiry with the `git gc` after it. Two can share a data folder: homes on two ports, a home and a
   worker. What one finds in the pool and takes for its own, the other's older list may call unneeded. A second lock is shared by all ways back and had alone by whoever takes something away, so nothing goes while a task is given its copies; a third
-  keeps one Ducter from putting back the parts another is moving out. They are SQLite's locks on empty files in `saved-work/locks`, which the system lets go when a process ends, killed or not, on all three systems. Each is waited for two
-  minutes at most. Without it a copy stays, nothing is cleared or expires, and a task hears that its work is safe and has it with its next message. On a disk that gives no locks nothing is saved or cleared, and ways back go on, since there nobody
+  keeps one Ducter from putting back the parts another is moving out. And one per task (256 files for all of them) covers its way back from the first look at its saves to the mark that they were put back, and the move of its copies out of their
+  places: whoever comes second reads the saves anew. A task that goes on writes that down first, so that another Ducter's pass that began before leaves its copies. They are SQLite's locks on empty files in `saved-work/locks`, which the system lets go when a process ends, killed or not, on all three systems. Each is waited for two
+  minutes at most. Without it a copy stays, nothing is cleared or expires, and a task hears that its work is safe and has it with its next message. On a disk that gives no locks, or where a lock's file can't be written, nothing is saved or cleared, and ways back go on, since there nobody
   takes anything away. An older Ducter on the same folder knows nothing of them.
+- **What stood in its place once is its task's.** Copies saved together go back one after the other. Where one can't follow, those that did are never moved out again or removed, whatever the lock did: the rest waits beside and goes in with the next
+  message or pass. Only where something else stands by then does that one stay out, and the task hears where its work is.
 - **Stopped halfway:** the lists are written before the objects, and a pack counts only once its index is there. So a stop leaves objects nobody lists, or half a pack, and the next clearing takes both.
-- **When saves expire,** packs nobody needs go at once. Once over a quarter of a pool is for nothing, and the disk has twice its room, what the remaining saves list is written anew and hashed, every one of those saves is built again out of the new pack
+- **When saves expire,** packs nobody needs go at once. Once over a quarter of a pool's bytes are for nothing (an index says where in its pack each object begins), and the disk has twice its room, what the remaining saves list is written anew and hashed, every one of those saves is built again out of the new pack
   alone, the way it would come back, and only then the old goes. Where one can't be, or any save's
-  list can't be read, or names an object no pool of its project has, nothing at all goes. So one broken save holds the pools until it is over, 90 days at most once its task is.
+  list can't be read, or names an object no pool of its project has, nothing of that project goes; the others are cleared (each save says its project in a file's name, too, for when the rest can't be read). The log says which save it is, once a
+  day, and since nothing would be won there, no save of that project goes before its 90 days however short the disk. A damage only a rewrite shows is noted and tried again a day later. What a pass couldn't clear because another Ducter was at it, the next one does.
 - **Where a history can't be read through** (half a pack, a damaged object), the copy's own files go along instead, as before.
 - **A shallow clone's usual save** has its history there as well, and keeps only its own names and where its history ends. Whoever reads it (the proof before the copy goes, each later look, the way back) first puts the repository together
   beside it, out of all the project's pools there are then. Its `objects/info/alternates` also names them, for an agent told to look there and for an older Ducter; nothing here goes by it, since it was true when it was written.
@@ -419,6 +423,11 @@ volumes, images and what Compose or a library makes through docker's socket carr
 the task itself before its next words if it goes on, else the partner (`disk_kept`), with paths, sizes and reasons. The partner has the work
 put where it lasts and says nothing; it asks only when something real would be lost. A finished task's worktree kept for uncommitted or unpushed work
 counts here too, and is looked at again every day. Never deleted unproven.
+
+**One folder never stops a computer in silence.** What a folder borrows from stands in its own files. Where those can't be read (no rights, no answer in five minutes), it may lean on any copy here, so those stay until it can be: all but a
+worktree with no repository in it, which has no objects to lend. A path that leads through a file is no such folder, there is nothing there. *Measured* on a worker, 2027-01-01: three old folders whose `.git` is a file, with submodules still pointing
+through it, had kept all 103 copies since 0.1.404, with no word of why; read right, the same pass takes 14 of them. So the log names the folder, the reason and how many stay for it, and after **a day**, however
+small it is, it goes the way above. The same when the computer can't say what is in use (but for Windows, which never can), or the whole pass breaks off.
 
 **Folders a container left as another user** (1 GB in all, there for a week): Ducter can't move or save them. The partner names them to the person once ever, with
 the one line to run there (`sudo chown -R …`); after it they go like any other. Never where a disk is mounted in such a folder: the line would reach into it.

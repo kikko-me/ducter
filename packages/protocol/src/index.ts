@@ -1318,7 +1318,7 @@ export interface Bodies {
   /** D1265: a letter that waited over a day for Nowledge Mem: the partner looks at it again before it goes. */
   letter_old: { opId: string; to: string; since: string; text: string; /** A reply: the message it answers. */ inReplyTo?: string; /** A message the person said Go to, or a task's: who it goes to. */ contact?: string; taskId?: string; /** Not old: it may or may not have arrived, and never goes again by itself. */ unknown?: true };
   /** D1303: what finished tasks left on a computer and Ducter can't let go by itself, a week on: the partner looks. */
-  disk_kept: { device: string; computer: string; bytes: number; items: { path: string; bytes: number; why: string; since: string; taskId?: string; title?: string }[]; more?: number };
+  disk_kept: { device: string; computer: string; bytes: number; items: { path: string; bytes: number; why: string; since: string; taskId?: string; title?: string; /** It can't be read, and keeps this many copies there from being cleared. */ stops?: number }[]; more?: number };
   chat_other: { kind: ChannelKind; chat: string; thread?: string; who: string; whoId?: string; text: string; messageId: string };
   // Outgoing operations (D106): every "out" carries `opId`, and one op is logged once per `state`
   // it passes through: "pending" (a send card is up; `contact` is the handle), "held" (the user

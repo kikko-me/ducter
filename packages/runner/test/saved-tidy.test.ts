@@ -236,3 +236,35 @@ posix("another Ducter's git is dropping what an expired save had: a copy with th
     p.kill("SIGKILL");
   }
 }, 60_000);
+
+posix("a project whose saved history can't be cleared keeps its saves when room is short, and it is said why, once a day; another project's go", async () => {
+  const shallow = async (task: string, day: number, from = origin) => {
+    await fill(day);
+    const at = join(data, "scratch", task, "app");
+    mkdirSync(join(at, ".."), { recursive: true });
+    g(d, "clone", "-q", "--depth=1", `file://${from}`, at);
+    writeFileSync(join(at, "b.bin"), randomBytes(2 * MB));
+    g(at, "add", "."), g(at, "commit", "-qm", task);
+    expect((await tidyCopies(data, { now: T0 + day * DAY, used: async () => [] })).gone.length).toBe(1);
+    await pass(day, { open: ALL });
+  };
+  const two = join(d, "two.git");
+  g(d, "clone", "-q", "--bare", origin, two);
+  await shallow("t1", 10), await shallow("t2", 11), await shallow("t3", 12, two);
+  const list = join(data, "saved-work", (await savedCopies(data, "t2"))[0]!.id, "ids-0-own");
+  const was = readFileSync(list);
+  writeFileSync(list, was.subarray(0, 37));
+  await until(44, 13);
+  const disk = async () => ({ free: 50 * GB, total: 1000 * GB });
+  const r = await pass(44.1, { disk });
+  expect(r.savedStuck).toEqual([{ why: `the save ${(await savedCopies(data, "t2"))[0]!.id} can't be read`, bytes: expect.any(Number) }]);
+  expect(await names()).toEqual(["t1", "t2"]);
+  expect((await pass(44.2, { disk })).savedStuck).toBeUndefined();
+  expect((await pass(45.2, { disk })).savedStuck?.length).toBe(1);
+  expect(await names()).toEqual(["t1", "t2"]);
+  // It can be read again: a day on they go as others do.
+  writeFileSync(list, was);
+  await pass(46.3, { disk });
+  expect(await names()).toEqual([]);
+  expect(readdirSync(join(data, "saved-work/pools"))).toEqual([]);
+}, 60_000);

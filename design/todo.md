@@ -343,6 +343,8 @@ What the partner can still only answer with "open it and press". Each needs a do
   author's call; the loose files stay either way. Trigger: their yes.
 - [ ] **A copy a task keeps in its scratch on another computer (D1306)** is saved and cleared there after days untouched, as any, and the task is told beforehand that it will be, but not when it happens; what was saved is put back only on the computer the task runs on. Trigger: a task that made one again while it lay saved.
 - [ ] **Scratch of tasks this home no longer knows (D1303):** their builds and copies go, their loose files stay. Trigger: over a gigabyte on any computer.
+- [ ] **The app's button that takes an old home back over (D1303)** does nothing and says nothing while the release is being offered to a new computer that accepts the connection and never answers (up to ten seconds, again and again); the command line says a move is under way. Trigger: somebody presses it twice.
+- [ ] **A project whose saved history has something to win and no room to be rewritten (D1303)** wins little on a short disk until all its saves are over 30 days and gone: a rewrite wants twice its room. Trigger: a disk under its line with such a project.
 - [ ] **Containers, the rest (D1303).** Named volumes (`docker volume create`, or made by `-v name:` on the way) and images carry no
   proof of whose they are: another program may use a volume by its name, and an image may be the person's own. Compose, Testcontainers and
   kind make theirs through docker's socket, where a `docker` on the PATH sees nothing; a proxy for the socket could label them, and would

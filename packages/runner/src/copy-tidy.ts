@@ -26,7 +26,7 @@ import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, mo
 import { ownedByOther, mountsIn, removeTree } from "./remove-tree.ts";
 import { each, git, inTime, isThere, must, names, none, packs, sh, told, unpacks, Unsure, within, words, zs } from "./run-git.ts";
 import { asideMayGo, asideName, diskFree, forget, holdsAll, isShallow, NoRoom, objectBytes, PART, pickStore, savedDir, SAVED_KEEP_MS, sharedStores, storeOf, sumsOf, synced, unreadable, wouldAdd } from "./save-store.ts";
-import { locked, lockWaits, NoLock } from "./saved-lock.ts";
+import { locked, lockedIfAny, lockWaits, NoLock, saidOn, saysOn, taskLock } from "./saved-lock.ts";
 import type { SavedTidied } from "./saved-tidy.ts";
 import { goingDir, scratchInHand } from "./scratch-tidy.ts";
 import { book, dropOldPlans, planned, stays } from "./tidy-book.ts";
@@ -58,6 +58,16 @@ export interface CopyLook {
   /** D1303: the same for whoever can do something about it. */
   words?: string;
 }
+export interface Stopped {
+  path: string;
+  /** Whose folder it is, when it is a task's own. */
+  task?: string;
+  why: string;
+  /** How many copies had to stay for it, and what they take. */
+  n: number;
+  bytes: number;
+  since?: string;
+}
 /** D1303: one that stays, and since when for this reason. */
 export interface CopyStays {
   task: string;
@@ -87,6 +97,8 @@ export interface CopiesTidied extends SavedTidied {
   /** D1303: what stayed for good before and goes at a later pass, when nothing about it changed: written down first. */
   planned?: CopyLook[];
   stays?: CopyStays[];
+  /** What kept others here from going though nothing was wrong with them: a folder that can't be read (it may lean on any of them), or the whole pass. */
+  stopped?: Stopped[];
   /** What all the copies here take. */
   copyBytes?: number;
   /** The scratch folder is a link to somewhere else: what is there may be the person's, so nothing goes. */
@@ -372,9 +384,15 @@ async function onlyHere(c: Facts): Promise<OnlyHere | undefined> {
 /** The same copy, with nothing in it changed meanwhile. */
 const print = (c: Facts) => JSON.stringify([c.path, !!c.big, c.touched, c.commits, c.changed, c.loose, c.marks, c.tip, c.refs, c.staged, c.keep, c.left]);
 
-/** Which copies others lean on: a repository elsewhere borrows its objects, or a worktree elsewhere hangs on it. */
-async function dependedOn(copies: Facts[], others: string[]): Promise<Map<string, Set<string>>> {
-  // One git doesn't answer for may borrow all the same: then its own files are read, and where they can't be, nothing may go.
+/** What the disk said, in a few words. */
+const reason = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0]!.slice(0, 300);
+/**
+ * Which copies others lean on: a repository elsewhere borrows its objects, or a worktree elsewhere hangs on it. `unread`: folders whose
+ * own files don't say what they borrow from, and why; they may lean on any copy that has objects to lend.
+ */
+async function dependedOn(copies: Facts[], others: string[]): Promise<{ by: Map<string, Set<string>>; unread: Map<string, string> }> {
+  // One git doesn't answer for may borrow all the same: then its own files are read.
+  const unread = new Map<string, string>();
   const by = new Map<string, Set<string>>();
   const real = new Map<string, string>();
   for (const c of copies) real.set(c.path, await realpath(c.path).catch(() => c.path));
@@ -382,37 +400,44 @@ async function dependedOn(copies: Facts[], others: string[]): Promise<Map<string
     for (const c of copies) if (c.path !== from && within(on, real.get(c.path)!)) by.set(c.path, (by.get(c.path) ?? new Set()).add(from));
   };
   /** Its own git folder, and those of the repositories inside it. */
-  const gits = async (at: string, inner: string[]) => {
-    const out: (readonly [string, string])[] = [];
-    for (const x of [at, ...inner]) {
-      const common = (await gitDirs(x).catch(() => undefined))?.common ?? (await commonByHand(x));
-      if (common) out.push([at, await realpath(common).catch(() => common)]);
+  const gits = async (at: string, inner: () => Promise<string[]>) => {
+    const read = async () => {
+      for (const x of [at, ...(await inner())]) {
+        const common = (await gitDirs(x).catch(() => undefined))?.common ?? (await commonByHand(x));
+        if (!common) continue;
+        const real = await realpath(common).catch(() => common);
+        lean(at, real);
+        for (const l of await borrowsFrom(real)) lean(at, await realpath(l).catch(() => l));
+      }
+      return true;
+    };
+    try {
+      if (!(await inTime(read(), LEANS_MS, false))) unread.set(at, "it gives no answer");
+    } catch (e) {
+      unread.set(at, reason(e));
     }
-    return out;
   };
   const inside = (o: string) => innerRepos(o).catch(() => [] as string[]); // a folder that can't be read hides nothing a program here could use
-  const commons = [...(await each(copies, 4, async (c) => gits(c.path, c.inner.length ? c.inner : await inside(c.path)))).flat(), ...(await each(others, 8, async (o) => gits(o, await inside(o)))).flat()];
-  for (const [path, common] of commons) {
-    if (!common) continue;
-    lean(path, common);
-    for (const l of await borrowsFrom(common)) lean(path, await realpath(l).catch(() => l));
-  }
+  await each(copies, 4, (c) => gits(c.path, async () => (c.inner.length ? c.inner : inside(c.path))));
+  await each(others, 8, (o) => gits(o, () => inside(o)));
   // The other way round: a repository's own list of its worktrees, wherever they are.
   for (const c of copies) {
     if (c.linked || !c.common) continue;
-    for (const w of await names(join(c.common, "worktrees"))) {
-      const at = dirname((await words(join(c.common, "worktrees", w, "gitdir"))).trim());
-      if (isAbsolute(at) && !within(at, c.path) && !within(at, real.get(c.path)!) && (await isThere(at))) by.set(c.path, (by.get(c.path) ?? new Set()).add(at));
+    for (const w of await names(join(c.common, "worktrees")).catch(() => [""])) {
+      const list = join(c.common, "worktrees", w);
+      const at = w ? await words(join(list, "gitdir")).then((t) => dirname(t.trim()), () => list) : list; // its list can't be read: something may hang on this one, and on no other
+      if (at === list || (isAbsolute(at) && !within(at, c.path) && !within(at, real.get(c.path)!) && (await isThere(at).catch(() => true)))) by.set(c.path, (by.get(c.path) ?? new Set()).add(at));
     }
   }
-  return by;
+  return { by, unread };
 }
 
 const savedId = (c: { task: string; path: string }) => `${c.task}-${createHash("sha256").update(c.path).digest("hex").slice(0, 10)}`;
 
 /** A clone made with --filter: git fetches the rest from its remote when it needs it. */
 async function partialClone(dir: string): Promise<boolean> {
-  return !!(await told(dir, ["config", "--get-regexp", "^remote\\..*\\.(promisor|partialclonefilter)$"]));
+  // All of them by name: asked for one, git's "there is none" is a bare failure, and so are others.
+  return zs(await must(dir, ["config", "--name-only", "--list", "-z"])).some((k) => /^remote\..*\.(promisor|partialclonefilter)$/i.test(k));
 }
 
 /**
@@ -577,15 +602,17 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
   if (!(await compared(c.path, c.own, c.common, tmp, c.loose, tip, (cmd, ms) => sh(cmd, { ms })))) not("the save isn't the same as the copy");
 }
 
+/** Moves copies out of their places, unless their task went on, here or in another Ducter. */
+type Out = (f: () => Promise<boolean>) => Promise<boolean>;
 /**
  * Removes one copy. It is moved out of its place first, in one step: never half of it where its task would look, and one that
  * can't be moved stays as it was. What of it can't be removed (a container's files), or wasn't before Ducter stopped, lies
  * beside the scratches and is tried again with the task's next tidying; the copy itself comes back from its save.
  */
-async function remove(dataDir: string, c: Facts, id: string): Promise<boolean> {
+async function remove(dataDir: string, c: Facts, id: string, out: Out): Promise<boolean> {
   const to = join(goingDir(dataDir), asideName(c.task, id));
   await mkdir(dirname(to), { recursive: true }).catch(() => {});
-  if (!(await rename(c.path, to).then(() => true, () => false))) return false;
+  if (!(await out(() => rename(c.path, to).then(() => true, () => false)))) return false;
   const now = new Date();
   await utimes(to, now, now).catch(() => {});
   await removeTree(to);
@@ -598,10 +625,10 @@ async function remove(dataDir: string, c: Facts, id: string): Promise<boolean> {
  * Removes a clone and the worktrees that hang on it, all or none: they are moved one by one into a folder that says it isn't whole yet,
  * and only when the last is in it does it get its name. Stopped in between, `partsBack` puts them where they were.
  */
-async function removeTogether(dataDir: string, all: Facts[], id: string): Promise<boolean> {
+async function removeTogether(dataDir: string, all: Facts[], id: string, out: Out): Promise<boolean> {
   const to = join(goingDir(dataDir), asideName(all[0]!.task, id));
   const part = to + PART;
-  const went = await locked(savedDir(dataDir), "parts", async () => {
+  const went = await out(() => locked(savedDir(dataDir), "parts", async () => {
     try {
       await mkdir(part, { recursive: true });
       await writeFile(join(part, "paths.json"), JSON.stringify({ id, paths: all.map((c) => c.path) }));
@@ -613,7 +640,7 @@ async function removeTogether(dataDir: string, all: Facts[], id: string): Promis
       await partsBackNow(dataDir, all[0]!.task);
       return false;
     }
-  }, { ms: lockWaits.parts }).catch(() => false);
+  }, { ms: lockWaits.parts })).catch(() => false);
   if (!went) return false;
   const now = new Date();
   await utimes(to, now, now).catch(() => {});
@@ -681,6 +708,8 @@ export interface TidyCopiesOpts {
 
 /** What took this long and still came to nothing isn't asked again for a day, however short the disk is: each time holds up all the others. */
 const SLOW_MS = 5 * 60_000;
+/** How long one folder may take to say what it borrows from. */
+const LEANS_MS = 5 * 60_000;
 /** One that doesn't answer (a share that went away under it) stays, and the others have their turn. */
 const unlooked = (task: string, path: string): Facts => ({ task, path, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [], tip: "", refs: "", staged: false, marks: "", size: 0 });
 const lookAt = (task: string, path: string, now: number, bigAfter?: number): Promise<Facts> => {
@@ -735,10 +764,20 @@ async function alsoHanging(root: string, found: { task: string; path: string }[]
 }
 const stayKey = (path: string) => `copy:${path}`;
 
-/** One pass over every task's copies on this computer. */
+/** One pass over every task's copies on this computer. What stopped it, or kept others from going, is in `stopped`, with since when. */
 export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promise<CopiesTidied> {
   const now = o.now ?? Date.now();
-  const began = asks;
+  const r = await tidyPass(dataDir, o).catch((e): CopiesTidied => ({ looked: 0, gone: [], kept: {}, bytes: 0, stopped: [{ path: join(dataDir, "scratch"), why: `the pass over it broke off: ${reason(e)}`, n: 0, bytes: 0 }] }));
+  if (o.plan) return r;
+  await book(dataDir, (b) => {
+    for (const s of r.stopped ?? []) s.since = new Date(stays(b, `stop:${s.path}`, "stopped", now).since).toISOString();
+    for (const k of Object.keys(b.stays)) if (k.startsWith("stop:") && !r.stopped?.some((s) => k === `stop:${s.path}`)) delete b.stays[k];
+  });
+  return r;
+}
+async function tidyPass(dataDir: string, o: TidyCopiesOpts): Promise<CopiesTidied> {
+  const now = o.now ?? Date.now();
+  const began = asks, beganAt = Date.now();
   const root = join(dataDir, "scratch");
   const usedNow = o.used ?? usedPaths;
   const busy = new Set(o.busy ?? []);
@@ -750,7 +789,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   if (!found.length && !left.length) return res;
   await alsoHanging(root, found);
   const used = await usedNow();
-  if (!used) return { ...res, looked: found.length, unknown: true };
+  if (!used) return { ...res, looked: found.length, unknown: true, ...(process.platform === "win32" ? {} : { stopped: [{ path: root, why: "this computer can't say which folders are in use", n: found.length, bytes: 0 }] }) }; // Windows never can
   const was = await book(dataDir, (b) => (dropOldPlans(b, now), { ...b.stays }));
   const bigAfter = o.need ? COPY_SAVED_MS : COPY_FOLDER_MS;
   const resting = (path: string) => ((s) => (!o.plan && s?.rest && s.next! > now ? s : undefined))(was[stayKey(path)]);
@@ -764,13 +803,27 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
     return c;
   });
   const others = (await each(o.others ?? [], 2, (d) => findCopies(d))).flat();
-  const leans = await dependedOn(copies, others).catch(() => undefined);
-  if (!leans) return { ...res, looked: found.length, kept: { cant_tell: found.length } }; // who leans on whom can't be read: nothing goes
+  const leans = await dependedOn(copies, others);
   const holds = async (c: Facts, paths: string[]) => {
     const real = await realpath(c.path).catch(() => c.path);
     return busy.has(c.task) || scratchInHand(dataDir, c.task) || paths.some((u) => within(u, real) || within(u, c.path));
   };
   const gone = new Set<string>();
+  const stoppedBy = new Map<string, Set<Facts>>();
+  /**
+   * What still leans on this copy, and how to say so. One that can't be read may lean on any, but for a worktree with no repository in
+   * it: it has no objects to lend. `whole`: it goes as the folder it is, where that wasn't looked at as closely. `its`: what goes along.
+   */
+  const leaning = (c: Facts, whole: boolean, its: Facts[] = []): string | undefined => {
+    const rest = (p: string) => p !== c.path && ![...gone, ...its.map((x) => x.path)].some((g) => within(p, g));
+    const on = [...(leans.by.get(c.path) ?? [])].find(rest);
+    if (on) return `${on} hangs on ${its.length > 1 ? c.path : "it"}`;
+    if (!whole && c.linked && !c.inner.length) return undefined;
+    const no = [...leans.unread].find(([p]) => rest(p));
+    if (!no) return undefined;
+    stoppedBy.set(no[0], (stoppedBy.get(no[0]) ?? new Set()).add(c));
+    return `${no[0]} can't be read (${no[1]}), so it may lean on this one`;
+  };
   /** Written down by this pass, to go with a later one. */
   const ahead = new Set<string>();
   /** Looked at closely once: one that stayed then has the next pass, or a later one (`stays`). */
@@ -836,9 +889,9 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
         if (all.length > 1) asked = all[0]!.path;
         for (const x of all) {
           if (x !== c && (await holds(x, used))) return stop(c, "in_use", undefined, `${x.path}, which goes with it, is in use`), false;
-          const on = [...(leans.get(x.path) ?? [])].find((p) => ![...gone, ...all.map((y) => y.path)].some((g) => within(p, g)));
+          const on = leaning(x, true, all);
           if (x !== c && x.touched && !due(x, true)) return stop(c, "recent"), false;
-          if (on) return stop(c, "depended_on", undefined, `${on} hangs on ${x === c ? "it" : x.path}`), false;
+          if (on) return stop(c, "depended_on", undefined, on), false;
         }
         const most = await saveMost(dataDir);
         folders = await inTime(lookAll(most), 30 * 60_000, undefined);
@@ -871,7 +924,9 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
       await unsave(dataDir, id!);
       return stop(c, "in_use"), false;
     }
-    const going = all.length > 1 ? removeTogether(dataDir, all, id!) : remove(dataDir, it, id!);
+    // Another Ducter's task may have gone on since: it says so before it takes this lock to look for its copies, and finds them whole or in their save.
+    const out = async (f: () => Promise<boolean>) => locked(savedDir(dataDir), taskLock(c.task), async () => !(await saidOn(savedDir(dataDir), c.task, beganAt)) && (await f()), { ms: lockWaits.parts }).catch(() => false);
+    const going = all.length > 1 ? removeTogether(dataDir, all, id!, out) : remove(dataDir, it, id!, out);
     moving.set(key, going);
     const went = await going;
     if (moving.get(key) === going) moving.delete(key);
@@ -900,9 +955,9 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
         c.keep ??= "recent";
         continue;
       }
-      const on = [...(leans.get(c.path) ?? [])].find((p) => ![...gone].some((g) => within(p, g)));
+      const on = leaning(c, hard.has(c));
       if (on) {
-        stop(c, "depended_on", undefined, `${on} hangs on it`);
+        stop(c, "depended_on", undefined, on);
         hard.delete(c);
         continue;
       }
@@ -931,6 +986,12 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
     else if (c.keep) res.kept[c.keep] = (res.kept[c.keep] ?? 0) + 1;
     if (!gone.has(c.path) && !ahead.has(c.path) && c.keep === "only_here") ((res.why ??= {})[c.why!] = (res.why[c.why!] ?? 0) + 1), (res.whyBytes = (res.whyBytes ?? 0) + c.bytes);
   }
+  const stopped = [...leans.unread].flatMap(([path, why]): Stopped[] => {
+    const its = [...(stoppedBy.get(path) ?? [])].filter((c) => c.keep === "depended_on" && !gone.has(c.path));
+    const task = copies.find((c) => c.path === path)?.task;
+    return its.length ? [{ path, ...(task ? { task } : {}), why: `can't be read: ${why}`, n: its.length, bytes: its.reduce((n, c) => n + c.bytes, 0) }] : [];
+  });
+  if (stopped.length) res.stopped = stopped;
   if (o.plan) return res;
   const staying = [...copies.filter((c) => c.keep && c.keep !== "recent" && !gone.has(c.path) && !ahead.has(c.path)), ...left];
   const since = await book(dataDir, (b) => {
@@ -949,7 +1010,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   res.stays = await each(list, 4, async (c): Promise<CopyStays> => {
     const giveTo = c.keep === "in_use" || c.keep === "depended_on" ? undefined : await ownedByOther(c.path).catch(() => undefined);
     const why = c.words ?? WORDS[c.why ?? c.keep!];
-    return { task: c.task, path: c.path, bytes: c.bytes, keep: c.keep!, ...(why ? { why } : {}), since: since.get(c.path)!, ...(c.keep === "depended_on" && [...(leans.get(c.path) ?? [])].some((p) => here.has(p)) ? { follows: true as const } : {}), ...(giveTo ? { giveTo } : {}) };
+    return { task: c.task, path: c.path, bytes: c.bytes, keep: c.keep!, ...(why ? { why } : {}), since: since.get(c.path)!, ...(c.keep === "depended_on" && ([...(leans.by.get(c.path) ?? [])].some((p) => here.has(p)) || [...stoppedBy.values()].some((s) => s.has(c as Facts))) ? { follows: true as const } : {}), ...(giveTo ? { giveTo } : {}) };
   });
   if (!list.length) delete res.stays;
   return res;
@@ -1060,33 +1121,51 @@ async function settingsBack(dir: string, from: string): Promise<boolean> {
 }
 /** In a save, while what was built out of it goes to its places. */
 const PUTTING = "putting";
-/** Builds the folders of a save again beside their old places, and then moves all of them in, or none. At those very places a worktree and its clone find each other. */
-async function foldersBack(dir: string, paths: string[], keep = false): Promise<boolean> {
+/**
+ * Builds the folders of a save again beside their old places, and then moves all of them in. At those very places a worktree and its clone find each other. `not`: those that don't stand there
+ * from this save. One that stood in its place is its task's from then on, whatever happens to the others: it is never moved out again or removed. What couldn't follow it stays beside, and the next
+ * message or pass goes on with it (`done` is false until then).
+ */
+async function foldersBack(dir: string, paths: string[], keep = false): Promise<{ done: boolean; not: number[] }> {
   const tmp = paths.map((p) => `${p}${BACK}`);
   const mark = join(dir, PUTTING);
-  if (!(await isThere(mark))) {
-    for (const [n, t] of tmp.entries()) await sh(["chmod", "-R", "u+rwX", t]), await rm(t, { recursive: true, force: true }), await mkdir(dirname(paths[n]!), { recursive: true });
-    if (!(await buildFolders(dir, tmp))) {
-      for (const t of tmp) await rm(t, { recursive: true, force: true }).catch(() => {});
-      return false;
-    }
-    await writeFile(mark, "");
-  }
-  const put: number[] = [];
-  try {
-    for (const [n, p] of paths.entries()) {
-      if (!(await isThere(tmp[n]!)) && (await isThere(p))) continue; // moved in before Ducter stopped
-      if (await isThere(p)) throw new Unsure("something stands there");
-      await rename(tmp[n]!, p), put.push(n);
-    }
-  } catch {
-    for (const n of put) await rename(paths[n]!, tmp[n]!).catch(() => {});
+  const all = [...paths.keys()];
+  const look = async () => {
+    const at = await each(all, 1, async (n) => [await isThere(tmp[n]!), await isThere(paths[n]!)] as const);
+    const of = (built: boolean, stands: boolean) => all.filter((n) => at[n]![0] === built && at[n]![1] === stands);
+    return { ready: of(true, false), in: of(false, true), taken: of(true, true), lost: of(false, false) };
+  };
+  /** Only while none of them stood in its place: these are copies of the save. */
+  const clean = async () => {
+    await rm(mark, { force: true }); // first: without it nothing beside counts as on its way in
     for (const t of tmp) await rm(t, { recursive: true, force: true }).catch(() => {});
-    await rm(mark, { force: true });
-    return false;
+    return { done: false, not: all };
+  };
+  let is = (await isThere(mark)) ? await look() : undefined;
+  if (is && !is.in.length && is.lost.length) {
+    await clean();
+    if (keep) return { done: false, not: all };
+    is = undefined;
   }
+  if (!is) {
+    for (const [n, t] of tmp.entries()) await sh(["chmod", "-R", "u+rwX", t]), await rm(t, { recursive: true, force: true }), await mkdir(dirname(paths[n]!), { recursive: true });
+    if (!(await buildFolders(dir, tmp))) return clean();
+    await writeFile(mark, "");
+    is = await look();
+  }
+  if (is.taken.length && !is.in.length) return clean(); // something newer stands there
+  const stands = new Set(is.in);
+  for (const n of is.ready)
+    try {
+      await rename(tmp[n]!, paths[n]!);
+      stands.add(n);
+    } catch {
+      return stands.size ? { done: false, not: all.filter((x) => !stands.has(x)) } : clean();
+    }
+  // Its task made something else there since, or removed it: that stays so.
+  for (const n of is.taken) await rm(tmp[n]!, { recursive: true, force: true }).catch(() => {});
   if (!keep) await rm(mark, { force: true }).catch(() => {});
-  return true;
+  return { done: true, not: [...is.taken, ...is.lost] };
 }
 /**
  * Copies that were on their way back when Ducter stopped, and whose task didn't go on since. All of them go in, or none; the save keeps its mark, so
@@ -1155,11 +1234,12 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
       continue;
     }
     if (s.whole) {
-      const ok = await foldersBack(dir, paths).catch(() => false);
-      if (ok) await setBack(dir);
-      const bad = ok ? [] : await unreadable(dataDir, s).catch(() => ["its files"]); // "its work is safe" is said only when it is
-      if (!ok) await fails(bad);
-      (ok ? res.back : res.failed).push(...(ok ? [s] : []), ...(s.with ?? []).map((w) => ({ ...s, branch: undefined, ...(bad.length ? { bad } : {}), ...w })));
+      const { done, not } = await foldersBack(dir, paths).catch(() => ({ done: false, not: [...paths.keys()] }));
+      if (done) await setBack(dir);
+      const bad = not.length ? await unreadable(dataDir, s).catch(() => ["its files"]) : []; // "its work is safe" is said only when it is
+      if (not.includes(0)) await fails(bad);
+      else res.back.push(s);
+      for (const [n, w] of (s.with ?? []).entries()) not.includes(n + 1) ? res.failed.push({ ...s, branch: undefined, ...(bad.length ? { bad } : {}), ...w }) : res.back.push({ ...s, branch: undefined, ...w });
       continue;
     }
     const own = s.repo === "own" && (await ownPooled(dir)) ? await wholeOwn(dir).catch(() => null) : undefined;
@@ -1218,18 +1298,19 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
 async function notNow(dataDir: string, task: string): Promise<CopiesBack> {
   const seen = new Set<string>();
   const its = (await savedCopies(dataDir, task)).filter((s) => !seen.has(s.path) && seen.add(s.path) && !s.back && savedHadWork(s));
-  return { back: [], clean: [], failed: (await each(its, 4, async (s) => ((await isThere(s.path)) ? [] : [s, ...(s.with ?? []).map((w) => ({ ...s, branch: undefined, ...w }))]))).flat() };
+  return { back: [], clean: [], failed: (await each(its.flatMap((s) => [s, ...(s.with ?? []).map((w) => ({ ...s, branch: undefined, ...w }))]), 4, async (s) => ((await isThere(s.path)) ? [] : [s]))).flat() };
 }
 const back = new Map<string, Promise<CopiesBack>>();
-/** One at a time per task: two messages at once put a copy back once. */
+/** One at a time per task, of all Ducters here: two messages at once put a copy back once. Whoever comes second reads the saves when the first is through. */
 export async function copiesBack(dataDir: string, task: string): Promise<CopiesBack | undefined> {
   if (!/^[A-Za-z0-9_-]+$/.test(task)) return undefined;
   const key = taskKey(dataDir, task);
   // A pass under way takes none of them from here on; one on its way out is waited for, and comes back.
   wanted.set(key, ++asks);
+  await saysOn(savedDir(dataDir), task);
   await moving.get(key);
   if (!(await names(savedDir(dataDir)).catch(() => [] as string[])).some((n) => n.startsWith(`${task}-`) && !n.endsWith(".new"))) return undefined;
-  const going = back.get(key) ?? readingPools(savedDir(dataDir), () => restoreCopies(dataDir, task)).catch((e) => (e instanceof NoLock ? notNow(dataDir, task) : Promise.reject(e))).finally(() => back.delete(key));
+  const going = back.get(key) ?? readingPools(savedDir(dataDir), () => lockedIfAny(savedDir(dataDir), taskLock(task), () => restoreCopies(dataDir, task), { ms: lockWaits.back })).catch((e) => (e instanceof NoLock ? notNow(dataDir, task) : Promise.reject(e))).finally(() => back.delete(key));
   back.set(key, going);
   return going;
 }

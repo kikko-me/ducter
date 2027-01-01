@@ -20,6 +20,8 @@ const DAY = 24 * 3600_000;
 /** What has stayed this long comes before whoever can do something, when it adds up to this much. */
 export const STAYS_MS = 7 * DAY;
 const WORTH = GB;
+/** One folder that keeps a computer from clearing anything isn't given a week. */
+export const STOPS_MS = DAY;
 /** Two computers' clocks are never quite the same. */
 const SKEW_MS = 10 * 60_000;
 /** How many files one pass asks about: the rest have the next one. */
@@ -152,6 +154,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
     if (tidy.length) goes.push({ what: "worktrees", n: tidy.length, bytes: tidy.reduce((n, r) => n + (r.bytes ?? 0), 0), from: new Date(now).toISOString() });
     const stays: DiskStay[] = [
       ...(o.copies?.stays ?? []).map((s): DiskStay => ({ path: s.path, bytes: s.bytes, keep: s.keep, ...(s.why ? { why: s.why } : {}), since: s.since, taskId: s.task, ...(s.follows ? { follows: true as const } : {}), ...(s.giveTo ? { giveTo: s.giveTo } : {}) })),
+      ...(o.copies?.stopped ?? []).map((s): DiskStay => ({ path: s.path, bytes: s.bytes, keep: "stopped", why: `${s.why}${s.n ? `; until then ${s.n} copies here stay, which it may lean on` : "; until then no copy here is cleared"}`, since: s.since ?? new Date(now).toISOString(), stops: s.n, ...(s.task ? { taskId: s.task } : {}) })),
       ...o.rows.flatMap((r): DiskStay[] => (!r.verdict.tidy && STUCK.includes(r.verdict.keep) && r.finishedAt !== undefined ? [{ path: r.path, bytes: r.bytes ?? 0, keep: r.verdict.keep, since: new Date(r.finishedAt).toISOString(), taskId: r.taskId }] : [])),
     ].sort((a, b) => b.bytes - a.bytes);
     const a: DiskAccount = {
@@ -184,7 +187,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
     st.said[a.device] = day;
     save();
     const by = new Map<string, { n: number; bytes: number }>();
-    for (const s of a.stays) by.set(s.keep, ((x) => ({ n: x.n + 1, bytes: x.bytes + s.bytes }))(by.get(s.keep) ?? { n: 0, bytes: 0 }));
+    for (const s of a.stays) if (s.stops === undefined) by.set(s.keep, ((x) => ({ n: x.n + 1, bytes: x.bytes + s.bytes }))(by.get(s.keep) ?? { n: 0, bytes: 0 }));
     const held = [...by].map(([k, v]) => `${k} ${v.n} (${size(v.bytes)})`).join(", ");
     console.warn(
       `[disk] ${a.computer ?? "this computer"}: ${a.free !== undefined ? `${size(a.free)} free of ${size(a.total ?? 0)}; ` : ""}tasks' scratch ${size(a.scratch)} (copies ${size(a.copies)}, builds ${size(a.builds)}, loose files ${size(a.loose)}), worktrees ${size(a.worktrees)}, Bazel ${size(a.trees)}, saved work ${size(a.saved)}${a.outside ? `, ${a.outside.length} of tasks' own folders outside scratch ${size(sum(a.outside))} (only counted)` : ""}${a.log !== undefined ? `, Log ${size(a.log)}, media ${size(a.media ?? 0)}` : ""}; goes by itself: ${a.goes.map((g) => `${g.n} ${g.what === "saved" ? "saves of work" : g.what} (${size(g.bytes)}${g.what === "saved" ? `, the first on ${g.from.slice(0, 10)}, sooner if room is short` : ""})`).join(", ") || "what each task leaves, as it ends"}; stays: ${held || "nothing"}${a.stays[0] ? `, the longest since ${a.stays.map((s) => s.since).sort()[0]!.slice(0, 10)}` : ""}${a.link ? "; its scratch folder is a link to somewhere else, so nothing in it is tidied" : ""}`,
@@ -193,7 +196,14 @@ export function createDiskBooks(d: DiskBooksDeps) {
   /** What has stayed over a week, when it is worth a look and this computer's week is over. Those whose task goes on go to it (`tell`). */
   function news(a: DiskAccount, tell: (s: DiskStay) => boolean): DiskStay[] {
     const now = d.now();
-    const old = a.stays.filter((s) => !s.follows && !s.giveTo && s.keep !== "in_use" && now - Date.parse(s.since) >= STAYS_MS);
+    const key = `${a.device}|stops`;
+    const stops = a.stays.filter((s) => s.stops !== undefined && now - Date.parse(s.since) >= STOPS_MS);
+    if (stops.length && now - (st.told[key] ?? Number.NEGATIVE_INFINITY) >= STAYS_MS) {
+      st.told[key] = now;
+      save();
+      return stops.filter((s) => !tell(s));
+    }
+    const old = a.stays.filter((s) => s.stops === undefined && !s.follows && !s.giveTo && s.keep !== "in_use" && now - Date.parse(s.since) >= STAYS_MS);
     if (sum(old) < WORTH || now - (st.told[a.device] ?? Number.NEGATIVE_INFINITY) < STAYS_MS) return [];
     st.told[a.device] = now;
     save();
