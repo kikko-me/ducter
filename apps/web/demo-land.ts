@@ -1,11 +1,11 @@
 // D1288: Tasks as a map, over a real core with a made-up board: three pieces of work, a loose errand or two, two Autos and what
 // was finished today. Nobody's own work, and never this machine's gh, oo or Mem.
 //   DUCTER_PORT=7971 DUCTER_DATA_DIR=$(mktemp -d) DEMO_LANG=zh bun apps/web/demo-land.ts
-// DEMO_STATE: full (default) | calm (nothing asks) | none | one | sixty | asks (everything waits for the person) | old (a home that knows no land)
+// DEMO_STATE: full (default) | calm (nothing asks) | none | one | sixty | asks (everything waits for the person) | old (a home that knows no land) | long (a task with everything at its longest)
 import { join } from "node:path";
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
-import type { Bodies, Place } from "@ducter/protocol";
+import type { Bodies, MediaRef, Place } from "@ducter/protocol";
 
 const zh = (process.env.DEMO_LANG ?? "zh") === "zh";
 const w = (z: string, e: string) => (zh ? z : e);
@@ -85,7 +85,7 @@ const ALL: [How, string, string?, Place?, Parameters<typeof thing>[4]?][] = [
 ];
 if (state === "one") await thing(...ALL[0]!);
 if (state === "asks") for (const [, t, p, pl, m] of ALL.slice(0, 12)) await thing("ask", t, p, pl, { ago: m?.ago, ask: m?.ask, or: m?.or });
-if (["full", "calm", "sixty", "old"].includes(state)) {
+if (["full", "calm", "sixty", "old", "long"].includes(state)) {
   for (const a of ALL) if (state !== "calm" || a[0] !== "ask") await thing(...a);
   auto("rt_news", w("每天早上看一眼竞品更新", "Look at rivals' news every morning"), "08:30", w("每天 08:30", "Every day at 08:30"));
   auto("rt_back", w("夜里备份照片", "Back up photos at night"), "02:00", w("每天 02:00", "Every day at 02:00"));
@@ -98,6 +98,18 @@ if (state === "sixty") {
     const [p, r] = i % 6 === 5 ? ["", ""] : more[i % 4]!;
     await thing(hows[(i * 3) % 8]!, `${do_[(i * 5) % 8]!}${p ? "" : w("（自己的）", " (own)")}`, p, r ? repo(r) : none, { ago: (30 + i * 4) * MIN });
   }
+}
+// "long": everything an opened task can hold at its longest, for a narrow panel.
+if (state === "long") {
+  const id = await thing("work", w("把旧编辑器里所有还在用的导出格式一个一个搬到新的导出面板，并且保留每一种原来的默认设置", "Move every export format still in use from the old editor to the new export panel, keeping each one's own defaults"), TIT, repo("titmouse-editor-with-a-long-folder-name"), { ago: 2 * MIN });
+  const ev = (b: object) => log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, ...b } } as never);
+  ev({ role: "user", text: w("先把 PDF 和 EPUB 搬过去，其他的列个表给我看。", "Move PDF and EPUB first, and show me the rest as a table.") });
+  ev({ role: "tool", tool: { name: "Bash", input: { command: "bun test packages/export/test/pdf-with-embedded-fonts-and-very-long-name.test.ts --timeout 60000" }, ok: true, output: "42 pass" } });
+  ev({ role: "assistant", text: w("PDF 和 EPUB 已经搬到新面板，旧的入口还留着。其他格式我按使用次数排了一下，建议前两个这周搬，最后一个可以不搬。", "PDF and EPUB are in the new panel, and the old entry still works. I sorted the rest by how often they are used; I would move the first two this week and leave the last one behind.") + "\n\n" + w("| 格式 | 上个月用过 | 默认设置 | 建议 | 在哪个文件 |\n|---|---|---|---|---|\n| Markdown | 1,204 次 | 带图片，一份文件 | 这周搬 | packages/export/src/markdown.ts |\n| Word | 318 次 | A4，1.5 倍行距 | 这周搬 | packages/export/src/word.ts |\n| 纯文本 | 12 次 | 无 | 不搬 | packages/export/src/plain.ts |", "| Format | Used last month | Defaults | Suggestion | In which file |\n|---|---|---|---|---|\n| Markdown | 1,204 times | With pictures, one file | This week | packages/export/src/markdown.ts |\n| Word | 318 times | A4, 1.5 line spacing | This week | packages/export/src/word.ts |\n| Plain text | 12 times | None | Leave it | packages/export/src/plain.ts |") + "\n\n```ts\nexport const defaults = { paper: \"A4\", lineSpacing: 1.5, embedFonts: true, pictures: \"inline\", oneFile: true, tableOfContents: \"auto\" };\n```" });
+  const shot = new Uint8Array(await Bun.file(join(import.meta.dir, "../../design/art/assets/alpha/ab_computer.png")).arrayBuffer().catch(() => new ArrayBuffer(0)));
+  const media = shot.length ? [(seed as unknown as { media: { put(b: Uint8Array, o?: object): MediaRef } }).media.put(shot, { name: "export-panel.png" })] : [];
+  const two = await thing("done", w("画一张新面板的图", "Draw the new panel"), TIT, repo("titmouse"), { ago: 1 * MIN });
+  log.append({ stream: `task:${two}`, origin: "task", kind: "report", body: { taskId: two, state: "done", summary: w("图画好了，深色的也有一张。", "The picture is ready, and there is one for the dark."), questions: [], evidence: [], media } });
 }
 // Somebody who has talked with their partner before, so that nothing on hand isn't a first day.
 shift = -26 * HOUR;

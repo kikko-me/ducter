@@ -33,7 +33,9 @@ const shown = (e: Element | null | undefined): e is HTMLElement => !!e && getCom
 /** Whether this document can be measured: a real browser lays out; a test's bare DOM does not. */
 export const canMeasure = (box: Element) =>
   typeof ResizeObserver === "function" && typeof MutationObserver === "function" && typeof getComputedStyle === "function" && typeof box.getClientRects === "function" && typeof box.getBoundingClientRect === "function";
-const width = (e: Element | null | undefined) => (shown(e) ? e.getBoundingClientRect().width : 0);
+/** Drawn smaller for a moment (a panel on its way out of its house), a row is still measured at its own size. */
+let scale = 1;
+const width = (e: Element | null | undefined) => (shown(e) ? e.getBoundingClientRect().width / scale : 0);
 const gapOf = (e: Element | null | undefined) => (shown(e) ? parseFloat(getComputedStyle(e).columnGap) || 0 : 0);
 
 /**
@@ -44,6 +46,7 @@ const gapOf = (e: Element | null | undefined) => (shown(e) ? parseFloat(getCompu
 export function measureFit(box: HTMLElement): number {
   box.dataset.drop = "";
   box.classList.add("measuring");
+  scale = box.getBoundingClientRect().width / box.offsetWidth || 1;
   try {
     const cs = getComputedStyle(box);
     const room = box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);

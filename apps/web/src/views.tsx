@@ -30,7 +30,7 @@ import { useSheetMotion } from "./sheetmotion.ts";
 import { outsideSentence } from "./outward.ts";
 import { SheetFrame } from "./sheet-frame.tsx";
 import { KeysSheet } from "./keymap.tsx";
-import { last as lastMove } from "./nav.ts";
+import { last as lastMove, overLand } from "./nav.ts";
 import type { JSX } from "preact";
 import { AmbientLine } from "./ambient.tsx";
 import { AliveLine } from "./alive.tsx";
@@ -2680,7 +2680,7 @@ export function Top({ back, plus, level, extra, own, up }: { back?: string; plus
     return () => clearTimeout(timer);
   }, [!!(back || level)]);
   // D1122: an opened task goes back where it was opened from, the one rule the swipe and Esc follow.
-  const tasks = wide || upFrom(A.route)?.name === "onhand";
+  const tasks = wide || overLand(A.route) || upFrom(A.route)?.name === "onhand";
   if (back || level)
     return (
       <header class="top">
@@ -2693,7 +2693,7 @@ export function Top({ back, plus, level, extra, own, up }: { back?: string; plus
           // on a phone alike, as an opened task's does: ‹ 任务.
           // Go straight to the named place instead of history.back(): Android's backOne() pushes
           // routes onto history, so history.back() could bounce from Tasks back into a task.
-          <button class="back" aria-label={up ? up.label : tasks ? t("onhand.all") : back} onClick={() => (up ? up.go() : A.go({ name: tasks ? "onhand" : "conv" }))}>
+          <button class="back" aria-label={up ? up.label : tasks ? t("onhand.all") : back} onClick={() => (up ? up.go() : overLand(A.route) ? A.landBack() : A.go({ name: tasks ? "onhand" : "conv" }))}>
             <Back />
             {up ? up.label : tasks ? t("onhand.all") : t("nav.conversation")}
           </button>
@@ -3970,7 +3970,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
           back={t("nav.back")}
           // D813: one screen, one back: with a subagent's conversation open, the bar's back
           // returns to its task first (as the gesture, Esc and the page's own back row do).
-          up={agentJob ? { label: cutAtWord(shortTitle(safe(title(task))), 28) || t("task.unknown"), go: () => A.closeAgent() } : undefined}
+          up={agentJob ? { label: cutAtWord(shortTitle(safe(title(task))), 28) || t("task.unknown"), go: () => A.closeAgent() } : A.route.name === "task" && A.route.land === "page" ? { label: t("land.task.back"), go: () => A.landBack() } : undefined}
           own={phone}
           extra={
             compact ? (

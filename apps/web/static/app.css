@@ -15130,6 +15130,13 @@ button.chip-file {
 :root[data-nav="face"]::view-transition-new(face) {
   animation: fade-in calc(var(--t-across) - 80ms) var(--ease) 80ms both;
 }
+/* The panel over the land and its whole page are one paper (D1297): words go, the paper moves (land-task.tsx), words come. */
+[data-leaf] :is(.desk-col.lone > *, #app > :not(.top, .pair, .full), .pane.side > :not(.top)) {
+  animation: fade-in 130ms var(--ease) both;
+}
+[data-leaf="off"] :is(.desk-col.lone > *, #app > :not(.top, .pair, .full), .pane.side > :not(.top)) {
+  animation: fade-out 60ms linear both;
+}
 ::view-transition-group(bar) {
   animation-duration: var(--t-across);
   z-index: 2;
@@ -31885,6 +31892,122 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land.ready .land-world {
   opacity: 1;
   transition: opacity var(--t-med) var(--ease);
+}
+/* A task over the land (D1297): the land glides aside as one, wider than its window so that its ground never ends there. */
+.land:not(.narrow) .land-roll {
+  right: calc(-1 * var(--land-wide, 0px));
+  translate: var(--lean, 0px) 0;
+  transition: translate 420ms cubic-bezier(.22, .8, .2, 1);
+}
+.land.placed .land-roll,
+.land.placed .land-in > .land-head {
+  transition: none !important;
+}
+/* What says how things are is the window's, not the ground's: it stays where it is. */
+.land:not(.narrow) .land-in > .land-head {
+  translate: calc(-1 * var(--lean, 0px)) 0;
+  transition: translate 420ms cubic-bezier(.22, .8, .2, 1);
+}
+.land-task {
+  position: absolute;
+  z-index: 8;
+  background: var(--bg);
+  top: 12px;
+  bottom: 12px;
+  right: 12px;
+  flex: none;
+  border-radius: var(--r-lg);
+  box-shadow: 0 0 0 1px var(--line), var(--floating);
+  overflow: hidden;
+  outline: none;
+}
+.land-task.low {
+  top: 28px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+/* The one that is open. */
+.land-spot[aria-current] {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--surface-raised) 88%, transparent);
+  border-radius: var(--r-md);
+}
+.land-task > .desk-col {
+  height: 100%;
+}
+/* What the window says of itself keeps to the part that is left: a count that no longer fits whole goes. */
+.land.tasked:not(.narrow) .land-in > .land-head .land-say {
+  max-width: calc(var(--land-w) - var(--beside) - 2 * var(--s5));
+  max-height: calc(1.3 * var(--t28) + 1.5 * var(--md));
+  overflow: hidden;
+}
+.land-sign.mid {
+  transition: opacity var(--t-med) var(--ease);
+}
+.land-sign.yields {
+  opacity: 0;
+}
+/* News of another task is said beside the panel, never under it. */
+.land.tasked:not(.narrow) .land-told {
+  left: var(--s5);
+  right: calc(var(--beside) + var(--s5));
+  top: auto;
+  bottom: var(--s5);
+  max-width: none;
+  width: fit-content;
+  translate: 0 8px;
+}
+.land.tasked:not(.narrow) .land-told.on {
+  translate: 0 0;
+}
+/* What is above the sheet is the land and nothing half said. */
+.land.narrow .land-head {
+  transition: opacity var(--t-med) var(--ease);
+}
+.land.narrow.tasked .land-head {
+  opacity: 0;
+}
+.lt-bar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 52px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.lt-bar h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--head);
+  font-size: var(--body);
+  font-weight: 700;
+}
+.land-task.low .lt-bar {
+  height: 60px;
+  padding-top: 8px;
+}
+.lt-bar .grip {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--line);
+}
+@media (prefers-reduced-motion: reduce) {
+  .land:not(.narrow) .land-roll,
+  .land:not(.narrow) .land-in > .land-head {
+    transition: none;
+  }
 }
 .land.ready.moving:not(.narrow) .land-world {
   transition: transform var(--t-near) cubic-bezier(0.3, 0, 0.1, 1);

@@ -31,7 +31,7 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 // ---------- the take-the-whole-screen button, both ways ----------
 
 /** Arrows out: take the whole screen. Arrows in: back beside the conversation. */
-const Spread = ({ out }: { out: boolean }) => (
+export const Spread = ({ out }: { out: boolean }) => (
   <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
     <path
       d={out ? "M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6" : "M4 10h6V4M10 10L4 4M20 14h-6v6M14 14l6 6"}
@@ -72,7 +72,9 @@ export function FullTop({ task, layout, children }: { task?: Task; /** The group
   // D544: a bar too narrow for the trail (a book fold's half, a pane) says only the way up, as a
   // phone's does (D535); the place's name is its page's own head. CSS picks one.
   const over = !!(task || keep || part);
-  const up = via ?? (over ? { label: t("onhand.all"), go: toBoard } : { label: t("nav.conversation"), go: () => A.go({ name: "conv" }) });
+  // D1297: a page grown out of the panel over the land goes back into it.
+  const map = task && A.route.name === "task" && A.route.land === "page" ? { label: t("land.task.back"), go: () => A.landBack() } : undefined;
+  const up = map ?? via ?? (over ? { label: t("onhand.all"), go: toBoard } : { label: t("nav.conversation"), go: () => A.go({ name: "conv" }) });
   return (
     <header class={`top crumbs${layout ? " of-group" : task ? "" : " of-board"}`}>
       <button class="back crumb-up" aria-label={up.label} onClick={up.go}>
@@ -86,8 +88,8 @@ export function FullTop({ task, layout, children }: { task?: Task; /** The group
         <span class="slash" aria-hidden="true">/</span>
         {over && (
           <>
-            <button class="crumb" onClick={toBoard}>
-              {t("onhand.all")}
+            <button class="crumb" onClick={map?.go ?? toBoard}>
+              {map?.label ?? t("onhand.all")}
             </button>
             <span class="slash" aria-hidden="true">/</span>
           </>
