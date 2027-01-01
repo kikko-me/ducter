@@ -62,8 +62,8 @@ record. Silence still means success.
 > a turn that read something outside first (a mail, a page, another agent) gets its card even under a go.
 > Two errors in a row stop the go.
 >
-> **D1301 (#1054, 2027-01-01): where nobody declared a write's reach, the person may allow it** for one
-> action, one account and the one place it goes, told before the press that the service doesn't say who can
+> **D1301 (#1054, 2027-01-01): where nobody declared a write's reach, the person may allow more like it**: the same
+> call in the same account and the one place it goes, with only its words different, by a tap on its card, told before the press that the service doesn't say who can
 > see it or whether it can be undone. Words for people, sharing, publishing, telling, permissions, paying, signing in or taking
 > away in its name, description or fields keep it asking; so does a schema code can't read. Names looked up
 > in the same account aren't "something outside". A burst is one question (**接着写 / Keep going**, **先停下 / Stop here**), and the go stays.

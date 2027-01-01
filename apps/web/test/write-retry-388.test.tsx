@@ -274,9 +274,8 @@ test("D1301: Always do this on an undeclared write says its one place and what t
   const conn = (more: object) => ({ connectionId: "k1", connection: "OOMOL", action: "notion.create_page", unsaid: true, who: "w", ...more });
   const card = (more: object, id = "d2") => [...events(false).slice(0, 4), { seq: 5, ts: at(-4), persona: "default", stream: "channel", origin: "partner", kind: "decision", body: { decisionId: id, question: Q, goLabel: "记上", defaultOption: "hold", reversible: false, write, ...more } }];
   const always = (more: object) => ({ always: { action: "connection_write", where: ["x"], conn: conn(more) } });
-  expect((await draw(false, card(always({ at: { ids: ["p"], name: "读书清单" } })))).text).toContain("「以后这类直接做」只管「读书清单」这一处。OOMOL 没说谁能看到，也没说能不能撤回。");
-  expect((await draw(false, card(always({ at: { ids: ["p"] } })), "en")).text).toContain("covers only the place this one goes to. OOMOL doesn't say who can see it or whether it can be undone.");
-  expect((await draw(false, card(always({})), "en")).text).toContain("covers everywhere in this account.");
+  expect((await draw(false, card(always({ at: { ids: ["p"], name: "读书清单" } })))).text).toContain("「以后这类直接做」只管往「读书清单」里再写这样的，别的还会先问你。OOMOL 没说谁能看到，也没说能不能撤回。");
+  expect((await draw(false, card(always({ at: { ids: ["p"] } })), "en")).text).toContain("covers only more like this one in the same place. Anything else still asks. OOMOL doesn't say who can see it or whether it can be undone.");
   expect((await draw(false, card({ always: { action: "connection_write", where: ["x"], conn: { ...conn({}), unsaid: undefined } } }))).text).not.toContain("没说");
   const pause = { goLabel: "接着写", holdLabel: "先停下", write: { ...write, more: { standing: "s", run: 1, done: 7, upTo: 20 } } };
   const { S, text } = await draw(false, card(pause));

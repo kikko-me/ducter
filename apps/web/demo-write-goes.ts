@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies } from "@ducter/protocol";
 import { moreAsk, toldLine } from "@ducter/protocol/src/write-told.ts";
+import { shapeOf } from "../../packages/core/src/write-reach.ts";
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
 import { fakeOwnMcp } from "../../packages/core/test/fake-mcp.ts";
@@ -78,7 +79,7 @@ async function unsaid() {
   const connectionId = added.id;
   const action = "notion.create_page";
   const f = (await core.connections.facts!(connectionId, action))!;
-  const conn = (page: string, name: string) => ({ connectionId, connection: "OOMOL", action, title: f.title, kind: f.kind, unsaid: true as const, at: { ids: [page.replaceAll("-", "")], name }, who: "demo" });
+  const conn = (page: string, name: string) => ({ connectionId, connection: "OOMOL", action, title: f.title, kind: f.kind, unsaid: true as const, at: { ids: [page.replaceAll("-", "")], name }, who: "demo", form: f.form!, shapes: [shapeOf({ parentId: page, title: "x" }, f.schema)!] });
   const reading = zh ? "读书清单" : "Reading list";
   const holiday = zh ? "假期计划" : "Holiday plans";
   const go = core.standing.tapWrite(conn(READING, reading), new Date().toISOString(), zh ? "以后这类直接做" : "Always do this")!;

@@ -1028,9 +1028,11 @@ broker speaks only MCP.
 | Task | `connection_search`, `connection_read`, `connection_ask`, listed only while the user has a connection | Use only what the partner shared (`connection_share`); a routine's new round opens with what its previous round was shared (D963). A write is `connection_ask` (D1134): its own Go card, run once on Go, the outcome told to the task |
 
 - **D774 (#353): a write the person let go without asking** (`without_asking` connection_write, or their tap on the card's **Always do this**, which code offers only on a write that can stand) runs with no card: `writeGoes.check` in core decides from facts (`writeFactsOf`: the service's `openWorldHint: false`, not destructive, not the floor; the turn opened by the person's own words with nothing read before it; no failure of the same write; no burst), `runCovered` runs it once and records a `connection_call` with `standing`, `said`, `what` and its `inverse`, and the turn ends with one code-written line. A failure or a lost answer is never retried: that call becomes the card. **D1301 (#1054) widens it to a write whose service says nothing of itself**
-  (`reach: "unsaid"`, `write-reach.ts`), for one place in one account: `placeOf` reads the container ids in the input, `accountNow` names the
-  account behind the connection as an opaque word and pins it in the call, and a go (`ConnGo.unsaid`, `at`, `who`) fits only the same of each. Reads say
-  whether they brought back only names (`WriteLook`); past `WRITE_BURST_MAX` in one run (`connection_call.run`, the seq of the person's message) the next is one card with
+  (`reach: "unsaid"`, `write-reach.ts`), for this same call with other words in it: `mayBeUnsaid` says whether it can be
+  offered, `placeOf` finds its one place, `shapeOf` keeps every field and value but the words, `accountNow` names the
+  account behind the connection as an opaque word and pins it in the call, and a go (`ConnGo.unsaid`, `at`, `who`, `form`, `shapes`) fits only the same of each (`sameCall`; `form` is a hash of
+  the catalog's own words, read fresh). Searches say
+  whether they brought back only names (`WriteLook`), and a write's own answer is weighed the same (`connection_call.says`); past `WRITE_BURST_MAX` in one run (`connection_call.run`, the seq of the person's message) the next is one card with
   `write.more`, whose Go lets `WRITE_RUN_MORE` more go. The partner's `connection_call` and a task's `connection_ask` both go through `writeGoes.attempt`. Never is the connection's `policy.deny` (`setNever`, listed in Settings). Undo is `write_undo`: the inverse with the same input, recorded with `undoOf`.
 - **The grant stands through a restart.** It is a `connection_call` "grant" line in the task's own
   stream, read back once per task (D1134; before, every update took a task's mailbox away).

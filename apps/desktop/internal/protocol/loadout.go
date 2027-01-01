@@ -273,10 +273,13 @@ type ConnGo struct {
 	Title string `json:"title,omitempty"`
 	Kind  string `json:"kind,omitempty"`
 	// Unsaid (D1301, #1054): its service doesn't say who can see it or whether
-	// it can be undone; At is the one place it holds for (nil: the whole account).
-	Unsaid bool    `json:"unsaid,omitempty"`
-	At     *ConnAt `json:"at,omitempty"`
-	Who    string  `json:"who,omitempty"`
+	// it can be undone; At is the one place it goes to. Shapes, Form and Who are
+	// the home's own to match by.
+	Unsaid bool     `json:"unsaid,omitempty"`
+	At     *ConnAt  `json:"at,omitempty"`
+	Who    string   `json:"who,omitempty"`
+	Shapes []string `json:"shapes,omitempty"`
+	Form   string   `json:"form,omitempty"`
 }
 
 // ConnAt (D1301) is the one place a write goes: its ids, and its name when known.

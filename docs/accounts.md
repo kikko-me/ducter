@@ -118,9 +118,9 @@ reply. It only reads them. You post and reply yourself; it never does.
   Ducter can't tell is only a read counts as a change and asks you first.
 - **A change that stays in your own data can go without asking.** Tap **Always do this** on its card, or say so ("adding
   to-dos to my list, don't ask me"). It holds for that one action in that one account. Many services don't say
-  who can see a change or whether it can be undone. Then the card tells you so, and what you allow
-  holds only for the one place it goes to, such as the page or folder it adds to; where it names no place,
-  the card says it covers the whole account. From then on
+  who can see a change or whether it can be undone. Then the card tells you so, saying it in words isn't enough, and your tap
+  holds only for more like the one you saw: the same kind of entry, in the same page or folder. Another
+  option or another place asks again, and where Ducter can't tell the one place, there is only **Go**. From then on
   it is done and your partner tells you what came of it; the first time, one more line says it
   went without asking. Every one is in Done for you. Looking up the page's
   name first is fine, but it still asks after it read anything longer (a mail, a page's text, another agent's

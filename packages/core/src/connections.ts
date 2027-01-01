@@ -21,7 +21,7 @@ import type { ConnNever, WriteKindWord } from "@ducter/protocol";
 import { SEND_UNDO_MS } from "@ducter/protocol";
 import { realClock, type Clock } from "./clock.ts";
 import { writeKind } from "./did.ts";
-import { apart, mayBeUnsaid, namesById, namesOnly, whoWord } from "./write-reach.ts";
+import { apart, formOf, looksUp, mayBeUnsaid, namesById, namesOnly, whoWord } from "./write-reach.ts";
 import type { SignInView } from "@ducter/protocol";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { qrRows } from "./devices.ts";
@@ -66,7 +66,7 @@ export interface Link {
   /** A link that can search its own catalog (the oo CLI) answers connection_search with it. */
   search?(query: string, service?: string): Promise<LinkTool[]>;
   /** One tool by name, for a link whose tools() is not the whole catalog (the oo CLI). */
-  describe?(name: string): Promise<LinkTool | undefined>;
+  describe?(name: string, fresh?: boolean): Promise<LinkTool | undefined>;
   /**
    * D828 (#422): the server said at `initialize` that this connection only reads (X's
    * `?read_only=true` says so in its instructions). Every tool without a write hint is then a read.
@@ -553,6 +553,7 @@ export function writeFactsOf(m: { connectionId: string; connection: string; acti
     connection: m.connection,
     action: m.action,
     reach: unsaid ? "unsaid" : own ? "own" : "people",
+    ...(unsaid ? { schema: m.schema, form: formOf(m.title, m.description, m.schema) } : {}),
     destructive: m.destructive,
     floor,
     ...(m.inverse && m.inverse !== m.action ? { inverse: m.inverse } : {}),
@@ -1103,7 +1104,7 @@ export function openConnections(opts: {
       const app = fits[0]!;
       const pin = d.account === "appId" ? app.id : d.account ? app[d.account] : undefined;
       if (typeof pin !== "string" && (d.account || rows.length > 1)) return;
-      return { who: whoWord(r.id, service, String(app.id), typeof app.accountLabel === "string" ? app.accountLabel : ""), ...(typeof pin === "string" ? { pin } : {}) };
+      return { who: whoWord(r.id, service, String(app.id), ...[app.accountLabel, app.alias, app.displayName, app.connectionName].map((v) => (typeof v === "string" ? v : ""))), ...(typeof pin === "string" ? { pin } : {}) };
     } catch {
       return;
     }
@@ -1548,7 +1549,7 @@ export function openConnections(opts: {
           return err(errorText(res), op);
         }
         // D1301: names only (titles, ids, dates), measured here: how the next write finds its place.
-        const names = !w && namesOnly(payloadOf(res.data));
+        const names = !w && looksUp(action) && namesOnly(payloadOf(res.data));
         const acct = names ? await accountNow(r, action, account, false) : undefined;
         if (names) learn(r.id, payloadOf(res.data));
         record({ ...base, op, state: "done", summary: summarize(res.data), ...(names ? { names: true as const } : {}), ...(acct ? { who: acct.who } : {}) }, w);
@@ -1660,7 +1661,8 @@ export function openConnections(opts: {
           }
         }
         const edit = await declaredEdit(r, s.action);
-        record({ ...base, state: "done", summary: summarize(res.data), ...(link ? { link } : {}), ...(edit ? { edit } : {}) }, false, home);
+        const says = !namesOnly(payloadOf(res.data), staged_.input); // D1301
+        record({ ...base, state: "done", summary: summarize(res.data), ...(link ? { link } : {}), ...(edit ? { edit } : {}), ...(says ? { says } : {}) }, false, home);
         return { ok: true, op: "write", result: forModel(payloadOf(res.data)) };
       } catch (e) {
         // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
@@ -1671,18 +1673,19 @@ export function openConnections(opts: {
       }
     },
 
-    async facts(key, action) {
+    async facts(key, action, fresh) {
       const r = find(key);
       if (!r) return undefined;
       const ck = `${r.id} ${action}`;
       const hit = factsCache.get(ck);
-      if (hit && now() - hit.at < RECHECK_MS) return hit.f;
+      if (!fresh && hit && now() - hit.at < RECHECK_MS) return hit.f;
+      if (fresh && r.source === "mcp") toolCache.delete(r.id);
       const base = { connectionId: r.id, connection: r.name, action };
       let f: WriteFacts;
       try {
         if (r.source === "oo") {
           // oo declares nothing about reach or harm (D122): its own schema is all there is to go by.
-          const t = await withLink(r, async (l) => l.describe?.(action));
+          const t = await withLink(r, async (l) => l.describe?.(action, fresh));
           f = writeFactsOf({ ...base, destructive: false, ...(t ? { description: t.description, schema: t.inputSchema } : {}) });
         } else if (await speaksCatalog(r)) {
           const d = await dialect(r);
@@ -1757,8 +1760,9 @@ export function openConnections(opts: {
         const summary = summarize(res.data);
         const inverse = f?.inverse ?? go.inverse;
         const edit = await declaredEdit(r, action);
-        record({ ...base, callId, state: "done", summary, ...(inverse ? { inverse } : {}), ...(edit ? { edit } : {}) }, false, stream);
-        return { ok: true, op: "write", result: forModel(payloadOf(res.data)), callId, summary };
+        const says = !namesOnly(payloadOf(res.data), input);
+        record({ ...base, callId, state: "done", summary, ...(inverse ? { inverse } : {}), ...(edit ? { edit } : {}), ...(says ? { says } : {}) }, false, stream);
+        return { ok: true, op: "write", result: forModel(payloadOf(res.data)), callId, summary, ...(says ? { says } : {}) };
       } catch (e) {
         // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
         record({ ...base, callId, state: "failed", error: (e as LinkError).reason, lost: true }, false, stream);

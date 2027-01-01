@@ -20,6 +20,7 @@ import { alwaysForward, plainWrite } from "./always.ts";
 import { moreHold } from "@ducter/protocol/src/write-told.ts";
 import { codeExpired, deviceNewCodeText, deviceSaidInText, deviceSignedInText } from "@ducter/protocol/src/device-signin.ts";
 import { computeBackstory } from "./backstory.ts";
+import { GO_WORDS, HOLD_WORDS } from "./go-words.ts";
 import { createGoStands, goOver, onCard, sameTarget, targetOf, type Target } from "./go-stands.ts";
 import { createGoLasts } from "./go-lasts.ts";
 import { GATED_STEPS, type GatedStep } from "@ducter/protocol/src/untrusted.ts";
@@ -1077,6 +1078,14 @@ export function createDecisions(opts: {
     decide(decisionId, option, text, extra) {
       if (!all.has(decisionId)) throw new Error(`unknown decision ${decisionId}`);
       if (resolved.has(decisionId)) throw new Error(`decision ${decisionId} is already resolved`);
+      // D1301: a plain yes or no typed on a run's question is its Go or its Hold; other words go to who asked.
+      const pause = option === "reply" && !extra?.relayed ? all.get(decisionId)!.write?.more && all.get(decisionId)! : undefined;
+      if (pause && text) {
+        const t = text.trim();
+        const says = (label: string | undefined) => !!label && t.toLowerCase() === label.toLowerCase();
+        if (GO_WORDS.test(t) || says(pause.goLabel)) (option = "go"), (text = undefined);
+        else if (HOLD_WORDS.test(t) || says(pause.holdLabel)) (option = "hold"), (text = undefined);
+      }
       // D1077: a form's Send: its values checked against its fields, and the reply written from them
       // (never the client's own words, so every door reads the same answer).
       const form = all.get(decisionId)!.form;

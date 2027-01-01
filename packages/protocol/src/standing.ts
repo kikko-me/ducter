@@ -91,8 +91,12 @@ export interface ConnGo {
    * person allowed it knowing that (the card and its kept line say so). Absent: it stays in their own data.
    */
   unsaid?: true;
-  /** D1301: the one place it goes (a page, a database, a folder), by its ids, and its name when the service gave one. Absent: anywhere in that account. */
+  /** D1301: the one place it goes (a page, a database, a folder), by its id, and its name when the service gave one. */
   at?: { ids: string[]; name?: string };
+  /** D1301: the calls they saw, without the words in them (write-reach.ts shapeOf): only the same call with other words goes. */
+  shapes?: string[];
+  /** D1301: a mark of the catalog's words for the action then: once they change, it asks. */
+  form?: string;
   /** D1301: the account it was allowed for, as an opaque word: another account behind the same connection asks. */
   who?: string;
 }

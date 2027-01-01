@@ -38,6 +38,7 @@ import { memoryLineLink, notedLine, recallLineWords } from "@ducter/protocol/src
 import { unsaidScope } from "@ducter/protocol/src/write-told.ts";
 import { DEFAULT_PARTNER, channelOf, partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import { wasThereBefore } from "../cause.ts";
+import { GO_WORDS, HOLD_WORDS } from "../go-words.ts";
 import { realClock, type Clock } from "../clock.ts";
 import type { MediaStore } from "../media.ts";
 import { defaultLine, inQuiet, quietEndsAt, type Quiet } from "../push.ts";
@@ -76,9 +77,6 @@ export const THREAD_WAIT_MS = 2_500;
 /** A typed 好 / ok answers the one open card with buttons only while it is this fresh. */
 export const GO_WORD_MS = 24 * 3600_000;
 const DAY_MS = 24 * 3600_000;
-
-const GO_WORDS = /^(好|好的|好啊|行|可以|嗯|ok|okay|go|yes|sure)[\s!！。.~～]*$/i;
-const HOLD_WORDS = /^(先等等|等等|先别|先不|不用|hold|wait|not now|no)[\s!！。.~～]*$/i;
 
 // The hub's own words in a chat app (D292: zh and en; any other language falls back, ko → en).
 const HUB_WORDS = {
@@ -1104,8 +1102,8 @@ export function createChannels(deps: ChannelDeps): Channels {
       if (d.always?.often) card.words = `${W.often()}\n\n${card.words}`;
       // D1292: a chat app cuts a long button, so what the Go does is said whole over it.
       const does = buttoned && !onlyAgrees(d.goLabel) && !shortVerb(d.goLabel.trim()) ? `\n\n${W.does(d.goLabel.trim())}` : "";
-      // D1301: what Always do this would cover, before the press.
-      const scope = deps.always ? unsaidScope(deps.lang(), d.always?.conn) : undefined;
+      // D1301: what Always do this would cover, before the press, where there is one to press.
+      const scope = buttoned && deps.always ? unsaidScope(deps.lang(), d.always?.conn) : undefined;
       text = `${card.words}${does}${scope ? `\n\n${scope}` : ""}\n\n_${defaultLine(d, deps.lang(), clock.now(), buttoned && d.goLabel ? W.go(d.goLabel) : undefined)}_`;
       // No buttons there (WeChat): say which words answer it; the hub reads them (GO_WORDS).
       if (!buttoned) text += `\n\n${W.reply(d.goLabel)}`;

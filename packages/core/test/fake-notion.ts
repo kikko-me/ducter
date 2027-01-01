@@ -9,7 +9,7 @@ const of = (properties: Record<string, object>, required: string[] = []) => ({ t
 export const READING = "7b2e4c1a-9d3f-4e5b-8a6c-1f2d3e4b5a60";
 export const HOLIDAY = "11111111-9d3f-4e5b-8a6c-1f2d3e4b5a60";
 
-export function fakeNotion(o: { apps?: Record<string, unknown>[]; /** What a search finds beside the two pages. */ found?: unknown[]; /** The body a page is read with. */ body?: string; run?: (input: Record<string, unknown>, app?: Record<string, unknown>) => unknown } = {}): FakeServer & { pages: { input: Record<string, unknown>; app?: string }[] } {
+export function fakeNotion(o: { apps?: Record<string, unknown>[]; /** What a search finds beside the two pages. */ found?: unknown[]; /** The body a page is read with. */ body?: string; /** More actions in the catalog. */ more?: FakeAction[]; run?: (input: Record<string, unknown>, app?: Record<string, unknown>) => unknown } = {}): FakeServer & { pages: { input: Record<string, unknown>; app?: string }[] } {
   const pages: { input: Record<string, unknown>; app?: string }[] = [];
   const page = (id: string, title: string) => ({ object: "page", id, created_time: "2026-12-30T08:00:00.000Z", url: `https://www.notion.so/${title.replace(/\s+/g, "-")}-${id.replaceAll("-", "")}`, parent: { type: "workspace", workspace: true }, properties: { title: { id: "title", type: "title", title: [{ type: "text", text: { content: title, link: null }, plain_text: title, href: null }] } } });
   const write = (id: string, properties: Record<string, object>, required: string[] = [], more: Partial<FakeAction> = {}): FakeAction => ({
@@ -38,6 +38,7 @@ export function fakeNotion(o: { apps?: Record<string, unknown>[]; /** What a sea
       write("notion.move_page", { pageId: str, parent: any }, ["pageId"]),
       write("notion.update_page", { pageId: str, in_trash: { type: "boolean" } }, ["pageId"], { operationType: "destructive" }),
       write("notion.mystery", {}, [], { inputSchema: undefined }),
+      ...(o.more ?? []),
     ],
     "oct_test",
     { apps: o.apps ?? [{ id: "app_me", service: "notion", status: "active", accountLabel: "me@home.example", isDefault: true }, { id: "app_mail", service: "gmail", status: "active", accountLabel: "me@home.example", isDefault: true }] },

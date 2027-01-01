@@ -850,7 +850,7 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
   for (const e of t.triggers) {
     if (e.kind === "user_msg" && e.origin === "user") {
       const b = e.body as Bodies["user_msg"];
-      if (b.forwarded || b.shared || b.thread || b.passed || b.relayed || b.app?.ask) return false; // D1301: nor another program's words, nor a small app's
+      if (b.forwarded || b.shared || b.thread || b.passed) return false;
       said = true;
       continue;
     }
@@ -866,13 +866,15 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
  * entries they asked for once stay one piece of work. Anything else among what woke the turn: not theirs.
  * Facts about the triggers; what was read is weighed with them (core's write-goes.ts).
  */
-export function writeRunOf(t: Pick<TurnState, "triggers" | "readMore"> | null): { own: boolean; run?: number; chained?: boolean } {
+export function writeRunOf(t: Pick<TurnState, "triggers" | "readMore"> | null): { own: boolean; run?: number; chained?: boolean; lent?: true } {
   if (!t || t.readMore || !t.triggers.length) return { own: false };
   const goes = t.triggers.filter((e) => e.kind === "connection_call");
   const rest = t.triggers.filter((e) => e.kind !== "connection_call");
   const runs = new Set(goes.map((e) => (e.body as Bodies["connection_call"]).run));
   if (goes.length && runs.has(undefined)) return { own: false };
-  if (ownTurn({ triggers: rest })) return { own: true, run: Math.max(...rest.filter((e) => e.kind === "user_msg").map((e) => e.seq)) };
+  // Another program's words (the CLI), or a small app's: enough for a write its service says is theirs, as before.
+  const lent = rest.some((e) => e.kind === "user_msg" && ((b) => !!b.relayed || !!b.app?.ask)(e.body as Bodies["user_msg"])) ? { lent: true as const } : {};
+  if (ownTurn({ triggers: rest })) return { own: true, ...lent, run: Math.max(...rest.filter((e) => e.kind === "user_msg").map((e) => e.seq)) };
   const run = [...runs][0];
   if (runs.size !== 1 || run === undefined || rest.some((e) => e.kind !== "decision_resolved" || e.origin !== "user")) return { own: false };
   return { own: true, run, chained: true };
@@ -1205,7 +1207,7 @@ type TaskGroupsPort = {
   held?(persona: string, turn?: number[]): { key: string; title: string; behind?: string; stopped?: true }[];
   startHeld(persona: string, key: string): Promise<TaskCard | { error: string }>;
   dropHeld(persona: string, key: string): { title: string; next: string[] } | undefined;
-  addToHeld(persona: string, key: string, words: string): string | undefined;
+  addToHeld(persona: string, key: string, words: string, outside?: UntrustedFrom[]): string | undefined;
   join(persona: string, name: string, taskIds: string[], by: "partner" | "you"): TaskGroupView | { error: string };
   of(taskId: string): TaskGroupView | undefined;
   list(): TaskGroupView[];
@@ -2342,6 +2344,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   /** Which part of their message is this task's: the parts the call names, else what other tasks have of it. */
   const partOf = (t: TurnState | null, asks: string[], not?: string) => asksBrief(asks) || ((x) => (x ? `\n\n${x}` : ""))(othersPart(sharedWith(t, not)));
   /** Their words went to work that is there already: its row stands under them, by the Log. */
+  /** D1301: what from outside is in this turn, a look that brought back only names aside. */
+  const outsideOf = (t: TurnState): UntrustedFrom[] => [...(untrustedOfTurn({ triggers: t.triggers, ...(t.goneFor ? { goneFor: t.goneFor } : {}), ...(t.readMore && t.outside ? { outside: t.outside } : {}) }, { opening: true, markOf: taskMark })?.from ?? [])];
+  /** D1301: what this turn read from outside goes along with what it tells a task: the task's next write in their connections weighs it. */
+  const carries = (turn: TurnState | null, taskId: string) => {
+    const t = wholeOf(turn);
+    if (!t) return;
+    const from: string[] = outsideOf(t);
+    if (t.triggers.some((e) => e.kind === "user_msg" && ((b) => b.relayed || b.app?.ask)(e.body as Bodies["user_msg"]))) from.push("cli");
+    if (!from.length && !t.looks?.length) return;
+    const persona = core.tasks.get(taskId)?.persona;
+    core.log.append({ ...(persona ? { persona } : {}), stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", raw: { ...(from.length ? { carries: from } : {}), ...(t.looks?.length ? { looks: t.looks } : {}) } } });
+  };
   const sentOn = (t: TurnState | null, taskId: string) => {
     const seq = t && !t.internal ? saidIn(t).at(-1) : undefined;
     if (seq !== undefined) core.log.append({ stream: "channel", origin: "partner", kind: "sent_on", body: { msgSeq: seq, taskId } });
@@ -5716,6 +5730,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // A command for its agent goes as typed (D534).
         const marked = /^\/\S+$/.test(text) ? text : markWords({ words: told.words, came: told.came, note: text, who: partnerName() });
         const unsaid = (err: Error): never => { throw err; }; // said below, with the way on
+        carries(t, args.taskId);
         const r = await offer(
           runner,
           { taskId: args.taskId, text: marked + noMarks(partOf(t, sendWords, args.taskId)), ...(args.mode && args.mode !== "start" ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
@@ -5829,7 +5844,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     const told = wordsOfTurn(t, before);
     const words = markWords({ words: told.words, came: told.came, note: redactSecrets(args.text ?? "", t.userTexts).trim(), who: partnerName() });
-    if (!groups.addToHeld(core.persona.id, h.key, words)) return gone;
+    if (!groups.addToHeld(core.persona.id, h.key, words, outsideOf(wholeOf(t)))) return gone;
     if (args.mode !== "start") return { ok: true, note: `Added: it has this when it starts, after the one before it. ${SENT_SAID}` };
     const c = await groups.startHeld(core.persona.id, h.key);
     if ("error" in c) return { ok: false, error: `It couldn't start: ${c.error} It is still held; tell the user.` };
@@ -7342,19 +7357,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (f.floor) return { ok: false, error: "That one is paying, signing in or deleting: it always asks. Nothing was kept; say so plainly." };
       if (f.destructive && f.reach !== "unsaid") return { ok: false, error: "The service marks that action destructive (or doesn't say it isn't): it always asks. Nothing was kept; say so plainly." };
       if (f.reach === "people") return { ok: false, error: "That one reaches other people, or nothing shows that it doesn't: it keeps asking each time. Nothing was kept; say so plainly, in one line." };
-      // D1301 (#1054): its service says nothing: kept for the account it goes to now and, when one was written
-      // in this conversation, for the place that one went to; the words back say what isn't known.
-      let unsaid: Pick<import("../../protocol/src/index.ts").ConnGo, "unsaid" | "who" | "at"> | undefined;
-      if (f.reach === "unsaid") {
-        const now = await conns.accountNow?.(connection, write, account);
-        if (!now) return { ok: false, error: `Ducter can't tell which account of ${f.connection} that one goes to, so it keeps asking each time. Nothing was kept; say so plainly, in one line.` };
-        const latest = core.log
-          .read({ stream: "channel", kinds: ["decision"], limit: HEARD_MESSAGES })
-          .map((e) => (e.body as Bodies["decision"]).always?.conn)
-          .filter((x) => x?.unsaid && x.connectionId === f.connectionId && x.action === f.action && x.who === now.who)
-          .at(-1);
-        unsaid = { unsaid: true, who: now.who, ...(latest?.at ? { at: latest.at } : {}) };
-      }
+      // D1301 (#1054): nobody vouches for that one, so only their own tap keeps it, on the card that shows the very call.
+      if (f.reach === "unsaid") return { ok: false, error: `${f.connection} doesn't say who can see that one or whether it can be undone, so words alone don't keep it: the card for the next one offers "Always do this" when it can be allowed (one place, the same kind of entry). Nothing was kept; say that plainly, in one line.` };
       let inverse: { action: string; by: "service" | "you" } | undefined = f.inverse ? { action: f.inverse, by: "service" } : undefined;
       const undo = typeof args.undo === "string" ? args.undo.trim() : "";
       if (undo) {
@@ -7363,12 +7367,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         inverse = { action: u.action, by: "you" };
       }
       conns.setNever?.(f.connectionId, f.action, false);
-      const r = standingStore.hear(c.key, { kind: "grant", action: "connection_write", quote: c.quote, conn: { ...bound, connection: f.connection, ...(inverse ? { inverse } : {}), ...(f.title ? { title: f.title } : {}), kind: f.kind, ...unsaid } }, c.at, c.seq);
+      const r = standingStore.hear(c.key, { kind: "grant", action: "connection_write", quote: c.quote, conn: { ...bound, connection: f.connection, ...(inverse ? { inverse } : {}), ...(f.title ? { title: f.title } : {}), kind: f.kind } }, c.at, c.seq);
       if (!r?.kept) return { ok: false, error: "Nothing was kept." };
       return {
         ok: true,
         kept: { connection: f.connection, write: f.action, ...(account ? { account } : {}), undo: inverse ? inverse.action : "none" },
-        note: `Kept (Settings › Partner, Without asking): ${f.action} on ${f.connection} now runs with no card in their own turns, and Ducter tells them in one line after; each one is in Done for you${inverse ? "" : ", where it says it can't be undone here"}. ${unsaid ? `It covers ${unsaid.at ? `only the one place the last one went to${unsaid.at.name ? ` ("${unsaid.at.name}")` : ""}` : "everywhere in that account"}, and ${f.connection} doesn't say who can see it or whether it can be undone: say both plainly. ` : ""}Say it back in one short line, no card.`,
+        note: `Kept (Settings › Partner, Without asking): ${f.action} on ${f.connection} now runs with no card in their own turns, and Ducter tells them in one line after; each one is in Done for you${inverse ? "" : ", where it says it can't be undone here"}. Say it back in one short line, no card.`,
       };
     };
     tools.register(
@@ -7688,13 +7692,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const at = wholeOf(turn);
         const g: Awaited<ReturnType<NonNullable<typeof wg>["attempt"]>> = wg ? await wg.attempt({ connection, action, account, input: a.input ?? {}, ...writeRunOf(at), ...(at?.looks ? { looks: at.looks } : {}) }, doneWords(question) || goLabel) : {};
         let lead = "";
-        if (g.held === "again") return { ok: true, op: "write", already: true, note: "Ducter did this very one already for what they asked, so it was not done again. Go on with the next." };
         if (g.held === "stopped") return { ok: false, op: "write", error: "Paused: this run wrote many already, and whether it goes on is the user's to say (the card is open, or they said to stop). Nothing was written and no card was made. Write nothing more here until they say so; end your turn." };
         if (g.covered && g.ran) {
           const go = g.covered;
           const r = g.ran;
           // #408: the line says it in the card's question words, never the button's verb.
           const what = doneWords(question) || goLabel;
+          if (at && "says" in r && r.says) at.readMore = true; // its answer held others' words
           if (g.stopped && turn) turn.stoppedGo = { why: g.stopped, what };
           if (r.ok) {
             if (turn) (turn.told ??= []).push({ what, standing: go.id });

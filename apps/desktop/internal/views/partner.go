@@ -935,12 +935,9 @@ func (a *App) standingRow(c *ui.Context, x protocol.StandingView) {
 			if x.Conn.Inverse == nil {
 				undo = ""
 			}
-			only = a.L.T("standing.write.onlyAll")
-			if x.Conn.At != nil {
-				only = a.L.T("standing.write.onlyHere")
-				if x.Conn.At.Name != "" {
-					only = a.L.T("standing.write.onlyAt", x.Conn.At.Name)
-				}
+			only = a.L.T("standing.write.onlyHere")
+			if x.Conn.At != nil && x.Conn.At.Name != "" {
+				only = a.L.T("standing.write.onlyAt", x.Conn.At.Name)
 			}
 		}
 	}

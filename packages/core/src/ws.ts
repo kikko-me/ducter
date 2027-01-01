@@ -1624,6 +1624,8 @@ export function createWsHandler(deps: WsDeps) {
           const inFlight = taskSending.get(key);
           if (inFlight) return void send(ws, { t: "sent", taskId: f.taskId, delivered: await inFlight, ...(f.clientId ? { clientId: f.clientId } : {}) });
         }
+        // D1301: another program's words (a task can run the CLI too) are no go for a write nobody vouches for.
+        if (ws.data.client === "cli") log.append({ ...(target.persona ? { persona: target.persona } : {}), stream: `task:${f.taskId}`, origin: "system", kind: "task_event", body: { taskId: f.taskId, role: "system", from: "ducter", raw: { carries: ["cli"] } } });
         // Answering the task directly answers its open question too (no later Go re-wakes it).
         decisions.answeredByMessage(f.taskId, f.text ?? "", "user");
         // D268: sent while it works, it steers by default; "queue" waits for the turn to end.

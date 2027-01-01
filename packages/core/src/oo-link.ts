@@ -321,11 +321,12 @@ export function ooLinker(cli: OoCli, now: () => number = Date.now): Linker & { s
       const hits = (await cli.search(q)).filter((a) => by.has(a.service) && (!service || a.service === service));
       return (await withSchemas(hits)).map((a) => toTool(a, by.get(a.service)!));
     },
-    async describe(name: string) {
+    async describe(name: string, fresh?: boolean) {
       const m = ACTION_ID.exec(name);
       if (!m) return;
       const svc = (await services()).find((s) => s.service === m[1]);
       if (!svc) return;
+      if (fresh) schemaCache.delete(name);
       const [a] = await withSchemas([{ service: m[1], name: m[2] }]);
       return schemaCache.has(name) ? toTool(a, svc) : undefined;
     },

@@ -782,8 +782,9 @@ What the partner can still only answer with "open it and press". Each needs a do
   at which tasks relate, is the next step. *Trigger:* such an offer seen live.
 ## Without asking for connection writes, after D774 (issue #353)
 
-- D1301 let an undeclared write be allowed for one place. Still asking each time: a service that marks every
-  write destructive, and a catalog whose guide is text with no schema. Trigger: a service people use declares its
+- D1301 let an undeclared write be allowed for more like the one on the card. Still asking each time: a service that
+  marks every write destructive, a catalog whose guide is text with no schema or whose fields Ducter doesn't know, and a
+  database row with another date, number or status. Not seen: what a task read on the web by itself. Trigger: a service people use declares its
   reach or splits "destructive" from "adds"; then read it in `facts` (no curated list of products in Ducter).
 - **One card for a whole batch (#1054, part 1).** Fifteen known entries could be one card with every item listed, its
   Go covering exactly those. The partner stages one write a turn and then ends it, so it needs `connection_call` to take

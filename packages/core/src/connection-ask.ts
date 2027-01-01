@@ -13,6 +13,7 @@ import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import { BRING_LIMITS } from "@ducter/protocol/src/bring-files.ts";
 import { FILE_REF, FILES_MAX, fileSpots, mapFiles } from "@ducter/protocol/src/connection-files.ts";
 import { type GoesLang, goesOut, goesText } from "@ducter/protocol/src/goes-out.ts";
+import { causeOf } from "./cause.ts";
 import { jsonArg, jsonText } from "@ducter/protocol/src/tool-schema.ts";
 import type { BringCall } from "./bring-files.ts";
 import type { ConnectionsStore } from "./connections.ts";
@@ -37,6 +38,8 @@ export function createConnectionAsk(o: {
   connections: ConnectionsStore;
   /** D1301 (#1054): Without asking for writes, the partner's own function: a task's write gets the same answer. */
   writeGoes?: () => CoreApi["writeGoes"];
+  /** D1301: this task is a round of an Auto whose words live in a file others may change: not vouched for as the person's. */
+  shared?: (taskId: string) => boolean;
   /** Whether the person's calendar has its own cards here (D222): those changes are the partner's. */
   calendars: () => boolean;
   media: () => { put(bytes: Uint8Array, o?: { name?: string; from?: { taskId: string }; files?: boolean }): MediaRef; get(id: string): MediaRef | undefined } | undefined;
@@ -49,14 +52,22 @@ export function createConnectionAsk(o: {
   const lang = () => o.lang() as GoesLang;
 
   /**
-   * D1301: the run a task's write belongs to: it began with the task, or with the person's own last words
-   * in it, sent from one of their apps (the Log's origin and the app's own id for the message say so; what
-   * a task writes of itself never does).
+   * D1301: the run a task's write belongs to: the message of theirs that started the task, so two tasks it
+   * started share one brake; or their own last words since: in the task, sent from one of their apps (the
+   * Log's origin and the app's own id for the message say so; what a task writes of itself never does), or in the
+   * conversation and passed on to it by the partner (sent_on, which only carrying their message writes; a note
+   * of the partner's own is no word of theirs). No record of what started it: their newest message before it,
+   * which only ever counts more.
    */
   const runOf = (taskId: string): number | undefined => {
     const all = { stream: `task:${taskId}`, fromSeq: 0, limit: Number.MAX_SAFE_INTEGER };
     const theirs = log.read({ ...all, kinds: ["task_event"], lines: true }).filter((e) => e.origin === "user" && (e.body as Bodies["task_event"]).role === "user" && !!(e.body as Bodies["task_event"]).clientId);
-    return (theirs.at(-1) ?? log.read({ ...all, kinds: ["task_open"] })[0])?.seq;
+    const passed = log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["sent_on"] }).map((e) => e.body as Bodies["sent_on"]).filter((b) => b.taskId === taskId).map((b) => b.msgSeq);
+    const open = log.read({ ...all, kinds: ["task_open"] })[0];
+    if (!open) return undefined;
+    const cause = causeOf(log, taskId);
+    const began = cause && "said" in cause ? Math.max(...cause.said) : cause && ("own" in cause || "routine" in cause) ? open.seq : (log.read({ beforeSeq: open.seq, kinds: ["user_msg"], limit: 1 })[0]?.seq ?? open.seq);
+    return Math.max(began, theirs.at(-1)?.seq ?? 0, ...passed);
   };
 
   /** The files the input names, brought into the home's store as they are now; the input names those. */
@@ -129,11 +140,10 @@ export function createConnectionAsk(o: {
       // that started from others' words (D780) never writes without a card; a file always goes on one.
       const wg = o.writeGoes?.();
       const run = runOf(taskId);
-      const asked: WriteAsked = { connection: c.id, action, ...(account ? { account } : {}), input: files.input, own: !card.untrusted && run !== undefined, ...(run !== undefined ? { run } : {}), taskId };
+      const asked: WriteAsked = { connection: c.id, action, ...(account ? { account } : {}), input: files.input, own: !card.untrusted && !o.shared?.(taskId) && run !== undefined, ...(run !== undefined ? { run } : {}), taskId };
       const what = doneWords(question) || goLabel;
       const g: Awaited<ReturnType<NonNullable<CoreApi["writeGoes"]>["attempt"]>> = !wg ? {} : fileSpots(files.input).length ? without(await wg.check(asked)) : await wg.attempt(asked, what);
       if (g.ran?.ok) return `Done: Ducter ran ${action} on ${c.name}, once. The user lets this one go without asking, so there was no card. Go on, and say in your report what you wrote.\nIt answered: ${clip(JSON.stringify(g.ran.result), 2000)}`;
-      if (g.held === "again") return "Ducter did this very one already in this task, so it was not done again. Go on with the next.";
       if (g.held === "stopped") return "Paused: this task wrote many already, and whether it goes on is the user's to say (the card is open, or they said to stop). Nothing was written and no card was made. Write nothing more here until they say so.";
       const held = g.ran ? (g.ran.lost ? "lost" : "failed") : g.held === "failed" || g.held === "lost" ? g.held : undefined;
       const pause = g.held === "burst" && g.more ? moreAsk(o.lang() as never, { more: g.more, where: g.where ?? c.name, wrote: g.wrote ?? [], next: what }) : undefined;
@@ -142,8 +152,8 @@ export function createConnectionAsk(o: {
       const full = goesText(goes, lang());
       if (full.length > WORDS_MAX) return `That is ${full.length} characters, more than anyone reads on a card. Shorten it, or attach the long part as a file.`;
       const decisionId = "d_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
-      // Its own card still open is the draft before this one.
-      for (const id of decisions.pendingOf(taskId)) if (decisions.get(id)?.write) decisions.close(id);
+      // Its own card still open is the draft before this one; a run's pause is a question of its own, and stays.
+      for (const id of decisions.pendingOf(taskId)) if (((w) => w && !w.more)(decisions.get(id)?.write)) decisions.close(id);
       const staged = connections.stage(c.id, action, files.input, decisionId, account, { wake: "none", taskId, ...(g.run !== undefined ? { run: g.run } : {}), ...(g.more ? { more: true } : {}) });
       if (!staged.ok) return staged.error;
       const body: Bodies["report"] = {

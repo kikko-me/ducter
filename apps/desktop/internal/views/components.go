@@ -1291,12 +1291,9 @@ func (a *App) writeScope(d *store.DecisionState) string {
 		return ""
 	}
 	conn := d.Always.Conn
-	scope := a.L.T("always.scope.all")
-	if conn.At != nil {
-		scope = a.L.T("always.scope.here")
-		if conn.At.Name != "" {
-			scope = a.L.T("always.scope.at", conn.At.Name)
-		}
+	scope := a.L.T("always.scope.here")
+	if conn.At != nil && conn.At.Name != "" {
+		scope = a.L.T("always.scope.at", conn.At.Name)
 	}
 	return a.L.T("always.scope.line", scope, a.L.T("standing.write.unsaid", conn.Connection))
 }

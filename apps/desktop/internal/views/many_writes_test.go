@@ -120,7 +120,7 @@ func TestManyWritesKept(t *testing.T) {
 			t.Fatalf("%s: %v", lang, err)
 		}
 		frames()
-		for _, want := range []string{L.T("standing.write.onlyAt", name), L.T("standing.write.onlyAll"), L.T("standing.write.unsaid", "OOMOL")} {
+		for _, want := range []string{L.T("standing.write.onlyAt", name), L.T("standing.write.onlyHere"), L.T("standing.write.unsaid", "OOMOL")} {
 			if !hasText(tt, want) {
 				t.Fatalf("%s: no %q in %q", lang, want, tt.Texts())
 			}

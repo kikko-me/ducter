@@ -445,7 +445,7 @@ export interface CoreApi {
    */
   writeGoes?: {
     check(q: WriteAsked): Promise<WriteChecked>;
-    attempt(q: WriteAsked, what: string): Promise<WriteChecked & { ran?: ConnectionOutcome & { lost?: boolean }; stopped?: "errors" }>;
+    attempt(q: WriteAsked, what: string): Promise<WriteChecked & { ran?: ConnectionOutcome & { lost?: boolean; says?: boolean }; stopped?: "errors" }>;
     ran(go: import("./standing.ts").StandingView, ok: boolean): { stopped?: "errors" };
     firstUse(id: string): boolean;
   };
@@ -957,7 +957,7 @@ export interface ConnectionsApi {
    * it (code, never the model): whether it stays in the person's own data, is marked destructive,
    * or is the floor. Undefined: no such connection.
    */
-  facts?(connection: string, action: string): Promise<WriteFacts | undefined>;
+  facts?(connection: string, action: string, /** D1301: asked of the service now, not from what it said before. */ fresh?: boolean): Promise<WriteFacts | undefined>;
   /**
    * D1301: the account a write goes to now, looked up fresh: `who` changes when another account
    * stands behind the same name, `pin` is how the write names it. Undefined: it can't be told.
@@ -970,7 +970,7 @@ export interface ConnectionsApi {
    * recorded as a connection_call with the go's id and words, in Done for you. `lost`: the service
    * didn't answer, so it may or may not have happened.
    */
-  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string })>;
+  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: its answer held more than names. */ says?: boolean })>;
   /** D774 (#353): Never for one write: an exact policy.deny entry on that connection (on) or taken back (off). */
   setNever?(connection: string, action: string, on: boolean): boolean;
   /**
@@ -1038,6 +1038,8 @@ export interface WriteAsked {
   input: unknown;
   /** It comes from the person's own words: nothing outside was read before it, looks aside. */
   own: boolean;
+  /** Those words came through another program (the CLI) or a small app: enough for a write its service says is theirs, never for an unsaid one. */
+  lent?: boolean;
   /** What was looked up before it in the same turn (the partner's; a task's are read from the Log). */
   looks?: WriteLook[];
   /** The run it belongs to: the seq of the person's words it began with. */
@@ -1055,13 +1057,13 @@ export interface WriteChecked {
   /**
    * Why a kept go doesn't run it now. read: something outside was read; failed, lost: its last try;
    * burst: this run wrote many, and `more` is the one question; stopped: that question is open or
-   * they said to stop; again: this run did this very write already.
+   * they said to stop.
    */
-  held?: "read" | "failed" | "lost" | "burst" | "stopped" | "again";
+  held?: "read" | "failed" | "lost" | "burst" | "stopped";
   more?: import("./standing.ts").WriteMore;
-  /** What this run wrote under that go, in the cards' words, oldest first. */
   /** D1301: the place the paused run writes to by its name, else the connection's. */
   where?: string;
+  /** What was written since this run began, in the cards' words, oldest first. */
   wrote?: string[];
   /** The account that will be written to, pinned. */
   account?: string;
@@ -1080,6 +1082,9 @@ export interface WriteFacts {
    * people or takes something away: the person may allow it, told so. people: anything else.
    */
   reach: "own" | "people" | "unsaid";
+  /** D1301, of an unsaid one: its input's schema, and a mark of the catalog's words for it (ConnGo.form). */
+  schema?: unknown;
+  form?: string;
   /** The service marks it destructive (MCP `destructiveHint`, OpenConnector `operationType: destructive`). */
   destructive: boolean;
   /** The floor (D61 GQ5): paying, passwords and sign-ins, deleting. */
