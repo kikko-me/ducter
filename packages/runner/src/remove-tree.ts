@@ -44,13 +44,16 @@ export async function removeTree(path: string): Promise<boolean> {
       }
     };
     try {
+      let odd = false;
       const left = await each(await again(() => readdir(d, { withFileTypes: true })), 8, async (e) => {
+        // A name that isn't UTF-8 reads as another one: those go last, by a program that doesn't read them.
+        if (e.name.includes("\ufffd")) return (odd = true);
         const p = join(d, e.name);
         if (!e.isDirectory()) return again(() => unlink(p)).then(() => true, () => false);
         if (!(await folder(p))) return false;
         return again(() => rmdir(p)).then(() => true, () => false);
       });
-      return left.every(Boolean);
+      return left.every(Boolean) && (!odd || (await sh(["find", d, "-xdev", "-mindepth", "1", "-delete"], { ms: 10 * 60_000 })).ok);
     } catch {
       return false;
     }

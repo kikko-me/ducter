@@ -205,6 +205,7 @@ by the folder's name), or at its remote, or in the save and compared. Anything e
 | `unborn` | branches beside one begun from nothing |
 | `big_files`, `locked` | Git LFS files beside commits of its own, git-annex's; a locked worktree |
 | `mount` | a disk, a share or another folder mounted inside. Checked again right before removing, which never enters another device; so too for build folders, Bazel's output and D514's worktrees |
+| `odd_name` | a file, a branch or a tag whose name isn't UTF-8, unless a build made it: read as text it is another name |
 | `no_answer`, `unreadable`, `not_compared` | git or a remote that didn't say; a folder that can't be read; a save that isn't the same as the copy |
 
 An error is never a no: only git's own "there is none" counts as one. The save is put together again beside the copy and compared byte for byte; then what is
@@ -214,16 +215,28 @@ a copy where its task looks. Every program asked is ended, with all it started, 
 **Saved work** is `<data>/saved-work`: one bare repository per computer, so ten copies of a project cost one, with
 `refs/keep/<id>/HEAD`, `/heads/*`, `/stash`, and since D1304 `/stashes/*`, `/left/*` (commits only a reflog named), `/staged` and the refs its remote doesn't
 have; and beside it per copy the uncommitted changes, the untracked files and the
-ignored ones no build makes (an `.env`), readable by its owner only. One save never takes another's place, and each is put back once. Kept **30 days**. A remote that is a folder on the same disk
+ignored ones no build makes (an `.env`), the hooks and `info/` files somebody wrote, and its `config`, readable by its owner only. One save never takes another's place, and each is put back once. Kept **30 days**. A remote that is a folder on the same disk
 doesn't count as elsewhere: its commits are saved.
+
+**Whose history is whole stays whole** (`save-store.ts`). Git writes where a shallow clone's history ends into one list for a whole repository, and then
+fetches anything later only down to there. So a shallow clone is saved into `work.git` in its own save, and nothing is added to a shared one that is shallow:
+where an earlier Ducter made `copies.git` so, it stays for the saves that rest on it and full copies go to `copies-full.git` (`repo` in `copy.json`). Proven after
+each fetch: the same names, the same parents behind every commit, and a walk over every object.
+
+**On the disk first.** A save is begun with room free for twice its size, compared, synced with its folder, and only then named; `copy.json` has each file's SHA-256.
+What a pass gave back is the copy less its save, so a low disk isn't thought better than it is. A copy left aside is removed with its task's next tidying only while
+its save can be read, commits and all; without one it stays as long as the save would have. Where a save can't be read, its task hears which part, and where the copy still lies.
+
+**The settings** (`config`) hold its remotes, the name it commits under, and maybe a key in an address. They go back into the copy before its files do. What is said to a
+task, in `copy.json` or in a log has no key. Not saved: what git keeps for one worktree alone (`config.worktree` of a linked one), and extended attributes.
 
 **A partial clone** (`--filter`, D1177) never had everything, so nothing can be fetched whole out of it. Its remote is
 asked what it has now; every commit after that goes into one small `work.bundle`, and the copy comes back as a partial
 clone with it. A remote that doesn't answer keeps the copy.
 
 **Carrying on** puts back every copy that held work, where it was: its branch, commits, stash, uncommitted files. The
-task hears that, which clean ones went and from where to clone them (one with an `.env` or the like of its own is put back, D1304), and where the work is if one couldn't be put back.
-A copy made again meanwhile is left alone.
+task hears that, which clean ones went and from where to clone them: the remote that has its branch, when that isn't origin (one with an `.env` or the like of its own is put back, D1304), and where the work is if one couldn't be put back.
+A copy made again meanwhile is left alone. Work nobody asked for in its month leaves a note of a few bytes: if the task is opened after all, it hears once that it is gone.
 
 **On since D1174.** `DUCTER_TIDY_COPIES=plan` only writes in the home's log what would go and what stays and why; `off`
 stops both. A file the copy had deleted is saved as its name (`deleted.txt`), never as its text.

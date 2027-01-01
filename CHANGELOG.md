@@ -9,7 +9,8 @@ en: Before a finished working copy is cleared, everything in it is proven kept
 
 **Clearing up after tasks loses nothing**
 
-- Before a working copy a task made is removed, Ducter now saves every stash, your own tags and notes, staged changes, commits on no branch, and files git ignores that no build makes. It compares the save with the copy first, and puts it all back if the task goes on.
+- Before a working copy a task made is removed, Ducter now saves every stash, your own tags and notes, staged changes, commits on no branch, and files git ignores that no build makes. It compares the save with the copy first, and puts it all back if the task goes on, its remotes and git settings too.
+- A full copy saved after a shallow clone now keeps its whole history.
 - Whatever it can't save or can't check stays where it is.
 - A disk or folder mounted inside a working copy is never touched.
 - A project server that doesn't answer no longer holds up the clearing.

@@ -25,6 +25,7 @@ import { join } from "node:path";
 import type { HarnessPort, HarnessSession } from "@ducter/protocol/src/internal.ts";
 import { survey } from "./only-here.ts";
 import { mountsIn, removeTree } from "./remove-tree.ts";
+import { asideMayGo } from "./save-store.ts";
 import { git } from "./run-git.ts";
 
 const MARK = ".ducter-tidied";
@@ -138,7 +139,8 @@ const rootOf = (dataDir: string, taskId: string) => join(dataDir, "scratch", tas
 /** Whether the task has its scratch in hand here: its agent is starting, or is in a turn. */
 export const scratchInHand = (dataDir: string, taskId: string): boolean => ((h) => !!h && inUse(h))(holders.get(rootOf(dataDir, taskId)));
 /** A new name beside the scratches for something of this task's on its way out. What is left there is removed with the task's next tidying. */
-export const goingName = (dataDir: string, taskId: string) => join(dataDir, "scratch", GOING, `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+export const goingDir = (dataDir: string) => join(dataDir, "scratch", GOING);
+const goingName = (dataDir: string, taskId: string) => join(goingDir(dataDir), `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
 /** The task goes on: a walk of its scratch ends here. The promise is the move under way; none: nothing to wait for. */
 export function takeScratch(dataDir: string, taskId: string): Promise<unknown> | undefined {
@@ -245,6 +247,11 @@ async function tidyNow(dataDir: string, taskId: string, root: string, stopped: (
   const out = join(dataDir, "scratch", GOING);
   // What was moved out before and not removed: Ducter stopped meanwhile, or something in it couldn't go.
   for (const name of (await readdir(out).catch(() => [] as string[])).filter((n) => n.slice(0, n.lastIndexOf("-")) === taskId)) {
+    // A copy, whose save may have been cut off with the power: then this is the only one there is.
+    if (!(await asideMayGo(dataDir, taskId, join(out, name), name))) {
+      stay++;
+      continue;
+    }
     const b = await sizeOf(join(out, name));
     if (await removeTree(join(out, name))) removed.push(`${GOING}/${name}`), (bytes += b);
     else stay++;
