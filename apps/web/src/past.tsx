@@ -410,7 +410,7 @@ function Card({ it, wide }: { it: PastItem; wide: boolean }) {
 
 function More({ it }: { it: PastItem }) {
   const [others, setOthers] = useState(false);
-  const harnesses = ["claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "devin", "kimi", "opencode", "dim", "bub"].filter((h) => h !== it.harness);
+  const harnesses = ["claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "devin", "kimi", "opencode", "dim", "bub", "grok"].filter((h) => h !== it.harness);
   const shut = () => ((P.moreFor = ""), A.changed());
   return (
     <Menu class="pmenu" onClose={shut}>
@@ -823,7 +823,7 @@ function OutsideCard({ it }: { it: OutsideItem }) {
   const open = P.stillOpen.has(`${it.agent}:${it.id}`);
   const waiting = P.waiting.has(`${it.agent}:${it.id}`);
   const hitLabel = it.hit ? t(`past.hit.${it.hit.field}`) : "";
-  const others = ["claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "devin", "kimi", "opencode", "dim", "bub"].filter((h) => h !== it.agent);
+  const others = ["claude-code", "codex", "pi", "deepseek-harness", "antigravity", "cursor", "devin", "kimi", "opencode", "dim", "bub", "grok"].filter((h) => h !== it.agent);
   return (
     <div class={`pcard out${on ? " on" : ""}${more ? " open" : ""}${it.gone ? " gone" : ""}${open || waiting ? " stillopen" : ""}`} data-id={key} onMouseEnter={() => P.focus !== key && ((P.focus = key), A.changed())}>
       <button class="pmain" onClick={() => carryOut(it)} aria-label={it.title} disabled={busy}>

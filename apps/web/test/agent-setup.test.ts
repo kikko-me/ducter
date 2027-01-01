@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { DeviceHarness } from "@ducter/protocol";
-import { agentRowLook, anyInstalling, anyReady, failedDetailWords, offerable } from "../src/agent-setup-view.ts";
+import { grokInstallLine, agentRowLook, anyInstalling, anyReady, failedDetailWords, offerable, troubleWords } from "../src/agent-setup-view.ts";
 import { loginSteps, loginTrouble, manualWhereKey, minutesLeft, shortUrl, terminalKey, termsKey } from "../src/agent-setup.tsx";
 import { agentSetupWords } from "../src/i18n-agentsetup.ts";
 
@@ -110,7 +110,7 @@ test("a sign-in's steps, its trouble and its time left, in both languages", () =
   expect(minutesLeft(15 * 60_000, 0)).toBe(15);
   expect(minutesLeft(61_000, 0)).toBe(2);
   expect(minutesLeft(0, 5000)).toBe(1);
-  const keys = ["ag.signing_in", "ag.login.wait.paste", "ag.login.wait.self", "ag.login.wait.cursor", "ag.login.left", "ag.login.confirming", "ag.login.not_seen", "ag.login.slow", "ag.login.unreachable", "ag.login.no_answer", "ag.login.send", "ag.login.claude.1", "ag.login.claude.2", "ag.login.codex.1", "ag.login.codex.2", "ag.login.agy.1", "ag.login.agy.2", "ag.login.kimi.1", "ag.login.kimi.2", "ag.login.devin", "ag.login.opencode", "ag.login.cursor.1", "ag.login.cursor.2", "ag.kimi.where", "ag.kimi.terms", "ag.opencode.where", "ag.opencode.terms", "ag.devin.where", "ag.devin.terms", "ag.cursor.where", "ag.cursor.terms", "ag.node.update", "ag.node.install", "ag.node_old.why.ducter", "ag.node_old.why.system", "ag.login.dim", "ag.dim.where", "ag.coming"];
+  const keys = ["ag.signing_in", "ag.login.wait.paste", "ag.login.wait.self", "ag.login.wait.cursor", "ag.login.grok.1", "ag.login.grok.2", "ag.login.wait.grok", "ag.grok.was", "ag.grok.where", "ag.trouble.from_cursor", "ag.cursor.where", "ag.login.left", "ag.login.confirming", "ag.login.not_seen", "ag.login.slow", "ag.login.unreachable", "ag.login.no_answer", "ag.login.send", "ag.login.claude.1", "ag.login.claude.2", "ag.login.codex.1", "ag.login.codex.2", "ag.login.agy.1", "ag.login.agy.2", "ag.login.kimi.1", "ag.login.kimi.2", "ag.login.devin", "ag.login.opencode", "ag.login.cursor.1", "ag.login.cursor.2", "ag.kimi.where", "ag.kimi.terms", "ag.opencode.where", "ag.opencode.terms", "ag.devin.where", "ag.devin.terms", "ag.cursor.where", "ag.cursor.terms", "ag.node.update", "ag.node.install", "ag.node_old.why.ducter", "ag.node_old.why.system", "ag.login.dim", "ag.dim.where", "ag.coming"];
   for (const lang of ["zh", "en"] as const) for (const k of keys) expect(agentSetupWords[lang][k]).toBeTruthy();
   // 好了 / Done read as "I finished" beside the paste box; it sends the code.
   expect(agentSetupWords.zh["ag.login.send"]).toBe("确认登录");
@@ -131,6 +131,14 @@ test("D600: the four new agents' terminal, manual-install and terms lines", () =
   expect(manualWhereKey("devin")).toBe("ag.devin.where");
   expect(manualWhereKey("kimi")).toBe("ag.kimi.where");
   expect(manualWhereKey("cursor")).toBe("ag.cursor.where");
+  // D1299: Grok Build, and what stands there from before it.
+  expect(loginSteps("grok")).toEqual({ open: "ag.login.grok.1", code: "ag.login.grok.2" });
+  expect(manualWhereKey("grok")).toBe("ag.grok.where");
+  expect(agentSetupWords.en["ag.grok.where"]).toStartWith("Formerly Cursor.");
+  expect(grokInstallLine("linux-x64")).toBe("curl -fsSL https://x.ai/cli/unified/install.sh | bash");
+  expect(grokInstallLine("win32-x64")).toBe("irm https://x.ai/cli/unified/install.ps1 | iex");
+  expect(troubleWords({ version: "1.4.1", trouble: { kind: "too_old", need: "1.5.3" } })).toEqual({ word: "ag.trouble.too_old", args: ["1.4.1", "1.5.3"], button: "update" });
+  expect(troubleWords({ trouble: { kind: "too_old", need: "2.0.5", from: "cursor" } })).toEqual({ word: "ag.trouble.from_cursor", args: [], button: "update" });
   expect(manualWhereKey("opencode")).toBeUndefined();
   // D625: Dim signs in by itself and is not installed by Ducter.
   expect(terminalKey("dim")).toBe("ag.login.dim");

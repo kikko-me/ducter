@@ -84,7 +84,7 @@ export function userAgentDirs(o: { home?: string; env?: Record<string, string | 
   }
   dirs.push(join(home, ".volta", "bin"), join(home, ".asdf", "shims"), join(home, ".local", "share", "mise", "shims"), join(home, ".bun", "bin"), join(home, ".local", "share", "pnpm"));
   // D600: agents whose own installer keeps them out of the usual bin folders.
-  dirs.push(join(home, ".kimi-code", "bin"), join(home, ".opencode", "bin"));
+  dirs.push(join(home, ".kimi-code", "bin"), join(home, ".opencode", "bin"), join(home, ".grok", "bin"));
   dirs.push(join(home, ".linuxbrew", "bin"), "/home/linuxbrew/.linuxbrew/bin", "/opt/homebrew/bin", "/usr/local/bin");
   // A Mac app that carries its agent's command line inside itself and never puts it on PATH:
   // DeepSeek Harness.app (0.2.2-rc.3 keeps `dsh` in Resources/runtime/cli/bin), in /Applications
@@ -123,6 +123,7 @@ function windowsAgentDirs(home: string, env: Record<string, string | undefined>,
     w(localAppData, "pnpm"),
     w(home, ".kimi-code", "bin"),
     w(home, ".opencode", "bin"),
+    w(home, ".grok", "bin"),
   );
   return [...new Set(dirs)].filter((d) => fs.exists(d));
 }
@@ -238,7 +239,7 @@ export function agentSignature(o: { dataDir: string; home?: string; env?: Record
       }
     });
   // D600: the four new commands too (agent is Cursor's CLI, not what Ducter runs; its SDK is its own).
-  const cmds = ["claude", "codex", "pi", "dsh", "agy", "agent", "devin", "kimi", "kimi-code", "opencode", "dima", "dim-nightly", "dimn", "bub", "node"].map((c) => {
+  const cmds = ["claude", "codex", "pi", "dsh", "agy", "agent", "devin", "kimi", "kimi-code", "opencode", "dima", "dim-nightly", "dimn", "bub", "grok", "cursor-agent", "node"].map((c) => {
     const p = o.which(c);
     return `${c}=${p ?? ""}@${p ? (mtime(p) ?? "") : ""}`;
   });
@@ -262,6 +263,8 @@ export function agentSignature(o: { dataDir: string; home?: string; env?: Record
     join(o.dataDir, "tools", "node", "node_modules", "@cursor", "sdk", "package.json"),
     join(env.XDG_DATA_HOME || join(home, ".local", "share"), "opencode", "auth.json"),
     join(env.KIMI_CODE_HOME || join(home, ".kimi-code"), "credentials", "kimi-code.json"),
+    // D1299: Grok Build's sign-in.
+    join(env.GROK_HOME || join(home, ".grok"), "auth.json"),
     // D625: Dim's default home (its sign-in and provider catalog live in one SQLite there).
     // The folder's mtime is watched, never its contents; --home elsewhere is not watched.
     join(home, ".dimcode-alpha"),

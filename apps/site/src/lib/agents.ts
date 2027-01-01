@@ -6,10 +6,10 @@
 export const agents = {
   /** Can be the partner itself, so one of these must be installed and signed in. */
   today: ["Claude Code", "Codex", "pi", "DeepSeek Harness"],
-  /** Take any task, never the partner: Devin CLI over its own sign-in; Cursor through its own SDK;
+  /** Take any task, never the partner: Devin CLI over its own sign-in; Grok Build, what Cursor became, over ACP;
    *  Dim over its own ACP gateway; Antigravity through its own command line (Google's terms allow
    *  it from another app since 2026-12, research/260). None can carry the partner's prompt. */
-  tasks: ["Devin CLI", "Cursor", "Dim", "Antigravity"],
+  tasks: ["Grok Build (formerly Cursor)", "Devin CLI", "Dim", "Antigravity"],
   /** Take a task only when the person names them (their terms keep those sign-ins interactive),
    *  so the site says them apart: "when you ask for them by name". */
   byName: ["Kimi Code CLI", "OpenCode"],
@@ -27,7 +27,7 @@ export const agentsToday = join(agents.today, "or");
 /** "Claude Code, Codex, pi and DeepSeek Harness": the partner-capable agents in a sentence. */
 export const agentsTodayAnd = join(agents.today, "and");
 
-/** "Devin CLI, Cursor, Dim and Antigravity": the agents that take any task but never the partner. */
+/** "Grok Build (formerly Cursor), Devin CLI, Dim and Antigravity": the agents that take any task but never the partner. */
 export const agentsTasksAnd = join(agents.tasks, "and");
 
 /** "Kimi Code CLI and OpenCode": the agents that work only when asked by name. */

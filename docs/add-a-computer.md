@@ -95,9 +95,13 @@ Kimi Code and OpenCode work only when you ask: they never wait for something and
 themselves, never run on a schedule, and Ducter never checks their quota. OpenCode can use a
 provider's subscription sign-in; don't use a Claude subscription sign-in there, because Anthropic
 doesn't allow other apps to use plan credentials that way. If you're unsure, use an API key.
-**Cursor** runs through the SDK Ducter installs into its own folder, so its card offers **安装**
-the first time; then **登录** gives you a cursor.com link, and the key stays with Cursor's SDK
-(not in Ducter). A Cursor API key already in that computer's keys file works too. **Dim** comes
+**Grok Build** is what Cursor became. Install it with its own script
+(`curl -fsSL https://x.ai/cli/unified/install.sh | bash`; on Windows,
+`irm https://x.ai/cli/unified/install.ps1 | iex`), and its card shows it. **Sign in** gives you a
+link and a code: open the link on any device and check the code. An `XAI_API_KEY` in that
+computer's keys file works too. If the older Cursor command line or an older Grok is there instead,
+the card says which, and **Update** runs its own update to Grok Build. If you already had Cursor in
+Ducter, its card stays; when it says its version is too old, tap **Update**. **Dim** comes
 from its own npm package (`npm install -g dimcode-alpha`), so Ducter doesn't install it for you:
 once `dima` is on that computer, its card shows Dim. Dim signs in inside `dima` (`/login`, or
 `/connect` for a key), which Ducter can't see, so the card says it's ready on presence; a missing

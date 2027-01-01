@@ -39,6 +39,7 @@ const CEILING: Record<Harness, Ceiling> = {
   opencode: SHARED,
   dim: SHARED,
   bub: SHARED, // D996: a community agent like Dim, the brief on its first message
+  grok: SHARED, // D1299: appended natively on a new session, its MCP native HTTP
   // 10.56K instructions (with the memSteps line), 32.18K Mem context at its cap, 57.74K in all
   antigravity: MEM_STEPS,
   cursor: MEM_STEPS,

@@ -65,6 +65,8 @@ const HARNESS_CONFIG: Record<HarnessId, RegExp> = {
   // D996: Bub's bin override and its own settings (BUB_HOME, BUB_MODEL, BUB_*_API_BASE, the ACP
   // server's switches); its keys are secret-shaped and granted by name (HARNESS_KEYS.bub).
   bub: /^(?:OAR_BUB_BIN$|BUB_)/,
+  // D1299: where grok is and keeps its state (GROK_HOME, GROK_BIN_DIR) and its own switches; XAI_API_KEY is granted separately.
+  grok: /^(?:OAR_GROK_BIN$|GROK_)/,
 };
 
 /** Whether a name a harness inherited may stay in its process (keys excepted: see grants). */

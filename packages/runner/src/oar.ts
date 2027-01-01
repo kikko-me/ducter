@@ -733,7 +733,7 @@ const defaultLoader = async (
     case "cursor": {
       if (!ducter) throw new Error("Cursor needs its SDK installed in Ducter's tools folder");
       const plan = cursorRuntimePlan(ducter);
-      if (!plan) throw new Error(`Cursor needs ${CURSOR_SDK_VERSION} in Ducter's tools folder; add Cursor from its device card private research, 2026-11-26`);
+      if (!plan) throw new Error(`Cursor needs ${CURSOR_SDK_VERSION} in Ducter's tools folder; update Cursor on that computer's card in Your devices`);
       rt = (await import("@botiverse/oar/runtimes/cursor")).createCursorRuntime(plan) as unknown as Runtime;
       break;
     }
@@ -745,6 +745,9 @@ const defaultLoader = async (
       break;
     case "opencode":
       rt = (await import("@botiverse/oar/runtimes/opencode")).opencodeRuntime as unknown as Runtime;
+      break;
+    case "grok":
+      rt = (await import("@botiverse/oar/runtimes/grok")).grokRuntime as unknown as Runtime;
       break;
     // D625: Dim is a community runtime, not one of the per-runtime entries: it comes from
     // `@botiverse/oar/community` (0.138.0 exports `createDimRuntime`). A failed or absent import
@@ -1088,6 +1091,13 @@ export function adaptSpec(spec: SessionSpec, ctx0: { env?: Record<string, string
       // in process, which Ducter always passes for D102: start() refuses it with a plain reason.
       disallowed = [];
       break;
+    case "grok":
+      // D1299: tool denial is refused; its MCP is native HTTP with headers, given to the session and
+      // never written to disk. A resumed session keeps the instructions it was opened with, and OAR
+      // refuses them sent again alone.
+      disallowed = [];
+      if (spec.resumeSessionId && !systemPrompt) appendSystemPrompt = undefined;
+      break;
     case "dim": {
       // D625: Dim's ACP gateway refuses tool denial, a prompt replacement/append and a home
       // that excludes the person's setup (OAR's refused map moves the prompt to the first message).
@@ -1338,7 +1348,7 @@ function oarPort(opts: OarPortOptions): HarnessPort {
           // D630: Cursor's status never reads CURSOR_API_KEY and answers `unknown` with
           // `configured` when one is set; that key is a real sign-in, so it counts (private research, 2026-11-26).
           const loggedIn = auth
-            ? auth.kind === "logged_in" || (harness === "cursor" && auth.kind === "unknown" && !!harnessKey(dataDir, "CURSOR_API_KEY", opts.env ?? {}))
+            ? auth.kind === "logged_in" || (harness === "cursor" && auth.kind === "unknown" && !!harnessKey(dataDir, "CURSOR_API_KEY", opts.env ?? {})) || (harness === "grok" && !!harnessKey(dataDir, "XAI_API_KEY", opts.env ?? {}))
             : harness === "deepseek-harness" ? !!dshSignIn(dataDir, opts.env ?? {}) : harness === "dim" || harness === "bub" ? true : (models?.length ?? 0) > 0;
           out.push({ harness, installed: true, loggedIn, models });
         } catch {

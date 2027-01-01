@@ -13,7 +13,7 @@ import { thisComputer, thisHost } from "./this-computer.ts";
 import { join } from "node:path";
 import QRCode from "qrcode";
 import type { AnywhereCtl } from "./anywhere.ts";
-import { accountKey, deviceHarness, PARTNER_FALLBACK, sameComputer, type AbilityId, type ClientShape, type AgentHow, type AbilityReason, type DeviceAbility, type DeviceHarness, type DeviceKind, type DeviceView, type Reach, type ServerFrame } from "@ducter/protocol";
+import { accountKey, agentShown, deviceHarness, PARTNER_FALLBACK, sameComputer, type AbilityId, type ClientShape, type AgentHow, type AbilityReason, type DeviceAbility, type DeviceHarness, type DeviceKind, type DeviceView, type Reach, type ServerFrame } from "@ducter/protocol";
 import { readAbilitySettings, writeAbilitySettings } from "@ducter/protocol/src/abilities.ts";
 import type { ExitView } from "@ducter/protocol/src/browser-exit.ts";
 import { claudeBridgeSockets, claudeInChromeConnected, claudeInChromeInstalled, codexNative } from "@ducter/protocol/src/native-browser.ts";
@@ -537,7 +537,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
       home: true,
       state: "awake", // this answer comes from it
       alwaysOn: alwaysOnKind(me.kind),
-      harnesses: agentsView("local", (o.agentSetup?.()?.decorate(me.harnesses.filter((h) => !h.slot)) ?? me.harnesses.filter((h) => !h.slot)).map((h) => deviceHarness(withAllowance(h)))),
+      harnesses: agentsView("local", (o.agentSetup?.()?.decorate(me.harnesses.filter((h) => !h.slot)) ?? me.harnesses.filter((h) => !h.slot)).filter(agentShown).map((h) => deviceHarness(withAllowance(h)))),
       // D820: the agents' other accounts here, beside the one row per agent.
       ...((xs) => (xs.length ? { accounts: (o.agentSetup?.()?.decorate(xs) ?? xs).map((h) => deviceHarness(withAllowance(h))) } : {}))(me.harnesses.filter((h) => h.slot)),
       abilities: [webAbility(me.cua, me.native), (await o.computer?.ability().catch(() => undefined)) ?? later("computer"), { id: "remote", state: remoteOn ? "on" : "off" }, o.ownPhone?.ability() ?? later("phone"), o.call?.() ?? { id: "call", state: "off" }],
@@ -583,7 +583,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
           })(),
           harnesses: agentsView(
             d.id,
-            (hello?.harnesses ?? []).map((h) =>
+            (hello?.harnesses ?? []).filter((h) => agentShown({ ...h, harness: h.id })).map((h) =>
               deviceHarness({
                 harness: h.id,
                 installed: h.installed,
