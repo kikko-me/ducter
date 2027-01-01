@@ -826,7 +826,12 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
               ))}
             </div>
             <Words box={words} now={now} at={at} k={cam.k} near={near} names={names} things={things} inPlace={inPlace} tip={tip} states={autos} cause={cause && { words: causeWords(cause), n: cause.tasks.length }} />
-            <ul class="land-list" role="list">
+            <ul
+              class="land-list"
+              role="list"
+              // Meant for the question that stood here a moment ago: it opens nothing under it either.
+              onClickCapture={(e) => e.detail > 0 && isTray && performance.now() - since.current < STANDS && e.clientY > (cardBox.current?.parentElement?.getBoundingClientRect().bottom ?? innerHeight) - cardH && (e.stopPropagation(), e.preventDefault())}
+            >
               {now.spots.map((s) => {
                 const key = `${s.kind}/${s.id}`;
                 if (near && (s.kind !== "thing" || s.place !== near)) return null;
