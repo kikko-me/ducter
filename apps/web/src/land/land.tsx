@@ -1027,7 +1027,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
           <div class="land-in" ref={inner} style={{ height: css(now.height + sky) }}>
            <div class="land-face" style={{ top: css(sky), height: css(now.height) }}>
             <div class="land-world" ref={world} aria-hidden="true" style={{ transform: cam.k === 1 ? undefined : `translate(${css(cam.x)},${css(cam.y)}) scale(${cam.k.toFixed(4)})` }}>
-              <div class="lay soil" style={{ top: css(-sky), width: css(w), height: css(now.height + sky) }}>
+              <div class="lay soil" style={{ top: css(-sky), width: css(beside0 ? w + Math.ceil(w - room1 * 0.62) : w), height: css(now.height + sky) }}>
                 {now.tiles.map((x, n) => {
                   const g = blur(x.f) ? Object.values(pack.ground).find((g) => g[env] === x.f) : undefined, o = pack.soft;
                   if (!g?.q || !o) return null;
@@ -1145,7 +1145,8 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
         </div>
       )}
       {pinned && card}
-      {held && w > 0 && <LandTask id={held} sheet={!beside0} from={hx === undefined ? undefined : { x: hx + lean, y: hy! }} leaving={!over} still={stood0.current === held} width={pw} />}
+      {/* Out of the house where it stands now, and back to where it will stand. */}
+      {held && w > 0 && <LandTask id={held} sheet={!beside0} from={hx === undefined ? undefined : { x: hx, y: hy! }} leaving={!over} still={stood0.current === held} width={pw} />}
       {(["up", "down"] as const).map((d) => {
         const l = edges[d];
         return l.length ? (
