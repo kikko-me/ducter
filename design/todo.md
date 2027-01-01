@@ -334,7 +334,7 @@ What the partner can still only answer with "open it and press". Each needs a do
 ## A task's own copies (after D1140)
 
 - [ ] What is saved and until when, as a line in `ducter worktrees` (its size is in `--json` since D1303); `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
-- [x] **A finished task's big files** go a week on when nobody was given them (D1303, `tidy.md` §12).
+- [x] **A finished task's big files** go a week on when nothing names them (D1303, `tidy.md` §12).
 - [ ] **What nothing ends yet (D1303), the author's call:** loose files under 50 MB of long finished tasks (unpacked toolchains, many
   small downloads), and scratch of tasks this home no longer knows (their builds and copies go, their loose files stay). First
   measure: `loose` in `ducter worktrees --json`, a month on, on both servers. Trigger: over a tenth of what Ducter holds on any computer.
@@ -344,11 +344,12 @@ What the partner can still only answer with "open it and press". Each needs a do
   stand in the way of every container a task makes. Files a task writes to `/tmp` by that name have no mark at all; `TMPDIR` already leads to
   its scratch. Trigger: unlabelled leftovers over 20 GB on one computer, made since D1303.
 - [ ] **A worktree with Git LFS files and work of its own** that hangs on a living repository stays, and is only said (D1303).
-- [ ] What is saved and until when, as a line in `ducter worktrees`; `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
-- [ ] **A finished task's big files** (D1174 counts them: `big files of finished tasks would go` in the home's log). Show
-  the author the list from both servers first; then clear them the way a copy goes, never one a report named.
-- [ ] **What D1304 keeps** (`only there:` in the home's log, by reason and size). Trigger: a week of it on both servers; save the kinds that
-  cost the most room, or leave them.
+- [ ] **Is it enough on a small disk (D1303)?** Simulated, 150 GB at 12 GB a day and 937 GB at 75 live under their line most of the time, on guessed
+  shares. First measure, from a month of `ducter worktrees --json` on both servers: what share of a day's writes is saved as a folder, how large saves are,
+  and what stays (named files, loose ones). Trigger: a computer under its line over a third of a week. What could be asked of the author then: a shorter
+  least time than 30 days for saved folders, or an end for files that were only mentioned.
+- [ ] **What is still kept and only said (D1303, D1304)** (`only there:` in the home's log, by reason and size): git data outside the copy, and folders over a
+  hundredth of the disk. Trigger: a week of it on both servers.
 - [ ] **What git ignores in a worktree Ducter made** (an `.env`, a local database) still goes with it (D514). Trigger: the next change to `archiveWorktree`.
 - [ ] **Did a task clear up once it was told** what its scratch holds (D1174)? Compare the largest folders a week on.
 

@@ -1,10 +1,11 @@
 // D1303: no copy stays without an end. Each way a copy was kept for good on a real computer, made with real git: it is
 // saved and proven saved, goes, and comes back as it was; or it stays with its reason and since when.
+import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CopiesTidied, copiesBack, restoreCopies, tidyCopies } from "../src/copy-tidy.ts";
+import { type CopiesTidied, copiesBack, restoreCopies, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
 
 const HOUR = 3600_000;
 const DAY = 24;
@@ -111,6 +112,23 @@ posix("work in a submodule comes back in its place", async () => {
   const tip = g(sub, "rev-parse", "HEAD");
   await ends(at);
   expect([g(sub, "rev-parse", "HEAD"), read(sub, "new.txt")]).toEqual([tip, "new.txt\n"]);
+});
+
+posix("a submodule that was put away, its work still in the copy's git folder: it comes back there", async () => {
+  const lib = join(d, "lib");
+  mkdirSync(lib);
+  g(lib, "init", "-q", "-b", "main");
+  put(lib, "l.txt");
+  g(lib, "add", "."), g(lib, "commit", "-qm", "lib");
+  const at = clone("t1", "app");
+  g(at, "submodule", "--quiet", "add", lib, "lib");
+  g(join(at, "lib"), "checkout", "-q", "-b", "fix");
+  put(join(at, "lib"), "fix.txt");
+  g(join(at, "lib"), "add", "."), g(join(at, "lib"), "commit", "-qm", "fix");
+  const mine = g(join(at, "lib"), "rev-parse", "HEAD");
+  g(at, "submodule", "--quiet", "deinit", "-f", "lib");
+  await ends(at);
+  expect(g(join(at, ".git/modules/lib"), "log", "-1", "--format=%H %s", "fix")).toBe(`${mine} fix`);
 });
 
 posix("files marked so that status hides their changes: the changes are read all the same", async () => {
@@ -311,6 +329,44 @@ posix("a clone whose worktree lies deeper than the look goes, or in a folder rea
   g(again, "worktree", "add", "-q", join(again, ".trees/x"));
   await twice(9 * DAY);
   expect(existsSync(again)).toBe(false);
+});
+
+posix("a clone with nothing of its own: its remote is asked for what it stands on, and then its history isn't saved; where the remote doesn't have it, it is", async () => {
+  // An address git goes out to ask, as it would any server's.
+  const web = `ext::git %s ${origin}`;
+  g(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+  g(origin, "config", "uploadpack.allowFilter", "true");
+  const was = process.env.GIT_ALLOW_PROTOCOL;
+  process.env.GIT_ALLOW_PROTOCOL = "ext:file:https";
+  try {
+    const there = clone("t1", "app");
+    const lost = clone("t2", "app");
+    for (const at of [there, lost]) g(at, "remote", "set-url", "origin", web);
+    put(lost, "n.txt"), g(lost, "add", "."), g(lost, "commit", "-qm", "gone from there since");
+    g(lost, "update-ref", "refs/remotes/origin/main", "HEAD");
+    expect((await tidyCopies(data, { now: Date.now() + 30 * HOUR, used: async () => [] })).gone.length).toBe(2);
+    const [a, b] = [(await savedCopies(data, "t1"))[0]!, (await savedCopies(data, "t2"))[0]!];
+    expect([a.there, b.there]).toEqual([true, undefined]);
+    const has = (id: string) => g(join(data, "saved-work/copies.git"), "for-each-ref", `refs/keep/${id}/`) !== "";
+    expect([has(a.id), has(b.id)]).toEqual([false, true]);
+    expect((await restoreCopies(data, "t1")).clean.length).toBe(1);
+  } finally {
+    if (was === undefined) delete process.env.GIT_ALLOW_PROTOCOL;
+    else process.env.GIT_ALLOW_PROTOCOL = was;
+  }
+});
+
+posix("a disk that runs low: a copy whose save would take more than it gives back isn't saved early, and goes at its ordinary time", async () => {
+  const at = clone("t2", "app");
+  const wt = join(data, "scratch/t1/wt");
+  mkdirSync(join(wt, ".."), { recursive: true });
+  g(at, "worktree", "add", "-q", "-b", "mine", wt);
+  // Two versions in its history, one on disk.
+  for (const n of [1, 2]) writeFileSync(join(wt, "film.db"), randomBytes(3 * 1024 ** 2)), g(wt, "add", "."), g(wt, "commit", "-qm", `v${n}`);
+  const low = await go(8, { need: 1, busy: ["t2"] });
+  expect([existsSync(wt), low.kept.not_saved, low.stays?.find((s) => s.path === wt)?.why]).toEqual([true, 1, "its save would take as much room as it gives back"]);
+  await go(4 * 24, { busy: ["t2"] });
+  expect(existsSync(wt)).toBe(false);
 });
 
 posix("big files git doesn't have: kept with it, a week on", async () => {

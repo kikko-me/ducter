@@ -227,6 +227,10 @@ posix("a task's docker marks what it makes and passes everything else as it was"
   expect(run("container", "create", "img")[0]).toBe(`[container][create]${L}[img]`);
   expect(run("--context", "run", "-D", "create", "x")[0]).toBe(`[--context][run][-D][create]${L}[x]`);
   for (const a of [["ps", "-a"], ["compose", "run", "web"], ["network", "create", "n"], ["volume", "create"], ["container", "ls"], ["exec", "c", "run"], []]) expect(run(...a)[0]).toBe(a.map((x) => `[${x}]`).join(""));
+  // Its end and its input are docker's own.
+  writeFileSync(join(real, "docker"), '#!/bin/sh\ncase "$1" in sig) kill -TERM $$;; cat) exec cat;; esac\n', { mode: 0o755 });
+  const shim = join(data, "docker-mark/docker");
+  expect([Bun.spawnSync([shim, "sig"], { env }).signalCode as string, Bun.spawnSync([shim, "cat"], { env, stdin: new Blob(["in"]) }).stdout.toString()]).toEqual(["SIGTERM", "in"]);
   expect(dockerMark(data, "t1", "/nonexistent", "linux")).toEqual({}); // no docker: a task that looks for it is told the truth
   expect(dockerMark(data, undefined, real, "linux")).toEqual({});
 });

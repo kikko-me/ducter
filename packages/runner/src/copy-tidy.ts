@@ -179,17 +179,17 @@ async function innerRepos(copy: string, dir = copy, depth = 0, out: string[] = [
 /** From `git remote -v`: a remote that is a folder here says nothing about a commit being anywhere else. */
 const elsewhere = (remotes: string) => /\S/.test(remotes) && !remotes.split("\n").filter(Boolean).some((l) => /^(\/|~|\.|file:)/.test(l.split("\t")[1] ?? ""));
 
-/** Commits an address was asked for and has. A commit doesn't leave an answer true once, so it is asked once. */
-const there = new Set<string>();
+/** Commits an address was asked for and has, and when: asked again a day later, since a remote throws away what no branch names. */
+const there = new Map<string, number>();
 /** Whether `url` gives this commit to whoever asks now: the commit alone, no files, into a folder that goes at once. */
 async function gives(url: string, sha: string): Promise<boolean> {
   const key = `${url} ${sha}`;
-  if (there.has(key)) return true;
+  if (Date.now() - (there.get(key) ?? 0) < 24 * HOUR) return true;
   const tmp = await mkdtemp(join(tmpdir(), "ducter-ask-")).catch(() => undefined);
   if (!tmp) return false;
   try {
     const ok = (await git(tmp, ["init", "-q"])).ok && (await git(tmp, ["fetch", "-q", "--depth=1", "--no-tags", "--filter=tree:0", "--", url, sha], 30_000)).ok;
-    if (ok) there.add(key);
+    if (ok) there.set(key, Date.now());
     return ok;
   } finally {
     await rm(tmp, { recursive: true, force: true }).catch(() => {});
@@ -539,6 +539,30 @@ async function gather(c: Facts, tmp: string): Promise<string> {
   return at;
 }
 
+/** Addresses that took long to give no answer, and when: each is a wait, so not asked again with every copy of a project. */
+const silent = new Map<string, number>();
+/**
+ * D1303: a copy with nothing of its own, whose remote gives every commit it stands on when asked now. Then those aren't saved: a day's
+ * shallow clones each have a history of their own, which no other save shares, and nobody is ever given it back.
+ */
+async function allThere(c: Facts): Promise<boolean> {
+  const more = c.more!;
+  if (c.commits || c.files || c.loose.length || c.staged || more.stashes.length || more.left.length || more.refs.length) return false;
+  const tips = new Set([c.tip, ...(c.linked ? [] : (await must(c.path, ["for-each-ref", "--format=%(objectname)", "refs/heads"])).split("\n").filter(Boolean))]);
+  const urls = [...new Set([...(await must(c.path, ["remote", "-v"])).matchAll(/^\S+\t(.*) \(fetch\)$/gm)].map((m) => m[1]!))].filter((u) => !/^[-/~.]|^file:/.test(u));
+  if (tips.size > 5) return false;
+  for (const t of tips) {
+    let got = false;
+    for (const u of urls) {
+      if (got || Date.now() - (silent.get(u) ?? 0) < 10 * 60_000) continue;
+      const from = Date.now();
+      if (!(got = await gives(u, t)) && Date.now() - from > 5_000) silent.set(u, Date.now());
+    }
+    if (!got) return false;
+  }
+  return true;
+}
+
 /** What a save would do to the disk, when its copy goes before its ordinary time to make room. */
 interface Early {
   gives: number;
@@ -620,9 +644,10 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
   const partial = !!tip && (await partialClone(c.path));
   const more = c.more!;
   let repo: string | undefined;
+  const there = !!tip && !partial && (await allThere(c));
   if (partial) {
     if (!(await savePartial(c, ["HEAD", ...(c.linked ? [] : ["--branches"]), ...(stash ? ["refs/stash"] : [])], tmp))) not("its remote doesn't answer");
-  } else if (tip) {
+  } else if (tip && !there) {
     const x = await gather(c, tmp);
     const to = await pickStore(dataDir, tmp, await isShallow(c.path));
     repo = to.repo;
@@ -647,7 +672,7 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
   const also = [more.stashes.length, more.left.length, more.refs.length, c.staged].some(Boolean);
   const j: Omit<SavedCopy, "id"> & { savedAt: string } = {
     ...(partial ? { partial, heads, ...(stash ? { stash: (await told(c.path, ["rev-parse", "refs/stash"]))! } : {}) } : {}),
-    ...(repo ? { repo } : {}), ...(await ownSettings(c.path) ? { settings: true as const } : {}), ...(tip && !c.commits ? await whereItIs(c) : {}),
+    ...(repo ? { repo } : {}), ...(there ? { there } : {}), ...(await ownSettings(c.path) ? { settings: true as const } : {}), ...(tip && !c.commits ? await whereItIs(c) : {}),
     ...(also ? { more: { stashes: more.stashes.map((s) => s.words), ...(more.last ? { last: more.last } : {}), left: more.left, refs: more.refs.map((r) => r.name), ...(c.staged ? { staged: true as const } : {}) } } : {}),
     ...saidAt(c, now), ...(url ? { url: plainUrl(url) } : {}), ...(branch ? { branch } : {}), ...(tip ? { tip } : {}), commits: c.commits, files: c.files, sums: await sumsOf(tmp),
   };
@@ -946,6 +971,8 @@ export interface SavedCopy {
   loose?: true;
   /** Which repository has its commits (save-store.ts); none: copies.git. */
   repo?: string;
+  /** Its remote gave every commit of it when it was saved: none are in the save. */
+  there?: boolean;
   /** Its files by what was in them. */
   sums?: Record<string, string>;
   /** Somebody set something in its settings; they are in `config`. */

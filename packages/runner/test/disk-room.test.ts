@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, truncateSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { diskKeep, diskLow, diskShort } from "@ducter/protocol/src/room.ts";
-import { createDiskRoom, diskShortWords, type DiskSeen } from "../src/disk-room.ts";
+import { createDiskRoom, DiskPace, roomNeeded, diskShortWords, type DiskSeen } from "../src/disk-room.ts";
 import { scratchNote, scratchSizes } from "../src/scratch-size.ts";
 
 const GB = 1024 ** 3;
@@ -52,6 +52,16 @@ test("D1303: it starts ahead of the line, at the pace it fills; again within the
   expect(cleared.length).toBeGreaterThan(2);
   const gaps = cleared.slice(1).map((c, i) => c[1] - cleared[i]![1]);
   expect(Math.min(...gaps)).toBeGreaterThanOrEqual(5);
+});
+
+test("one 20 GB download on a healthy disk is no pace, and far from its line nothing is cleared ahead", () => {
+  const p = new DiskPace();
+  const needs: number[] = [];
+  for (let m = 0; m <= 40; m++) {
+    const free = 200 * GB - 20 * GB * Math.min(1, m / 8);
+    needs.push(roomNeeded(free, 500 * GB, p.read(m * 60_000, free)));
+  }
+  expect(needs.filter(Boolean)).toEqual([]);
 });
 
 test("low: cleared at once, again after half an hour; short even then: said once, across a restart, until there is room again", async () => {
