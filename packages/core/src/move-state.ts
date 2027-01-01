@@ -221,6 +221,8 @@ export const NOT_CARRIED = new Set([
   "browser",
   CONTAINER_YES,
   "checks",
+  "disk-account.json", // how far this home's own Log was read for what tasks left, by computer (disk-account.ts): beside another Log, or an older one, words would count as read that never were. Read anew, a file only stays longer
+  "docker-mark", // the `docker` in front of a task's own (docker-mark.ts), made again there
   "doctor-data",
   FOLDER_NAME, // the Ducter folder (projects, working copies) when it is in here: code stays where it is
   ...["ducter.db", "devices.db"].flatMap((db) => [db, `${db}-journal`, `${db}-shm`, `${db}-wal`]), // by their own way (move-bundle.ts)
@@ -244,6 +246,7 @@ export const NOT_CARRIED = new Set([
   "saved", // by its own way
   "shadow.db", // what the check on big work would have done here, written by versions before D1249: notes beside this home, never part of it
   "task-keys",
+  "tidy-book.json", // what the tidy on this computer has seen and written down to go, by its clock and its disk (tidy-book.ts): it stays with the scratch it is about, and saved work that arrives counts its days from there on
   "tools",
   "updates",
   "web-look",
@@ -251,7 +254,7 @@ export const NOT_CARRIED = new Set([
   "worktrees",
 ]);
 /** Of those, what was only this folder's life as a home or a worker, or travelled by its own way. */
-const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json", "backup-next.json", "backup-work"].includes(n);
+const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json", "backup-next.json", "backup-work", "disk-account.json"].includes(n);
 /** This computer's own, whoever runs on it. */
 const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db" && n !== "shadow.db");
 /** Folders of people's work: what tasks made or were given. A computer that does tasks fills them after the move too. */

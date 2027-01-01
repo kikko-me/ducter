@@ -169,6 +169,23 @@ test("one that 0.1.324 received in this folder's own place waits beside it, and 
   expect(here()).toEqual(["home"]);
 });
 
+test("what the tidy saw stays with the computer, and how far a Log was read goes with that Log (D1303)", () => {
+  const books = { "tidy-book.json": '{"plans":{}}', "disk-account.json": '{"visits":{"upto":900,"by":{}}}', "docker-mark/docker": "#!/bin/sh\n" };
+  const write = () => Object.entries(books).forEach(([n, t]) => (mkdirSync(dirname(join(dir, n)), { recursive: true }), writeFileSync(join(dir, n), t)));
+  const there = () => Object.keys(books).filter((n) => existsSync(join(dir, n)));
+  write();
+  expect([theirsIn(dir), isNewHome(dir)]).toEqual([[], true]); // none of them makes a computer used
+  // What arrives has another Log, an older one from a backup too: it is read from its beginning.
+  for (const mine of [false, true]) {
+    write();
+    if (mine) writeFileSync(join(dir, "settings.json"), '{"theme":"x"}'); // somebody's folder, kept aside whole
+    received({ id: undefined, release: undefined });
+    arrive(dir);
+    settleMove(dir);
+    expect(there()).toEqual(["tidy-book.json", "docker-mark/docker"]);
+  }
+});
+
 test("something said here after all is kept aside, whole; one that had let go is not", () => {
   say(dir, "wait, one thing");
   theirs();

@@ -68,7 +68,7 @@ export function withBook<T>(dataDir: string, f: (b: Book) => T): Promise<T> {
     const r = f(b);
     const now = JSON.stringify(b);
     if (now === was) return r;
-    const tmp = `${bookAt(dataDir)}.new`;
+    const tmp = `${bookAt(dataDir)}.tmp`;
     await writeFile(tmp, now, { mode: 0o600 });
     await chmod(tmp, 0o600).catch(() => {});
     await rename(tmp, bookAt(dataDir));
