@@ -125,6 +125,111 @@ func TestTaskOverTheMapToThePage(t *testing.T) {
 	}
 }
 
+// D1310: a home sends what stands on the map only to who shows it. The way back from the page works with a real one,
+// however long the page was open, and however the map has gone meanwhile.
+func TestBackToTheMapFromAHomeThatTells(t *testing.T) {
+	app, tt, press := landOpen(t)
+	whole := *app.S.OnHand
+	told := true
+	send := app.Send
+	app.Send = func(f any) error {
+		if x, ok := f.(protocol.LandShow); ok {
+			told = x.On
+		}
+		return send(f)
+	}
+	board := func(land bool) {
+		oh := whole
+		if !land {
+			oh.Land = nil
+		}
+		app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	}
+	settle := func() {
+		for range 6 {
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+			board(told)
+		}
+	}
+	page := func() {
+		t.Helper()
+		press("Pour the wax, " + app.L.T("land.st.working"))
+		if err := tt.Click(app.L.T("land.task.page")); err != nil {
+			t.Fatal(err)
+		}
+		settle()
+		if !app.land.task.page {
+			t.Fatal("not the page")
+		}
+	}
+	back := app.L.T("land.task.back")
+	page()
+	if err := tt.Click(back); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if !app.landOver() {
+		t.Fatalf("the press did nothing: route %v, page %v", app.Route, app.land.task.page)
+	}
+	app.Up()
+	settle()
+	// The line just came back and the map hasn't: the press still leads to it.
+	page()
+	board(false)
+	if err := tt.Click(back); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if app.Route != RouteOnHand || app.land.task.page {
+		t.Fatalf("the press did nothing without the map: route %v, page %v", app.Route, app.land.task.page)
+	}
+	settle()
+	if app.land.scene == nil || !app.landShown() {
+		t.Fatal("the map didn't come")
+	}
+	// Away from it the home goes on telling; the list, once chosen, ends that.
+	app.Route = RouteConversation
+	settle()
+	if !told || app.S.OnHand.Land == nil {
+		t.Error("the map isn't kept ready on another page")
+	}
+	app.Route = RouteOnHand
+	app.Local.SetBoardLand(false)
+	settle()
+	if told {
+		t.Error("the list is shown, and the home still tells of the map")
+	}
+}
+
+// A work with a list has no room in the panel: its house opens the page at once, and one press leads back out.
+func TestListPageFromTheMapGoesStraightBack(t *testing.T) {
+	app, tt, press := landOpen(t)
+	tt.SetSize(1500, 900)
+	oh := *app.S.OnHand
+	oh.Tasks = []protocol.TaskCard{{TaskID: "b", Title: "Pour the wax", Attention: "working", List: &protocol.TaskListLine{Done: 2, Left: 5, Begun: 1}}}
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	settle := func() {
+		for range 6 {
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	settle()
+	press("Pour the wax, " + app.L.T("land.st.working"))
+	settle()
+	if app.landOver() || !app.land.task.page {
+		t.Fatal("not the page")
+	}
+	if err := tt.Click(app.L.T("land.task.back")); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if app.Route != RouteOnHand || app.land.task.page || app.land.task.id != "" {
+		t.Fatalf("route %v, page %v, panel %q", app.Route, app.land.task.page, app.land.task.id)
+	}
+}
+
 // What happens around an open panel: the task asks, the window changes, a drag, words half written.
 func TestTaskOverTheMapStands(t *testing.T) {
 	app, tt, press := landOpen(t)

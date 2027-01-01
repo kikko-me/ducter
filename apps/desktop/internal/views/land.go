@@ -103,15 +103,17 @@ func (a *App) landHere() bool {
 
 func (a *App) landShown() bool { return a.landHere() && a.Local.BoardLand() }
 
-// landTell keeps the home told, on this socket, whether this window shows the
-// map, and lets go of the pictures once it doesn't.
+// landTell keeps the home told, on this socket, whether this Mac has the map on and whether it is looked at,
+// and lets go of the pictures once it isn't.
 func (a *App) landTell(hidden bool) {
 	on := a.landShown()
-	if on != a.S.LandTold && a.Status == client.Connected && a.Send != nil {
-		if a.S.LandTold = on; on {
+	// Who has the map on is sent what stands on it on every page, as the web is: only then is it there at once on the way back,
+	// from a task's page too, which had nothing to go back to (D1310).
+	if tell := a.S.KnowsLand && a.Local.BoardLand(); tell != a.S.LandTold && a.Status == client.Connected && a.Send != nil {
+		if a.S.LandTold = tell; tell {
 			a.land.looked = false
 		}
-		_ = a.Send(protocol.LandShow{T: "land_show", On: on})
+		_ = a.Send(protocol.LandShow{T: "land_show", On: tell})
 	}
 	if m := &a.land.m; hidden && m.left.IsZero() && m.knew != nil {
 		m.left = a.Now()
@@ -123,7 +125,7 @@ func (a *App) landTell(hidden bool) {
 	}
 	if k := &a.land.task; !on && k.id != "" {
 		was := *k
-		if *k = (landTask{over: k.over, page: k.page}); k.page { // where the map stood for it, for the way back
+		if *k = (landTask{over: k.over, page: k.page, came: k.came}); k.page { // where the map stood for it, for the way back
 			k.lean, k.leanID, k.leanW, k.rose, k.roseFrom, k.roseTo = was.lean, was.leanID, was.leanW, was.rose, was.roseFrom, was.roseTo
 		}
 	}
@@ -669,6 +671,9 @@ func (a *App) landStands(c *ui.Context, root ui.Element, w, h float32) bool {
 	asks := a.landAsks()
 	pane := ui.Local(ui.Box(c.Key("land-size")).Height(0), "size", func() ui.Rect { return ui.Rect{W: w, H: h} })
 	if !a.landReady(pane.W, pane.H, asks, c.Now(), c.Preferences().ReduceMotion) {
+		if k := &a.land.task; a.landOver() && k.phase == panelFromPage {
+			k.over, a.Route = false, RouteOnHand // asked for the map: it comes, the task back in its house
+		}
 		a.landWhole() // D1297: nothing left to stand over
 		*pane = ui.Rect{W: w, H: h}
 		if !a.land.packFail.IsZero() && a.land.art.pack == nil || !a.land.art.fail.IsZero() {
