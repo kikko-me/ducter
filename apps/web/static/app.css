@@ -32006,11 +32006,11 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   transition: translate 420ms cubic-bezier(.3, .05, .1, 1); /* it has far to go: it sets off softly */
 }
 .land.placed .land-roll,
-.land.placed .land-in > .land-head {
+.land.placed .land-face > .land-head {
   transition: none !important;
 }
 /* What says how things are is the window's, not the ground's: it stays where it is. */
-.land:not(.narrow) .land-in > .land-head {
+.land:not(.narrow) .land-face > .land-head {
   translate: calc(-1 * var(--lean, 0px)) 0;
   transition: translate 420ms cubic-bezier(.3, .05, .1, 1); /* it has far to go: it sets off softly */
 }
@@ -32050,7 +32050,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   height: 100%;
 }
 /* What the window says of itself keeps to the part that is left: a count that no longer fits whole goes. */
-.land.tasked:not(.narrow) .land-in > .land-head .land-say {
+.land.tasked:not(.narrow) .land-face > .land-head .land-say {
   max-width: calc(var(--land-w) - var(--beside) - 2 * var(--s5));
   max-height: calc(1.3 * var(--t28) + 1.5 * var(--md));
   overflow: hidden;
@@ -32128,7 +32128,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) {
   .land:not(.narrow) .land-roll,
-  .land:not(.narrow) .land-in > .land-head {
+  .land:not(.narrow) .land-face > .land-head {
     transition: none;
   }
 }
