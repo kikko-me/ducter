@@ -32039,6 +32039,13 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   z-index: 3;
   box-shadow: 0 0 0 2px var(--ink), var(--floating);
 }
+/* A name without a plate gets one, drawn round it so its words don't move. */
+.land .land-in.land-in .land-tag.open:not(.asks, .tip) {
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 3px;
+  box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--ink), var(--floating);
+}
 .land-task > .desk-col {
   height: 100%;
 }
