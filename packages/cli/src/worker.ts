@@ -40,7 +40,7 @@ import { beginHolder, holderOn, holdersRoot } from "./hold.ts";
 import { createWorkerUpdater, lastOutcome, outcomeOnWelcome, selfReportAfterRestart, type WorkerUpdater } from "./update.ts";
 import { inImage } from "@ducter/protocol/src/image.ts";
 import { askCan, boxOf, boxSays, settlePrograms } from "@ducter/core/src/box-program.ts";
-import { decideLater, EXIT_UPDATE, LOOK_AGAIN_MS, realSys, updateHow, writeAlive } from "@ducter/core/src/update.ts";
+import { EXIT_UPDATE, realSys, updateHow, writeAlive } from "@ducter/core/src/update.ts";
 import { createWorkerBrowse } from "@ducter/core/src/worker-browse.ts";
 import { createPhoneHost } from "@ducter/core/src/android/host.ts";
 import { packagesFor } from "@ducter/core/src/android/sdk.ts";
@@ -506,12 +506,8 @@ export async function cmdWorker(o: {
     } else return up({ t: "res", id: f.id, ok: false, error: `unknown action ${a.action}` });
     up({ t: "res", id: f.id, ok: true, result: { ok: true } });
   };
-  // D1300: an update whose home was away is decided once it answers: by the helper that waits, or by a new one.
-  const undecided = setInterval(() => void decideLater(realSys, dataDir, pkg.version).catch(() => {}), LOOK_AGAIN_MS);
-  (undecided as any).unref?.();
   const code = await stayConnected(s, hello, t, style, makeHost, linkStore, held, updater, agentUpdater, file, onSetup, () => {
-    // Reached the main: a restart after an update is healthy now (update.ts waitWelcome, docker/keep.py).
-    clearInterval(undecided);
+    // Reached the main: a restart after an update is healthy now (update.ts waitHealthy, docker/keep.py).
     writeAlive(dataDir, pkg.version);
     // D690 (#280): if the Windows helper was cut off with the old instance, this process is the
     // proof the update took; say it before the hello does.
@@ -558,7 +554,6 @@ export async function cmdWorker(o: {
     agentsFull ??= setInterval(agents, 30 * 60_000);
     (agentsFull as any).unref?.();
   });
-  clearInterval(undecided);
   return refusedExit(code, process.env);
 }
 

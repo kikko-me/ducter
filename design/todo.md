@@ -9,6 +9,10 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Updates of a server whose home is away, after D1300
+
+- [ ] **A fair time for a worker whose home is away, on servers and Windows.** In a container `keep.py` asks the home before it blames the new version; `finish()` (`update.ts`) goes back after 180 s without a welcome, whoever's fault it is, so a good version is undone when the home is slow or away. That always ends with a running worker; a first try at waiting didn't, and was taken out. It needs all of these: (1) the worker says "I run" by itself, before any welcome, so that one that dies at every start is taken back though its home is away; (2) time the computer slept doesn't count as time the home answered (a clock that jumped starts it again); (3) one helper at a time, held by something that ends with it, also after a wake and after a reboot; (4) the worker's word and `plan.json` are read again right before going back, so neither a welcome nor a later update that came while the home was being asked is undone. Trigger: a good version undone on a server because its home was away.
+
 ## The person's words over months, after D1262
 
 - [ ] **A session past 140K (D1269).** The limit stops there, whatever a start takes. Lifting it to 80% of the window needs the eight rules (`packages/partner/eval/start-size/run.ts --rules`) kept as well at 160K as at 109K, on Opus and Sonnet, five runs a size, and once with real work in place of made-up talk. Trigger: a home whose start passes 85K, where the cap takes from its 55K of turns.

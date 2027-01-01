@@ -26,7 +26,6 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { UpdateHow, UpdatePhase, UpdateReason } from "@ducter/protocol";
 import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
-import { proveHome } from "@ducter/protocol/src/reach-verify.ts";
 import { askCan, isHere, nextProgram, programOf, putAside, putIn, type Box } from "./box-program.ts";
 import { REPO, type Fetch } from "./release.ts";
 import { downloadFile } from "./download.ts";
@@ -396,8 +395,6 @@ export interface SwapOptions {
   platform?: string;
   /** Tests: a fake disk with Windows' lock rules. */
   fs?: SwapFs;
-  /** The one that runs isn't known to be good: the one before it stays the way back (D1300). */
-  keepPrev?: boolean;
 }
 
 /** The running binary's real path, and the previous one kept beside it. */
@@ -434,18 +431,16 @@ export function swapIn(staged: string, execPath: string, o: SwapOptions = {}): {
   }
   const next = join(dir, platform === "win32" ? ".ducter.new.exe" : ".ducter.new");
   if (platform === "win32") {
-    let aside = prev;
     try {
       fs.rmSync(next, { force: true });
       fs.copyFileSync(staged, next);
-      aside = o.keepPrev && fs.existsSync(prev) ? join(dir, "ducter.aside.exe") : prev;
-      fs.rmSync(aside, { force: true });
-      fs.renameSync(target, aside); // rename-aside: the running image keeps its file by its new name
+      fs.rmSync(prev, { force: true });
+      fs.renameSync(target, prev); // rename-aside: the running image keeps its file by its new name
       try {
         fs.renameSync(next, target); // the new one lands where the supervisor starts it
       } catch (err) {
         try {
-          fs.renameSync(aside, target); // never leave ducter.exe missing
+          fs.renameSync(prev, target); // never leave ducter.exe missing
         } catch {}
         throw err;
       }
@@ -461,15 +456,13 @@ export function swapIn(staged: string, execPath: string, o: SwapOptions = {}): {
     fs.copyFileSync(staged, next);
     fs.chmodSync(next, 0o755);
     fs.rmSync(prevTmp, { force: true });
-    if (!o.keepPrev || !fs.existsSync(prev)) {
-      try {
-        fs.linkSync(target, prevTmp);
-      } catch {
-        fs.copyFileSync(target, prevTmp);
-      }
-      fs.chmodSync(prevTmp, 0o755);
-      fs.renameSync(prevTmp, prev);
+    try {
+      fs.linkSync(target, prevTmp);
+    } catch {
+      fs.copyFileSync(target, prevTmp);
     }
+    fs.chmodSync(prevTmp, 0o755);
+    fs.renameSync(prevTmp, prev);
     fs.renameSync(next, target);
   } catch (err) {
     fs.rmSync(next, { force: true });
@@ -531,8 +524,6 @@ export interface FinishPlan {
   /** windows-*: the caller isn't the worker (a command line), so the running one has to be stopped first. */
   stop?: boolean;
   startedAt: string;
-  /** The new one runs already: a helper before this one waited for its home, and ended (D1300). */
-  restarted?: boolean;
 }
 
 export interface UpdateResult {
@@ -545,8 +536,6 @@ export interface UpdateResult {
   at: string;
   /** The restarted Ducter logged it (home) or said it in its hello (worker). */
   reported?: boolean;
-  /** Never on disk: nothing is decided yet (its home is away), or a later update took this one's place. */
-  open?: "home_away" | "replaced";
 }
 
 export const updatesDir = (dataDir: string) => join(dataDir, "updates");
@@ -627,101 +616,6 @@ export async function waitHealthy(sys: UpdateSys, p: FinishPlan, version: string
   return answered ? { ok: false, answered } : { ok: false };
 }
 
-// ---------- a worker that isn't welcomed: the new program, or a home that is away? (D1300) ----------
-
-/** A home that is away for this long is no longer waited for by a helper; the worker has one started when it is back. */
-export const AWAY_MS = 24 * 3600_000;
-const ASK_MS = 15_000;
-/** How often a worker that isn't welcomed looks whether its update still has to be decided. */
-export const LOOK_AGAIN_MS = 5 * 60_000;
-const waitsFile = (dataDir: string) => join(updatesDir(dataDir), "waits.json");
-
-/**
- * Whether this worker's home answers, by any way it knows: its own /health, never a proxy's page or what stands in for
- * it while it moves, and with its key where that is known (its address may be another's by now). Undefined: it has no
- * home on file.
- */
-export async function homeAnswers(sys: Pick<UpdateSys, "fetch">, dataDir: string): Promise<boolean | undefined> {
-  const s = readJson<{ url?: unknown; ways?: unknown; fp?: unknown }>(join(dataDir, "worker.json"));
-  if (typeof s?.url !== "string") return undefined;
-  const ways = Array.isArray(s.ways) ? s.ways.map((w) => (w as { url?: unknown } | null)?.url) : [];
-  const bases = [...new Set([s.url, ...ways].filter((u): u is string => typeof u === "string").map((u) => u.replace(/\/+$/, "")))];
-  const prove = typeof s.fp === "string" ? proveHome(s.fp, { fetch: sys.fetch as typeof fetch }) : undefined;
-  const asked = await Promise.all(
-    bases.map(async (base) => {
-      try {
-        const r = await sys.fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) });
-        const j: any = r.ok ? await r.json() : undefined;
-        return j?.ok === true && !j.away && (!prove || (await prove(base)));
-      } catch {
-        return false;
-      }
-    }),
-  );
-  return asked.includes(true);
-}
-
-/** Nothing said yet how the update to `version` went, and it hasn't been welcomed: the one before is still needed. */
-function undecided(dataDir: string, version: string): FinishPlan | undefined {
-  const p = readPlan(planFile(dataDir));
-  const waits = readJson<{ startedAt?: string }>(waitsFile(dataDir));
-  if (!p || p.role !== "worker" || p.to !== version || !waits || waits.startedAt !== p.startedAt) return undefined;
-  const from = Date.parse(p.startedAt);
-  const [a, r] = [readAlive(dataDir), readResult(dataDir)];
-  if ((a?.version === version && Date.parse(a.at) >= from) || (r && Date.parse(r.at) >= from)) return undefined;
-  return p;
-}
-
-/** The worker's side: the helper that waited is gone (a day went by, the computer restarted) and the home is back. */
-export async function decideLater(sys: UpdateSys, dataDir: string, version: string): Promise<boolean> {
-  const p = undecided(dataDir, version);
-  const seen = readJson<{ at?: number }>(waitsFile(dataDir))?.at ?? 0;
-  if (!p || sys.now() - seen < LOOK_AGAIN_MS || !(await homeAnswers(sys, dataDir))) return false;
-  const prev = join(dirname(p.target), p.restart.startsWith("windows") ? "ducter.prev.exe" : "ducter.prev");
-  if (!existsSync(prev) || !undecided(dataDir, version)) return false;
-  return !(await launchFinish(sys, { ...p, restarted: true }, prev));
-}
-
-/**
- * Waits for a worker of the new version to be welcomed. When it isn't, its home is asked: one that has answered for
- * `ms` and still didn't take it in makes the new version the one at fault. One that is away, or only just back, doesn't.
- */
-async function waitWelcome(sys: UpdateSys, p: FinishPlan, since: number, ms: number, say: (line: string) => void): Promise<HealthWait | { ok: false; open: "home_away" | "replaced" }> {
-  const start = sys.now();
-  let there: number | undefined; // the home has answered since then
-  let missed = 0;
-  let asked = -Infinity;
-  let said = start;
-  let noted = -Infinity;
-  for (;;) {
-    const a = readAlive(p.dataDir);
-    if (a?.version === p.to && Date.parse(a.at) >= since - 1000) return { ok: true };
-    const plan = readPlan(planFile(p.dataDir));
-    if (plan && plan.startedAt !== p.startedAt) return { ok: false, open: "replaced" };
-    if (sys.now() - asked >= ASK_MS) {
-      const h = await homeAnswers(sys, p.dataDir);
-      asked = sys.now();
-      if (h === undefined) there ??= start;
-      else if (h) (there ??= asked), (missed = 0);
-      else if (++missed > 1) there = undefined; // one lost answer isn't a home that went away
-    }
-    const now = sys.now();
-    if (there !== undefined && now - Math.max(there, start) >= ms) return { ok: false };
-    if (now - start >= AWAY_MS) return { ok: false, open: "home_away" };
-    if (now - noted >= 60_000) {
-      noted = now;
-      try {
-        writeJson(waitsFile(p.dataDir), { startedAt: p.startedAt, at: now });
-      } catch {}
-    }
-    if (now - said >= (now - start < ms ? 15_000 : 3600_000)) {
-      said = now;
-      say(there === undefined ? `${p.to} runs, and its home doesn't answer: waiting for it` : `waiting for ${p.to} to answer (${Math.round((now - start) / 1000)} s)`);
-    }
-    await sys.sleep(1000);
-  }
-}
-
 /**
  * The helper's whole job (`ducter update --finish <plan>`): restart, wait for health, roll back
  * if it never comes, and leave the outcome for the restarted Ducter to log. say: its progress
@@ -783,23 +677,21 @@ export async function finish(sys: UpdateSys, p: FinishPlan, healthMs = HEALTH_WA
     const r = readAhead(join(p.dataDir, "ducter.db"));
     if (r.steps) say(`read the Log ahead of the start in ${Math.round((sys.now() - from) / 100) / 10} s${r.all ? "" : " (not all of it)"}`);
   }
-  const t0 = p.restarted ? Date.parse(p.startedAt) : sys.now();
-  const err = p.restarted ? undefined : await restart();
-  const first: Awaited<ReturnType<typeof waitWelcome>> = err ? { ok: false } : p.role === "worker" ? await waitWelcome(sys, p, t0, healthMs, say) : await waitHealthy(sys, p, p.to, t0, healthMs, (s) => say(`waiting for ${p.to} to answer (${s} s)`));
+  const t0 = sys.now();
+  const err = await restart();
+  const first: HealthWait = err ? { ok: false } : await waitHealthy(sys, p, p.to, t0, healthMs, (s) => say(`waiting for ${p.to} to answer (${s} s)`));
   if (first.ok) {
     const r: UpdateResult = { from: p.from, to: p.to, ok: true, at: at() };
     writeResult(p.dataDir, r);
     return r;
   }
-  // Nothing is decided: the new one runs on, and the one before it stays beside it.
-  if ("open" in first) return { from: p.from, to: p.to, ok: false, open: first.open, at: at() };
   const notBack = rollBackWhy(p.target);
   const back = notBack === undefined;
   const t1 = sys.now();
   if (back) await restart(true);
   const up = back && (await waitHealthy(sys, p, p.from, t1, healthMs)).ok;
   const secs = Math.round(healthMs / 1000);
-  const why = err ? `restart failed: ${err}` : "answered" in first && first.answered ? `${first.answered} answered instead of ${p.to} for ${secs} s` : `${p.to} didn't answer within ${secs} s`;
+  const why = err ? `restart failed: ${err}` : first.answered ? `${first.answered} answered instead of ${p.to} for ${secs} s` : `${p.to} didn't answer within ${secs} s`;
   const r: UpdateResult = {
     from: p.from,
     to: p.to,
@@ -945,10 +837,7 @@ export async function runUpdate(sys: UpdateSys, i: RunInput): Promise<RunOutcome
     if (f) return rmSync(staged.dir, { recursive: true, force: true }), f;
   }
   const platform = i.platform ?? process.platform;
-  // An update that isn't decided yet: what it came from is still the way back, and what this one comes from.
-  const before = existsSync(targetOf(i.execPath, { platform }).prev) ? undecided(i.dataDir, i.current) : undefined;
-  const from = before?.from ?? i.current;
-  const swapped = swapIn(staged.binary, i.execPath, { platform, keepPrev: Boolean(before) });
+  const swapped = swapIn(staged.binary, i.execPath, { platform });
   rmSync(staged.dir, { recursive: true, force: true });
   if (!swapped.ok) return swapped;
   // D690 (#280): a Windows worker is restarted by what keeps it up (the Scheduled Task or the
@@ -963,7 +852,7 @@ export async function runUpdate(sys: UpdateSys, i: RunInput): Promise<RunOutcome
     const plan: FinishPlan = {
       dataDir: i.dataDir,
       target: swapped.target,
-      from,
+      from: i.current,
       to: i.to,
       role: i.role,
       port: i.port,
@@ -987,7 +876,7 @@ export async function runUpdate(sys: UpdateSys, i: RunInput): Promise<RunOutcome
     return { ok: true, restarting: false, target: swapped.target };
   }
   i.onPhase?.("restarting");
-  const plan: FinishPlan = { dataDir: i.dataDir, target: swapped.target, from, to: i.to, role: i.role, port: i.port, unit: UNIT, restart: "systemd", startedAt: new Date(sys.now()).toISOString() };
+  const plan: FinishPlan = { dataDir: i.dataDir, target: swapped.target, from: i.current, to: i.to, role: i.role, port: i.port, unit: UNIT, restart: "systemd", startedAt: new Date(sys.now()).toISOString() };
   const f = await launchFinish(sys, plan, swapped.prev);
   if (f) {
     // No helper: nothing restarts the new binary. Put the old one back rather than leave a surprise.

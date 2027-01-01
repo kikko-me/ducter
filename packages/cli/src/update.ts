@@ -23,7 +23,7 @@ import { fetchLatest, hasNotes, type Release } from "@ducter/core/src/release.ts
 import { askApp } from "@ducter/core/src/app-update.ts";
 import { inImage } from "@ducter/protocol/src/image.ts";
 import { boxOf, type Box } from "@ducter/core/src/box-program.ts";
-import { EXIT_UPDATE, HEALTH_WAIT_MS, finish, homeAnswers, judgeResult, planFile, readPlan, readResult, realSys, runUpdate, saidHow, updateHow, writeResult, type Fail, type UpdateSys } from "@ducter/core/src/update.ts";
+import { EXIT_UPDATE, HEALTH_WAIT_MS, finish, judgeResult, planFile, readPlan, readResult, realSys, runUpdate, saidHow, updateHow, writeResult, type Fail, type UpdateSys } from "@ducter/core/src/update.ts";
 import { rmSync } from "node:fs";
 import type { WorkerUpdateFrame } from "@ducter/core/src/updates.ts";
 import { CRITICAL_WAIT_MS, TURN_GRACE_MS } from "@ducter/core/src/updates.ts";
@@ -274,7 +274,6 @@ export async function cmdUpdate(c: UpdateCtx): Promise<number> {
     const plan = readPlan(args.finish);
     if (!plan) return say(t("update.finish.noPlan", { path: args.finish })), 2;
     const r = await finish(sys, plan, undefined, say);
-    if (r.open) return say(t(r.open === "replaced" ? "update.finish.replaced" : "update.finish.homeAway", { v: r.to })), 0;
     say(r.ok ? t("update.done", { v: r.to }) : t("update.rolledBack", { v: r.from, why: reasonText(t, r.reason, r.detail) }));
     return r.ok ? 0 : 1;
   }
@@ -608,7 +607,6 @@ async function direct(c: UpdateCtx, sys: UpdateSys, say: (s: string) => void): P
     }
     await sys.sleep(1000);
   }
-  if (isWorker && (await homeAnswers(sys, c.dataDir)) === false) return say(args.json ? JSON.stringify({ ok: true, version: to, waits: "home" }) : t("update.waitsHome", { v: to })), 0;
   return say(t("update.noAnswer")), 1;
 }
 

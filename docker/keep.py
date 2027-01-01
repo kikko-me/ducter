@@ -254,13 +254,13 @@ def answers():
 
 
 def theirs():
-    """Whether the home that this one does tasks for answers, by any way it knows (homeAnswers in
-    packages/core/src/update.ts is the same): its own /health, never a proxy's page or what stands in for it while it
-    moves, and by its key's name where that is known. None: no home on file."""
+    """Whether the home that this one does tasks for answers, by any way it knows: its own
+    /health, never a proxy's page or what stands in for it while it moves, and by its key's name where that is known. None: no home on file."""
     import urllib.request
 
     def get(url):
-        with urllib.request.urlopen(url, timeout=5) as r:
+        # Some proxies turn away the name Python gives itself.
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": f"ducter/{image() or 0}"}), timeout=5) as r:
             return json.loads(r.read(1 << 16)) if r.status == 200 else {}
 
     try:
@@ -396,6 +396,8 @@ def run(program, new=None, home=True):
                     say(f"Ducter {new} runs, and its home doesn't answer. Waiting for it.", f"Ducter {new} 在运行，给它派任务的那个 Ducter 没有回应，正在等它。")
                 continue
             if now - max(moved, there) > UP_BY * pace or now - there > AT_MOST * pace:
+                if alive() not in (was, None):
+                    continue  # said while its home was being asked
                 late.set()
                 send(pid, signal.SIGTERM)
                 asked.wait(10 * pace)
@@ -580,6 +582,10 @@ def main(own, args):
         if code == AGAIN and (then[0] != path or not again):
             again = then[0] == path and lived < SOON * pace  # the same one, asked for again: once in a row
             sweep(stay=True)
+            say(f"Ducter {then[1]} is in place. Starting it.", f"Ducter {then[1]} 放好了，正在启动。")
+            continue
+        if late and then[0] != path:
+            sweep()  # another was put in meanwhile: that one is what somebody wants now, and this one isn't told as a failure
             say(f"Ducter {then[1]} is in place. Starting it.", f"Ducter {then[1]} 放好了，正在启动。")
             continue
         if not home and not late and (not put or proven(path) or code in (0, REFUSED)):

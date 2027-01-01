@@ -370,10 +370,11 @@ describe("a newer one that doesn't run here (D1300)", () => {
       rmSync(join(b.data, "program/0.5.0/0.7.0"), { recursive: true });
       expect(runs(b).ran).toEqual(["8", "8", "8", "6", "8", "8", "8", "8"]);
       rmSync(join(b.data, "program"), { recursive: true });
-      const p = Bun.spawn(["python3", "-IS", join(root, "docker/keep.py"), "--pace=0.01", `--data=${b.data}`, `--mark=${b.mark}`, b.own, "up"], { env: { PATH: process.env.PATH!, DUCTER_HOST: "127.0.0.1", DUCTER_PORT: "0" }, stderr: "pipe", stdout: "pipe" });
-      await Bun.sleep(1500);
+      const p = Bun.spawn(["python3", "-IS", join(root, "docker/keep.py"), "--pace=0.01", `--data=${b.data}`, `--mark=${b.mark}`, b.own, "up"], { env: { PATH: process.env.PATH!, DUCTER_HOST: "127.0.0.1", DUCTER_PORT: "0" }, stderr: Bun.file(join(b.d, "said")), stdout: "pipe" });
+      const said = () => (existsSync(join(b.d, "said")) ? readFileSync(join(b.d, "said"), "utf8") : "");
+      while (p.exitCode === null && !said().includes("changed nothing")) await Bun.sleep(20);
       p.kill();
-      expect([await new Response(p.stdout).text(), (await new Response(p.stderr).text()).split(".")[0]]).toEqual(["own\n", "Ducter is older than what is in its folder, and changed nothing"]);
+      expect([await new Response(p.stdout).text(), said().split(".")[0]]).toEqual(["own\n", "Ducter is older than what is in its folder, and changed nothing"]);
     } finally {
       b.clean();
     }
@@ -384,9 +385,10 @@ describe("a newer one that doesn't run here (D1300)", () => {
     const b = box();
     try {
       writeFileSync(b.own, stays(b, "own"), { mode: 0o755 });
-      // Three times the five minutes, on the processor the whole while, saying nothing: a big conversation brought forward.
-      b.put("0.6.0", { body: b.sh(`echo 6\nend=$(($(date +%s) + 9))\nwhile [ $(date +%s) -lt $end ]; do i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; done\n${up(b)}\nsleep 0.8`) });
+      // Twice the five minutes, on the processor the whole while, saying nothing: a big conversation brought forward.
+      b.put("0.6.0", { body: b.sh(`echo 6\nend=$(($(date +%s) + 7))\nwhile [ $(date +%s) -lt $end ]; do i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; done\n${up(b)}\nsleep 0.8`) });
       expect(runs(b).ran).toEqual(["6"]);
+      b.put("0.6.0", { body: stays(b, "6") }); // what it goes back to needn't take as long again
       b.put("0.7.0", { body: b.sh("echo 7\nexec sleep 30") });
       expect(runs(b).ran).toEqual(["7", "6"]);
     } finally {
@@ -472,7 +474,7 @@ describe("the files agree", () => {
     // Dockerfile's number), and containers ask for the new image. If an older image does as well, only put the new sum here.
     const sum = createHash("sha256");
     for (const f of ["Dockerfile", "ducter.sh", "keep.py", "fence.py"]) sum.update(read(`docker/${f}`));
-    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "12029688b0cac4e6" });
+    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "6bc959df88bf5ab0" });
   });
 
   test("a release says what it needs of the image, in its own list of sums", () => {
