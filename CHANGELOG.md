@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.394 - 2027-01-01
+## 0.1.393 - 2027-01-01
 
 <!-- whats-new
 zh: 地图一按就到，从别处回来还在原来的地方
@@ -13,6 +13,18 @@ en: The map is there the moment you press, and where you left it when you come b
 - Coming back to the map from a task or the conversation shows the same spot at once.
 - The list and the map no longer show through each other while they change.
 - The Mac app now brings the map's pictures with it, so the first look doesn't wait for your home. The download is about 11 MB larger.
+
+## 0.1.392 - 2027-01-01
+
+<!-- whats-new
+zh: 已经解决的问题，不会再挂着说在等你
+en: A question already settled no longer says it needs you
+-->
+
+**No more questions with nowhere to answer**
+
+- A task could go on saying it needs you after its question was already settled, for example a push that went out on your earlier Go. Its title showed the old question, and there was no card to answer it. Now it says what it is really waiting for.
+- Tasks stuck like that put themselves right when Ducter updates.
 
 ## 0.1.391 - 2027-01-01
 
