@@ -34,6 +34,9 @@ import { nightTarget, updatable, type AgentUpdates } from "./agents.ts";
 import type { Updates } from "./updates.ts";
 import { inQuiet } from "./push.ts";
 
+/** How long the other computers have to be back after the home's own restart, before one of them counts as away (D1300). */
+const BACK_MS = 60_000;
+
 /** A finished plan stays on the card this long, a day when something failed (as a single update's). */
 export const PLAN_DONE_SHOWN_MS = 30 * 60_000;
 export const PLAN_FAILED_SHOWN_MS = 24 * 60 * 60_000;
@@ -228,6 +231,9 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
   let plan = readPlanFile(d.dataDir);
   /** When each running step started (ms), for its timeout; not kept on disk: a restart starts it again. */
   const startedAt = new Map<string, number>();
+  const born = d.now();
+  /** This home began again in the middle of its plan, and the others are still dialing it. */
+  const comingBack = (now: number, p: { startedAt: string }) => now - born < BACK_MS && Date.parse(p.startedAt) < born;
   /** D699: the last update frame seen for a running Ducter step, and when it was seen; a
    *  download that keeps reporting is alive however long it takes. */
   const heardAt = new Map<string, number>();
@@ -494,7 +500,7 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
         continue;
       }
       if (!dv || (!dv.home && dv.state !== "awake")) {
-        mark(i, { state: "skipped", reason: "offline" });
+        if (!comingBack(now, p)) mark(i, { state: "skipped", reason: "offline" });
         continue;
       }
       const already = judgeDucter(i, dv);
@@ -564,7 +570,7 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
       }
       if (homeItem && !isFinal(homeItem)) continue; // the home's restart would cut an updater off
       if (!dv || (!dv.home && dv.state !== "awake")) {
-        mark(i, { state: "skipped", reason: "offline" });
+        if (!comingBack(now, p)) mark(i, { state: "skipped", reason: "offline" });
         continue;
       }
       if (h?.version && cmp(h.version, i.to) >= 0) {

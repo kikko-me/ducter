@@ -270,7 +270,8 @@ once, and from then on it updates itself.
 **An updater beside it keeps its night.** When one looked within three days and six hours (next section), the card, the
 switch and the night are as they were with it. After three nights without the new version, Ducter does it itself.
 
-**A container that only does tasks for another Ducter** updates from its home like any computer that does.
+**A container that only does tasks for another Ducter** updates from its home like any computer that does. In Update all the home goes first and is back in seconds, so it gives the others a minute
+to be back before one counts as away.
 
 **Known limits.** To go back to the very version the image already is, `ducter update --to <version>` in the container: naming it in the
 compose file changes no image. Going back runs an older program on a newer Log, as on a server. For a second

@@ -343,7 +343,7 @@ export async function stage(sys: UpdateSys, i: StageInput): Promise<{ ok: true; 
   } catch {}
   const v = await sys.run([binary, "--version"], { timeoutMs: 20_000 });
   // A folder mounted without leave to run programs: the tar was fine, and nothing in it can start.
-  if (i.box && v.code !== 0 && /EACCES|permission denied/i.test(v.out)) return bail(fail("noexec", `programs can't run in ${i.dataDir}`));
+  if (i.box && v.code !== 0 && /EACCES|permission denied/i.test(v.out)) return bail(fail("noexec"));
   if (v.code !== 0 || !v.out.includes(`ducter ${i.to}`)) return bail(fail("selfcheck", `--version: ${v.out.split("\n")[0] || `exit ${v.code}`}`));
   // doctor in a scratch folder: proves the new binary loads its core paths without touching ours.
   const scratch = join(dir, "doctor-data");

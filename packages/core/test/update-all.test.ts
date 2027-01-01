@@ -430,6 +430,26 @@ test("a computer that went to sleep before its turn is skipped as away, and its 
   expect(ua.plan()!.items[1]!.reason).toBe("offline");
 });
 
+test("a home that began again in the middle waits a minute for the others to be back, then takes one for away (D1300)", async () => {
+  const w = world([device("local", { home: true }), device("mini"), device("box")]);
+  const before = w.make();
+  await before.start();
+  await before.step();
+  before.stop_();
+  w.clock.t += 3000;
+  w.ducterOn("local", "0.0.31");
+  for (const d of w.devs.slice(1)) d.state = "away" as never;
+  const ua = w.make();
+  await ua.step();
+  expect(states(ua)).toEqual({ "ducter:local": "done", "ducter:mini": "queued", "ducter:box": "queued" });
+  w.devs[1]!.state = "awake";
+  await ua.step();
+  expect(states(ua)).toMatchObject({ "ducter:mini": "running", "ducter:box": "queued" });
+  w.clock.t += 61_000;
+  await ua.step();
+  expect(ua.plan()!.items[2]).toMatchObject({ state: "skipped", reason: "offline" });
+});
+
 test("the night: with the switch on, inside quiet hours (else 3–5 at night), nothing working: the same plan; never twice for what failed", async () => {
   const clock = { t: Date.parse("2026-11-12T03:30:00Z") };
   const w = world([device("local", { home: true, harnesses: [agent("pi", "1.5.0", "1.5.1")] })], { now: clock });
