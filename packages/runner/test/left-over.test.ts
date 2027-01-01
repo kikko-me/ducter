@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { openLog } from "../../core/src/log.ts";
 import { createDiskBooks } from "../src/disk-account.ts";
+import { scratchNote } from "../src/scratch-size.ts";
 import { type Asked, endsAtFolder, readNames, type Visits } from "../src/left-over.ts";
 
 const MB = 1024 ** 2;
@@ -53,6 +54,19 @@ test("whoever names it, and however it is written: it stays; the agent's own ste
     const t: Asked = { task: "t1", name: name ?? F, upto: from };
     await readNames(log as LogStore, [t], visits(), () => true);
     expect([what, t.named]).toEqual([what, true]);
+  }
+});
+
+test("what Ducter itself told the task of its scratch names nothing; words around it do, and so does anybody quoting it", async () => {
+  const note = scratchNote({ task: "t1", bytes: 9e9, loose: 9e9, big: [{ path: "release/Shop.dmg", bytes: 5e9, size: 5e9, idleMs: DAY, mtimeMs: 0, newest: 0, ino: 1 }] }, "box", 2e10);
+  const F = "release/Shop.dmg";
+  task("t1", { role: "user", text: `${note}\n\nHow is it going?` });
+  expect(await named(F)).toBe(false);
+  for (const say of [() => task("t1", { role: "user", text: `${note}\n\nSend me Shop.dmg.` }), () => task("t1", { role: "user", text: `[Ducter] Your scratch folder on box: Shop.dmg is for me.\n${note}` }), () => partner(note)]) {
+    const t: Asked = { task: "t1", name: F, upto: log.head() + 1 };
+    say();
+    await readNames(log as LogStore, [t], visits(), () => true);
+    expect(t.named).toBe(true);
   }
 });
 

@@ -8,7 +8,7 @@
 // compared like the rest. Measured on a worker, 2027-01-01: three quarters of what such copies hold.
 //
 // A worktree has its git data in the clone it hangs on. So a clone and its worktrees are one save, each as the folder it is, in an
-// archive of its own; "outside" is outside all of them. Their histories go along whole, and are kept once for all copies of a project (object-pool.ts).  What is refused stays: a mount, something unreadable, or git data that lies outside.
+// archive of its own; "outside" is outside all of them. Their histories go along whole, and are kept once for all copies of a project (object-pool.ts). What is refused stays: a mount, something unreadable, or git data that lies outside.
 import { chmod, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, statfs, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { sameEntry } from "./only-here.ts";

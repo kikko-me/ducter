@@ -224,7 +224,7 @@ forget. It is unpacked beside the copy and compared name by name and byte by byt
 - **Written down first:** one pass names it (`would go`), a later one takes it, 50 minutes on at least, if nothing in it changed.
 - **Why it still stays** is tried again after an hour, then two, four, at most a day, and at once on a low disk. What took over five minutes and came to nothing
   isn't looked at again for a day, low disk or not: each such look holds up all the others. After a week it comes before whoever can do something (§12).
-- **Its price:** its history goes along, so ten such copies cost ten times as much. How long saved work is kept bounds that.
+- **Its price:** what git doesn't have in it, packed. Its history is kept once for all copies of the project (the pool, below).
 
 **A big build with no mark of its tool** (`dist`, `out`, a CMake folder) goes this way too, never as something made again. Git ignoring it, a build file naming
 it and nothing in it being older than the checkout were weighed as proof; a release, or data a task wrote into `out/`, passes all three. `CMakeCache.txt` says who set
@@ -254,7 +254,7 @@ stays; so does all of it while a home doesn't say which tasks are over, and that
 nothing names any more. A task that goes on later hears once that it went.
 
 **Whose history is whole stays whole** (`save-store.ts`). Git writes where a shallow clone's history ends into one list for a whole repository, and then
-fetches anything later only down to there. So a shallow clone is saved into `work.git` in its own save, and nothing is added to a shared one that is shallow:
+fetches anything later only down to there. So a shallow clone is saved into `work.git` in its own save (its objects in the project's pool), and nothing is added to a shared one that is shallow:
 where an earlier Ducter made `copies.git` so, it stays for the saves that rest on it and full copies go to `copies-full.git` (`repo` in `copy.json`). Proven after
 each fetch: the same names, the same parents behind every commit, and a walk over every object.
 
@@ -294,9 +294,25 @@ alone. Where they lie in the same task's scratch, they go together:
 look; each is read and its number compared, so one with other line ends, or a filter's, is packed as it is. They are written out of the unpacked history again, by the same code when it is proven and when it is put back. *Measured* (a
 worker, 2027-01-01): such files are about three quarters of these copies, and a save is about a quarter of them before packing, where it was about half.
 
-*What it costs, and what still stays* (the same worker): about 28 GB a day of such copies go, and some 7 GB a day of saves come, each with a history of its own. At 30 days that is over 200 GB, which is the
-least a low disk comes down to. Sharing history between them was left out: git keeps one list of where histories end for a whole repository, so one save could cut another short. A worktree with submodules whose clone is **not** in its task's scratch
-(the person's own repository) stays and is brought to the partner: 2 of 28 worktrees with 2.6 GB there, 1 on the home.
+*What still stays* (the same worker): a worktree with submodules whose clone is **not** in its task's scratch
+(the person's own repository), and it is brought to the partner: 2 of 28 worktrees with 2.6 GB there, 1 on the home.
+
+**Histories are kept once (D1303,** `object-pool.ts`**).** Ten copies of one project hold nearly the same history. *Measured* on a worker, 2027-01-01: 158 repositories in the partial and shallow copies standing there
+held 15.7 GB of objects, and 1.7 GB of different ones; the newest day's 35 brought under 0.1 GB. So a save keeps objects, not repositories:
+
+- **One pool per project** in `saved-work/pools`, and in the save the plain list of every object its repositories had (`ids-…`), beside their small files (refs, records, settings, where a shallow history ends). Saving adds only what the pool
+  lacks. Putting back packs exactly the listed ones out again, and the ones a partial clone had from its remote are marked so again.
+- **An object's name is the hash of what is in it, and that is the proof.** Every object of a save is read back out of the pool and hashed before its copy goes, those other saves brought too. Nothing asks what an object
+  leads to: one a partial clone never had isn't missed. No two saves share a list of where histories end, so none can cut another short. Git never tidies a pool.
+- **A damaged pack** is a loss many saves share, so no copy goes on its word: a save that can't read all of its objects back begins a second pool with all it has. Older saves of the project look there, too, and have back what both had; what
+  was only theirs is lost, and the task hears that its history can't be read.
+- **One at a time:** a save, from asking what the pool has to having its name, and a clearing. Nothing is taken out while a task's copies are being put back.
+- **Stopped halfway:** the lists are written before the objects, and a pack counts only once its index is there. So a stop leaves objects nobody lists, or half a pack, and the next clearing takes both.
+- **When saves expire,** packs nobody needs go at once. Once over a quarter of a pool is for nothing, and the disk has twice its room, what the remaining saves list is written anew, hashed, and only then the old goes. Where any save's
+  list can't be read, or names an object no pool of its project has, nothing at all goes. So one broken save holds the pools until it is over, 90 days at most once its task is.
+- **Where a history can't be read through** (half a pack, a damaged object), the copy's own files go along instead, as before.
+- **A shallow clone's usual save** has its history there as well: its own small repository borrows from the pool.
+- **A Ducter from before** can't put such a folder back, and says so; it never makes half of one.
 
 **Carrying on** puts back every copy that held work, where it was: its branch, commits, stash, uncommitted files. The
 task hears that, which clean ones went and from where to clone them: the remote that has its branch, when that isn't origin (one with an `.env` or the like of its own is put back, D1304), and where the work is if one couldn't be put back.
@@ -375,6 +391,7 @@ of a task finished at least 7 days ago, as old itself, outside any working copy.
 - **Nor one in a folder where anything is named.** What its own task or the conversation says keeps every big file of a folder as soon as it has one word of
   a file's name, or the name of anything else in there; a file with no word in its name (`0001.7z`) goes only if nothing was said at all. `clip-{1,2}`, "1 to 3", "the following parts": nobody
   can read for all of them. A folder with more than 200 names stays. On two real computers this costs nothing more: every such file stayed already (below).
+- What Ducter told the task itself of its biggest files (D1174) is no word of anybody's, and is left out before the rest is read.
 - Named once is named for good. Where a task's last words end at a folder or at its whole scratch, all of it stays. Only an agent's own steps don't count. The whole Log is read, in short stretches.
 - **Never where its task may have gone on unheard.** A backup put back brings an older Log: a task long finished in it may have gone on and handed a file over, and those words went with the old home. So whatever a task left whose
   Log came back that way, or from a move (D1265's mark), stays for good; and so does all of a task's with a big file newer than its end as the Log has it, which also holds where nothing marks the copy. Its containers too. Saved work stays 30 days from then.
