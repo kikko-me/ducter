@@ -49,7 +49,7 @@ describe("Ducter's own server is required in a task's Codex session", () => {
     const a = adaptSpec(taskSpec({ isolateUserConfig: true }), { dataDir: dir, env: { CODEX_HOME: join(dir, "none") } });
     const table = a.options.launchArgs!.find((x) => x.startsWith("mcp_servers={"))!;
     expect(table).toContain("required = true");
-    expect(table).toContain("startup_timeout_sec = 30");
+    expect(table).toContain("startup_timeout_sec = 120");
     expect(codexOwnServers([{ name: "ducter", url: "http://x/mcp" }]).args.join(" ")).not.toContain("required");
   });
 
