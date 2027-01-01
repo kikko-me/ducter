@@ -10,7 +10,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename } from "node:path";
 
-const AGENTS = new Set(["claude", "codex", "pi", "dsh", "agy", "bub", "grok", "cursor-agent", "cua-driver"]);
+const AGENTS = new Set(["claude", "codex", "pi", "dsh", "agy", "bub", "grok", "cursor-agent", "cua-driver", "opencode", "devin", "kimi", "kimi-code", "dima", "dim-nightly", "dimn"]);
 const real = (p: string) => {
   try {
     return realpathSync(p);
