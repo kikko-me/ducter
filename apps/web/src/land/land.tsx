@@ -170,6 +170,9 @@ export const taskOf = (x: ThingView): string | undefined => {
   return is(main) ? main : x.tasks.find(is) ?? main;
 };
 
+/** How long the card takes to come back. */
+const COMES = 160;
+
 /** Its size under the page's bar, and how high the bar is: on a phone it lies in the land's own sky. */
 function useSize(ref: { current: HTMLElement | null }): [number, number, number] {
   const [size, set] = useState<[number, number, number]>([0, 0, 0]);
@@ -373,6 +376,17 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     }, still() ? 0 : BACK + (w < BESIDE ? 140 : 0));
     return () => clearTimeout(x);
   }, [over, held]);
+  // The question's card and who holds it are the window's: away while a task is open, and back only once its paper is gone and the
+  // land stands. Never under a finger on the way, and pressed only when they are there.
+  const [asksBack, setAsksBack] = useState<"away" | "comes" | "back" | "there">(over ? "away" : "there"), away = !!over || asksBack === "away";
+  if (over && asksBack !== "away") setAsksBack("away");
+  useEffect(() => {
+    if (over || asksBack === "there" || asksBack === "back") return;
+    if (still()) return setAsksBack("back");
+    const settles = rose.current ? 2 * MOVE : leans.current.by ? MOVE : w < BESIDE ? BACK + 140 : BACK; // rolled back, glided back, or only the paper
+    const x = asksBack === "comes" ? setTimeout(() => setAsksBack("back"), COMES) : setTimeout(() => setAsksBack("comes"), settles + 40);
+    return () => clearTimeout(x);
+  }, [over, asksBack]);
   const houseOf = (id: string) => [...things.values()].find((x) => x.main === id || x.tasks.includes(id));
   const beside0 = w >= BESIDE, pw = panelWidth(w);
   const one = over ?? held, house = (one && now?.spots.find((s) => s.kind === "thing" && s.id === houseOf(one)?.id)) || undefined;
@@ -875,13 +889,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const inHead = line.on && !!now?.narrow && !near && top.current < 60;
   const at = (x: number, y: number) => ({ left: css(cam.x + x * cam.k), top: css(cam.y + y * cam.k) });
   const first = asks[0];
-  const pinned = !!now?.card.pinned && !!first && !(near && !edgeCard) && !over; // the opened task asks for itself
+  const pinned = !!now?.card.pinned && !!first && !(near && !edgeCard) && !away; // the opened task asks for itself
 
   // What asks out of sight is said at the edge, by name; a press goes there.
   type Edges = { up: [Ask, number][]; down: [Ask, number][]; beside: number };
   const edgesAt = (top: number): Edges => {
     const l: Edges = { up: [], down: [], beside: 0 };
-    if (!now || near || edgeCard || over) return l;
+    if (!now || near || edgeCard || away) return l;
     const cardSeen = pinned || (now.card.y < top + h - 80 && now.card.y + 200 > top);
     for (const a of asks) {
       if (a === first && cardSeen) continue;
@@ -945,7 +959,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   };
   const choose = useRef<() => void>();
   choose.current = () => {
-    if (held) return look(""); // a task is open (D1297): the card is away, and who holds it
+    if (away) return look(""); // a task is open (D1297): the card is away, and who holds it
     if (!isTray || !now || !ready || !cardBox.current || !words.current) return;
     if (M.playing || moving) return lookSoon(300);
     const o = words.current.getBoundingClientRect();
@@ -962,7 +976,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   // Last of all: where every name stands, for whatever moves next.
   useLayoutEffect(() => void (named.current = placed(words.current)));
   const card = first && now && pack && (pinned || (!near && !edgeCard)) && (
-    <div ref={cardBox} key={isTray ? "tray" : `${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}${folded ? " folded" : ""}`} style={pinned ? { width: css(now.card.w), ...(isTray ? { left: css(now.card.x) } : {}) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
+    <div ref={cardBox} key={isTray ? "tray" : `${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}${folded ? " folded" : ""}${asksBack === "comes" || asksBack === "back" ? " comes" : ""}`} inert={asksBack === "comes"} style={pinned ? { width: css(now.card.w), ...(isTray ? { left: css(now.card.x) } : {}) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
       {pinned && cardH < h - 110 && (
         <div class="land-peek" aria-hidden="true">
           <div class="lp">
@@ -998,7 +1012,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   );
 
   return (
-    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}${over ? " tasked" : ""}${atOnce ? " placed" : ""}`} style={beside0 ? { "--bar": css(sky), "--lean": `${lean}px`, "--beside": `${pw + EDGE}px`, "--land-w": `${w}px`, "--land-wide": `${Math.ceil(w - room1 * 0.62)}px` } : { "--bar": css(sky) }} data-sky={env} aria-label={t("land.name")} role={held ? "region" : undefined} inert={!ready && !held} onPointerDownCapture={hand} onTouchMove={hand} onInputCapture={hand}>
+    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && (!asks.length || folded) && !now?.empty ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}${over ? " tasked" : ""}${away ? " hushed" : ""}${atOnce ? " placed" : ""}`} style={beside0 ? { "--bar": css(sky), "--lean": `${lean}px`, "--beside": `${pw + EDGE}px`, "--land-w": `${w}px`, "--land-wide": `${Math.ceil(w - room1 * 0.62)}px` } : { "--bar": css(sky) }} data-sky={env} aria-label={t("land.name")} role={held ? "region" : undefined} inert={!ready && !held} onPointerDownCapture={hand} onTouchMove={hand} onInputCapture={hand}>
       {now && pack && <Beyond pack={pack} env={env} />}
       <div
         class="land-roll"
@@ -1095,7 +1109,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
                 );
               })}
             </ul>
-            {!pinned && !over && card}
+            {!pinned && !away && card}
             {/* How things are, in the sky: it goes with the land, and never lies over what is read further down. */}
             {!near && !now.empty && <div class="land-veil" aria-hidden="true" />}
             {!near && !!now.empty && (
