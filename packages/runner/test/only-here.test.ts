@@ -371,7 +371,7 @@ posix("changed while it is saved, in place, or its task goes on: it stays, and t
     let n = 0;
     const r = await go(100, { used: async () => (++n === 2 && (await f()), []) });
     expect([r.gone, r.kept, n]).toEqual([[], { in_use: 1 }, 2]);
-    expect(readdirSync(join(data, "saved-work"))).toEqual(["copies.git"]);
+    expect(readdirSync(join(data, "saved-work")).filter((n) => n !== "locks")).toEqual(["copies.git"]);
   }
   // A change git was told not to look for: the same size, and its old date kept.
   g(at, "checkout", "-q", "a.txt");
@@ -657,7 +657,7 @@ posix("no room for the save: it isn't begun and the copy stays; what was given b
   const at = clone("t1", "app");
   put(at, "s.db", randomBytes(8 * 1024 ** 2));
   const r = await go(200, { free: async () => 15 * 1024 ** 2 });
-  expect([r.gone, r.kept, readdirSync(join(data, "saved-work"))]).toEqual([[], { not_saved: 1 }, []]);
+  expect([r.gone, r.kept, readdirSync(join(data, "saved-work")).filter((n) => n !== "locks")]).toEqual([[], { not_saved: 1 }, []]);
   const went = await go(202, { free: async () => 64 * 1024 ** 2 });
   expect(went.gone[0]!.bytes).toBeGreaterThan(8 * 1024 ** 2);
   expect(went.bytes).toBeLessThan(1024 ** 2);

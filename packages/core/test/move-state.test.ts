@@ -270,15 +270,21 @@ test("one send at a time; one that was killed is no longer in the way", () => {
 
 test("it is not given while held; given as it is taken over here, this one is gone after all", async () => {
   let asked = 0;
-  const there = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => (asked++, takeOver(dir), Response.json({ taken: "m1" })) });
+  const locks: unknown[] = [];
+  const there = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (q) => (q.method === "GET" ? Response.json({ waiting: true }) : (asked++, locks.push(sendLock(dir)), takeOver(dir), Response.json({ taken: "m1" }))) });
   stops.push(() => there.stop(true));
   hold(dir, 1);
   saveOut(dir, out({ address: `http://127.0.0.1:${there.port}` }));
   expect(await giveRelease(dir, async () => false)).toBe(false);
   expect(asked).toBe(0);
   letGo(dir);
+  // Who takes this one over has the lock, and it isn't given then; nor can it be had while it is given (D1303: what is said here meanwhile would be lost unseen).
+  const free = sendLock(dir)!;
+  expect([await giveRelease(dir, async () => false), asked]).toEqual([false, 0]);
+  free();
   expect(await giveRelease(dir, async () => false)).toBe(true);
-  expect(moveStand(dir)).toBe("gone");
+  expect([moveStand(dir), asked, locks]).toEqual(["gone", 1, [undefined]]);
+  sendLock(dir)!();
 });
 
 function stand() {

@@ -14,7 +14,7 @@ import { writeBundle } from "../src/move-bundle.ts";
 import type { ReachWay } from "@ducter/protocol/src/reach.ts";
 import { createMoveDoor, type DoorInput, type MoveDoor } from "../src/move-door.ts";
 import { isPrivateIp, mayDial, maySend, normalizeBase } from "../src/move-net.ts";
-import { arrive, hold, incomingOf, incomingStand, isNewHome, moveStand, newRelease, readProgress, releaseHash, sayProgress, settleMove, takeRelease } from "../src/move-state.ts";
+import { arrive, hold, incomingOf, incomingStand, isNewHome, letGo, moveStand, newRelease, readProgress, releaseHash, sayProgress, sendLock, settleMove, takeRelease } from "../src/move-state.ts";
 import { createReceiver, newMoveCode, openMove, type MoveChannel, type ReceiverEvent, type ReceiverInput } from "../src/move-wire.ts";
 
 let root: string;
@@ -209,6 +209,19 @@ function open(dataDir: string, o: Partial<DoorInput> = {}) {
   const say = async (verb: MoveVerb) => (await (await fetch(`${address}/move`, { method: "POST", body: JSON.stringify(verb) })).json()) as MoveView;
   return { door, address, say, changed: () => changed };
 }
+
+test("taken back over from the door: not while its release is being given to the new one, and then it runs here", async () => {
+  const dir = home("old");
+  hold(dir, 1), letGo(dir);
+  const d = open(dir);
+  const given = sendLock(dir)!;
+  await d.say({ do: "other_gone" });
+  expect(moveStand(dir)).toBe("gone");
+  given();
+  await d.say({ do: "other_gone" });
+  expect(moveStand(dir)).toBe("home");
+  sendLock(dir)!(); // and the lock is free again
+});
 
 test("the code renews itself while nobody is on the way, and what is asked in the wrong state only shows the state", async () => {
   const d = open(home("new", ""), { codeMs: 40 });

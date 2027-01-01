@@ -5,10 +5,11 @@
 // An object's name is the hash of what is in it, and that is the only proof used: for every save all it lists are taken out of the pool again and
 // hashed. Nothing asks what an object leads to, so one that a partial clone never had, or a history cut short, isn't missed; and no
 // list of where histories end is shared. A pool has no branches and git never tidies it: what no save lists goes in `clearPools`.
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { each, git, isThere, must, names, sh, Unsure } from "./run-git.ts";
+import { locked, lockWaits, NoLock } from "./saved-lock.ts";
 
 const poolsDir = (saved: string) => join(saved, "pools");
 /** What git keeps its objects in, and what it makes again from them. Anything else in there is a file like others. */
@@ -35,7 +36,7 @@ const LISTS = ["own", "far"] as const;
 const width = (p: { sha256?: true }) => (p.sha256 ? 32 : 20);
 const hexes = (b: Buffer, w: number): string[] => Array.from({ length: b.length / w }, (_, i) => b.toString("hex", i * w, (i + 1) * w));
 /** Read beside an empty repository's own, never as its own: `pack-objects` writes what it is at into the folder it reads from. */
-const env = (...objects: string[]) => ({ GIT_ALTERNATE_OBJECT_DIRECTORIES: objects.map((x) => JSON.stringify(x)).join(":"), GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" });
+const env = (...objects: string[]) => ({ GIT_ALTERNATE_OBJECT_DIRECTORIES: objects.map((x) => JSON.stringify(x)).join(delimiter), GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" });
 const LONG = 60 * 60_000;
 const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -95,7 +96,7 @@ async function keyOf(source: Source, sha256: boolean): Promise<string> {
 /** A project's pools, the newest first: a second one begins where the first was damaged. */
 const poolsOf = async (saved: string, key: string) => (await names(poolsDir(saved))).filter((n) => n.startsWith(`${key}-`) && n.endsWith(".git")).sort((a, b) => Number(b.slice(key.length + 1, -4)) - Number(a.slice(key.length + 1, -4)));
 /** All pools of the project this one is of, itself first. */
-export const poolsFor = async (saved: string, pool: string) => [pool, ...(await poolsOf(saved, pool.slice(0, pool.lastIndexOf("-")))).filter((n) => n !== pool)];
+const poolsFor = async (saved: string, pool: string) => [pool, ...(await poolsOf(saved, pool.slice(0, pool.lastIndexOf("-")))).filter((n) => n !== pool)];
 const objectsOf = (saved: string, pool: string) => join(poolsDir(saved), pool, "objects");
 /** Reading from one pool, with the project's others behind it: git takes an object from there where this one's is damaged. */
 async function reading(saved: string, pool: string) {
@@ -186,8 +187,9 @@ async function listed(at: string, n: number, p: Pooled): Promise<Record<(typeof 
   for (const b of [own!, far!]) if (b.length % width(p)) throw new Unsure("a list of its objects was cut off");
   return { own: own!, far: far! };
 }
-/** Builds the repositories' objects again in the folders `to`: exactly the ones listed, each hashed on the way. */
-export async function outOfPool(at: string, to: string[]): Promise<void> {
+type From = (p: Pooled) => Promise<Record<string, string>>;
+/** Builds the repositories' objects again in the folders `to`: exactly the ones listed, each hashed on the way. Out of all pools of its project as they are now, unless told `from` where. */
+export async function outOfPool(at: string, to: string[], from: From = (p) => reading(dirname(at), p.pool)): Promise<void> {
   const all = await poolList(at);
   if (!all) return; // its objects are files like others
   const tmp = `${to[0]!}.pool`;
@@ -195,21 +197,58 @@ export async function outOfPool(at: string, to: string[]): Promise<void> {
   await mkdir(tmp);
   try {
     for (const [n, p] of all.entries()) {
-      const from = await reading(dirname(at), p.pool);
+      const env = await from(p);
       const ids = await listed(at, n, p);
-      for (const l of LISTS) if (ids[l].length) await place(await packOf(tmp, !!p.sha256, hexes(ids[l], width(p)), from), join(to[p.in]!, p.objects), l === "far");
+      for (const l of LISTS) if (ids[l].length) await place(await packOf(tmp, !!p.sha256, hexes(ids[l], width(p)), env), join(to[p.in]!, p.objects), l === "far");
     }
   } finally {
     await rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
 }
+/** A folder of its own for one question to a save. Two may be asked at once, by two processes; one that was stopped is swept up (saved-tidy.ts). */
+const ASKS = /\.asks-[0-9a-z]+$/;
+export const isAsks = (name: string) => ASKS.test(name);
+const asksAt = (at: string) => `${at}.asks-${Math.random().toString(36).slice(2)}`;
+
+/** A usual save's own repository (a shallow clone's) whose objects are in a pool. */
+export const ownPooled = async (at: string) => (await isThere(join(at, "pool.json"))) && (await isThere(join(at, "work.git")));
+/**
+ * Such a repository with all its objects in it, built beside the save out of the pools by the same road as a folder's. Everything that reads one reads this: what the save's own says it borrows
+ * from was true when it was written. It goes with `done`.
+ */
+export async function wholeOwn(at: string, from?: From): Promise<{ git: string; done: () => Promise<void> }> {
+  const tmp = asksAt(at);
+  const done = () => rm(tmp, { recursive: true, force: true }).catch(() => {});
+  try {
+    const theirs = join(at, "work.git"), to = join(tmp, "work.git");
+    await mkdir(tmp, { mode: 0o700 });
+    await cp(theirs, to, { recursive: true, filter: (f) => f !== join(theirs, "objects") });
+    await mkdir(join(to, "objects/pack"), { recursive: true });
+    await outOfPool(at, [to], from);
+    return { git: to, done };
+  } catch (e) {
+    await done();
+    throw e;
+  }
+}
+/** Whether a save's commits are in this repository: every object is looked for. */
+export async function commitsRead(store: string, id: string): Promise<boolean> {
+  const run = (args: string[]) => sh(["git", "--git-dir", store, ...args], { ms: 15 * 60_000, env: { GIT_NO_LAZY_FETCH: "1" } });
+  return (await run(["rev-parse", "-q", "--verify", `refs/keep/${id}/HEAD^{commit}`])).ok && (await run(["rev-list", "--objects", "--quiet", `--glob=refs/keep/${id}/*`])).ok;
+}
+/** For whoever asks the save's own repository by hand, and an older Ducter: where its objects are. Nothing here goes by it. */
+export async function saysWhere(at: string, pool: string): Promise<void> {
+  const info = join(at, "work.git/objects/info");
+  await mkdir(info, { recursive: true });
+  await writeFile(join(info, "alternates.new"), (await poolsFor(dirname(at), pool)).map((n) => `../../../pools/${n}/objects\n`).join(""));
+  await rename(join(info, "alternates.new"), join(info, "alternates"));
+}
 /** Whether all a save lists is still in its pool; `deep`: each is read and hashed, too. */
 export async function poolHolds(at: string, deep: boolean): Promise<boolean> {
-  const tmp = `${at}.asks`;
+  const tmp = asksAt(at);
   try {
     const all = await poolList(at);
     if (!all) return true;
-    await rm(tmp, { recursive: true, force: true });
     await mkdir(tmp);
     for (const [n, p] of all.entries()) {
       const from = await reading(dirname(at), p.pool);
@@ -234,37 +273,33 @@ export async function poolBytes(saved: string): Promise<number> {
   return n;
 }
 
-const readers = new Map<string, number>();
-/** While a task's copies are put back out of the pools, nothing is taken out of them. */
-export async function readingPools<T>(saved: string, f: () => Promise<T>): Promise<T> {
-  readers.set(saved, (readers.get(saved) ?? 0) + 1);
-  try {
-    return await f();
-  } finally {
-    readers.set(saved, readers.get(saved)! - 1);
-  }
-}
+/** While copies are put back out of the saves, nothing is taken out of them, by any Ducter here. Where nobody can have the lock, nobody takes anything out either. */
+export const readingPools = <T>(saved: string, f: () => Promise<T>): Promise<T> => locked(saved, "reading", f, { shared: true, ms: lockWaits.back }).catch((e) => (e instanceof NoLock && !e.busy ? f() : Promise.reject(e)));
+/** Takes away with `f` what a way back may be reading: not while one is under way anywhere. */
+export const alone = <T>(saved: string, f: () => Promise<T>): Promise<T> => locked(saved, "reading", f, { ms: lockWaits.alone });
 const turns = new Map<string, Promise<unknown>>();
-/** One at a time: a save, from asking what the pool has to having its name, and a clearing. */
+/** One at a time, of all Ducters here: a save, from asking what the pool has to having its name, a clearing, and an expiry. Without the lock `f` isn't done (`NoLock`). */
 export async function inPool<T>(saved: string, f: () => Promise<T>): Promise<T> {
-  const mine = (turns.get(saved) ?? Promise.resolve()).then(f, f);
+  const run = () => locked(saved, "saving", f, { ms: lockWaits.saving });
+  const mine = (turns.get(saved) ?? Promise.resolve()).then(run, run);
   turns.set(saved, mine.catch(() => {}));
   return mine;
 }
 
 /**
  * Takes out of the pools what no save lists any more. First whole packs nothing in which is needed, which takes no room; then, where over a quarter of what is
- * left is for nothing and there is room, the rest is written anew, hashed, and only then the old goes. Any save that can't be read, or that lists
- * an object its pools lack, and nothing goes at all. False: it came to that.
+ * left is for nothing and there is room, the rest is written anew, and every save is built again out of that alone before the old goes. Any save that can't be read, or that lists
+ * an object its pools lack, and nothing goes at all. False: it came to that, or another Ducter was at it.
  */
-export const clearPools = (saved: string, free: () => Promise<number | undefined>): Promise<boolean> => inPool(saved, () => clearNow(saved, free).catch(() => false));
-async function clearNow(saved: string, free: () => Promise<number | undefined>): Promise<boolean> {
+export const clearPools = (saved: string, free: () => Promise<number | undefined>): Promise<boolean> => inPool(saved, () => clearNow(saved, free)).catch(() => false);
+/** The same for who is `inPool` already. */
+export async function clearNow(saved: string, free: () => Promise<number | undefined>): Promise<boolean> {
   const pools = (await names(poolsDir(saved))).filter((n) => n.endsWith(".git"));
   if (!pools.length) return true;
   const saves: { at: string; n: number; p: Pooled }[] = [];
   for (const id of await names(saved)) {
     const at = join(saved, id);
-    if (id === "pools" || !(await stat(at)).isDirectory()) continue;
+    if (id === "pools" || id === "locks" || isAsks(id) || !(await stat(at)).isDirectory()) continue;
     const here = await names(at);
     const all = await poolList(at);
     if (!all && here.some((n) => /^(ids-|tree)/.test(n))) throw new Unsure("a save doesn't say its pool");
@@ -285,10 +320,11 @@ async function clearNow(saved: string, free: () => Promise<number | undefined>):
         for (const b of [own, far]) for (let i = 0, w = width(s.p); i < b.length; i += w) need.add(b.toString("latin1", i, i + w));
         await breathe();
       }
-      if (readers.get(saved)) return false;
       if (!need.size) {
         // Its name goes first: half a pool would pass for a damaged one.
-        for (const p of mine) await rename(join(poolsDir(saved), p), join(tmp, p));
+        await alone(saved, async () => {
+          for (const p of mine) await rename(join(poolsDir(saved), p), join(tmp, p));
+        });
         continue;
       }
       const packs: { at: string; bytes: number; ids: string[]; need: number }[] = [];
@@ -308,9 +344,11 @@ async function clearNow(saved: string, free: () => Promise<number | undefined>):
       const drop = async (p: string) => {
         for (const e of ["idx", "pack"]) await rm(`${p}.${e}`, { force: true });
       };
-      for (const p of packs) if (!p.need) await drop(p.at);
-      // What was stopped before it had its index, and isn't being written: this is the only one at work here.
-      for (const p of mine) for (const n of await names(join(objectsOf(saved, p), "pack"))) if (n.endsWith(".pack") && !(await isThere(join(objectsOf(saved, p), "pack", n.replace(/pack$/, "idx"))))) await rm(join(objectsOf(saved, p), "pack", n), { force: true });
+      await alone(saved, async () => {
+        for (const p of packs) if (!p.need) await drop(p.at);
+        // What was stopped before it had its index, and isn't being written: this is the only one at work here.
+        for (const p of mine) for (const n of await names(join(objectsOf(saved, p), "pack"))) if (n.endsWith(".pack") && !(await isThere(join(objectsOf(saved, p), "pack", n.replace(/pack$/, "idx"))))) await rm(join(objectsOf(saved, p), "pack", n), { force: true });
+      });
       const left = packs.filter((p) => p.need);
       const bytes = left.reduce((n, p) => n + p.bytes, 0);
       const spent = left.reduce((n, p) => n + p.bytes * (1 - p.need / p.ids.length), 0);
@@ -321,12 +359,40 @@ async function clearNow(saved: string, free: () => Promise<number | undefined>):
       const into = mine.sort((a, b) => Number(b.slice(k.length + 1, -4)) - Number(a.slice(k.length + 1, -4)))[0]!;
       const made = await packOf(tmp, sha256, [...need].map((x) => Buffer.from(x, "latin1").toString("hex")), await reading(saved, into), true).catch(() => undefined);
       if (!made) return false; // one of them is damaged: what there is stays as it is
+      // By itself first: each save is put together out of it alone, by the road of the way back. What only the old packs can give would show here.
+      const only = join(tmp, "only");
+      await rm(only, { recursive: true, force: true });
+      await place(made, only);
+      const its = saves.filter((s) => key(s.p.pool) === k);
+      const from: From = async (p) => (key(p.pool) === k ? env(only) : reading(saved, p.pool));
+      for (const at of new Set(its.map((s) => s.at))) if (!(await comesBack(at, join(tmp, "back"), from))) return false;
+      const pack = join(only, "pack", basename(made));
       const name = join(objectsOf(saved, into), "pack", basename(made, ".pack"));
-      await place(made, objectsOf(saved, into));
-      if (readers.get(saved)) return false; // both stay, and the next clearing finds the one for nothing
-      for (const p of left) if (p.at !== name) await drop(p.at);
+      await place(pack, objectsOf(saved, into));
+      for (const s of its) if (await ownPooled(s.at)) await saysWhere(s.at, into);
+      // Where a task is given its copies now, both stay, and the next clearing finds the one for nothing.
+      await alone(saved, async () => {
+        for (const p of left) if (p.at !== name) await drop(p.at);
+      });
     }
     return true;
+  } finally {
+    await rm(tmp, { recursive: true, force: true }).catch(() => {});
+  }
+}
+/** Whether a save's histories can be built out of `from`; a shallow clone's own with its commits read through. */
+async function comesBack(at: string, tmp: string, from: From): Promise<boolean> {
+  try {
+    if (await ownPooled(at)) {
+      const own = await wholeOwn(at, from);
+      return await (at.endsWith(".new") ? Promise.resolve(true) : commitsRead(own.git, basename(at))).finally(own.done); // one stopped before it had its name has no commits to read yet
+    }
+    const all = (await poolList(at))!;
+    await mkdir(tmp);
+    await outOfPool(at, Array.from({ length: Math.max(...all.map((p) => p.in)) + 1 }, (_, n) => join(tmp, `${n}`)), from);
+    return true;
+  } catch {
+    return false;
   } finally {
     await rm(tmp, { recursive: true, force: true }).catch(() => {});
   }

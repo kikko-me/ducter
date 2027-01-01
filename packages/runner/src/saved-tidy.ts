@@ -5,13 +5,14 @@
 // The age counts from when it was saved, or from when a clock that is believed first saw it here, whichever is later. One whose age can't be read, or that a wrong clock wrote (in the future, or before
 // there was a Ducter), stays; and nothing goes for some hours after this computer's clock jumped (tidy-book.ts). Each is
 // written down by one pass (from its 30th day on, so a disk that runs low doesn't wait for it) and goes with a later one.
-import { readdir, rename, rm, statfs } from "node:fs/promises";
+import { readdir, rename, rm, stat, statfs } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { diskKeep } from "@ducter/protocol/src/room.ts";
 import { asksNow, SAVED_KEEP_MS, savedCopies, savedDir, type SavedCopy, savedHadWork, takeSaved } from "./copy-tidy.ts";
-import { clearPools, poolBytes } from "./object-pool.ts";
+import { alone, clearNow, inPool, isAsks, poolBytes } from "./object-pool.ts";
 import { isThere, sh } from "./run-git.ts";
 import { forget, sharedStores } from "./save-store.ts";
+import { NoLock } from "./saved-lock.ts";
 import { BELIEVED_MS, book, mayGo, readClock, type Went, withBook } from "./tidy-book.ts";
 
 const DAY = 24 * 3600_000;
@@ -62,8 +63,13 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
   const dir = savedDir(dataDir);
   const names = await readdir(dir).catch(() => [] as string[]);
   if (!names.length) return {};
-  // A save that didn't finish: its copy is still there. Or one that was on its way out.
-  if (!o.plan) for (const n of names) if (n.endsWith(".new")) await rm(join(dir, n), { recursive: true, force: true }).catch(() => {});
+  // A save that didn't finish: its copy is still there. Or one that was on its way out. Not one another Ducter here is making: that has the lock.
+  const lost = (n: string) => n.endsWith(".new");
+  if (!o.plan && names.some(lost)) await inPool(dir, async () => {
+    for (const n of await readdir(dir)) if (lost(n)) await rm(join(dir, n), { recursive: true, force: true }).catch(() => {});
+  }).catch(() => {});
+  // What a question to a save was answered from, when it was stopped. One that is being asked is hours old at most.
+  if (!o.plan) for (const n of names.filter(isAsks)) if (Date.now() - ((await stat(join(dir, n)).catch(() => undefined))?.mtimeMs ?? Date.now()) > DAY) await rm(join(dir, n), { recursive: true, force: true }).catch(() => {});
   const disk = o.disk ?? (async () => ((s) => s && { free: s.bavail * s.bsize, total: s.blocks * s.bsize })(await statfs(dir).catch(() => undefined)));
   /** How much is missing to this computer's room; 0 when it can't be read. */
   const missing = async () => ((d) => (d ? Math.max(0, diskKeep(d.total) - d.free) : 0))(await disk());
@@ -110,14 +116,22 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
 
     const gone = new Set<unknown>();
     let shed = false; // commits nothing names any more are still in the shared repository
-    /** Takes one out: its names in the shared repository, then its folder, moved aside in one step. Never one a task just asked for. */
-    const take = async (x: (typeof due)[number]): Promise<boolean> =>
-      (await takeSaved(dataDir, x.s.task, began, async () => {
+    /** Another Ducter here is at it, or a task is being given its copies: the rest waits for the next pass. */
+    let held = false;
+    const ours = <T>(f: () => Promise<T>, or: T): Promise<T> => inPool(dir, f).catch((e) => (e instanceof NoLock ? ((held = true), or) : Promise.reject(e)));
+    /** Takes one out: its folder, moved aside in one step, then its names in the shared repository. Never one a task just asked for. */
+    const take = (x: (typeof due)[number]): Promise<boolean> =>
+      ours(async () => (await takeSaved(dataDir, x.s.task, began, async () => {
         for (const at of await sharedStores(dataDir)) if (!(await sh(["git", "--git-dir", at, "rev-parse", "--git-dir"])).ok) return false;
         // Its folder first, in one step: stopped after it, its names here are for nothing, never the other way round.
         const aside = join(dir, `${x.s.id}.new`);
-        if (!(await rename(join(dir, x.s.id), aside).then(() => true, () => false))) return false;
-        if ((await forget(dataDir, x.s.id)) || (await isThere(join(aside, "pool.json")))) shed = true;
+        const out = await alone(dir, async () => {
+          if (!(await rename(join(dir, x.s.id), aside).then(() => true, () => false))) return false;
+          if (await forget(dataDir, x.s.id)) shed = true;
+          return true;
+        });
+        if (!out) return false;
+        if (await isThere(join(aside, "pool.json"))) shed = true;
         await rm(aside, { recursive: true, force: true }).catch(() => {});
         gone.add(x);
         // For the home's log and the task itself, whenever they next hear from here (left-tidy.ts).
@@ -125,24 +139,25 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
         const went = all.map((path, i): Went => ({ id: `${x.s.id}-${Date.parse(x.s.at).toString(36)}${i ? `-${i}` : ""}`, task: x.s.task, path: relative(join(dataDir, "scratch", x.s.task), path), bytes: i ? 0 : bytesOf(x), at: new Date(now).toISOString(), saved: x.s.at }));
         if (worked(x)) await withBook(dataDir, (b) => void b.gone.push(...went)).catch(() => {});
         return true;
-      })) ?? false;
+      })) ?? false, false);
     /** What all repositories take that saves share: an earlier Ducter's `copies.git` counts like the one that took over from it. */
     const sharedBytes = async () => {
       let n = await poolBytes(dir);
       for (const at of await sharedStores(dataDir)) n += await sizeOf(at);
       return n;
     };
-    const shedNow = async () => {
+    /** Git drops what nothing names, which is also what a save under way found there and hasn't named yet: never beside one. */
+    const shedNow = () => ours(async () => {
       shed = false;
       let ok = true;
       for (const at of await sharedStores(dataDir)) ok = (await sh(["git", "--git-dir", at, "gc", "--quiet", "--prune=now"], { ms: 10 * 60_000 })).ok && ok;
-      return { ok: (await clearPools(dir, async () => (await disk())?.free)) && ok };
-    };
-    for (const x of due) if (ready.has(x)) await take(x);
+      return { ok: (await clearNow(dir, async () => (await disk())?.free).catch(() => false)) && ok };
+    }, { ok: false });
+    for (const x of due) if (ready.has(x) && !held) await take(x);
     if (shed && !(await shedNow()).ok) return Object.assign(res, { savedBytes: await sizeOf(dir) });
     // What is missing now, and what was won since: a disk that says nothing of it (a snapshot holds it still) is no reason to go on.
     const want = await missing();
-    for (let won = 0, i = 0; i < spare.length && won < want && (await missing()); i++) {
+    for (let won = 0, i = 0; i < spare.length && !held && won < want && (await missing()); i++) {
       const x = spare[i]!;
       if (!ready.has(x) || !worked(x)) continue; // nothing in it: no room to win
       if (!(await take(x))) continue;

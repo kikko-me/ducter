@@ -742,17 +742,26 @@ export function sending(dataDir: string, name = MOVE_LOCK): number | undefined {
 
 /**
  * gone: gives the new one the release. True once it has it (or it already runs: an address of its own
- * proves the home's key, which only a home does).
+ * proves the home's key, which only a home does). `locked`: whoever asks has the send lock.
  */
-export async function giveRelease(dataDir: string, proves: (url: string) => Promise<boolean>): Promise<boolean> {
+export async function giveRelease(dataDir: string, proves: (url: string) => Promise<boolean>, locked = false): Promise<boolean> {
   const o = readOut(dataDir);
   if (!o || moveStand(dataDir) !== "gone") return false;
   if (o.taken) return true;
   let ok = false;
+  let unlock: (() => void) | undefined;
   try {
-    const r = await fetch(`${o.address}/move/release`, { method: "POST", body: JSON.stringify({ id: o.id, code: o.code }), headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(10_000) });
+    const at = `${o.address}/move/release`;
+    // Somebody answers there. Only then, and only until it has answered, nobody takes this one over (whoever does has the same lock): no word is said here that the new one takes for not said.
+    await fetch(`${at}?id=${encodeURIComponent(o.id)}`, { signal: AbortSignal.timeout(10_000) });
+    unlock = locked ? () => {} : sendLock(dataDir);
+    if (!unlock || moveStand(dataDir) !== "gone") return false;
+    const r = await fetch(at, { method: "POST", body: JSON.stringify({ id: o.id, code: o.code }), headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(10_000) });
     ok = r.ok && ((await r.json()) as { taken?: unknown }).taken === o.id;
-  } catch {}
+  } catch {
+  } finally {
+    unlock?.();
+  }
   if (!ok) ok = (await Promise.all(o.ways.map((w) => proves(w.url)))).some(Boolean);
   if (!ok) return false;
   // Taken over here while the answer was on its way (cmdOtherGone): the new one runs, so this one doesn't.

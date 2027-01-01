@@ -2,11 +2,13 @@
 // short, the oldest first and no more than is needed; written down first; never one of a task that goes on or is held.
 // About 5 s: each save is a real clone, saved and removed by git, which is what shows that its commits leave the shared repository.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { copiesBack, savedCopies, tidyCopies } from "../src/copy-tidy.ts";
+import { lockWaits } from "../src/saved-lock.ts";
+import { unreadable } from "../src/save-store.ts";
 import { type SavedAsk, savedOrder, tidySaved } from "../src/saved-tidy.ts";
 
 const HOUR = 3600_000;
@@ -193,3 +195,44 @@ test("the order is by when it was saved, to the full day", () => {
   const { due, spare } = savedOrder(all, T0);
   expect([due.map((x) => x.age), spare.map((x) => x.age)]).toEqual([[95, 90], [89.99, 40, 30]]);
 });
+
+// Git drops what it found unnamed when it began. A save that finds its commits still lying there takes them for its own: both at once, in two processes, and they were gone with the copy (so until D1303's lock).
+posix("another Ducter's git is dropping what an expired save had: a copy with the same commits stays until that is done", async () => {
+  const src = join(d, "src");
+  g(d, "clone", "-q", origin, src);
+  g(src, "remote", "set-url", "origin", "https://example.com/acme/site.git");
+  writeFileSync(join(src, "b.txt"), "both\n");
+  g(src, "add", "."), g(src, "commit", "-qm", "both");
+  const lay = (task: string) => (mkdirSync(join(data, "scratch", task), { recursive: true }), Bun.spawnSync(["cp", "-Rp", src, join(data, "scratch", task, "app")]), join(data, "scratch", task, "app"));
+  const clear = (day: number) => tidyCopies(data, { now: T0 + day * DAY, used: async () => [] });
+  await fill(10);
+  lay("t1");
+  await clear(10), await pass(10, { open: ALL });
+  await until(99.9, 11);
+  // Git's own git: what packs the objects stops once it has seen which are named.
+  const real = Bun.spawnSync(["git", "--exec-path"]).stdout.toString().trim();
+  const exec = join(d, "exec"), mark = join(d, "hold");
+  mkdirSync(exec);
+  for (const n of readdirSync(real)) if (n !== "git") symlinkSync(join(real, n), join(exec, n));
+  writeFileSync(join(exec, "git"), `#!/bin/sh\n"${join(real, "git")}" "$@"; r=$?\nfor a; do if [ "$a" = pack-objects ]; then : > "${mark}"; while [ ! -e "${mark}.go" ]; do sleep 0.02; done; fi; done\nexit $r\n`, { mode: 0o755 });
+  const code = `const { tidySaved } = await import(${JSON.stringify(join(import.meta.dir, "../src/saved-tidy.ts"))}); await tidySaved(${JSON.stringify(data)}, { now: ${T0 + 100 * DAY}, open: [], known: ["t1", "t2"], disk: async () => (${JSON.stringify(ROOM)}) });`;
+  const p = Bun.spawn([process.execPath, "-e", code], { env: { ...process.env, GIT_EXEC_PATH: exec }, stdout: "ignore", stderr: "inherit" });
+  const was = lockWaits.saving;
+  try {
+    while (!existsSync(mark) && p.exitCode === null) await Bun.sleep(10);
+    expect(existsSync(mark)).toBe(true);
+    const at = lay("t2");
+    lockWaits.saving = 200;
+    await clear(100);
+    const stayed = existsSync(at);
+    writeFileSync(`${mark}.go`, "");
+    await p.exited;
+    await clear(100);
+    const [s] = await savedCopies(data, "t2");
+    expect([existsSync(at), await unreadable(data, s!)]).toEqual([false, []]);
+    expect(stayed).toBe(true);
+  } finally {
+    lockWaits.saving = was;
+    p.kill("SIGKILL");
+  }
+}, 60_000);

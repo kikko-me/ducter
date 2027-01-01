@@ -306,12 +306,18 @@ held 15.7 GB of objects, and 1.7 GB of different ones. Packed for real for the f
   leads to: one a partial clone never had isn't missed. No two saves share a list of where histories end, so none can cut another short. Git never tidies a pool.
 - **A damaged pack** is a loss many saves share, so no copy goes on its word: a save that can't read all of its objects back begins a second pool with all it has. Older saves of the project look there, too, and have back what both had; what
   was only theirs is lost, and the task hears that its history can't be read.
-- **One at a time:** a save, from asking what the pool has to having its name, and a clearing. Nothing is taken out while a task's copies are being put back.
+- **One at a time, of all Ducters on the folder** (`saved-lock.ts`): a save, from asking what the pool has to having its name, a clearing, and an expiry with the `git gc` after it. Two can share a data folder: homes on two ports, a home and a
+  worker. What one finds in the pool and takes for its own, the other's older list may call unneeded. A second lock is shared by all ways back and had alone by whoever takes something away, so nothing goes while a task is given its copies; a third
+  keeps one Ducter from putting back the parts another is moving out. They are SQLite's locks on empty files in `saved-work/locks`, which the system lets go when a process ends, killed or not, on all three systems. Each is waited for two
+  minutes at most. Without it a copy stays, nothing is cleared or expires, and a task hears that its work is safe and has it with its next message. On a disk that gives no locks nothing is saved or cleared, and ways back go on, since there nobody
+  takes anything away. An older Ducter on the same folder knows nothing of them.
 - **Stopped halfway:** the lists are written before the objects, and a pack counts only once its index is there. So a stop leaves objects nobody lists, or half a pack, and the next clearing takes both.
-- **When saves expire,** packs nobody needs go at once. Once over a quarter of a pool is for nothing, and the disk has twice its room, what the remaining saves list is written anew, hashed, and only then the old goes. Where any save's
+- **When saves expire,** packs nobody needs go at once. Once over a quarter of a pool is for nothing, and the disk has twice its room, what the remaining saves list is written anew and hashed, every one of those saves is built again out of the new pack
+  alone, the way it would come back, and only then the old goes. Where one can't be, or any save's
   list can't be read, or names an object no pool of its project has, nothing at all goes. So one broken save holds the pools until it is over, 90 days at most once its task is.
 - **Where a history can't be read through** (half a pack, a damaged object), the copy's own files go along instead, as before.
-- **A shallow clone's usual save** has its history there as well: its own small repository borrows from the pool.
+- **A shallow clone's usual save** has its history there as well, and keeps only its own names and where its history ends. Whoever reads it (the proof before the copy goes, each later look, the way back) first puts the repository together
+  beside it, out of all the project's pools there are then. Its `objects/info/alternates` also names them, for an agent told to look there and for an older Ducter; nothing here goes by it, since it was true when it was written.
 - **A Ducter from before** can't put such a folder back, and says so; it never makes half of one.
 
 **Carrying on** puts back every copy that held work, where it was: its branch, commits, stash, uncommitted files. The

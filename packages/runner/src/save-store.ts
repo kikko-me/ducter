@@ -3,7 +3,7 @@
 import { lstat, open, readdir, readFile, statfs } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { poolHolds } from "./object-pool.ts";
+import { commitsRead, ownPooled, poolHolds, wholeOwn } from "./object-pool.ts";
 import { each, isThere, must, names, sh, Unsure } from "./run-git.ts";
 
 /** D1303: saved work is kept this long after its copy went, and never less than 30 days (saved-tidy.ts). */
@@ -101,11 +101,12 @@ export async function unreadable(dataDir: string, s: Saved, commits = true): Pro
   const bad: string[] = [];
   for (const [f, sum] of Object.entries(s.sums ?? {})) if ((await sumOf(join(dir, f)).catch(() => "")) !== sum) bad.push(f);
   if (!s.sums && (await isThere(join(dir, "files.tgz"))) && (!(await lstat(join(dir, "files.tgz"))).size || !(await sh(["tar", "-tzf", join(dir, "files.tgz")], { ms: 5 * 60_000 })).ok)) bad.push("files.tgz");
-  if (commits && s.tip && !s.partial) {
-    const run = (args: string[]) => sh(["git", "--git-dir", storeOf(dataDir, s), ...args], { ms: 15 * 60_000 });
-    if (!(await run(["rev-parse", "-q", "--verify", `refs/keep/${s.id}/HEAD^{commit}`])).ok || !(await run(["rev-list", "--objects", "--quiet", `--glob=refs/keep/${s.id}/*`])).ok) bad.push("its commits");
-  }
-  if (!(await poolHolds(dir, commits))) bad.push("its history");
+  const look = commits && !!s.tip && !s.partial;
+  // A shallow clone's own repository is read as it comes back: put together out of the pools there are now.
+  const own = look && s.repo === "own" && (await ownPooled(dir)) ? await wholeOwn(dir).catch(() => null) : undefined;
+  if (look && own !== null && !(await commitsRead(own?.git ?? storeOf(dataDir, s), s.id))) bad.push("its commits");
+  await own?.done();
+  if (own === null || (!own && !(await poolHolds(dir, commits)))) bad.push("its history");
   return bad;
 }
 

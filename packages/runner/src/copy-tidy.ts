@@ -20,12 +20,13 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
-import { inPool, intoPool, notPooled, poolBytes, poolsFor, readingPools } from "./object-pool.ts";
+import { alone, inPool, intoPool, notPooled, ownPooled, poolBytes, readingPools, saysWhere, wholeOwn } from "./object-pool.ts";
 import { buildFolders, type FolderLook, lookFolder, printFolder, saveFolders, saveMost } from "./folder-save.ts";
 import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, survey } from "./only-here.ts";
 import { ownedByOther, mountsIn, removeTree } from "./remove-tree.ts";
 import { each, git, inTime, isThere, must, names, none, packs, sh, told, unpacks, Unsure, within, words, zs } from "./run-git.ts";
 import { asideMayGo, asideName, diskFree, forget, holdsAll, isShallow, NoRoom, objectBytes, PART, pickStore, savedDir, SAVED_KEEP_MS, sharedStores, storeOf, sumsOf, synced, unreadable, wouldAdd } from "./save-store.ts";
+import { locked, lockWaits, NoLock } from "./saved-lock.ts";
 import type { SavedTidied } from "./saved-tidy.ts";
 import { goingDir, scratchInHand } from "./scratch-tidy.ts";
 import { book, dropOldPlans, planned, stays } from "./tidy-book.ts";
@@ -451,7 +452,7 @@ interface Early {
  * Saves what is only in this copy, and checks it is there; `folders`: as the folder it is, and the worktrees that hang on it. Its name in the saved work and the room it
  * took, or why nothing may go. `early`: the copy goes sooner because the disk is short, so a save that takes as much as it gives isn't made.
  */
-const save = (dataDir: string, ...a: Saving) => inPool(savedDir(dataDir), () => saveNow(dataDir, ...a));
+const save = (dataDir: string, ...a: Saving): ReturnType<typeof saveNow> => inPool(savedDir(dataDir), () => saveNow(dataDir, ...a)).catch((e) => (e instanceof NoLock ? { no: e.message } : Promise.reject(e)));
 type Saving = Parameters<typeof saveNow> extends [string, ...infer R] ? R : never;
 async function saveNow(dataDir: string, c: Facts, now: number, free: () => Promise<number | undefined>, early?: Early, folders?: { c: Facts; look: FolderLook }[]): Promise<{ id: string; took: number } | { no: string; room?: true }> {
   const dir = savedDir(dataDir);
@@ -517,12 +518,12 @@ async function whereItIs(c: Facts): Promise<{ on?: string; also?: string[] }> {
   return { on: await url(on), also: await each(used.filter((r) => r !== on), 1, url) };
 }
 /** The objects of a save's own repository go to its project's pool, and it borrows them from there: nothing that asks it has to know. One that can't keeps its own. */
-async function ownPooled(tmp: string, at: string, url: string | undefined, room: (bytes: number, more?: number) => Promise<void>): Promise<void> {
+async function ownToPool(tmp: string, at: string, url: string | undefined, room: (bytes: number, more?: number) => Promise<void>): Promise<void> {
   const objects = join(at, "objects");
   try {
     const [p] = await intoPool(tmp, [{ in: 0, objects: "objects", path: objects, git: at, ...(url ? { url } : {}) }], room);
     if (!p) return;
-    await writeFile(join(objects, "info/alternates"), (await poolsFor(dirname(tmp), p.pool)).map((n) => `../../../pools/${n}/objects\n`).join(""));
+    await saysWhere(tmp, p.pool);
     for (const n of await names(objects)) if (n !== "info") await rm(join(objects, n), { recursive: true, force: true });
     await mkdir(join(objects, "pack"));
   } catch (e) {
@@ -549,9 +550,10 @@ async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: s
     await must(tmp, ["-c", "core.fsync=all,-reference", "--git-dir", to.at, "fetch", "-q", "--no-tags", ...(repo === "own" ? ["--update-shallow"] : []), "--no-auto-gc", "--no-write-fetch-head", x, `+refs/x/*:refs/keep/${id}/*`], 15 * 60_000);
     // Its names go to the disk in one file: 3,000 tags, each synced by itself, took a minute.
     await must(tmp, ["-c", "core.fsync=all", "--git-dir", to.at, "pack-refs", "--all"], 5 * 60_000);
-    if (repo === "own") await ownPooled(tmp, to.at, url, room);
+    if (repo === "own") await ownToPool(tmp, to.at, url, room);
     // D1304: a count says nothing about what is in there: the same names, the same history behind each, and every object of it.
-    if (!(await holdsAll(tmp, x, "refs/x/", to.at, `refs/keep/${id}/`))) not("its commits aren't all there");
+    const own = repo === "own" && (await ownPooled(tmp)) ? await wholeOwn(tmp) : undefined; // as it will come back
+    if (!(await holdsAll(tmp, x, "refs/x/", own?.git ?? to.at, `refs/keep/${id}/`).finally(own?.done))) not("its commits aren't all there");
     await rm(x, { recursive: true, force: true });
   }
   // D1174: a deleted file is kept by its name. As a patch each one is its whole text again: a copy emptied of its
@@ -599,16 +601,20 @@ async function remove(dataDir: string, c: Facts, id: string): Promise<boolean> {
 async function removeTogether(dataDir: string, all: Facts[], id: string): Promise<boolean> {
   const to = join(goingDir(dataDir), asideName(all[0]!.task, id));
   const part = to + PART;
-  try {
-    await mkdir(part, { recursive: true });
-    await writeFile(join(part, "paths.json"), JSON.stringify({ id, paths: all.map((c) => c.path) }));
-    await synced(part);
-    for (const [n, c] of all.entries()) await rename(c.path, join(part, `${n}`));
-    await rename(part, to);
-  } catch {
-    await partsBack(dataDir, all[0]!.task);
-    return false;
-  }
+  const went = await locked(savedDir(dataDir), "parts", async () => {
+    try {
+      await mkdir(part, { recursive: true });
+      await writeFile(join(part, "paths.json"), JSON.stringify({ id, paths: all.map((c) => c.path) }));
+      await synced(part);
+      for (const [n, c] of all.entries()) await rename(c.path, join(part, `${n}`));
+      await rename(part, to);
+      return true;
+    } catch {
+      await partsBackNow(dataDir, all[0]!.task);
+      return false;
+    }
+  }, { ms: lockWaits.parts }).catch(() => false);
+  if (!went) return false;
   const now = new Date();
   await utimes(to, now, now).catch(() => {});
   await removeTree(to);
@@ -616,8 +622,12 @@ async function removeTogether(dataDir: string, all: Facts[], id: string): Promis
 }
 /** Copies that were on their way out together when something stopped it: each back in its place, and the save made of them goes. */
 async function partsBack(dataDir: string, task?: string): Promise<void> {
-  for (const n of await names(goingDir(dataDir)).catch(() => [] as string[])) {
-    if (!n.endsWith(PART) || (task !== undefined && n.slice(0, n.lastIndexOf("-")) !== task)) continue;
+  // Not those another Ducter here is moving out right now: it would be left with half of them.
+  if ((await partsOf(dataDir, task)).length) await locked(savedDir(dataDir), "parts", () => partsBackNow(dataDir, task), { ms: lockWaits.parts }).catch(() => {});
+}
+const partsOf = async (dataDir: string, task?: string) => (await names(goingDir(dataDir)).catch(() => [] as string[])).filter((n) => n.endsWith(PART) && (task === undefined || n.slice(0, n.lastIndexOf("-")) === task));
+async function partsBackNow(dataDir: string, task?: string): Promise<void> {
+  for (const n of await partsOf(dataDir, task)) {
     const part = join(goingDir(dataDir), n);
     try {
       const text = await words(join(part, "paths.json"));
@@ -1087,11 +1097,18 @@ async function carryBack(dataDir: string, since: number): Promise<void> {
     const dir = join(savedDir(dataDir), s.id);
     const paths = [s.path, ...(s.with ?? []).map((w) => w.path)];
     try {
+      // What the way back took out of the pools, when it couldn't be removed: only ever needed while it was under way.
+      for (const p of paths) if (await isThere(`${p}${BACK}.pool`)) await alone(savedDir(dataDir), () => rm(`${p}${BACK}.pool`, { recursive: true, force: true }));
       if (!(await each(paths, 4, (p) => isThere(`${p}${BACK}`))).some(Boolean)) continue;
       await takeSaved(dataDir, s.task, since, async () => {
-        if (s.whole && (await isThere(join(dir, PUTTING)))) return foldersBack(dir, paths, true);
-        if ((await unreadable(dataDir, s)).length) return; // what is half built may be the last of it
-        for (const p of paths) await sh(["chmod", "-R", "u+rwX", `${p}${BACK}`]), await rm(`${p}${BACK}`, { recursive: true, force: true });
+        const all = s.whole && (await isThere(join(dir, PUTTING)));
+        if (!all && (await unreadable(dataDir, s)).length) return; // what is half built may be the last of it
+        // Not what another Ducter here is building right now, nor for a save that went meanwhile.
+        await alone(savedDir(dataDir), async () => {
+          if (!(await isThere(dir)) || all !== (s.whole && (await isThere(join(dir, PUTTING))))) return;
+          if (all) return void (await foldersBack(dir, paths, true));
+          for (const p of paths) await sh(["chmod", "-R", "u+rwX", `${p}${BACK}`]), await rm(`${p}${BACK}`, { recursive: true, force: true });
+        });
       });
     } catch {} // the next pass tries again
   }
@@ -1113,7 +1130,7 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
     const newest = !paths.some((p) => seen.has(p));
     for (const p of paths) seen.add(p);
     if (s.back) continue; // what became of it since is the task's own doing
-    const bare = storeOf(dataDir, s);
+    let bare = storeOf(dataDir, s);
     const held = savedHadWork(s);
     const begun = s.whole && (await isThere(join(dir, PUTTING)).catch(() => false)); // what stands there may be its own
     if (!newest || (!begun && (await each(paths, 1, (p) => stat(p).catch(() => undefined))).some(Boolean))) {
@@ -1145,6 +1162,12 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
       (ok ? res.back : res.failed).push(...(ok ? [s] : []), ...(s.with ?? []).map((w) => ({ ...s, branch: undefined, ...(bad.length ? { bad } : {}), ...w })));
       continue;
     }
+    const own = s.repo === "own" && (await ownPooled(dir)) ? await wholeOwn(dir).catch(() => null) : undefined;
+    if (own === null) {
+      await fails(["its history"]);
+      continue;
+    }
+    if (own) bare = own.git;
     const tmp = `${s.path}${BACK}`;
     await rm(tmp, { recursive: true, force: true });
     await mkdir(dirname(tmp), { recursive: true });
@@ -1169,6 +1192,7 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
         if (ok && (await told(tmp, ["rev-parse", "-q", "--verify", "refs/ducter/stash"]))) ok = await stashBack(tmp, "refs/ducter/stash", n.last);
       }
     }
+    await own?.done();
     if (ok && s.url && !s.partial && !s.sums?.config) ok = (await git(tmp, ["remote", "add", "origin", s.url])).ok;
     // First what was deleted: a new file may stand where one was.
     if (ok) for (const f of (await readFile(join(dir, "deleted.txt"), "utf8").catch(() => "")).split("\0")) if (f && within(resolve(tmp, f), tmp)) await rm(resolve(tmp, f), { force: true });
@@ -1190,6 +1214,12 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
   return res;
 }
 
+/** Another Ducter here took too long with the saved work: the task hears where its work is, and its next message tries again. */
+async function notNow(dataDir: string, task: string): Promise<CopiesBack> {
+  const seen = new Set<string>();
+  const its = (await savedCopies(dataDir, task)).filter((s) => !seen.has(s.path) && seen.add(s.path) && !s.back && savedHadWork(s));
+  return { back: [], clean: [], failed: (await each(its, 4, async (s) => ((await isThere(s.path)) ? [] : [s, ...(s.with ?? []).map((w) => ({ ...s, branch: undefined, ...w }))]))).flat() };
+}
 const back = new Map<string, Promise<CopiesBack>>();
 /** One at a time per task: two messages at once put a copy back once. */
 export async function copiesBack(dataDir: string, task: string): Promise<CopiesBack | undefined> {
@@ -1199,7 +1229,7 @@ export async function copiesBack(dataDir: string, task: string): Promise<CopiesB
   wanted.set(key, ++asks);
   await moving.get(key);
   if (!(await names(savedDir(dataDir)).catch(() => [] as string[])).some((n) => n.startsWith(`${task}-`) && !n.endsWith(".new"))) return undefined;
-  const going = back.get(key) ?? readingPools(savedDir(dataDir), () => restoreCopies(dataDir, task)).finally(() => back.delete(key));
+  const going = back.get(key) ?? readingPools(savedDir(dataDir), () => restoreCopies(dataDir, task)).catch((e) => (e instanceof NoLock ? notNow(dataDir, task) : Promise.reject(e))).finally(() => back.delete(key));
   back.set(key, going);
   return going;
 }
