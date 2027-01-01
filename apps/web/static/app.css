@@ -31865,7 +31865,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   --land-ease: cubic-bezier(0.22, 0.8, 0.2, 1);
   --t-land: 420ms;
   /* The light a name is written in: the ground under it, paler by day and deeper by night. */
-  --name-light: rgb(from var(--name-meadow) r g b / 0.72);
+  --name-light: color-mix(in srgb, var(--name-meadow) 72%, transparent);
 }
 .land[data-sky="night"] {
   --name-light: color-mix(in srgb, var(--land-night) 56%, transparent);
@@ -31947,7 +31947,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   background-size: 210% auto;
   background-position: 70% 0;
   opacity: 0.62;
-  --ends: linear-gradient(transparent, #000 50px, #000 180px, transparent);
+  --ends: linear-gradient(transparent, black 50px, black 180px, transparent);
   -webkit-mask-image: var(--ends);
   mask-image: var(--ends);
 }
@@ -31965,16 +31965,16 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   pointer-events: none;
 }
 .land-world .lay.soil {
-  --ends: linear-gradient(transparent calc(var(--bar) - 14px), #000 calc(var(--bar) + 34px), #000 calc(100% - 90px), transparent);
+  --ends: linear-gradient(transparent calc(var(--bar) - 14px), black calc(var(--bar) + 34px), black calc(100% - 90px), transparent);
   overflow: hidden;
   -webkit-mask-image: var(--ends);
   mask-image: var(--ends);
 }
 .land.near .land-world .lay.soil {
-  --ends: linear-gradient(transparent, #000 calc(var(--bar) * 0.7), #000 calc(100% - 90px), transparent);
+  --ends: linear-gradient(transparent, black calc(var(--bar) * 0.7), black calc(100% - 90px), transparent);
 }
 .land:not(.narrow) .land-world .lay.soil {
-  --ends: linear-gradient(transparent, #000 calc(var(--bar) * 0.7));
+  --ends: linear-gradient(transparent, black calc(var(--bar) * 0.7));
 }
 .land-in[data-trip="near"] .soil {
   visibility: hidden; /* it stands on the further one's meadow until it has come */
@@ -32369,6 +32369,9 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   --pad: 8px;
   padding: 1px 8px 2px;
 }
+.land-tag.asks.snug {
+  font-size: var(--xs);
+}
 .land.tiny .land-sign {
   padding: 0 6px 1px;
 }
@@ -32388,19 +32391,19 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   -webkit-line-clamp: 1;
 }
 .land[data-sky="day"] :is([data-ground="sand"], [data-ground="straw"]) {
-  --name-light: rgb(from var(--name-sand) r g b / 0.72);
+  --name-light: color-mix(in srgb, var(--name-sand) 72%, transparent);
 }
 .land[data-sky="day"] [data-ground="lawn"] {
-  --name-light: rgb(from var(--name-lawn) r g b / 0.72);
+  --name-light: color-mix(in srgb, var(--name-lawn) 72%, transparent);
 }
 .land[data-sky="day"] :is([data-ground="earth"], [data-ground="pebble"]) {
-  --name-light: rgb(from var(--name-earth) r g b / 0.76);
+  --name-light: color-mix(in srgb, var(--name-earth) 76%, transparent);
 }
 .land[data-sky="day"] [data-ground="lavender"] {
-  --name-light: rgb(from var(--name-lavender) r g b / 0.78);
+  --name-light: color-mix(in srgb, var(--name-lavender) 78%, transparent);
 }
 .land[data-sky="day"] :is([data-ground="stone"], [data-ground="snow"]) {
-  --name-light: rgb(from var(--name-stone) r g b / 0.76);
+  --name-light: color-mix(in srgb, var(--name-stone) 76%, transparent);
 }
 .land[data-sky="night"] .land-tag:not(.asks, .tip, .cause) {
   box-shadow: 0 0 14px 7px var(--name-light);
@@ -32781,8 +32784,8 @@ button.lc-name span {
 .land-face > .land-veil {
   inset: -34px 0 auto;
   height: 150px;
-  background: linear-gradient(transparent, rgb(from var(--name-meadow) r g b / 0.8) 40%, rgb(from var(--name-meadow) r g b / 0.8) 62%, transparent);
-  mask-image: linear-gradient(to right, #000 50%, transparent);
+  background: linear-gradient(transparent, color-mix(in srgb, var(--name-meadow) 80%, transparent) 40%, color-mix(in srgb, var(--name-meadow) 80%, transparent) 62%, transparent);
+  mask-image: linear-gradient(to right, black 50%, transparent);
 }
 .land[data-sky="night"] .land-face > .land-veil {
   background: linear-gradient(transparent, color-mix(in srgb, var(--land-night) 52%, transparent) 40%, color-mix(in srgb, var(--land-night) 52%, transparent) 62%, transparent);
