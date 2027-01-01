@@ -1060,6 +1060,8 @@ export interface WriteChecked {
   held?: "read" | "failed" | "lost" | "burst" | "stopped" | "again";
   more?: import("./standing.ts").WriteMore;
   /** What this run wrote under that go, in the cards' words, oldest first. */
+  /** D1301: the place the paused run writes to by its name, else the connection's. */
+  where?: string;
   wrote?: string[];
   /** The account that will be written to, pinned. */
   account?: string;

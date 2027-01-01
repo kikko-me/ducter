@@ -7711,7 +7711,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (turn?.askedId) return { ok: false, op: "write", error: `${r.error} Nothing is retried. You already asked this turn, so tell them in one plain line what happened and stop.` };
         } else if (g.held === "failed" || g.held === "lost") lead = writeHeldWords(turn?.lang, g.held, connection);
         // D1301: past the burst, one question in Ducter's own words: what was written, what comes, and what its Go lets go on.
-        const pause = g.held === "burst" && g.more ? moreAsk(turn?.lang ?? userLang(), { more: g.more, wrote: g.wrote ?? [], next: doneWords(question) || goLabel }) : undefined;
+        const pause = g.held === "burst" && g.more ? moreAsk(turn?.lang ?? userLang(), { more: g.more, where: g.where ?? connection, wrote: g.wrote ?? [], next: doneWords(question) || goLabel }) : undefined;
         // D659 (#257): no flushPending here. A line written before this call is a preamble:
         // the card is the message, and that line must not be sent before it.
         if (turn?.askedId) return { ok: false, error: "You already asked this turn; that card is on screen. End your turn." };

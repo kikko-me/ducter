@@ -88,7 +88,7 @@ async function unsaid() {
   const u = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: zh ? "把这十五本书都加到我 Notion 的读书清单里" : "Add these fifteen books to my reading list in Notion" } } as never);
   for (const b of books.slice(0, 7)) await core.connections.runCovered!(connectionId, action, { parentId: READING, title: b }, undefined, { standing: go.id, said: go.text, tapped: true, what: add(b), run: u.seq } as never);
   const more = { standing: go.id, run: u.seq, done: 7, upTo: 20 };
-  const ask = moreAsk(zh ? "zh" : "en", { more, wrote: books.slice(0, 7).map(add), next: zh ? `把《${books[7]}》加到读书清单？` : `Add “${books[7]}” to your reading list?` });
+  const ask = moreAsk(zh ? "zh" : "en", { more, where: reading, wrote: books.slice(0, 7).map(add), next: zh ? `把《${books[7]}》加到读书清单？` : `Add “${books[7]}” to your reading list?` });
   const card = (body: Bodies["decision"]) => {
     core.connections.stage(connectionId, action, { title: "demo" }, body.decisionId);
     log.append({ stream: "channel", origin: "partner", kind: "decision", body } as never);

@@ -136,7 +136,7 @@ export function createConnectionAsk(o: {
       if (g.held === "again") return "Ducter did this very one already in this task, so it was not done again. Go on with the next.";
       if (g.held === "stopped") return "Paused: this task wrote many already, and whether it goes on is the user's to say (the card is open, or they said to stop). Nothing was written and no card was made. Write nothing more here until they say so.";
       const held = g.ran ? (g.ran.lost ? "lost" : "failed") : g.held === "failed" || g.held === "lost" ? g.held : undefined;
-      const pause = g.held === "burst" && g.more ? moreAsk(o.lang() as never, { more: g.more, wrote: g.wrote ?? [], next: what }) : undefined;
+      const pause = g.held === "burst" && g.more ? moreAsk(o.lang() as never, { more: g.more, where: g.where ?? c.name, wrote: g.wrote ?? [], next: what }) : undefined;
       const shown = pause?.question ?? `${held ? heldWords(o.lang() as never, held, c.name) : ""}${question}`;
       const goes = goesOut(files.input, lang(), account);
       const full = goesText(goes, lang());

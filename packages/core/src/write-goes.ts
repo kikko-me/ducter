@@ -192,7 +192,7 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
       if (a.stopped) return { facts, ...ran, held: "stopped" };
       if (inRun.length < WRITE_BURST_MAX + a.more) return { facts, ...ran, covered: go };
       const done = all.filter((r) => r.b.run === q.run && r.b.state === "done");
-      return { facts, ...ran, held: "burst", more: { standing: go.id, run: q.run, done: done.length, upTo: WRITE_RUN_MORE }, wrote: done.map((r) => r.b.what ?? "").filter(Boolean) };
+      return { facts, ...ran, held: "burst", more: { standing: go.id, run: q.run, done: done.length, upTo: WRITE_RUN_MORE }, where: go.conn?.at?.name ?? facts.connection, wrote: done.map((r) => r.b.what ?? "").filter(Boolean) };
     }
     if (inRun.length >= WRITE_BURST_MAX) return { facts, held: "burst" };
     return { facts, ...ran, covered: go };

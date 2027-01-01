@@ -108,6 +108,7 @@ test("#1054 through the partner: one look, fifteen pages: two cards, not fifteen
   expect(pause).toMatchObject({ goLabel: "Keep going", holdLabel: "Stop here", defaultOption: "hold" });
   expect(pause.question).toContain("7 written so far");
   expect(pause.question).toContain("Next: Add “Book 8” to your reading list");
+  expect(pause.question.split("\n\n").at(-1)).toBe("Keep writing to “Reading list”, up to 20 more without asking for each?");
   expect(pause.always).toBeUndefined();
   expect(core_standing(h)).toHaveLength(1);
   await h.go(pause, "go");
