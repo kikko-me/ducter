@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	keycaps "github.com/wey-gu/ducter/apps/desktop/internal/keys"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
@@ -1299,11 +1298,7 @@ func (a *App) writeScope(d *store.DecisionState) string {
 			scope = a.L.T("always.scope.at", conn.At.Name)
 		}
 	}
-	join := " "
-	if a.L.Lang == i18n.ZH {
-		join = ""
-	}
-	return scope + join + a.L.T("standing.write.unsaid", conn.Connection)
+	return a.L.T("always.scope.line", scope, a.L.T("standing.write.unsaid", conn.Connection))
 }
 
 // holdLabel is Hold's words: 先等等, or what holding means for a where ask
