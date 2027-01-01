@@ -239,7 +239,7 @@ import { briefOf, createTaskSources, placeForRepo, type TaskSources, type TaskSo
 import { dayKey } from "./proactive/detect.ts";
 import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
-import { cantRun, helpsAnother, hold, incomingStand, lettersBefore, madePartners, markLetter, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
+import { cantRun, helpsAnother, hold, incomingStand, lettersBefore, logCameBack, madePartners, markLetter, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
 import { createMoveDoor, type MoveDoor } from "./move-door.ts";
 import { onComputer, browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, placedAt, placeOfWords, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
 import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
@@ -988,6 +988,7 @@ export function startCore(opts: CoreOptions = {}): Core {
 
   const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock, starting: true });
   const lettersUpTo = lettersBefore(dataDir, log.head(), ({ opId, seq }) => log.read({ fromSeq: seq, limit: 1 }).some((e) => e.seq === seq && (e.body as { opId?: string }).opId === opId)); // D1265: before anything new is written
+  const lostUpTo = logCameBack(dataDir, log.head()); // D1303: so is this
   // D591: every one of Ducter's own looks (judges, second looks, reads, Keep checks) says what it used.
   const lookUsed: LookUsed = (u) => void log.append({ stream: "looks", origin: "system", kind: "look_used", body: u });
   const tasks = createRegistry(log, clock, () => settings.get().quiet?.tz ?? opts.work?.defaultZone);
@@ -3180,6 +3181,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   api.letters = { takeBack: (id) => [...letterPorts.values()].some((p) => p.takeBack(id)) };
   api.letterGoing = (opId, seq) => markLetter(dataDir, { opId, seq });
   api.lettersBefore = () => lettersUpTo; // D1265
+  api.lostUpTo = () => lostUpTo; // D1303
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's
   api.taskAgentCheck = taskAgentCheck; // D763 phase 2: partner tools name installed & consented ACP agents

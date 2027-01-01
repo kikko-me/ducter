@@ -1080,7 +1080,7 @@ async function foldersBack(dir: string, paths: string[], keep = false): Promise<
 }
 /**
  * Copies that were on their way back when Ducter stopped, and whose task didn't go on since. All of them go in, or none; the save keeps its mark, so
- * that the task hears of it when it does go on. What was only half built goes: the save has all of it.
+ * that the task hears of it when it does go on. What was only half built goes, once the save has been read through: it has all of it.
  */
 async function carryBack(dataDir: string, since: number): Promise<void> {
   for (const s of await savedCopies(dataDir)) {
@@ -1090,6 +1090,7 @@ async function carryBack(dataDir: string, since: number): Promise<void> {
       if (!(await each(paths, 4, (p) => isThere(`${p}${BACK}`))).some(Boolean)) continue;
       await takeSaved(dataDir, s.task, since, async () => {
         if (s.whole && (await isThere(join(dir, PUTTING)))) return foldersBack(dir, paths, true);
+        if ((await unreadable(dataDir, s)).length) return; // what is half built may be the last of it
         for (const p of paths) await sh(["chmod", "-R", "u+rwX", `${p}${BACK}`]), await rm(`${p}${BACK}`, { recursive: true, force: true });
       });
     } catch {} // the next pass tries again

@@ -11,7 +11,7 @@ import { openLog } from "../src/log.ts";
 import { startCore } from "../src/core.ts";
 import { homeIdentity } from "../src/home-key.ts";
 import { standAway } from "../src/move-away.ts";
-import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, lettersBefore, logFile, type LogFile, markLetter, mintAfter, MOVE_ARRIVED, MOVE_LETTERS, MOVE_RECEIVED, moveStand, newRelease, readArrived, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, theirsIn, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
+import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, lettersBefore, LOG_BACK, logCameBack, logFile, type LogFile, markLetter, mintAfter, MOVE_ARRIVED, MOVE_LETTERS, MOVE_RECEIVED, moveStand, newRelease, readArrived, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, theirsIn, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
 import { addWay, readWays } from "../src/reach-book.ts";
 
 let root: string;
@@ -184,6 +184,36 @@ test("what the tidy saw stays with the computer, and how far a Log was read goes
     settleMove(dir);
     expect(there()).toEqual(["tidy-book.json", "docker-mark/docker"]);
   }
+});
+
+test("a Log that came back from a copy is known by it, however it came; one whose old home stood still and said so lost nothing (D1303)", () => {
+  const log = (d: string) => writeFileSync(join(d, "ducter.db"), "x");
+  const start = (head: number) => (lettersBefore(dir, head, () => true), logCameBack(dir, head));
+  const come = (by: () => unknown, carried?: number) => {
+    received();
+    log(incomingOf(dir));
+    if (carried !== undefined) writeFileSync(join(incomingOf(dir), LOG_BACK), JSON.stringify({ v: 1, upTo: carried }));
+    by();
+    settleMove(dir);
+  };
+  const code = "ABCD-EFGH-JKMN-PQRS";
+  log(dir);
+  expect([start(10), start(20)]).toEqual([0, 0]);
+  come(() => takeRelease(dir, code, "m1", "old home"), 0);
+  expect([start(30), start(40)]).toEqual([0, 0]);
+  come(() => takeRelease(dir, code, "m1", "old home"), 7); // it had come back from a copy before it moved
+  expect([start(50), start(60)]).toEqual([7, 7]);
+  come(() => takeRelease(dir, code, "m1", "old home")); // packed by a Ducter that can't say
+  expect([start(70), start(80)]).toEqual([70, 70]);
+  come(() => takeRelease(dir, code), 0); // typed: the old one may have gone on
+  expect([start(90), start(95)]).toEqual([90, 90]);
+  come(() => arrive(dir), 0);
+  expect(start(100)).toBe(100);
+  // The Log's file copied over the one that ran here: same file, same marks.
+  writeFileSync(join(dir, "disk-account.json"), JSON.stringify({ visits: { upto: 150, by: {} } }));
+  expect(start(149)).toBe(100);
+  expect(start(120)).toBe(120);
+  expect([existsSync(join(dir, "disk-account.json")), start(200)]).toEqual([false, 120]);
 });
 
 test("something said here after all is kept aside, whole; one that had let go is not", () => {

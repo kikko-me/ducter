@@ -287,7 +287,7 @@ alone. Where they lie in the same task's scratch, they go together:
   A worktree the usual save can carry still goes on its own before that.
 - **One save, an archive each,** under the clone's name; `folder.json` names the others (`with`). All are unpacked beside each other and compared as one folder is, and read again right before they go.
 - **All or none, whenever Ducter is stopped.** They are moved aside one by one into a folder called `….part`, which nothing removes; it gets its real name when the last is in it. What is found
-  in a `.part` later goes back to its place, and the save made of it is dropped. Putting back is the same: all are built beside their places, then a mark is set, then they move in, and a mark that is found is carried on from, by the next pass when the task itself doesn't go on. What was only half built beside them goes: the save has it.
+  in a `.part` later goes back to its place, and the save made of it is dropped. Putting back is the same: all are built beside their places, then a mark is set, then they move in, and a mark that is found is carried on from, by the next pass when the task itself doesn't go on. What was only half built beside them goes, once the save has been read through.
 - **Each at its old path,** so a worktree and its clone find each other by the links they had. If anything stands at one of those paths, none is put back, and the task is told where the save is.
 
 **What git has isn't packed twice.** In a folder's save, a file whose very bytes are in the history that goes along is only listed: path, rights, and the object. Git's word on which files is only where to
@@ -394,7 +394,7 @@ of a task finished at least 7 days ago, as old itself, outside any working copy.
 - What Ducter told the task itself of its biggest files (D1174) is no word of anybody's, and is left out before the rest is read.
 - Named once is named for good. Where a task's last words end at a folder or at its whole scratch, all of it stays. Only an agent's own steps don't count. The whole Log is read, in short stretches.
 - **Never where its task may have gone on unheard.** A backup put back brings an older Log: a task long finished in it may have gone on and handed a file over, and those words went with the old home. So whatever a task left whose
-  Log came back that way, or from a move (D1265's mark), stays for good; and so does all of a task's with a big file newer than its end as the Log has it, which also holds where nothing marks the copy. Its containers too. Saved work stays 30 days from then.
+  Log came back that way, or from a move that can't show it lost nothing (`log-came-back.json`, `move.md`), stays for good; the Log's file copied over the running one's counts too, where the tidy had read it further than it now goes; and so does all of a task's with a big file newer than its end as the Log has it, which also holds where nothing marks the copy. Its containers too. Saved work stays 30 days from then.
 - **Never while its task is held:** pinned, kept by an Auto, waiting, a PR open, its group not over, or a task opened from it still
   going or just finished. Its age is the newest of its three times, so a file copied in yesterday with its old date isn't old.
 - **Written down first** (`would go`, with its path and size), gone with a later sweep if it is the very same file: its place, its

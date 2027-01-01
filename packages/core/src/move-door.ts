@@ -287,7 +287,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (locked(who)) return json({ error: "too_many" }, 429);
     const b = ((await jsonWithin(req, 4096)) ?? {}) as { id?: unknown; code?: unknown };
     if (typeof b.id !== "string" || typeof b.code !== "string") return json({ error: "refused" }, 403);
-    const got = takeRelease(dataDir, b.code, b.id);
+    const got = takeRelease(dataDir, b.code, b.id, "old home");
     if (got !== "ok") {
       if (got === "wrong") wrong(who);
       return json({ error: "refused" }, 403);

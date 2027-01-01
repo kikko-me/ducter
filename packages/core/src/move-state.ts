@@ -38,6 +38,8 @@ export const MOVE_AFTER = "move-after.json";
 export const MOVE_APP = "move-app.json";
 /** D1265: which Log file runs here, and up to where its letters may have gone from another copy of it. */
 export const MOVE_LETTERS = "letters-before.json";
+/** D1303: up to which event the Log came back from an older copy, so that what was said after it is lost. Goes along with the Log. */
+export const LOG_BACK = "log-came-back.json";
 /** None of them ever travels. */
 export const MOVE_FILES = [MOVE_FROZEN, MOVE_HELD, MOVE_GONE, MOVE_RECEIVED, MOVE_ARRIVED, MOVE_OUT, MOVE_PROGRESS, MOVE_NOW, MOVE_FRESH, MOVE_AFTER, MOVE_APP, MOVE_LETTERS];
 
@@ -269,14 +271,14 @@ export const KEYS: ReadonlySet<string> = new Set(names(`apns.json backup-status.
   plugin-dev.key plugin-sources plugin-state plugins push-gate push.json reach.json skills-in stand-in task-sources.json worker-task.xml`));
 export const LISTS: ReadonlySet<string> = new Set(names(`.doctor-passed abilities.json agent-times.json agent-updates.json agents-latest.json ambient.json anywhere app-offers.json app-reads.json auto-checks auto-ready.json backup-said.json
   bridge-said bridge-space-pick.json browser-exit.json browser-profiles calendars.json calls.db catalogs.json close-loop-repaired.json contacts-mac.json contacts.json device-name disk-told.json doorbells.json ducter.service edits edits-written figures
-  findings.json firstrun.json folder.json folders.json free-budget.json github-blind.json goal-trial going.json hand-rules.json helpers.json import-plugins.json import-repositories.json imports.json land.json marks.json mem-files.json
+  findings.json firstrun.json folder.json folders.json free-budget.json github-blind.json goal-trial going.json hand-rules.json helpers.json import-plugins.json import-repositories.json imports.json land.json ${LOG_BACK} marks.json mem-files.json
   mem-plugins.json memory-watch.json no-home no-outside notes-mac.json notes-watch.json notes.json official-index.json onhand-away.json outside.json partners.json paused.json persona.json pins.json placement-mem.json plugin-clone- plugin-clone-agent plugin-peek- plugin-tmp- plugin-update- plugins.json proactive.json
   proactive.lease profiles projects.json public-url records.json redo.json repo-install- rules.json run said-memory.json settings.json sidebar.json skill-autos.json standing.json task-groups.json task-sources-handover.json task-sources-pile.json theme-clone- theme-state.json
   unit-refreshed.json update-all.json updater.json views.json watch.json wm-section.json
   acted acted-facts ask-read auto-wakes branch-name cross done-left drafts fresh-look front goal-go judge keep-brief keep-end keep-examples keep-moving keep-over keep-ready keep-round keep-rules keep-words next-step phone-loan pieces pile pr-finish ready-go said-read spot stand-in-score task-gist task-names
   triage work-read`));
 /** What a Ducter nobody has used yet writes by itself. Everything else in the folder is somebody's, a name nobody has heard of too. */
-const BY_ITSELF: ReadonlySet<string> = new Set(names(".doctor-passed agents-latest.json calls.db close-loop-repaired.json devices.db going.json home-key.pem land.json left-out.json link.db mcp.secret official-index.json plugin-dev.key proactive.json proactive.lease updater.json watch.json"));
+const BY_ITSELF: ReadonlySet<string> = new Set(names(".doctor-passed agents-latest.json calls.db close-loop-repaired.json devices.db going.json home-key.pem land.json log-came-back.json left-out.json link.db mcp.secret official-index.json plugin-dev.key proactive.json proactive.lease updater.json watch.json"));
 /** And with these only what opening its page once leaves there: the page's language, the key a notice is signed with. */
 const LOOKED_AT: Record<string, (x: Record<string, any>) => boolean> = {
   "settings.json": (x) => Object.keys(x).every((k) => k === "uiLocales"),
@@ -486,8 +488,8 @@ export function takeOver(dataDir: string): boolean {
   rmSync(join(dataDir, MOVE_OUT), { force: true });
   return true;
 }
-/** received → arrived: from here on that folder is the home. Everything before the rename may be done twice. */
-export function arrive(dataDir: string, now = Date.now()): boolean {
+/** received → arrived: from here on that folder is the home. Everything before the rename may be done twice. `whole`: nothing ran on the Log since it was packed. */
+export function arrive(dataDir: string, now = Date.now(), whole = false): boolean {
   const r = readReceived(dataDir);
   if (!r) return false;
   settleMove(dataDir); // one 0.1.324 left in place
@@ -508,11 +510,11 @@ export function arrive(dataDir: string, now = Date.now()): boolean {
     const has = readKeys(dir);
     for (const [k, v] of Object.entries(readKeys(dataDir))) if (!(k in has)) writeKey(dir, k, v);
   }
-  otherRan(dir);
+  otherRan(dir, whole);
   return turn(dir, MOVE_RECEIVED, MOVE_ARRIVED);
 }
 /** Another copy of this Log ran, or may have: the next start here counts none of its letters as unsent. */
-const otherRan = (dataDir: string) => writeDurable(join(dataDir, MOVE_LETTERS), { v: 1 });
+const otherRan = (dataDir: string, whole = false) => writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, ...(whole ? { whole } : {}) });
 interface LetterMark {
   /** The Log's file: its inode, and when it was made. Linux gives a deleted file's number to the next one. */
   file?: string;
@@ -520,6 +522,8 @@ interface LetterMark {
   /** Where files have no time they were made: this start's own mark, here and beside the folder. */
   run?: string;
   upTo?: number;
+  /** That was a move, and no word was lost in it. */
+  whole?: boolean;
   /** The last letter handed to Mem, and the Log's event that says so. */
   last?: { opId: string; seq: number };
   /** The letter this Log was found not to know: said once. An old folder copied back again doesn't carry it. */
@@ -579,18 +583,35 @@ export function lettersBefore(dataDir: string, head: number, knows: (last: { opI
       run = undefined; // no place beside: the number alone
     }
   const kept = same ? { ...(was.last ? { last: was.last } : {}), ...(was.over ? { over: was.over } : {}) } : lost ? { over: lost.opId } : {};
-  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, file: now.file, ...(now.sure ? { born: now.born } : {}), ...(run ? { run } : {}), upTo, ...kept });
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, file: now.file, ...(now.sure ? { born: now.born } : {}), ...(run ? { run } : {}), upTo, ...(was?.whole && !older && (same || !was.file) ? { whole: true } : {}), ...kept });
   return upTo;
 }
-/** The release for a received folder: the right one lets it in. */
-export function takeRelease(dataDir: string, code: string, id?: string): "ok" | "wrong" | "none" {
+/**
+ * D1303: up to which event this Log is an older copy of one that went on, so that what was said then, and named, is lost. 0: nothing was.
+ * Asked at the start, after `lettersBefore` and before anything new is written. A move whose old home let go and then said so itself lost
+ * nothing. A Log copied over the running one's own file leaves no mark; how far the tidy had read it does.
+ */
+export function logCameBack(dataDir: string, head: number): number {
+  const letters = read<LetterMark>(dataDir, MOVE_LETTERS);
+  const was = read<{ upTo?: number }>(dataDir, LOG_BACK);
+  const books = read<{ visits?: { upto?: number } }>(dataDir, "disk-account.json");
+  const older = (books?.visits?.upto ?? 0) > head + 1;
+  // One an earlier Ducter packed can't say whether it had come back itself.
+  const moved = letters?.whole && was ? 0 : (letters?.upTo ?? 0);
+  const upTo = Math.max(was?.upTo ?? 0, moved, older ? head : 0);
+  if (!was || was.upTo !== upTo) writeDurable(join(dataDir, LOG_BACK), { v: 1, upTo });
+  if (older) rmSync(join(dataDir, "disk-account.json"), { force: true }); // its numbers are of the other Log
+  return upTo;
+}
+/** The release for a received folder: the right one lets it in. The old home says it itself only while it stands still, which it has since before it packed. */
+export function takeRelease(dataDir: string, code: string, id?: string, from: "typed" | "old home" = "typed"): "ok" | "wrong" | "none" {
   const r = readReceived(dataDir);
   // Said again because the first answer was lost: it is let in already.
   const in_ = r ? undefined : (read<MoveReceived>(incomingOf(dataDir), MOVE_ARRIVED) ?? readArrived(dataDir));
   if (in_?.release && in_.release === releaseHash(code) && (id === undefined || id === in_.id)) return "ok";
   if (!r?.release) return "none";
   if ((id !== undefined && id !== r.id) || releaseHash(code) !== r.release) return "wrong";
-  return arrive(dataDir) ? "ok" : "none";
+  return arrive(dataDir, undefined, from === "old home") ? "ok" : "none";
 }
 
 interface Place {

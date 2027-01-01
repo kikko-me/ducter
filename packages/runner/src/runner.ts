@@ -4533,7 +4533,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     // D1303: what was saved out of a task's copies stays until the task is long over and nothing holds it.
     // Of a Log that came back from a copy nobody knows which went on since: all of it stays 30 more days.
-    const upTo = core.lettersBefore?.() ?? 0;
+    const upTo = core.lostUpTo?.() ?? 0;
     const back = upTo ? core.log.read({ fromSeq: upTo + 1, limit: 1 })[0]?.ts : undefined;
     const unsure = upTo > 0 && !(back && now().getTime() - Date.parse(back) >= SAVED_LEAST_MS);
     const open = [...tasks.keys()].filter((t) => unsure || !leftBehind(t));
@@ -4624,7 +4624,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     ended: (device) => [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device && leftBehind(t.id)).map((t) => t.id),
     going: (id) => ((c) => !!c && !ENDED.includes(c.attention))(core.tasks.get(id)),
     endedAt: (id) => ((c) => (c ? Date.parse(c.updatedAt) : undefined))(core.tasks.get(id)),
-    lostUpTo: () => core.lettersBefore?.() ?? 0,
+    lostUpTo: () => core.lostUpTo?.() ?? 0,
     went(g, computer) {
       const t = tasks.get(g.task);
       if (!t) return;

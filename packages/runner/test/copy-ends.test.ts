@@ -458,6 +458,12 @@ posix("stopped while they moved back in, and the task never went on: the next pa
   const dir = join(data, "saved-work", s!.id);
   const order = [at, ...s!.with!.map((w) => w.path)];
   mkdirSync(join(`${wt}.ducter-back`, ".git"), { recursive: true }); // stopped before the mark
+  const pack = join(dir, readdirSync(dir).find((n) => n.endsWith(".tgz"))!);
+  const whole = readFileSync(pack);
+  writeFileSync(pack, whole.subarray(0, 100));
+  await go(19 * DAY);
+  expect(existsSync(`${wt}.ducter-back`)).toBe(true); // its save can't be read: this may be the last of it
+  writeFileSync(pack, whole);
   expect((await go(20 * DAY)).looked).toBe(0);
   expect(existsSync(`${wt}.ducter-back`)).toBe(false);
   expect(await buildFolders(dir, order.map((p) => `${p}.ducter-back`))).toBe(true);
