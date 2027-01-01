@@ -1,7 +1,7 @@
 // D1300: docker/keep.py over long starts and late deaths. What a process has done is made up (/proc), so this runs
 // anywhere; the rest of it is in image.test.ts.
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 setDefaultTimeout(60_000);
@@ -35,8 +35,8 @@ function box(io = true) {
     for (const m of marks) writeFileSync(join(at, m), ""); return at;
   };
   writeFileSync(own, "#!/bin/sh\necho own\nsleep 2\n", { mode: 0o755 });
-  const run = async (pace: number, ms: number, env: Record<string, string> = {}) => {
-    const p = Bun.spawn(["python3", "-c", WRAP, d, KEEP, `--pace=${pace}`, `--data=${data}`, `--mark=${mark}`, own, "up"], { stdout: "pipe", stderr: "pipe", timeout: ms, env: { PATH: process.env.PATH!, DUCTER_HOST: "127.0.0.1", DUCTER_PORT: "1", ...env } });
+  const run = async (pace: number, ms: number, env: Record<string, string> = {}, what = "up") => {
+    const p = Bun.spawn(["python3", "-c", WRAP, d, KEEP, `--pace=${pace}`, `--data=${data}`, `--mark=${mark}`, own, what], { stdout: "pipe", stderr: "pipe", timeout: ms, env: { PATH: process.env.PATH!, DUCTER_HOST: "127.0.0.1", DUCTER_PORT: "1", ...env } });
     const [ran, said] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
     return { ran: ran.trim().split("\n"), said };
   };
@@ -145,4 +145,84 @@ test.concurrent("what a killed --can left is tidied at a start", async () => {
     await b.run(0.01, 20_000);
     expect(readdirSync(b.data).filter((n) => n.startsWith(".try"))).toEqual([]);
   } finally { b.clean(); }
+});
+test.concurrent("up well past ten minutes each time, and `ok` can't be written (a full disk): it isn't given up, and is marked once it can be", async () => {
+  const b = box();
+  const at = join(b.data, "program/0.5.0/0.6.0");
+  // Dies after well over ten minutes (4.8 s), then soon, and the third time there is room again.
+  b.put("0.6.0", `echo 6\necho x >"${b.data}/updates/alive.json"\n[ -e "${b.d}/twice" ] && chmod 755 "${at}" && sleep 3 && exit 0\n[ -e "${b.d}/once" ] && : >"${b.d}/twice" && sleep 1 && exit 1\n: >"${b.d}/once"\nsleep 7\nexit 1`);
+  try {
+    chmodSync(at, 0o555);
+    const r = await b.run(0.008, 40_000);
+    expect(r.ran).toEqual(["6", "6", "6"]);
+    expect(r.said.match(/Couldn't write ok/g)).toHaveLength(1);
+    expect(readdirSync(at)).toContain("ok");
+  } finally { chmodSync(at, 0o755); b.clean(); }
+});
+test.concurrent("what would start is said past one that can't: the one that runs isn't restarted for it", async () => {
+  const b = box();
+  try {
+    b.put("0.6.0", "echo 6", ["ok"]);
+    b.put("0.7.0", "#!/no/such/thing\n", ["ok"]);
+    const pick = () => Bun.spawnSync(["python3", "-IS", KEEP, `--data=${b.data}`, `--mark=${b.d}/mark`, "--pick", b.own]).stdout.toString();
+    expect(pick()).toBe(join(b.data, "program/0.5.0/0.6.0/ducter") + "\n");
+  } finally { b.clean(); }
+});
+
+// One that does tasks is up when its home has taken it in. Ten minutes are 3 s (4.8 in the last one).
+const homeAt = (b: ReturnType<typeof box>, url: string, more = {}) => writeFileSync(join(b.data, "worker.json"), JSON.stringify({ url, token: "x", ...more }));
+const serve = (port: number, answer: (path: string) => Response) => Bun.serve({ hostname: "127.0.0.1", port, fetch: (r) => answer(new URL(r.url).pathname) });
+const health = () => Response.json({ ok: true, version: "1.0.0" });
+test.concurrent("its home is away for the whole of it, or only a proxy answers, or another Ducter at its address: it stays, unmarked", async () => {
+  const proxy = serve(0, () => new Response("bad gateway", { status: 502 }));
+  const other = serve(0, (p) => (p === "/health" ? health() : Response.json({ fp: "another" })));
+  const standIn = serve(0, () => Response.json({ ok: true, away: "gone" }));
+  try {
+    await Promise.all(
+      ([["http://127.0.0.1:1"], [proxy.url.origin], [other.url.origin, { fp: "its own" }], [standIn.url.origin]] as [string, object?][]).map(async ([url, more]) => {
+        const b = box();
+        try {
+          homeAt(b, url, more);
+          const at = b.put("0.6.0", "echo 6\nsleep 5\nexit 3");
+          const r = await b.run(0.005, 20_000, {}, "worker");
+          expect(r.ran).toEqual(["6"]);
+          expect(r.said).toContain("its home doesn't answer. Waiting for it.");
+          expect(readdirSync(at)).toEqual(["ducter"]);
+        } finally { b.clean(); }
+      }),
+    );
+  } finally { for (const s of [proxy, other, standIn]) s.stop(true); }
+});
+test.concurrent("its home is there and never takes it in: it goes back; on file no home at all: the same", async () => {
+  const home = serve(0, health);
+  try {
+    for (const url of [home.url.origin, undefined]) {
+      const b = box();
+      try {
+        if (url) homeAt(b, "http://127.0.0.1:1", { ways: [{ kind: "lan", url }] }); // its address moved
+        const at = b.put("0.6.0", "echo 6\nexec sleep 30");
+        expect((await b.run(0.005, 20_000, {}, "worker")).ran).toEqual(["6", "own"]);
+        expect(readdirSync(at).sort()).toEqual(["bad", "ducter"]);
+      } finally { b.clean(); }
+    }
+  } finally { home.stop(true); }
+});
+test.concurrent("its home comes back after ten minutes, and takes two more to take it in: good", async () => {
+  const b = box();
+  const gone = serve(0, health);
+  const port = gone.port!;
+  await gone.stop(true);
+  let home: ReturnType<typeof serve> | undefined;
+  try {
+    homeAt(b, `http://127.0.0.1:${port}`);
+    const at = b.put("0.6.0", `echo 6\n: >"${b.d}/runs"\nwhile [ ! -e "${b.d}/welcome" ]; do sleep 0.05; done\necho x >"${b.data}/updates/alive.json"\nsleep 7\nexit 3`);
+    const run = b.run(0.008, 40_000, {}, "worker");
+    while (!existsSync(join(b.d, "runs"))) await Bun.sleep(20);
+    await Bun.sleep(5000);
+    home = serve(port, health);
+    await Bun.sleep(900);
+    writeFileSync(join(b.d, "welcome"), "");
+    expect((await run).ran).toEqual(["6"]);
+    expect(readdirSync(at).sort()).toEqual(["ducter", "ok"]);
+  } finally { home?.stop(true); b.clean(); }
 });

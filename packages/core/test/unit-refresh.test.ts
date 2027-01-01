@@ -62,6 +62,13 @@ describe("unit refresh (D524)", () => {
     expect(refreshUnitText(was)).toBe(now);
   });
 
+  test("exit statuses the person put there stay beside Ducter's, once", () => {
+    const now = systemdUnit({ execStart: ["ducter"], dataDir: "/root/.ducter", path: "/usr/bin", port: 7777 });
+    const own = refreshUnitText(now.replace("RestartPreventExitStatus=3 78", "RestartPreventExitStatus=3 42 SIGKILL\nRestartPreventExitStatus=42"))!;
+    expect(own.match(/^RestartPreventExitStatus=.*$/gm)).toEqual(["RestartPreventExitStatus=3 78 42 SIGKILL"]);
+    expect(refreshUnitText(own)).toBeUndefined();
+  });
+
   test("writes the unit, daemon-reloads (never restarts), logs one line and leaves the record doctor reads", async () => {
     const f = fakeSys({ "/root/.config/systemd/user/ducter.service": OLD });
     const lines: string[] = [];

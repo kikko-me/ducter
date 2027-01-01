@@ -24,7 +24,9 @@ export const MANAGED: { key: string; value: string; comment: string }[] = [
 export const RETIRED: string[] = [];
 const RETIRED_COMMENTS = ["# Exit 3: the main revoked this worker. Pair again; don't retry."];
 
-export const managedLines = (): string[] => MANAGED.flatMap((m) => [m.comment, `${m.key}=${m.value}`]);
+const STATUSES = "RestartPreventExitStatus";
+/** `own`: exit statuses the person put in the unit, which stay beside Ducter's. */
+export const managedLines = (own: string[] = []): string[] => MANAGED.flatMap((m) => [m.comment, `${m.key}=${[m.value, ...(m.key === STATUSES ? own : [])].join(" ")}`]);
 
 export const REFRESH_RECORD = "unit-refreshed.json";
 
@@ -46,7 +48,9 @@ export function refreshUnitText(text: string): string | undefined {
     at = service.length;
     while (at > 0 && service[at - 1]!.trim() === "") at--;
   }
-  service.splice(at, 0, ...managedLines());
+  const ours = MANAGED.find((m) => m.key === STATUSES)!.value.split(" ");
+  const own = lines.slice(start + 1, end).flatMap((l) => (keyOf(l) === STATUSES ? l.slice(l.indexOf("=") + 1).trim().split(/\s+/) : []));
+  service.splice(at, 0, ...managedLines([...new Set(own)].filter((x) => x && !ours.includes(x))));
   const out = [...lines.slice(0, start + 1), ...service, ...lines.slice(end)].join("\n");
   return out === text ? undefined : out;
 }

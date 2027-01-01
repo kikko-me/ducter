@@ -162,13 +162,14 @@ export function tidyPrograms(b: Box, version: string): void {
     const count = images(b);
     const unsure = compareVersions(version, b.image) > 0 && !has(b, version, "ok");
     const wayBack = (v: string) => unsure && compareVersions(v, version) > 0 && has(b, v, "ok") && !has(b, v, "bad");
-    for (const i of names(b)) {
+    // Worked out before anything goes: which of two copies counts mustn't hang on the order the disk lists them in.
+    const there = names(b).map((i) => ({ i, all: names(b, i).map((v) => ({ v, second: join(root(b), i, v) !== dirOf(b, v), good: good(b, v), back: wayBack(v) })) }));
+    for (const { i, all } of there) {
       if (!count.includes(i)) gone(i); // the person went back to an older image
-      for (const v of names(b, i)) {
-        const dir = join(root(b), i, v);
-        if (!isVersion(v) || compareVersions(v, b.image) <= 0 || dir !== dirOf(b, v)) gone(i, v);
-        else if (!good(b, v)) wayBack(v) || rmSync(join(dir, "ducter"), { force: true });
-        else if (!keep.has(v) && compareVersions(v, version) < 0) gone(i, v);
+      for (const x of all) {
+        if (!isVersion(x.v) || compareVersions(x.v, b.image) <= 0 || x.second) gone(i, x.v);
+        else if (!x.good) x.back || rmSync(join(root(b), i, x.v, "ducter"), { force: true });
+        else if (!keep.has(x.v) && compareVersions(x.v, version) < 0) gone(i, x.v);
       }
       if (i !== b.image && !names(b, i).length) gone(i);
     }

@@ -315,6 +315,8 @@ The device's card says **Didn't update** and why. Nothing is lost:
   to `ducter` as `ducter.failed`, and the version before the update as `ducter.prev` (on a
   server, usually in `~/.local/bin`). What happened is in `~/.ducter/updates/result.json` (in
   the data folder). `ducter report` includes the log lines; please attach them to an issue.
+  A computer that does tasks for a Ducter elsewhere counts as up once the two are connected. While
+  that Ducter is away, the new version stays, and it is looked at when that one is back.
 - **"Something was still running":** try again once it's done.
 - **"Ducter on that Mac didn't answer":** a Mac updates through its app, which starts by itself
   when it isn't open; the Mac is probably asleep. Tap **Update** again once it's awake. Nothing was

@@ -198,16 +198,21 @@ for _ in $(seq 60); do [ "$(helper)" = "$after self true" ] && break; sleep 1; d
 [ "$(docker inspect -f '{{.State.StartedAt}}' $name-helper)" = "$began" ] || fail "its container was started again"
 ok "the one that does tasks for it updates from its home, in its own container"
 
-# 9. Its first hour with its home away (a minute here is 1.2 s): up by its own word, never marked, and back with the home.
+# 9. Its first hour with its home away (a minute here is 1.2 s): neither good nor bad meanwhile, and good once the home has taken it in.
 docker rm -f $name-helper >/dev/null
 helps=$(find "$work/helper/.ducter/program" -name "$after" -type d)
 [ ! -e "$helps/ok" ] || fail "proven before ten minutes"
 docker pause $name >/dev/null
 docker run -d --name $name-helper --user "$me" --entrypoint /usr/local/lib/ducter/keep.py -e DUCTER_MEMORY=off -v "$work/helper:/data" "$image" --pace=0.02 /usr/local/lib/ducter/ducter worker >/dev/null
+answers() { docker exec $name-helper python3 -Ic 'import runpy, sys; sys.argv = ["keep.py"]; print(runpy.run_path("/usr/local/lib/ducter/keep.py")["theirs"]())'; }
 sleep 72
-[ "$(docker inspect -f '{{.State.Running}}' $name-helper)" = true ] && [ "$(ls "$helps" | xargs)" = "ducter ok" ] || { docker logs $name-helper 2>&1 | tail -20; fail "an hour without its home: $(ls "$helps" | xargs)"; }
+[ "$(answers)" = False ] || fail "a home that is away answers"
+[ "$(docker inspect -f '{{.State.Running}}' $name-helper)" = true ] && [ "$(ls "$helps" | xargs)" = "ducter" ] || { docker logs $name-helper 2>&1 | tail -20; fail "an hour without its home: $(ls "$helps" | xargs)"; }
 docker unpause $name >/dev/null
 for _ in $(seq 90); do [ "$(helper)" = "$after self true" ] && break; sleep 1; done
 [ "$(helper)" = "$after self true" ] || { docker logs $name-helper 2>&1 | tail -20; fail "its home is back, and it is $(helper)"; }
+[ "$(answers)" = True ] || fail "its home is back, and doesn't answer"
+for _ in $(seq 40); do [ -e "$helps/ok" ] && break; sleep 1; done
+[ -e "$helps/ok" ] || fail "welcomed for ten minutes, and not good"
 if docker logs $name-helper 2>&1 | grep -E "Going back|Starting it again"; then fail "it didn't just wait for its home"; fi
 ok "an hour without its home: $after is still there, and connects"

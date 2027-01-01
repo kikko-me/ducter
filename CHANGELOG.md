@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.402 - 2027-01-01
+## 0.1.403 - 2027-01-01
 
 <!-- whats-new
 zh: 在 NAS 或 Docker 里，Ducter 也能自己更新了

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareVersions } from "@ducter/protocol/src/version.ts";
 import { createReleaseWatch, fetchLatest, isSecurity, whatsNew } from "../src/release.ts";
-import { assetName, finish, judgeResult, officialUrl, readResult, realSys, rollBack, rollBackWhy, stage, sumFor, swapIn, updateHow, windowsSupervisor, writeAlive, ARCHIVE_STALL_MS, ARCHIVE_TRIES, type DownloadOpts, type FinishPlan, type SwapFs, type UpdateSys } from "../src/update.ts";
+import { assetName, AWAY_MS, decideLater, finish, judgeResult, officialUrl, planFile, readPlan, readResult, realSys, rollBack, rollBackWhy, stage, sumFor, swapIn, updateHow, windowsSupervisor, writeAlive, writePlan, ARCHIVE_STALL_MS, ARCHIVE_TRIES, type DownloadOpts, type FinishPlan, type SwapFs, type UpdateSys } from "../src/update.ts";
 import { downloadFile } from "../src/download.ts";
 
 const dirs: string[] = [];
@@ -684,4 +684,102 @@ test("an outcome is judged against the version running now (D167)", () => {
   expect(judgeResult({ ok: false, from: "0.0.7", to: "0.0.5" }, "0.0.7")).toBe("failed");
   // A worker whose start version isn't known: below the target still failed.
   expect(judgeResult({ ok: false, from: "?", to: "0.0.7" }, "0.0.6")).toBe("failed");
+});
+
+// D1300: a worker that isn't welcomed after an update. Its home is asked, and only one that answers makes it the new one's fault.
+describe.each(["systemd", "windows-task"] as const)("a worker whose home didn't take it in (%s)", (restart) => {
+  const min = 60_000;
+  const exe = restart === "systemd" ? "" : ".exe";
+  /** home(at): what its home's address answers then. welcomed: when it takes the new one in. */
+  function worker(home: (at: number) => Response | undefined, welcomed = Infinity, saved: object = {}) {
+    const [d, dataDir] = [tmp(), tmp()];
+    writeFileSync(join(d, `ducter${exe}`), "old");
+    writeFileSync(join(d, "next"), "new");
+    const platform = restart === "systemd" ? "linux" : "win32";
+    swapIn(join(d, "next"), join(d, `ducter${exe}`), { platform });
+    writeFileSync(join(dataDir, "worker.json"), JSON.stringify({ url: "http://home.test", token: "x", ...saved }));
+    const t = { now: 1_800_000_000_000 };
+    const began = t.now;
+    const calls: string[] = [];
+    const sys: UpdateSys = {
+      ...realSys,
+      now: () => t.now,
+      sleep: async (ms) => {
+        t.now += ms;
+        if (t.now - began >= welcomed && t.now - began < welcomed + 2000) writeAlive(dataDir, "0.0.4", new Date(t.now).toISOString());
+      },
+      run: async (argv) => (calls.push(argv.join(" ")), { code: 0, out: "" }),
+      fetch: async (u) => {
+        const r = String(u).startsWith("http://home.test/") ? home(t.now - began) : undefined;
+        if (!r) throw new Error("connection refused");
+        return r;
+      },
+    };
+    const plan: FinishPlan = { dataDir, target: join(d, `ducter${exe}`), from: "0.0.3", to: "0.0.4", role: "worker", port: 0, unit: "ducter.service", restart, startedAt: new Date(began).toISOString() };
+    writePlan(plan);
+    const runs = () => readFileSync(plan.target, "utf8");
+    return { d, dataDir, sys, plan, calls, runs, platform, mins: () => (t.now - began) / min, later: (ms: number) => void (t.now += ms) };
+  }
+  const up = () => json({ ok: true, version: "0.0.4" });
+
+  test("away for an hour (nothing, or a proxy's 502 and 530), then back: it is still there, and good", async () => {
+    for (const away of [() => undefined, () => json({}, 502), () => new Response("error 1033", { status: 530 }), () => json({ ok: true, away: "gone" })]) {
+      const w = worker((at) => (at < 60 * min ? away() : up()), 62.5 * min); // busy for two and a half minutes before it takes anyone in
+      expect(await finish(w.sys, w.plan)).toMatchObject({ ok: true });
+      expect([w.runs(), readResult(w.dataDir)?.ok]).toEqual(["new", true]);
+    }
+  });
+
+  test("there all the while: it goes back after the three minutes", async () => {
+    const w = worker(up);
+    expect(await finish(w.sys, w.plan)).toMatchObject({ ok: false, rolledBack: true, reason: "health" });
+    expect(w.runs()).toBe("old");
+    expect(w.mins()).toBeLessThan(6.6); // and three for the old one to be welcomed
+  });
+
+  test("started again itself meanwhile, or back after an hour, and still no welcome: three minutes from its first answer", async () => {
+    for (const [off, on] of [[0.1, 1.5], [0, 60]] as const) {
+      const w = worker((at) => (at >= off * min && at < on * min ? undefined : up()));
+      const said: string[] = [];
+      expect(await finish(w.sys, w.plan, undefined, (l) => said.push(l))).toMatchObject({ ok: false, rolledBack: true });
+      expect([w.runs(), w.mins() >= on + 6, w.mins() < on + 6.8]).toEqual(["old", true, true]);
+      expect(said.length).toBeLessThan(40);
+    }
+  });
+
+  test("its address is another Ducter's by now: that one's answer says nothing", async () => {
+    const w = worker(up, 30 * min, { fp: "its own" });
+    expect(await finish(w.sys, w.plan)).toMatchObject({ ok: true });
+  });
+
+  test("away for more than a day: the helper ends, nothing is decided or lost, and it is once the home is back", async () => {
+    let back = false;
+    const w = worker(() => (back ? up() : undefined));
+    expect(await finish(w.sys, w.plan)).toMatchObject({ open: "home_away" });
+    expect([w.mins(), w.runs(), existsSync(join(w.d, `ducter.prev${exe}`)), readResult(w.dataDir)]).toEqual([AWAY_MS / min, "new", true, undefined]);
+    const before = w.calls.length;
+    expect(await decideLater(w.sys, w.dataDir, "0.0.4")).toBe(false); // a helper was here a moment ago
+    w.later(10 * min);
+    expect(await decideLater(w.sys, w.dataDir, "0.0.4")).toBe(false); // still away
+    back = true;
+    expect(await decideLater(w.sys, w.dataDir, "0.0.5")).toBe(false); // another one runs
+    expect(await decideLater(w.sys, w.dataDir, "0.0.4")).toBe(true);
+    expect(w.calls.length).toBe(before + 1);
+    expect(w.calls.at(-1)).toContain("--finish");
+    const again = readPlan(planFile(w.dataDir))!;
+    expect(again).toMatchObject({ restarted: true, from: "0.0.3", to: "0.0.4" });
+    expect(await finish(w.sys, again)).toMatchObject({ ok: false, rolledBack: true });
+    expect(w.runs()).toBe("old");
+    expect(await decideLater(w.sys, w.dataDir, "0.0.4")).toBe(false); // decided
+  });
+
+  test("another update before it is decided: the helper before leaves it to that one, and the way back stays the good one", async () => {
+    const w = worker(() => undefined);
+    const wait = finish({ ...w.sys, sleep: async (ms) => (await w.sys.sleep(ms), w.mins() > 5 && writePlan({ ...w.plan, to: "0.0.5", startedAt: "later" })) as never }, w.plan);
+    expect(await wait).toMatchObject({ open: "replaced" });
+    expect(readResult(w.dataDir)).toBeUndefined();
+    writeFileSync(join(w.d, "next"), "newer");
+    expect(swapIn(join(w.d, "next"), w.plan.target, { platform: w.platform, keepPrev: true }).ok).toBe(true);
+    expect([w.runs(), readFileSync(join(w.d, `ducter.prev${exe}`), "utf8")]).toEqual(["newer", "old"]);
+  });
 });

@@ -149,6 +149,19 @@ describe("an update of a Ducter in its container", () => {
     expect(c.next()).toBe(c.is("0.6.0"));
   });
 
+  test("one that is here and can't run is fetched again, and replaced with its marks", async () => {
+    const c = container();
+    await c.update("0.6.0");
+    writeFileSync(c.is("0.6.0"), "\x7fELF another processor's", { mode: 0o755 });
+    writeFileSync(join(dirname(c.is("0.6.0")), "ok"), "");
+    expect(c.next()).toBe(c.own); // it can't be started
+    expect(await c.update("0.6.0")).toEqual({ ok: true, restarting: true });
+    expect([c.got, c.marks("0.6.0"), readFileSync(c.is("0.6.0"), "utf8")]).toEqual([["0.6.0", "0.6.0"], [], c.body.of("0.6.0")]);
+    // Nor does what is fetched run: that is said, and nothing ends for it.
+    writeFileSync(c.is("0.6.0"), "\x7fELF", { mode: 0o755 });
+    expect(await c.update("0.6.0", { base: "http://gone.test" })).toMatchObject({ ok: false });
+  });
+
   test("a line run in the container puts it in for the next start, and ends nothing", async () => {
     expect(await container({ kept: false }).update("0.6.0")).toMatchObject({ ok: true, restarting: false });
   });
@@ -209,6 +222,20 @@ describe("after a start", () => {
     writeFileSync(join(at("0.6.0"), "ok"), "");
     tidyPrograms(c.box, "0.6.0");
     expect(existsSync(join(at("0.7.0"), "ducter"))).toBe(false);
+  });
+
+  test("which of two copies goes doesn't hang on the order the disk lists the images in", () => {
+    for (const older of ["0.4.0", "0.4.1", "0.4.2", "0.3.0", "0.2.0", "0.1.0"]) {
+      const c = container();
+      for (const v of ["0.16.0", "0.17.0", "0.18.0"]) {
+        mkdirSync(join(c.box.dataDir, "program/0.5.0", v), { recursive: true });
+        writeFileSync(join(c.box.dataDir, "program/0.5.0", v, "ducter"), "x");
+      }
+      mkdirSync(join(c.box.dataDir, "program", older, "0.16.0"), { recursive: true });
+      tidyPrograms(c.box, "0.18.0");
+      expect(readdirSync(join(c.box.dataDir, "program"))).toEqual(["0.5.0"]);
+      expect(readdirSync(join(c.box.dataDir, "program/0.5.0")).sort()).toEqual(["0.17.0", "0.18.0"]);
+    }
   });
 
   test("the one that runs and the one before stay; of a marked one the mark; what was for another image goes", async () => {

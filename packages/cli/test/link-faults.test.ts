@@ -254,17 +254,17 @@ for (const sig of ["SIGTERM", "SIGKILL"] as const)
   }, 120_000);
 
 // D1300: what an update waits for before it takes a new version for a good one.
-more("the worker starts while its home is away: it says it is up, stays, and connects once the home is back", async () => {
+more("the worker starts while its home is away: it stays, and says it is up once the home is back and took it in", async () => {
   await Promise.all([stop(worker, "SIGTERM"), stop(home, "SIGTERM")]);
   const said = join(dir, "wdata/updates/alive.json");
   rmSync(said, { force: true });
   worker = startWorker();
-  await until("it says it is up", () => existsSync(said));
-  expect(JSON.parse(readFileSync(said, "utf8")).version).toBe(pkg.version);
-  await Bun.sleep(5000); // some dials that nobody answers
-  expect(worker.exitCode).toBeNull();
+  await Bun.sleep(8000); // some dials that nobody answers
+  expect([worker.exitCode, existsSync(said)]).toEqual([null, false]);
   home = await startHome();
   await until("the worker is online", online, 60_000);
+  await until("it says it is up", () => existsSync(said));
+  expect(JSON.parse(readFileSync(said, "utf8")).version).toBe(pkg.version);
 }, 120_000);
 
 more("home and worker both restart in the middle of a turn: the same session, each step once", async () => {

@@ -306,7 +306,8 @@ describe("a newer one that doesn't run here (D1300)", () => {
       expect(r).toMatchObject({ code: 0, ran: ["own", "6"] });
       expect(r.said).toBe("Ducter 0.6.0 is in place. Starting it.\n");
       b.put("0.7.0", { body: b.sh("echo 7\nexit 75") });
-      expect(runs(b).ran).toEqual(["7", "7", "7", "7", "6"]);
+      b.put("0.6.0", { body: b.sh("echo 6\nsleep 2.5"), marks: ["ok"] });
+      expect(runs(b, "up", 0.035).ran).toEqual(["7", "7", "7", "7", "6"]); // a slow machine's start still counts as soon
       b.put("0.8.0", { body: b.sh(`echo 8\n[ -e "${b.d}/once" ] || { : >"${b.d}/once"; exit 75; }\nsleep 0.8`), marks: ["ok"] });
       expect(runs(b)).toMatchObject({ ran: ["8", "8"], said: "Ducter 0.8.0 is in place. Starting it.\n" });
     } finally {
@@ -322,21 +323,6 @@ describe("a newer one that doesn't run here (D1300)", () => {
       expect(runs(b, "worker")).toMatchObject({ code: 3, ran: ["6", "6", "6", "own"] });
       b.put("0.7.0", { body: b.sh("echo 7\nexit 3") });
       expect(runs(b, "worker")).toMatchObject({ code: 3, ran: ["7"] });
-    } finally {
-      b.clean();
-    }
-  });
-
-  test("one that does tasks is up by its own word, however long its home is away; one that never says it goes back", () => {
-    const b = box();
-    try {
-      writeFileSync(b.own, b.sh("echo own\nexit 3"), { mode: 0o755 });
-      b.put("0.6.0", { body: b.sh(`echo 6\n${up(b)}\nsleep 4.5\nexit 3`) }); // fifteen minutes
-      expect(runs(b, "worker", 0.005)).toMatchObject({ code: 3, ran: ["6"] });
-      expect(marks(b, "0.6.0")).toEqual(["ok"]);
-      b.put("0.7.0", { body: b.sh("echo 7\nexec sleep 30") });
-      expect(runs(b, "worker", 0.005).ran).toEqual(["7", "6"]);
-      expect(marks(b, "0.7.0")).toEqual(["bad"]);
     } finally {
       b.clean();
     }
@@ -486,7 +472,7 @@ describe("the files agree", () => {
     // Dockerfile's number), and containers ask for the new image. If an older image does as well, only put the new sum here.
     const sum = createHash("sha256");
     for (const f of ["Dockerfile", "ducter.sh", "keep.py", "fence.py"]) sum.update(read(`docker/${f}`));
-    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "fb537ea31ca30eaf" });
+    expect({ level: IMAGE_LEVEL, files: sum.digest("hex").slice(0, 16) }).toEqual({ level: 1, files: "12029688b0cac4e6" });
   });
 
   test("a release says what it needs of the image, in its own list of sums", () => {

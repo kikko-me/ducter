@@ -17,9 +17,10 @@ it passes over it for good. It says so in the log and on Ducter's port, stays un
 and tries Ducter again now and then. What a dead one leaves running ends with it, as with a container's end.
 
 It runs as the folder's owner, never as root. Everything in the folder may have been written by a task: names are
-matched, no file's text is read, and no link is followed.
+matched, no link is followed, and the only file read is the one where a computer that does tasks keeps its home's
+address, to ask whether that home answers.
 """
-import ctypes, errno, http.client, http.server, os, re, signal, stat, sys, threading, time
+import ctypes, errno, http.client, http.server, json, os, re, signal, stat, sys, threading, time
 
 TIMES, WITHIN = 3, 600  # so many deaths in so many seconds
 WAITS = (300, 600, 1200, 1800)  # until it is tried again; the last one from then on
@@ -29,10 +30,12 @@ UP_BY = 300  # so long without being up and without working at it, a new version
 WORKS = 30  # so many seconds of the processor in that time is work
 MOVES = 8 << 20  # and so are so many bytes of the disk: a slow one's 30 small reads a second are four times that
 SAYS = 300  # a start that is still at work says so this often
+ASKS = 15  # how often the home of one that does tasks is asked whether it answers
 AT_MOST = 7200  # and by then it is up, whatever it does
 AGAIN = 75  # Ducter's own end when it has put a newer one in place (EXIT_UPDATE in packages/core/src/update.ts)
 OLDER = 78  # it is older than what the folder's conversation was written by, and changed nothing (EXIT_OLDER in packages/core/src/log.ts)
 REFUSED = 3  # a worker its home doesn't want any more (EXIT_REFUSED in packages/cli/src/worker.ts)
+PASSING = (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ETXTBSY, errno.EINTR)  # says nothing about the program
 LINE = "docker compose pull && docker compose up -d --force-recreate"
 HELD = b"ducter-held"
 
@@ -63,6 +66,16 @@ def image():
 
 
 never = set()  # not again while this runs: a mark that couldn't be written, or a program that can't be started at all
+sure = set()  # proven, and the mark couldn't be written yet
+
+
+def which(path):
+    """That very file: another one put in its place is another program."""
+    try:
+        f = os.stat(path, follow_symlinks=False)
+        return path, f.st_ino, f.st_mtime_ns
+    except OSError:
+        return path
 
 
 def found(base):
@@ -78,11 +91,11 @@ def found(base):
 
     def look(at, over, v):
         path = os.path.join(opts["data"], "program", over, v, "ducter")
-        if order(v) is None or path in never:
+        if order(v) is None:
             return
         d = into(v, at)
         f = os.stat("ducter", dir_fd=d, follow_symlinks=False)
-        if stat.S_ISREG(f.st_mode) and f.st_uid == os.geteuid() and f.st_size and f.st_mode & 0o100:
+        if stat.S_ISREG(f.st_mode) and f.st_uid == os.geteuid() and f.st_size and f.st_mode & 0o100 and (path, f.st_ino, f.st_mtime_ns) not in never:
             out.append((order(v), path, v, {n: os.stat(n, dir_fd=d, follow_symlinks=False).st_mtime_ns for n in {"ok", "bad", "no"} & set(os.listdir(d))}))
 
     try:
@@ -191,7 +204,7 @@ def tidy():
         pass
 
 
-def note(path, name, text=""):
+def note(path, name, text="", quiet=False):
     """A mark beside a program of the folder."""
     try:
         fd = os.open(os.path.join(os.path.dirname(path), name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -201,12 +214,13 @@ def note(path, name, text=""):
             os.fsync(fd)
         return True
     except OSError as err:
-        say(f"Couldn't write {name}: {err}", f"写不了 {name}：{err}")
+        if not quiet:
+            say(f"Couldn't write {name}: {err}", f"写不了 {name}：{err}")
         return False
 
 
 def proven(path):
-    return os.path.lexists(os.path.join(os.path.dirname(path), "ok"))
+    return which(path) in sure or os.path.lexists(os.path.join(os.path.dirname(path), "ok"))
 
 
 def forgive(path):
@@ -239,6 +253,33 @@ def answers():
             c.close()
 
 
+def theirs():
+    """Whether the home that this one does tasks for answers, by any way it knows (homeAnswers in
+    packages/core/src/update.ts is the same): its own /health, never a proxy's page or what stands in for it while it
+    moves, and by its key's name where that is known. None: no home on file."""
+    import urllib.request
+
+    def get(url):
+        with urllib.request.urlopen(url, timeout=5) as r:
+            return json.loads(r.read(1 << 16)) if r.status == 200 else {}
+
+    try:
+        with open(os.open(os.path.join(opts["data"], "worker.json"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)) as f:
+            s = json.loads(f.read(1 << 20))
+        bases = [s["url"], *(w.get("url") for w in s.get("ways") or [] if isinstance(w, dict))]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    for base in list(dict.fromkeys(b.rstrip("/") for b in bases if isinstance(b, str)))[:8]:
+        try:
+            if re.match("https?://", base):
+                h = get(base + "/health")
+                if h.get("ok") is True and not h.get("away") and (not s.get("fp") or get(f"{base}/.well-known/ducter-home?n={os.urandom(16).hex()}").get("fp") == s["fp"]):
+                    return True
+        except (OSError, ValueError, AttributeError, http.client.HTTPException):
+            pass
+    return False
+
+
 def work(pid):
     """What it has done so far: seconds of the processor, bytes of the disk. 0 where nobody can say: some systems show
     only the one."""
@@ -256,6 +297,25 @@ def work(pid):
     except (OSError, ValueError, KeyError):
         pass
     return cpu, disk
+
+
+def starts(own):
+    """What would be started: pick(), past any the system can't start at all."""
+    while True:
+        path, _ = pick(own)
+        if path == own:
+            return path
+        try:
+            null = [(os.POSIX_SPAWN_OPEN, n, os.devnull, os.O_RDWR, 0) for n in range(3)]
+            pid = os.posix_spawn(path, [path, "--version"], {}, file_actions=null)
+        except OSError as err:
+            if err.errno in PASSING:
+                return path
+            never.add(which(path))
+            continue
+        send(pid, signal.SIGKILL)  # that it starts is all
+        os.waitpid(pid, 0)
+        return path
 
 
 def once(own, args):
@@ -304,20 +364,38 @@ def run(program, new=None, home=True):
 
     def watch():
         began = moved = said = time.monotonic()
-        up, done = None, work(pid)  # up: since when
+        up, done = began - WELL * pace if which(program[0]) in sure else None, work(pid)  # up: since when
+        there, missed, asks = began if home else None, 0, 0  # there: since when the home of one that does tasks answers
         while child == pid and not asked.wait(pace):
             now = time.monotonic()
             if up is None and (alive() not in (was, None) or (home and answers())):
                 up = now
             if up is not None:
                 if now - up >= WELL * pace:
-                    note(program[0], "ok")
-                    return
+                    if note(program[0], "ok", quiet=which(program[0]) in sure):
+                        return
+                    sure.add(which(program[0]))  # a full disk, say: kept in mind, and tried again
+                    up = now - (WELL - SAYS) * pace
                 continue
+            if not home and now >= asks:
+                # It is up when its home has taken it in. Is it the new one's fault that it hasn't? Not while the home is
+                # away: Update all restarts both, and a home may take long over its first start.
+                h = theirs()
+                now = time.monotonic()
+                asks, missed = now + ASKS * pace, 0 if h else missed + 1
+                if h or h is None:
+                    there = there or (now if h else began)
+                elif missed > 1:  # one lost answer isn't a home that went away
+                    there = None
             w = work(pid)
             if w[1] - done[1] >= MOVES * pace or w[0] - done[0] >= WORKS * pace:
                 moved, done = now, w  # bringing a big conversation forward can be one long step, which says nothing meanwhile
-            if now - moved > UP_BY * pace or now - began > AT_MOST * pace:
+            if there is None:
+                if now - said >= SAYS * pace:
+                    said = now + 3600 * pace  # once in a while
+                    say(f"Ducter {new} runs, and its home doesn't answer. Waiting for it.", f"Ducter {new} 在运行，给它派任务的那个 Ducter 没有回应，正在等它。")
+                continue
+            if now - max(moved, there) > UP_BY * pace or now - there > AT_MOST * pace:
                 late.set()
                 send(pid, signal.SIGTERM)
                 asked.wait(10 * pace)
@@ -483,13 +561,13 @@ def main(own, args):
             deaths, holds, last, again = [], 0, path, False
         began, late = time.monotonic(), False
         try:
-            code, late = run([path, *args], version if put and not proven(path) else None, home)
+            code, late = run([path, *args], version if put and (which(path) in sure or not proven(path)) else None, home)
         except OSError as err:
             say(f"Ducter can't be started: {err}", f"Ducter 启动不了：{err}")
-            if put and err.errno not in (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.ETXTBSY, errno.EINTR):
+            if put and err.errno not in PASSING:
                 # Another processor's, a folder no program may run from now, a damaged file: no use in trying it again, and
                 # nothing it did, so no mark. The next start of the container looks at it afresh.
-                never.add(path)
+                never.add(which(path))
                 then = back(own, floor, version)
                 say(f"Going on with {then[1]}.", f"接着用 {then[1]}。")
                 continue
@@ -524,7 +602,7 @@ def main(own, args):
             m, n = max(1, round(lived / pace / 60)), len(deaths)
             why = f"it wasn't up after {m} minutes" if late else f"it stopped {n} times (exit {code})"
             if not note(path, "bad", why):
-                never.add(path)
+                never.add(which(path))
             then = back(own, floor, version)
             if then[0] != path:
                 say(f"Ducter {version} doesn't run here: {why}. Going back to {then[1]}.", f"Ducter {version} 在这里跑不起来：{f'过了 {m} 分钟还没好' if late else f'停了 {n} 次，退出码 {code}'}。换回 {then[1]}。")
@@ -547,7 +625,7 @@ def main(own, args):
 
 if __name__ == "__main__":
     if "pick" in opts:
-        print(pick(sys.argv[1])[0])
+        print(starts(sys.argv[1]))
     elif "can" in opts:
         print("yes" if can() else "no")
     elif "once" in opts:

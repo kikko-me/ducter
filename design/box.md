@@ -264,11 +264,17 @@ the one before it starts when it has died three times, however long it took over
 little either*: 30 seconds of the processor or 8 MB of the disk count as work (`/proc`, either one where a system shows only that), since
 bringing a big conversation forward can be one long statement that can say nothing meanwhile. The log says every five minutes that it is
 still at it, and after two hours it is ended whatever it does. Up is its own word (`updates/alive.json`; one that does tasks for another
-Ducter says it when it dials its home, whether or not that one answers, since Update all restarts both) or an answer on `/health`, which a
+Ducter says it when its home has taken it in) or an answer on `/health`, which a
 full disk doesn't stop. The next start turns the mark into the failed update that a card on any computer shows, once, with Try again and
 the image's line. A night never tries that version again; a person's tap does, since what failed may have been the day. When the one that
 doesn't run is an older one a person asked for (`ducter update --to`), the good one they left for it runs again, and its program is kept until the
-older one is proven.
+older one is proven. Where the mark of a proven one can't be written (a full disk), it is kept in mind and tried again.
+
+**Not taken in by its home: whose fault?** Update all restarts both, and a home may take long over its first start, or be away for days. So whoever
+decides asks the home itself, by every address the worker knows: its own `/health`, never a proxy's 502 or what stands in for it while it
+moves, and with its key. A home that has answered for five minutes (three on a server) and still didn't take the new one in makes the new one
+the one at fault, and it goes back. Otherwise it is neither good nor bad, and runs on. In the container `keep.py` asks, as long as it takes; on a server
+or Windows the helper does (`system.md`, the health step).
 
 **A proven one is never given up.** What stops a program that ran for months is a full disk or too little memory, and an older one would
 meet the same, or open what a newer one wrote. It is held and tried again like the image's own ("When it keeps dying"), and the page ends as
