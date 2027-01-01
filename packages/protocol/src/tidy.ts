@@ -257,6 +257,8 @@ export interface DiskStay {
   taskId?: string;
   /** It waits only for another one in this list. */
   follows?: true;
+  /** Another user's folders in it (a container's) are what stops Ducter; whom they would have to belong to. */
+  giveTo?: string;
 }
 
 /** The Log body of one removal (stream task:<id>): what went, where, how big, and why. */

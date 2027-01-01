@@ -17,6 +17,8 @@ export type OnlyHere =
   | "partial" // a partial clone with more than its branches: it can't be fetched out of
   | "unborn" | "submodule" | "inner_repo" | "big_files" | "locked"
   | "older_stash" | "tag_or_note" | "left_commit" // in a submodule
+  | "odd_name" // a name that isn't UTF-8, which can't be asked for again
+  | "no_room" // for the save
   | "not_compared"; // the save isn't the same as the copy
 
 const there = (p: string) => stat(p).then(() => true, () => false);
@@ -146,9 +148,24 @@ const TOOL_HOOK = [/^command -v git-lfs >\/dev\/null/, /^# husky$/i, /^# Hook cr
 /** Hooks somebody wrote, from the repository's own folder: they live only in this copy. */
 export async function ownHooks(common: string): Promise<string[]> {
   const out: string[] = [];
-  for (const n of await names(join(common, "hooks"))) if (!n.endsWith(".sample") && !(await words(join(common, "hooks", n)).catch(() => "")).split("\n").slice(0, 6).some((l) => TOOL_HOOK.some((t) => t.test(l)))) out.push(`hooks/${n}`);
+  const inside = async (dir: string): Promise<void> => {
+    for (const e of await readdir(join(common, dir), { withFileTypes: true })) e.isDirectory() ? await inside(`${dir}/${e.name}`) : out.push(`${dir}/${e.name}`);
+  };
+  for (const n of await names(join(common, "hooks"))) if ((await lstat(join(common, "hooks", n))).isDirectory()) await inside(`hooks/${n}`);
+    else if (!n.endsWith(".sample") && !(await words(join(common, "hooks", n)).catch(() => "")).split("\n").slice(0, 6).some((l) => TOOL_HOOK.some((t) => t.test(l)))) out.push(`hooks/${n}`);
   return out;
 }
+
+/** What somebody told git of this copy alone: what to ignore or how to treat files. The files git makes hold only comments. */
+export async function ownInfo(common: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const n of ["info/exclude", "info/attributes", "info/sparse-checkout", "config.worktree"]) if ((await words(join(common, n))).split("\n").some((l) => l.trim() && !l.startsWith("#"))) out.push(n);
+  return out;
+}
+/** What git itself writes into a clone's settings. */
+const PLAIN_SETTING = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|remote\.origin\.(url|fetch|tagopt|promisor|partialclonefilter)|branch\..*\.(remote|merge)|submodule\..*|extensions\..*)$/;
+/** Whether somebody set something in this copy's settings. */
+export const ownSettings = async (copy: string) => zs(await must(copy, ["config", "--local", "--name-only", "--list", "-z"])).some((k) => !PLAIN_SETTING.test(k));
 
 /** What a copy has beside HEAD, its branches, its last stash and its files. */
 export interface Extras {

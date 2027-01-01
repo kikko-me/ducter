@@ -1,14 +1,15 @@
 // D1303: the whole loop through the runner and a real home: what a finished task leaves goes by itself when nobody was given it,
 // everything that was handed over or may still be needed stays, what stays is said once to whoever can act, and a task that
 // goes on hears what went.
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Bodies } from "@ducter/protocol";
 import type { HarnessEvent, HarnessPort, HarnessSession } from "@ducter/protocol/src/internal.ts";
 import { startCore } from "../../core/src/core.ts";
 import { createDiskBooks } from "../src/disk-account.ts";
+import { notOursWords } from "../src/disk-room.ts";
 import { createRunner, registerTaskTools } from "../src/index.ts";
 
 const DAY = 24 * 3600_000;
@@ -18,6 +19,7 @@ let dir = "";
 let stops: (() => unknown)[] = [];
 beforeEach(() => void (dir = realpathSync(mkdtempSync(join(tmpdir(), "disk-lasts-")))));
 afterEach(async () => {
+  setSystemTime();
   for (const s of stops.splice(0)) await s();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -38,8 +40,9 @@ const idle = (): HarnessPort => ({
 posix("big files of tasks long over: the one nobody was given goes a sweep after it was written down; every other stays, and the task hears it", async () => {
   sent.length = 0;
   const data = join(dir, "data");
-  // The tasks ended nine days ago; the Log's own clock is the computer's, so the runner's is set ahead.
-  let clock = Date.now() + 9 * DAY;
+  // The files are made now, which their own dates say however old they are made to look: the whole computer's clock goes on instead.
+  const began = Date.now();
+  let clock = began;
   const core = startCore({ dataDir: data, port: 0, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true, canBePartner: true }], kind: async () => "laptop" } });
   core.setPartner({ onTrigger: () => {} });
   registerTaskTools(core, {});
@@ -48,45 +51,42 @@ posix("big files of tasks long over: the one nobody was given goes a sweep after
   const runner = createRunner(core, { harness: idle(), newId: () => ids.shift()!, archiveSweepMs: 0, parkIdleMs: 0, now: () => new Date(clock) });
   core.setRunner(runner);
   stops.push(() => runner.dispose(), () => core.stop());
-  const file = (t: string) => join(data, "scratch", t, "out", `${t}.bin`);
+  const file = (t: string) => join(data, "scratch", t, `made-${t}`, `${t}-w.bin`);
   for (const t of names) {
     await runner.openTask({ persona: "default", title: `Work ${t}`, brief: t === "next" ? "Carry on from what task source made." : "Build it.", place: { kind: "none" } });
     await runner.whenStarted(t);
     mkdirSync(dirname(file(t)), { recursive: true });
     writeFileSync(file(t), Buffer.alloc(51 * MB, 1));
-    const old = new Date(Date.now() - 9 * DAY);
-    utimesSync(file(t), old, old);
   }
   const step = (t: string, output: string) => core.log.append({ stream: `task:${t}`, origin: "task", kind: "task_event", body: { taskId: t, role: "tool", tool: { name: "Bash", input: { command: "ls" }, output } } });
-  step("free", `out/free.bin`); // its own step isn't a hand-over
-  core.log.append({ stream: "task:told", origin: "task", kind: "task_event", body: { taskId: "told", role: "assistant", text: "The image is out/told.bin." } });
-  core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "It's in shown.bin on your Mac." } });
+  step("free", `made-free/free-w.bin`); // its own step isn't a hand-over
+  core.log.append({ stream: "task:told", origin: "task", kind: "task_event", body: { taskId: "told", role: "assistant", text: "The image is made-told/told-w.bin." } });
+  core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "It's in shown-w.bin on your Mac." } });
   core.log.append({ stream: "task:live", origin: "partner", kind: "task_event", body: { taskId: "live", role: "user", from: "partner", text: "Take the files in scratch/asked when you need them." } });
-  step("live", `cp ${join(data, "scratch/used/out")} .`);
+  step("live", `cp ${join(data, "scratch/used/made-used")} .`);
   const hold = core.tidyHold!;
   (core as { tidyHold?: unknown }).tidyHold = (id: string) => (id === "pinned" ? "pinned" : hold(id));
   for (const t of names) if (t !== "live" && t !== "next") core.tasks.setState(t, "done", "parked");
+  const at = (ms: number) => setSystemTime(new Date((clock = began + ms)));
+  at(9 * DAY);
   await runner.sweepArchive();
   expect(names.filter((t) => !existsSync(file(t)))).toEqual([]); // only written down
-  clock += 3600_000;
+  at(9 * DAY + 7 * 3600_000);
   (core as { deviceLook?: (id: string) => unknown }).deviceLook = () => ({ diskFree: 20 * GB, diskTotal: 937 * GB });
-  // The book on the computer runs on its own clock: the plan is made old enough by hand.
-  const book = join(data, "tidy-book.json");
-  const b = JSON.parse(await Bun.file(book).text());
-  expect(Object.keys(b.plans)).toEqual(["file:free/out/free.bin"]);
-  b.plans["file:free/out/free.bin"].at -= 3600_000;
-  writeFileSync(book, JSON.stringify(b));
+  expect(Object.keys(JSON.parse(await Bun.file(join(data, "tidy-book.json")).text()).plans)).toEqual(["file:free/made-free/free-w.bin"]);
   await runner.diskLook();
   expect(names.filter((t) => !existsSync(file(t)))).toEqual(["free"]);
   const went = core.log.read({ stream: "task:free", kinds: ["task_event"], has: ["leftGone"] });
-  expect(went.map((e) => (e.body as Bodies["task_event"]).raw)).toEqual([{ leftGone: "out/free.bin", bytes: 51 * MB }]);
+  expect(went.map((e) => (e.body as Bodies["task_event"]).raw)).toEqual([{ leftGone: "made-free/free-w.bin", bytes: 51 * MB }]);
   await runner.send("free", "One more thing.");
   while (!sent.some((s) => s.includes("One more thing."))) await Bun.sleep(1);
-  expect(sent.find((s) => s.includes("One more thing."))).toContain("- out/free.bin (51 MB)");
+  expect(sent.find((s) => s.includes("One more thing."))).toContain("- made-free/free-w.bin (51 MB)");
 }, 60_000);
 
 const books = (o: { now: () => number; dataDir?: string }) =>
-  createDiskBooks({ log: { head: () => 0 } as never, over: () => true, ended: () => [], going: () => [], went: () => {}, ...o });
+  createDiskBooks({ log: silent(), over: () => true, ended: () => [], going: () => false, endedAt: () => 2 * DAY, went: () => {}, ...o });
+/** A Log in which each task began on the first day and nothing else was ever said. */
+const silent = () => ({ head: () => 1, words: () => [], read: (q: { limit?: number }) => (q.limit === 1 ? [{ seq: 1, ts: new Date(0).toISOString(), kind: "task_open", body: {} }] : []) }) as never;
 const copy = (path: string, o: object = {}) => ({ task: "t1", path, bytes: 2 * GB, keep: "too_big" as const, since: new Date(0).toISOString(), ...o });
 
 test("what has stayed a week comes up once a week, across a restart: to its task while it goes on, else to the partner; what only waits for another is not said", async () => {
@@ -130,7 +130,7 @@ test("the line of a day: what Ducter takes, what goes, what stays and since when
 test("one way to turn clearing off: plan only names containers and files, off asks nothing; on, a container goes the sweep after it was named, and saved work is in the account", async () => {
   const b = books({ now: () => 9 * DAY, dataDir: dir });
   const asked: object[] = [];
-  const box = { id: "c1", name: "db", task: "t1", bytes: GB };
+  const box = { id: "c1", name: "db", task: "t1", bytes: GB, created: new Date(DAY).toISOString() };
   const ops = { leftTidy: async (a: object) => (asked.push(a), { would: [], gone: [], kept: {}, boxes: (a as { boxes?: string[] }).boxes?.length ? [] : [box] }) };
   for (const mode of ["off", "plan", "plan", "on", "on"] as const) await b.left("w", "box", ops, [], mode);
   expect(asked).toEqual([
@@ -142,4 +142,20 @@ test("one way to turn clearing off: plan only names containers and files, off as
   const from = new Date(90 * DAY).toISOString();
   const a = await b.account({ device: "w", name: "box", sizes: [], copies: { looked: 1, gone: [], kept: {}, bytes: 0, savedBytes: 2 * GB, savedGoes: { n: 3, bytes: GB, from } } as never, rows: [] });
   expect([a.saved, a.goes]).toEqual([2 * GB, [{ what: "saved", n: 3, bytes: GB, from }]]);
+});
+
+test("folders a container left as another user: the person hears it once, after a week, with the one line that hands them back", async () => {
+  let clock = 6 * DAY;
+  const paths = (o: object[]) => books({ now: () => clock, dataDir: dir }).account({ device: "w", name: "box", sizes: [], copies: { looked: 1, gone: [], kept: {}, bytes: 0, stays: o } as never, rows: [] });
+  const b = () => books({ now: () => clock, dataDir: dir });
+  const db = copy("/s/it's db", { keep: "unreadable", giveTo: "me" });
+  const round = async (...o: object[]) => ((a) => [b().notOurs(a).map((s) => s.path), b().news(a, () => false).map((s) => s.path)])(await paths(o));
+  expect(await round(db)).toEqual([[], []]);
+  clock = 7 * DAY;
+  expect(await round(copy("/small", { giveTo: "me", bytes: GB / 2 }))).toEqual([[], []]);
+  expect(await round(db, copy("/big"))).toEqual([["/s/it's db"], ["/big"]]); // the partner isn't asked to do what it can't
+  clock = 30 * DAY;
+  expect((await round(db))[0]).toEqual([]);
+  expect((await round(db, copy("/new", { giveTo: "me" })))[0]).toEqual(["/new"]);
+  for (const lang of ["zh", "en"]) expect(notOursWords(lang, { name: "box", to: "me", paths: ["/s/it's db", "/new"], bytes: 3 * GB })).toContain(`\`\`\`sh\nsudo chown -R me '/s/it'\\''s db' '/new'\n\`\`\``);
 });

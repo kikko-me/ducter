@@ -1069,6 +1069,10 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 	if d.Always != nil && d.Always.Often && !a.replyOpen[id] {
 		uiText(c, a.L.T("always.often")).FontSize(t.SM).FontWeight(700).TextColor(t.NeedsYou.Ink).LineHeight(1.45)
 	}
+	// D1301 (#1054): what Always do this would cover, and what the service doesn't say, before the press.
+	if s := a.writeScope(d); s != "" && offered && lead == nil && d.Key == nil && !a.replyOpen[id] && a.standInReady(id) == nil {
+		uiText(c.Key("ask-scope"), autospace(s)).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.45)).MinWidth(0)
+	}
 	// D967: an answer the stand-in has ready is this card's own choice: its words above, 好，就这样 the
 	// primary, 改一下 opening the reply with them, 晚点再问我 kept (one set of actions, as the web).
 	var sr *protocol.StandInPrepared
@@ -1278,6 +1282,20 @@ func (a *App) leftDraft(c *ui.Context, d *store.DecisionState, st decisionStyle)
 			}
 		})
 	})
+}
+
+// writeScope is, for a write whose service says nothing of itself (D1301),
+// what a tap on Always do this keeps, and what the service left unsaid.
+func (a *App) writeScope(d *store.DecisionState) string {
+	if d.Always == nil || d.Always.Conn == nil || !d.Always.Conn.Unsaid {
+		return ""
+	}
+	conn := d.Always.Conn
+	scope := a.L.T("always.scope.here")
+	if conn.At != nil && conn.At.Name != "" {
+		scope = a.L.T("always.scope.at", conn.At.Name)
+	}
+	return a.L.T("always.scope.line", scope, a.L.T("standing.write.unsaid", conn.Connection))
 }
 
 // holdLabel is Hold's words: 先等等, or what holding means for a where ask

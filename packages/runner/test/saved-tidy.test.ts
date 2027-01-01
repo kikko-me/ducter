@@ -21,15 +21,15 @@ const g = (dir: string, ...a: string[]) => {
   return r.stdout.toString().trim();
 };
 /** A task's copy with a commit of its own and a file of `mb`, cleared on `day`: its work is saved that day. */
-async function saved(task: string, day: number, mb = 1) {
+async function saved(task: string, day: number, mb = 1, committed = false) {
   const at = join(data, "scratch", task, "app");
   mkdirSync(join(at, ".."), { recursive: true });
   g(d, "clone", "-q", origin, at);
   g(at, "remote", "set-url", "origin", "https://example.com/acme/site.git");
-  writeFileSync(join(at, "b.txt"), `${task}\n`);
+  writeFileSync(join(at, "b.txt"), committed ? randomBytes(mb * MB) : `${task}\n`);
   g(at, "add", ".");
   g(at, "commit", "-qm", `only ${task}`);
-  writeFileSync(join(at, "big.bin"), randomBytes(mb * MB));
+  if (!committed) writeFileSync(join(at, "big.bin"), randomBytes(mb * MB));
   const r = await tidyCopies(data, { now: T0 + day * DAY, used: async () => [] });
   expect(r.gone.map((c) => c.task)).toEqual([task]);
   return at;
@@ -107,6 +107,21 @@ posix("short of room: the oldest first, only until there is room, and nothing be
   await until(105, 73, { disk: async () => undefined }); // 36 days old, on a disk that can't be read
   expect(await names()).toEqual(["t4"]);
 });
+
+posix("an earlier Ducter's shallow repository beside the one that took over: both count as saved work, and making room stops as soon as either gave enough", async () => {
+  await saved("t1", 10, 5, true);
+  const bare = join(data, "saved-work/copies.git");
+  writeFileSync(join(bare, "shallow"), `${g(origin, "rev-parse", "HEAD")}\n`);
+  await saved("t2", 20, 5, true);
+  expect(existsSync(join(data, "saved-work/copies-full.git"))).toBe(true);
+  let free = 500 * GB;
+  const disk = async () => ({ free, total: 1000 * GB });
+  const first = await until(60, 55, { disk });
+  expect([first.savedBytes! > 10 * MB, await names()]).toEqual([true, ["t1", "t2"]]);
+  free = 100 * GB - 4 * MB;
+  const r = await pass(60.5, { disk });
+  expect([await names(), r.savedBytes! < 6 * MB]).toEqual([["t2"], true]);
+}, 30_000);
 
 posix("what stays: a task that goes on or is held, a home that doesn't say, an age nobody can read, a clock in the future, one just asked for", async () => {
   const at = await saved("t1", 10);

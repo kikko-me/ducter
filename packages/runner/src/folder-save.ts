@@ -20,11 +20,6 @@ export async function saveMost(dir: string): Promise<number> {
   const s = await statfs(dir).catch(() => undefined);
   return Math.min(10 * GB, Math.max(2 * GB, s ? (s.blocks * s.bsize) / 100 : 0));
 }
-/** Room for the archive and for building it again beside it, with some left. */
-export async function roomToSave(dir: string, bytes: number): Promise<boolean> {
-  const s = await statfs(dir).catch(() => undefined);
-  return !!s && s.bavail * s.bsize > bytes * 2 + 2 * GB;
-}
 
 export interface FolderLook {
   /** Every name in it, with its kind, its rights, its size and its two times. */
@@ -91,8 +86,8 @@ export async function lookFolder(copy: string, scratch: string, most: number): P
 export const printFolder = (f: FolderLook): string => Bun.hash(JSON.stringify(f.list)).toString(36);
 
 /** Saves the folder into `at`, and proves it; throws where it can't, and then nothing may go. */
-export async function saveFolder(copy: string, look: FolderLook, at: string): Promise<void> {
-  if (!(await roomToSave(at, look.bytes))) throw new Unsure("the disk has no room to save it");
+export async function saveFolder(copy: string, look: FolderLook, at: string, room: (bytes: number) => Promise<void>): Promise<void> {
+  await room(look.bytes);
   if (!(await sh(["tar", ...(await packs()), "-C", copy, "--null", "--no-recursion", "-czf", join(at, "folder.tgz"), "-T", "-"], { ms: 60 * 60_000, input: look.list.map((e) => `./${e.at}`).join("\0") })).ok) throw new Unsure("it can't be packed");
   const again = join(at, "check");
   try {

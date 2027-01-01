@@ -12,19 +12,20 @@
 // its reason and since when, tried again at growing waits, and after a week comes before whoever can do something.
 //
 // Saved work is one bare repository per computer (`<data>/saved-work/copies.git`, so ten copies of one
-// project cost one) with refs/keep/<id>/…, and `<data>/saved-work/<id>/`: copy.json, changes.diff, deleted.txt, files.tgz;
-// or folder.json and folder.tgz. How long it is kept is saved-tidy.ts's.
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+// project cost one; save-store.ts says when it is another) with refs/keep/<id>/…, and `<data>/saved-work/<id>/`: copy.json, config,
+// changes.diff, deleted.txt, files.tgz; or folder.json and folder.tgz. How long it is kept is saved-tidy.ts's.
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
-import { buildFolder, type FolderLook, lookFolder, printFolder, roomToSave, saveFolder, saveMost } from "./folder-save.ts";
-import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, strays, survey } from "./only-here.ts";
+import { buildFolder, type FolderLook, lookFolder, printFolder, saveFolder, saveMost } from "./folder-save.ts";
+import { borrowsFrom, commonByHand, compared, type Extras, extras, madeAgain, modulesIn, type OnlyHere, ownHooks, ownInfo, ownSettings, strays, survey } from "./only-here.ts";
 import { ownedByOther, mountsIn, removeTree } from "./remove-tree.ts";
 import { each, git, gitAt, inTime, isThere, must, names, none, packs, sh, told, unpacks, Unsure, within, words, zs } from "./run-git.ts";
+import { asideMayGo, asideName, diskFree, forget, holdsAll, isShallow, NoRoom, objectBytes, pickStore, savedDir, SAVED_KEEP_MS, sharedStores, storeOf, sumsOf, synced, unreadable, wouldAdd } from "./save-store.ts";
 import type { SavedTidied } from "./saved-tidy.ts";
-import { GOING, goingName, scratchInHand } from "./scratch-tidy.ts";
+import { goingDir, scratchInHand } from "./scratch-tidy.ts";
 import { book, dropOldPlans, planned, stays } from "./tidy-book.ts";
 import type { TreesTidied } from "./tree-tidy.ts";
 
@@ -32,8 +33,7 @@ const HOUR = 3600_000;
 export const COPY_CLEAN_MS = 24 * HOUR;
 export const COPY_SAVED_MS = 72 * HOUR;
 export const COPY_TIGHT_MS = 6 * HOUR;
-/** D1303: work saved out of a copy is kept this long, and never less than 30 days (saved-tidy.ts). */
-export const SAVED_KEEP_MS = 90 * 24 * HOUR;
+export { SAVED_KEEP_MS, savedDir } from "./save-store.ts";
 /** D1303: what the usual save can't carry, and big files no build is known to make, wait this long (three days on a nearly full disk). */
 export const COPY_FOLDER_MS = 7 * 24 * HOUR;
 /** More than this in files git doesn't have, and the copy waits as long. */
@@ -286,6 +286,8 @@ interface Facts extends CopyLook {
   more?: Extras;
   /** D1303: more than the usual save takes in files no build is known to make: it waits longer, and is written down first. */
   big?: number;
+  /** How much the save has to take of its files. */
+  size: number;
 }
 const kb = (du: string) => (Number(du.split(/\s/)[0]) || 0) * 1024;
 
@@ -298,7 +300,7 @@ async function sameFile(a: string, b: string, size: number): Promise<boolean> {
 
 /** `bigAfter`: how long it must have lain for its big files to be saved, too. */
 async function look(task: string, copy: string, now: number, bigAfter = COPY_FOLDER_MS): Promise<Facts> {
-  const base: Facts = { task, path: copy, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [], tip: "", refs: "", staged: false, marks: "" };
+  const base: Facts = { task, path: copy, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [], tip: "", refs: "", staged: false, marks: "", size: 0 };
   const dirs = await gitDirs(copy);
   if (!dirs) return unread(base, now);
   Object.assign(base, dirs, { linked: dirs.own !== dirs.common });
@@ -336,6 +338,8 @@ async function look(task: string, copy: string, now: number, bigAfter = COPY_FOL
     if (!on || (await isThere(join(dirs.common, on)))) return { ...base, keep: "cant_tell" };
   }
   base.refs = `${await told(copy, ["for-each-ref", "--format=%(objectname) %(refname)"])}${base.linked ? "" : await words(join(dirs.common, "logs/refs/stash"))}`;
+  if (base.refs.includes("\ufffd")) base.left ??= "odd_name";
+  if ((await words(join(dirs.common, "info/grafts"))).trim()) return { ...base, keep: "cant_tell" }; // git itself reads another history then
   const stash = !base.linked && !!(await told(copy, ["rev-parse", "-q", "--verify", "refs/stash"]));
   if (base.tip) {
     const n = await git(copy, ["rev-list", "--count", "HEAD", ...(base.linked ? [] : ["--branches"]), ...(stash ? ["refs/stash"] : []), ...(elsewhere(remotes.out) ? ["--not", "--remotes"] : [])]);
@@ -348,15 +352,21 @@ async function look(task: string, copy: string, now: number, bigAfter = COPY_FOL
   const most = base.idleMs >= bigAfter ? await saveMost(copy) : SAVE_MAX;
   const marks: string[] = [];
   /** False once they are more than the save takes: then it stays, and the rest needn't be looked at. */
-  const see = async (x: string) => {
+  const see = async (x: string, sure = true) => {
+    // Read as text, such a name is another one: nothing could be asked or saved by it.
+    if (x.includes("\ufffd")) return void (base.left ??= "odd_name");
     const s = await lstat(join(copy, x)).catch((e) => (none(e) ? undefined : Promise.reject(e))); // a file may stand where its folder was
+    if (!s && sure) throw new Unsure(`listed, and not there: ${x}`);
     marks.push(s ? `${x}|${s.size}|${s.mtimeMs}|${s.ctimeMs}` : x);
     return s;
   };
-  for (const x of changed) await see(x);
+  for (const x of changed) size += (await see(x, false))?.size ?? 0;
+  base.size = size;
+  size = 0;
   for (const x of untracked) if ((size += (await see(x))?.size ?? 0) > most) break;
   const ignored: string[] = [];
-  const hooks = !base.linked && dirs.own === join(await realpath(copy), ".git") ? (await ownHooks(dirs.common)).map((h) => `.git/${h}`) : [];
+  const hooks = !base.linked && dirs.own === join(await realpath(copy), ".git") ? (await ownHooks(dirs.common)).map((h) => `.git/${h}`).concat((await ownInfo(dirs.common)).map((f) => `.git/${f}`)) : [];
+  await see(relative(copy, join(dirs.common, "config")));
   for (const x of [...zs(ig.out), ...hooks]) {
     if (size > most) break;
     if (await made(x)) continue;
@@ -367,6 +377,7 @@ async function look(task: string, copy: string, now: number, bigAfter = COPY_FOL
     size += s.size;
     ignored.push(x);
   }
+  base.size += size;
   base.marks = Bun.hash(marks.join("\0")).toString(36);
   base.loose = [...untracked, ...ignored];
   base.changed = [...changed, ...untracked].sort();
@@ -461,7 +472,6 @@ async function dependedOn(copies: Facts[], others: string[]): Promise<Map<string
   return by;
 }
 
-export const savedDir = (dataDir: string) => join(dataDir, "saved-work");
 const savedId = (c: { task: string; path: string }) => `${c.task}-${createHash("sha256").update(c.path).digest("hex").slice(0, 10)}`;
 
 /** A clone made with --filter: git fetches the rest from its remote when it needs it. */
@@ -529,32 +539,48 @@ async function gather(c: Facts, tmp: string): Promise<string> {
   return at;
 }
 
-/** Saves what is only in this copy, and checks it is there; `folder`: as the folder it is. Its name in the saved work, or why nothing may go. */
-async function save(dataDir: string, c: Facts, now: number, folder?: FolderLook): Promise<{ id: string } | { no: string }> {
+/** What a save would do to the disk, when its copy goes before its ordinary time to make room. */
+interface Early {
+  gives: number;
+}
+/**
+ * Saves what is only in this copy, and checks it is there; `folder`: as the folder it is. Its name in the saved work and the room it
+ * took, or why nothing may go. `early`: the copy goes sooner because the disk is short, so a save that takes as much as it gives isn't made.
+ */
+async function save(dataDir: string, c: Facts, now: number, free: () => Promise<number | undefined>, early?: Early, folder?: FolderLook): Promise<{ id: string; took: number } | { no: string; room?: true }> {
   const dir = savedDir(dataDir);
-  const bare = join(dir, "copies.git");
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  if (!(await isThere(bare))) await must(dir, ["init", "-q", "--bare", bare]);
   // Never in the place of an earlier one: each is the only one there is of its copy.
   let id = savedId(c);
   if (await isThere(join(dir, id))) id = `${id}-${Date.now().toString(36)}`;
   const tmp = join(dir, `${id}.new`);
   await rm(tmp, { recursive: true, force: true });
   await mkdir(tmp, { mode: 0o700 });
+  /** What is written here may be on the disk twice for a while: packed, and put together again to compare. */
+  const room = async (bytes: number) => {
+    if (early && bytes >= early.gives) throw new NoRoom("its save would take as much room as it gives back");
+    const has = await free();
+    if (has !== undefined && has < 2 * bytes) throw new NoRoom("the disk has no room to save it");
+  };
+  const shared = async () => (await each(await sharedStores(dataDir), 1, objectBytes)).reduce((a, b) => a + b, 0);
   try {
+    const had = await shared();
     if (folder) {
-      await saveFolder(c.path, folder, tmp);
+      await saveFolder(c.path, folder, tmp, room);
       const branch = (await git(c.path, ["symbolic-ref", "-q", "--short", "HEAD"])).out.trim();
-      await writeFile(join(tmp, "folder.json"), JSON.stringify({ whole: true, ...(branch ? { branch } : {}), commits: c.commits, files: c.files, ...saidAt(c, now) }), { mode: 0o600 });
+      await writeFile(join(tmp, "folder.json"), JSON.stringify({ whole: true, ...(branch ? { branch } : {}), commits: c.commits, files: c.files, ...saidAt(c, now), sums: await sumsOf(tmp) }), { mode: 0o600 });
     } else {
-      if (c.big && !(await roomToSave(dir, c.big))) throw new Unsure("the disk has no room to save it");
-      await saveAs(c, now, id, tmp, bare);
+      await room(c.size);
+      await saveAs(dataDir, c, now, id, tmp, room);
     }
+    await synced(tmp);
     await rename(tmp, join(dir, id));
-    return { id };
+    for (const x of [dir, dataDir]) await synced(x, false);
+    const du = await sh(["du", "-sk", join(dir, id)], { ms: 120_000 });
+    return { id, took: (Number(du.out.split(/\s/)[0]) || 0) * 1024 + Math.max(0, (await shared()) - had) };
   } catch (e) {
     await unsave(dataDir, id);
-    return { no: e instanceof Unsure ? e.message : "its work couldn't be saved" };
+    return { no: e instanceof Unsure ? e.message : "its work couldn't be saved", ...(e instanceof NoRoom ? { room: true as const } : {}) };
   }
 }
 /** Older ones let go of what is 30 days past its `at`: what they find there is so much later that they keep it 90 days, too. */
@@ -562,13 +588,27 @@ const OLD_KEEP_MS = 30 * 24 * HOUR;
 const saidAt = (c: Facts, now: number) => ({ task: c.task, path: c.path, at: new Date(now + SAVED_KEEP_MS - OLD_KEEP_MS).toISOString(), savedAt: new Date(now).toISOString() });
 /** A save whose copy is still there after all, or that didn't come to its end. */
 async function unsave(dataDir: string, id: string) {
-  const dir = savedDir(dataDir);
-  for (const x of [id, `${id}.new`]) await rm(join(dir, x), { recursive: true, force: true }).catch(() => {});
-  const bare = join(dir, "copies.git");
-  const refs = await sh(["git", "--git-dir", bare, "for-each-ref", "--format=delete %(refname)", `refs/keep/${id}/`]);
-  if (refs.out.trim()) await sh(["git", "--git-dir", bare, "update-ref", "--stdin"], { input: refs.out });
+  for (const x of [id, `${id}.new`]) await rm(join(savedDir(dataDir), x), { recursive: true, force: true }).catch(() => {});
+  await forget(dataDir, id);
 }
-async function saveAs(c: Facts, now: number, id: string, tmp: string, bare: string): Promise<void> {
+/** An address as it may be said: a key in it stays in the save's own copy of the settings. */
+const plainUrl = (url: string) => url.replace(/^([a-z+]+:\/\/)[^/@]*@/i, (_, p: string) => (/^ssh/i.test(p) ? _ : p)).replace(/^(ssh:\/\/[^/@:]*):[^/@]*@/i, "$1@");
+/** Of a copy whose every commit is at some remote: where HEAD's is, when that isn't origin, and every address one of them needs. */
+async function whereItIs(c: Facts): Promise<{ on?: string; also?: string[] }> {
+  const revs = ["HEAD", ...(c.linked ? [] : ["--branches"])];
+  const left = async (what: string[], at: string[]) => Number(await must(c.path, ["rev-list", "--count", ...what, "--not", ...at.map((r) => `--remotes=${r}`)]));
+  const all = (await must(c.path, ["remote"])).split("\n").filter(Boolean).sort((a, b) => Number(b === "origin") - Number(a === "origin"));
+  const url = async (r: string) => plainUrl((await must(c.path, ["remote", "get-url", r])).trim());
+  const used: string[] = [];
+  let on: string | undefined;
+  for (const r of all) if (!(await left(["HEAD"], [r]))) ((on ??= r), used.length || used.push(r));
+  for (const r of all) if (!used.includes(r) && (await left(revs, used)) > (await left(revs, [...used, r]))) used.push(r);
+  // A worktree's branch stays in the repository it hangs on.
+  if (!on && c.linked) return { on: dirname(c.common) };
+  if (!on || (on === "origin" && used.length === 1)) return {};
+  return { on: await url(on), also: await each(used.filter((r) => r !== on), 1, url) };
+}
+async function saveAs(dataDir: string, c: Facts, now: number, id: string, tmp: string, room: (bytes: number) => Promise<void>): Promise<void> {
   const not = (what: string): never => {
     throw new Unsure(what);
   };
@@ -579,15 +619,18 @@ async function saveAs(c: Facts, now: number, id: string, tmp: string, bare: stri
   const stash = !c.linked && !!(await told(c.path, ["rev-parse", "-q", "--verify", "refs/stash"]));
   const partial = !!tip && (await partialClone(c.path));
   const more = c.more!;
+  let repo: string | undefined;
   if (partial) {
     if (!(await savePartial(c, ["HEAD", ...(c.linked ? [] : ["--branches"]), ...(stash ? ["refs/stash"] : [])], tmp))) not("its remote doesn't answer");
   } else if (tip) {
     const x = await gather(c, tmp);
-    await must(tmp, ["--git-dir", bare, "fetch", "-q", "--no-tags", "--update-shallow", "--no-auto-gc", "--no-write-fetch-head", x, `+refs/x/*:refs/keep/${id}/*`], 15 * 60_000);
-    // D1304: a count says nothing about what is in there: every name must stand for the same there.
-    const list = async (at: string, under: string) => (await must(tmp, ["--git-dir", at, "for-each-ref", "--format=%(objectname) %(refname)", under])).replaceAll(` ${under}`, " ");
-    const [mine, theirs] = [await list(x, "refs/x/"), await list(bare, `refs/keep/${id}/`)];
-    if (!mine || mine !== theirs) not("its commits aren't all there");
+    const to = await pickStore(dataDir, tmp, await isShallow(c.path));
+    repo = to.repo;
+    const ids = (await must(c.path, ["for-each-ref", "--format=%(objectname)"])).split("\n").filter(Boolean);
+    await room(c.size + (await wouldAdd(tmp, x, [...new Set(ids)], to.at)));
+    await must(tmp, ["-c", "core.fsync=all", "--git-dir", to.at, "fetch", "-q", "--no-tags", ...(repo === "own" ? ["--update-shallow"] : []), "--no-auto-gc", "--no-write-fetch-head", x, `+refs/x/*:refs/keep/${id}/*`], 15 * 60_000);
+    // D1304: a count says nothing about what is in there: the same names, the same history behind each, and every object of it.
+    if (!(await holdsAll(tmp, x, "refs/x/", to.at, `refs/keep/${id}/`))) not("its commits aren't all there");
     await rm(x, { recursive: true, force: true });
   }
   // D1174: a deleted file is kept by its name. As a patch each one is its whole text again: a copy emptied of its
@@ -598,12 +641,15 @@ async function saveAs(c: Facts, now: number, id: string, tmp: string, bare: stri
   await must(c.path, ["diff", ...(tip ? ["HEAD", "--no-renames", "--diff-filter=d"] : ["--cached"]), "--binary", "--no-ext-diff", "--no-textconv", `--output=${diff}`], 5 * 60_000);
   if (!(await stat(diff)).size) await rm(diff);
   if (c.loose.length && !(await sh(["tar", ...(await packs()), "-C", c.path, "--null", "-T", "-", "-czf", join(tmp, "files.tgz")], { ms: 60 * 60_000, input: c.loose.map((x) => `./${x}`).join("\0") })).ok) not("its files can't be packed");
+  await copyFile(join(c.common, "config"), join(tmp, "config"));
+  await chmod(join(tmp, "config"), 0o600); // an address in it may hold a key
   const heads = partial && !c.linked ? Object.fromEntries((await must(c.path, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"])).split("\n").filter(Boolean).map((l) => l.split(" ") as [string, string])) : undefined;
   const also = [more.stashes.length, more.left.length, more.refs.length, c.staged].some(Boolean);
   const j: Omit<SavedCopy, "id"> & { savedAt: string } = {
     ...(partial ? { partial, heads, ...(stash ? { stash: (await told(c.path, ["rev-parse", "refs/stash"]))! } : {}) } : {}),
+    ...(repo ? { repo } : {}), ...(await ownSettings(c.path) ? { settings: true as const } : {}), ...(tip && !c.commits ? await whereItIs(c) : {}),
     ...(also ? { more: { stashes: more.stashes.map((s) => s.words), ...(more.last ? { last: more.last } : {}), left: more.left, refs: more.refs.map((r) => r.name), ...(c.staged ? { staged: true as const } : {}) } } : {}),
-    ...saidAt(c, now), ...(url ? { url: url.replace(/^(https?:\/\/)[^/@]*@/, "$1") } : {}), ...(branch ? { branch } : {}), ...(tip ? { tip } : {}), commits: c.commits, files: c.files,
+    ...saidAt(c, now), ...(url ? { url: plainUrl(url) } : {}), ...(branch ? { branch } : {}), ...(tip ? { tip } : {}), commits: c.commits, files: c.files, sums: await sumsOf(tmp),
   };
   await writeFile(join(tmp, "copy.json"), JSON.stringify(j), { mode: 0o600 });
   // The files: put together again beside the save, and compared.
@@ -615,8 +661,8 @@ async function saveAs(c: Facts, now: number, id: string, tmp: string, bare: stri
  * can't be moved stays as it was. What of it can't be removed (a container's files), or wasn't before Ducter stopped, lies
  * beside the scratches and is tried again with the task's next tidying; the copy itself comes back from its save.
  */
-async function remove(dataDir: string, c: Facts): Promise<boolean> {
-  const to = goingName(dataDir, c.task);
+async function remove(dataDir: string, c: Facts, id: string): Promise<boolean> {
+  const to = join(goingDir(dataDir), asideName(c.task, id));
   await mkdir(dirname(to), { recursive: true }).catch(() => {});
   if (!(await rename(c.path, to).then(() => true, () => false))) return false;
   const now = new Date();
@@ -627,6 +673,14 @@ async function remove(dataDir: string, c: Facts): Promise<boolean> {
   return true;
 }
 
+/** What Ducter 0.1.402 left of a save whose time was up; since then the home's log has it (tidy-book.ts). */
+const goneNote = async (at: string) => {
+  try {
+    return JSON.parse(await readFile(join(at, "gone.json"), "utf8")) as { task: string; path: string; at: string };
+  } catch {
+    return undefined;
+  }
+};
 /** Tasks that went on, by data folder and id: their copies were asked for, so a pass under way takes none of them. */
 const wanted = new Map<string, number>();
 let asks = 0;
@@ -647,13 +701,15 @@ export interface TidyCopiesOpts {
   now?: number;
   /** Tests: what is in use here. */
   used?: () => Promise<string[] | undefined>;
+  /** Tests: how much room is free. */
+  free?: () => Promise<number | undefined>;
   /** Other folders whose repositories may lean on a copy (Ducter's own worktrees). */
   others?: string[];
 }
 
 /** One that doesn't answer (a share that went away under it) stays, and the others have their turn. */
 const lookAt = (task: string, path: string, now: number, bigAfter?: number): Promise<Facts> => {
-  const no: Facts = { task, path, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [], tip: "", refs: "", staged: false, marks: "", keep: "cant_tell" };
+  const no: Facts = { task, path, idleMs: 0, bytes: 0, commits: 0, files: 0, own: "", common: "", linked: false, loose: [], changed: [], touched: 0, inner: [], tip: "", refs: "", staged: false, marks: "", size: 0, keep: "cant_tell" };
   return inTime(look(task, path, now, bigAfter).catch(() => unread(no, now)).catch(() => no), 15 * 60_000, no);
 };
 /** When it may go, on a disk with room and on a nearly full one. `folder`: only saved as the folder it is, or with big files. */
@@ -679,13 +735,14 @@ const WORDS: Record<string, string> = {
   locked: "the worktree is locked",
 };
 /** What a removal couldn't take (a container's files), once it has lain there a day: tried again, and said. */
-async function leftOvers(root: string, now: number): Promise<CopyLook[]> {
+async function leftOvers(dataDir: string, now: number): Promise<CopyLook[]> {
   const out: CopyLook[] = [];
-  for (const n of await readdir(join(root, GOING)).catch(() => [] as string[])) {
-    const path = join(root, GOING, n);
+  for (const n of await readdir(goingDir(dataDir)).catch(() => [] as string[])) {
+    const path = join(goingDir(dataDir), n);
+    const task = n.slice(0, n.lastIndexOf("-"));
     const at = (await lstat(path).catch(() => undefined))?.mtimeMs;
-    if (at === undefined || now - at < 24 * HOUR || (await removeTree(path))) continue;
-    out.push({ task: n.slice(0, n.lastIndexOf("-")), path, idleMs: now - at, bytes: kb((await sh(["du", "-sk", path], { ms: 120_000 })).out), commits: 0, files: 0, keep: "not_removed" });
+    if (at === undefined || now - at < 24 * HOUR || ((await asideMayGo(dataDir, task, path, n)) && (await removeTree(path)))) continue;
+    out.push({ task, path, idleMs: now - at, bytes: kb((await sh(["du", "-sk", path], { ms: 120_000 })).out), commits: 0, files: 0, keep: "not_removed" });
   }
   return out;
 }
@@ -711,7 +768,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   const usedNow = o.used ?? usedPaths;
   const busy = new Set(o.busy ?? []);
   const res: CopiesTidied = { looked: 0, gone: [], kept: {}, bytes: 0 };
-  const left = o.plan ? [] : await leftOvers(root, now);
+  const left = o.plan ? [] : await leftOvers(dataDir, now);
   const found: { task: string; path: string }[] = [];
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) if (e.isDirectory() && /^[A-Za-z0-9_-]+$/.test(e.name)) for (const p of await findCopies(join(root, e.name))) found.push({ task: e.name, path: p });
   if (!found.length && !left.length) return res;
@@ -736,8 +793,13 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   const waited = new Set<string>();
   const stop = (c: Facts, keep: CopyKeep, why?: OnlyHere, words?: string) => ((c.keep = keep), (c.why = why), (c.words = words));
   const due = (c: Facts, folder: boolean, idle = c.idleMs) => idle >= waitsFor({ ...c, folder }, false) || (idle >= waitsFor({ ...c, folder }, true) && res.bytes < (o.need ?? 0));
+  const free = o.free ?? (() => diskFree(dataDir));
+  const early = (c: Facts, folder: boolean): Early | undefined => (c.idleMs < waitsFor({ ...c, folder }, false) ? { gives: c.bytes } : undefined);
+  /** What the last save took. */
+  let took = 0;
   /** One copy whose time has come. True: it is gone. */
   const take = async (c: Facts): Promise<boolean> => {
+    took = 0;
     /** What stands in the way of the usual save. */
     let hard: { keep: CopyKeep; why?: OnlyHere; words?: string } | undefined = c.keep ? { keep: c.keep } : undefined;
     let it = c;
@@ -751,8 +813,9 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
       else if (o.plan) return true;
       else if (it.big && !(await book(dataDir, (b) => planned(b, stayKey(c.path), print(it), now)))) return ahead.add(c.path), false;
       else {
-        const s = await save(dataDir, it, now);
-        if ("id" in s) id = s.id;
+        const s = await save(dataDir, it, now, free, early(c, false));
+        if ("id" in s) (id = s.id), (took = s.took);
+        else if (s.room) return stop(c, "not_saved", "no_room", s.no), false; // the whole folder would take more
         else hard = { keep: "not_saved", why: "not_compared", words: s.no };
       }
     }
@@ -771,9 +834,9 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
       if (!due(c, true)) return false;
       if (o.plan) return true;
       if (!(await book(dataDir, (b) => planned(b, stayKey(c.path), printFolder(folder!), now)))) return ahead.add(c.path), false;
-      const s = await save(dataDir, c, now, folder);
+      const s = await save(dataDir, c, now, free, early(c, true), folder);
       if ("no" in s) return (c.words = `${WORDS[hard.why ?? hard.keep] ?? hard.keep}; ${s.no}`), false;
-      id = s.id;
+      (id = s.id), (took = s.took);
     }
     // Saving took its time too. What is in use is asked first (it takes seconds), then the copy is read: it is still the one
     // that was saved, no disk was put in it, and its task didn't go on.
@@ -783,7 +846,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
       await unsave(dataDir, id!);
       return stop(c, "in_use"), false;
     }
-    const going = remove(dataDir, it);
+    const going = remove(dataDir, it, id!);
     const key = taskKey(dataDir, c.task);
     moving.set(key, going);
     const went = await going;
@@ -828,7 +891,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
       if (!went) continue;
       gone.add(c.path);
       more = true;
-      res.bytes += c.bytes;
+      res.bytes += Math.max(0, c.bytes - took); // what the disk got
     }
   }
   const brief = (c: Facts): CopyLook => ({ task: c.task, path: c.path, idleMs: c.idleMs, bytes: c.bytes, commits: c.commits, files: c.files });
@@ -881,12 +944,26 @@ export interface SavedCopy {
   whole?: true;
   /** D1304: files git ignores were saved with it (an `.env`), though it had no work in it. */
   loose?: true;
+  /** Which repository has its commits (save-store.ts); none: copies.git. */
+  repo?: string;
+  /** Its files by what was in them. */
+  sums?: Record<string, string>;
+  /** Somebody set something in its settings; they are in `config`. */
+  settings?: true;
+  /** All of it is elsewhere, and not (only) on origin: where HEAD's commit is, and the others. */
+  on?: string;
+  also?: string[];
+  /** Said when it couldn't be put back: what of its save can't be read, and where the copy itself still lies. */
+  bad?: string[];
+  aside?: string;
+  /** Put back from a shallow repository: its history ends where that did. */
+  cut?: true;
   /** When it was put back, or its task told of it: that is done once. */
   back?: string;
   /** Its folder in saved-work. */
   id: string;
 }
-export const savedHadWork = (s: SavedCopy) => !!(s.commits || s.files || s.more || s.whole || s.loose);
+export const savedHadWork = (s: SavedCopy) => !!(s.commits || s.files || s.more || s.whole || s.loose || s.sums?.["files.tgz"]);
 const savedFile = async (at: string): Promise<[string, SavedCopy & { savedAt?: string }] | undefined> => {
   for (const n of ["copy.json", "folder.json"]) {
     try {
@@ -923,6 +1000,8 @@ export interface CopiesBack {
   clean: SavedCopy[];
   /** D1304: saved from a place where a newer copy stands, or was put back now: only named. */
   earlier?: SavedCopy[];
+  /** Never asked for while it was kept, and gone since. Said once. */
+  over?: { path: string; at: string }[];
 }
 /** `git stash list` reads its own record, which a ref alone doesn't make. */
 const stashBack = async (dir: string, commit: string, as = "put back by Ducter") => (await git(dir, ["stash", "store", "-m", as, (await git(dir, ["rev-parse", commit])).out.trim()])).ok;
@@ -933,17 +1012,28 @@ async function partialBack(s: SavedCopy, to: string, bundle: string): Promise<bo
     // What its commits stand on may be on no branch any more, only in a pull request.
     for (const [, sha] of (await git(to, ["bundle", "verify", bundle])).err.matchAll(/^(?:error: )?([0-9a-f]{40,64})\b/gm)) await git(to, ["fetch", "-q", "--no-tags", "origin", sha!], 5 * 60_000);
     const listed = (await git(to, ["bundle", "list-heads", bundle])).out.split("\n").filter(Boolean).map((l) => l.split(" ")[1]!);
-    if (!(await git(to, ["fetch", "-q", "--no-tags", bundle, ...listed.map((r) => `+${r}:refs/ducter/saved/${r}`)], 5 * 60_000)).ok) return false;
+    if (!(await git(to, ["fetch", "-q", "--no-tags", "--stdin", bundle], 5 * 60_000, listed.map((r) => `+${r}:refs/ducter/saved/${r}\n`).join(""))).ok) return false;
   }
   // Asking for a commit it lacks makes git fetch it from the remote.
   for (const [b, sha] of Object.entries(s.heads ?? {}))
     if (!(await git(to, ["rev-parse", "-q", "--verify", `${sha}^{commit}`], 5 * 60_000)).ok || !(await git(to, ["update-ref", `refs/heads/${b}`, sha])).ok) return false;
   return !s.stash || (await stashBack(to, s.stash));
 }
+/** Its remotes, its own name and whatever else was set in it. Not how it hung on another repository: it stands by itself now. */
+async function settingsBack(dir: string, from: string): Promise<boolean> {
+  const to = join(dir, ".git/config");
+  await copyFile(from, to);
+  for (const k of ["core.worktree", "core.bare"]) await git(dir, ["config", "-f", to, "--unset-all", k]);
+  return (await git(dir, ["rev-parse", "--git-dir"])).ok;
+}
 /** Puts a task's copies that held work back where they were, before it goes on. A clean one it clones again itself. */
 export async function restoreCopies(dataDir: string, task: string): Promise<CopiesBack> {
   const res: CopiesBack = { back: [], failed: [], clean: [] };
-  const bare = join(savedDir(dataDir), "copies.git");
+  for (const id of await names(savedDir(dataDir)))
+    if (id.startsWith(`${task}-`)) {
+      const g = await goneNote(join(savedDir(dataDir), id));
+      if (g?.task === task) (res.over ??= []).push({ path: g.path, at: g.at }), await rm(join(savedDir(dataDir), id), { recursive: true, force: true });
+    }
   const seen = new Set<string>();
   for (const s of await savedCopies(dataDir, task)) {
     const id = s.id;
@@ -951,17 +1041,27 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
     const newest = !seen.has(s.path);
     seen.add(s.path);
     if (s.back) continue; // what became of it since is the task's own doing
-    const worked = savedHadWork(s);
+    const bare = storeOf(dataDir, s);
+    const held = savedHadWork(s);
     if (!newest || (await stat(s.path).catch(() => undefined))) {
       // A newer one stands there.
-      if (worked) (res.earlier ??= []).push(s);
+      if (held) (res.earlier ??= []).push(s);
       await setBack(dir);
       continue;
     }
     // D1304: a clean one that had an ignored file of its own (an `.env`) has it in the save: it comes back with it.
-    if (!worked) {
+    if (!held) {
       res.clean.push(s);
       await setBack(dir);
+      continue;
+    }
+    const fails = async (bad: string[]) => {
+      const aside = join(goingDir(dataDir), asideName(task, id));
+      res.failed.push({ ...s, ...(bad.length ? { bad, ...((await isThere(aside).catch(() => false)) ? { aside } : {}) } : {}) });
+    };
+    const bad = await unreadable(dataDir, s, false).catch(() => ["its files"]);
+    if (bad.length) {
+      await fails(bad);
       continue;
     }
     const tmp = `${s.path}.ducter-back`;
@@ -975,6 +1075,8 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
       continue;
     }
     let ok = s.partial ? await partialBack(s, tmp, join(dir, "work.bundle")) : (await sh(["git", "init", "-q", tmp])).ok;
+    // Its own settings first: how its files are written out is among them.
+    if (ok && s.sums?.config) ok = await settingsBack(tmp, join(dir, "config"));
     if (ok && s.tip) {
       if (!s.partial) {
         ok = (await git(tmp, ["fetch", "-q", "--no-tags", "--update-shallow", "--update-head-ok", bare, `+refs/keep/${id}/heads/*:refs/heads/*`, `+refs/keep/${id}/HEAD:refs/ducter/head`], 15 * 60_000)).ok;
@@ -985,7 +1087,7 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
     }
     if (ok && s.more) {
       const n = s.more;
-      ok = (await git(tmp, ["fetch", "-q", "--no-tags", "--update-shallow", bare, ...[...n.refs.map((r) => `+refs/keep/${id}/${r}:${r}`), ...n.left.map((x, i) => `+refs/keep/${id}/left/${i}:refs/ducter/left/${x.slice(0, 12)}`), ...(n.stashes.length ? [`+refs/keep/${id}/stashes/*:refs/ducter/stashes/*`] : []), ...(n.staged ? [`+refs/keep/${id}/staged:refs/ducter/staged`] : [])]], 15 * 60_000)).ok;
+      ok = (await git(tmp, ["fetch", "-q", "--no-tags", "--update-shallow", "--stdin", bare], 15 * 60_000, [...n.refs.map((r) => `+refs/keep/${id}/${r}:${r}`), ...n.left.map((x, i) => `+refs/keep/${id}/left/${i}:refs/ducter/left/${x.slice(0, 12)}`), ...(n.stashes.length ? [`+refs/keep/${id}/stashes/*:refs/ducter/stashes/*`] : []), ...(n.staged ? [`+refs/keep/${id}/staged:refs/ducter/staged`] : [])].map((l) => `${l}\n`).join(""))).ok;
       // A stash goes on top of the list: the oldest first, and the last one again after them.
       if (ok && n.stashes.length) {
         await git(tmp, ["stash", "clear"]);
@@ -993,7 +1095,7 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
         if (ok && (await told(tmp, ["rev-parse", "-q", "--verify", "refs/ducter/stash"]))) ok = await stashBack(tmp, "refs/ducter/stash", n.last);
       }
     }
-    if (ok && s.url && !s.partial) ok = (await git(tmp, ["remote", "add", "origin", s.url])).ok;
+    if (ok && s.url && !s.partial && !s.sums?.config) ok = (await git(tmp, ["remote", "add", "origin", s.url])).ok;
     // First what was deleted: a new file may stand where one was.
     if (ok) for (const f of (await readFile(join(dir, "deleted.txt"), "utf8").catch(() => "")).split("\0")) if (f && within(resolve(tmp, f), tmp)) await rm(resolve(tmp, f), { force: true });
     if (ok && (await stat(join(dir, "changes.diff")).catch(() => undefined))) ok = (await git(tmp, ["apply", "--binary", "--whitespace=nowarn", join(dir, "changes.diff")], 5 * 60_000)).ok;
@@ -1001,10 +1103,15 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
     if (ok && s.more?.staged) ok = (await git(tmp, ["read-tree", "refs/ducter/staged^{tree}"])).ok;
     // What the above only needed on the way.
     if (ok) for (const r of (await git(tmp, ["for-each-ref", "--format=%(refname)", "refs/ducter"])).out.split("\n")) if (r && !r.startsWith("refs/ducter/left/")) await git(tmp, ["update-ref", "-d", r]);
+    const cut = ok && !s.partial && (await isShallow(tmp).catch(() => false));
     if (ok) ok = await rename(tmp, s.path).then(() => true, () => false);
-    if (!ok) await rm(tmp, { recursive: true, force: true }).catch(() => {});
-    else await setBack(dir);
-    (ok ? res.back : res.failed).push(s);
+    if (ok) {
+      await setBack(dir);
+      res.back.push(cut ? { ...s, cut } : s);
+      continue;
+    }
+    await rm(tmp, { recursive: true, force: true }).catch(() => {});
+    await fails(await unreadable(dataDir, s).catch(() => ["its commits"])); // "its work is safe" is said only when it is
   }
   return res;
 }
@@ -1017,7 +1124,7 @@ export async function copiesBack(dataDir: string, task: string): Promise<CopiesB
   // A pass under way takes none of them from here on; one on its way out is waited for, and comes back.
   wanted.set(key, ++asks);
   await moving.get(key);
-  if (!(await savedCopies(dataDir, task)).length) return undefined;
+  if (!(await names(savedDir(dataDir)).catch(() => [] as string[])).some((n) => n.startsWith(`${task}-`) && !n.endsWith(".new"))) return undefined;
   const going = back.get(key) ?? restoreCopies(dataDir, task).finally(() => back.delete(key));
   back.set(key, going);
   return going;
@@ -1036,13 +1143,19 @@ export async function takeSaved<T>(dataDir: string, task: string, since: number,
   }
 }
 
+/** Where a save's two halves are. */
+const where = (c: SavedCopy) => c.whole ? `saved-work/${c.id} (the whole folder, in folder.tgz)` : `saved-work/${c.id} (its uncommitted files${c.partial ? ", and its commits in work.bundle)" : `), its commits under refs/keep/${c.id}/ in saved-work/${c.repo === "own" ? `${c.id}/work.git` : (c.repo ?? "copies.git")}`}`;
 /** What the task hears of it, before the words that woke it. */
 export function copiesNote(r: CopiesBack): string | undefined {
   const lines = [
-    ...r.back.map((c) => c.whole ? `- ${c.path}: put back as the folder it was, its repository with it${c.branch ? `, on ${c.branch}` : ""}; what a build or an install made is not there, so run it again.` : `- ${c.path}: put back as it was${c.branch ? ` on ${c.branch}` : ""}, with its commits and uncommitted files${c.more?.left.length ? ` (commits that were on no branch are under refs/ducter/left/)` : ""}; what a build or an install made is not there, so run it again, and its submodules are empty (git submodule update --init). Fetch before you compare with origin.`),
-    ...r.clean.map((c) => `- ${c.path}: removed, with nothing in it that isn't on ${c.url ?? "its remote"}${c.branch ? ` (it was on ${c.branch}${c.tip ? ` at ${c.tip.slice(0, 12)}` : ""})` : ""}. Clone it again there if you need it, with its submodules if it has any.`),
-    ...r.failed.map((c) => `- ${c.path}: couldn't be put back. Its work is safe in this Ducter's data folder, saved-work/${c.id} (${c.whole ? "the whole folder in folder.tgz" : "its uncommitted files"}${c.partial ? ", and its commits in work.bundle" : ""})${c.partial || c.whole ? "" : `, its commits under refs/keep/${c.id}/ in saved-work/copies.git`}.`),
-    ...(r.earlier ?? []).map((c) => `- ${c.path}: another copy stood there before the one there now. Its work is in this Ducter's data folder for at least 30 days after it was saved (${c.at.slice(0, 10)}): saved-work/${c.id}${c.whole ? " (folder.tgz)" : c.partial ? " (its commits in work.bundle)" : ` and refs/keep/${c.id}/ in saved-work/copies.git`}.`),
+    ...r.back.map((c) => c.whole ? `- ${c.path}: put back as the folder it was, its repository with it${c.branch ? `, on ${c.branch}` : ""}; what a build or an install made is not there, so run it again.` : `- ${c.path}: put back as it was${c.branch ? ` on ${c.branch}` : ""}, with its commits and uncommitted files${c.more?.left.length ? ` (commits that were on no branch are under refs/ducter/left/)` : ""}; what a build or an install made is not there, so run it again, and its submodules are empty (git submodule update --init). Fetch before you compare with origin.${c.cut ? " Its history ends where the saved one did: git fetch --unshallow brings the rest." : ""}`),
+    ...r.clean.map((c) => `- ${c.path}: removed, with nothing in it that isn't on ${[c.on ?? c.url ?? "its remote", ...(c.also ?? [])].join(" or ")}${c.branch ? ` (it was on ${c.branch}${c.tip ? ` at ${c.tip.slice(0, 12)}` : ""}${c.on ? `, which is on ${c.on}` : ""})` : ""}. Clone it again${c.on ? ` from ${c.on}` : ""} if you need it, with its submodules if it has any.${c.settings ? ` Its own git settings and remotes are in this Ducter's data folder, saved-work/${c.id}/config, for at least 30 days after it was saved (${c.at.slice(0, 10)}).` : ""}`),
+    ...r.failed.map((c) =>
+      c.bad
+        ? `- ${c.path}: couldn't be put back. Part of its save can't be read (${c.bad.join(", ")}); what is left of it is in this Ducter's data folder, ${where(c)}.${c.aside ? ` The copy itself, or what is left of it, still lies in ${c.aside}: take what you need from there.` : ""}`
+        : `- ${c.path}: couldn't be put back. Its work is safe in this Ducter's data folder, ${where(c)}.`),
+    ...(r.earlier ?? []).map((c) => `- ${c.path}: another copy stood there before the one there now. Its work is in this Ducter's data folder for at least 30 days after it was saved (${c.at.slice(0, 10)}): ${where(c)}.`),
+    ...(r.over ?? []).map((c) => `- ${c.path}: tidied away on ${c.at.slice(0, 10)}. The work in it was kept for 30 days, nobody asked for it, and it is gone now.`),
   ];
   return lines.length ? `While you were idle, Ducter tidied working copies you made in your scratch folder:\n${lines.join("\n")}` : undefined;
 }

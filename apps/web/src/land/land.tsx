@@ -392,7 +392,13 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
       if (tries < 60 && (Math.abs(lean) > 0.01 || top !== was)) (was = top), (x = setTimeout(() => stands(tries + 1), 32));
       else setAsksBack("comes");
     };
-    x = asksBack === "comes" ? setTimeout(() => setAsksBack("back"), COMES) : setTimeout(stands, settles + 8);
+    // So with the card: it is pressed once it is wholly there, not once it should be.
+    const there = (tries = 0) => {
+      const c = cardBox.current;
+      if (tries < 60 && c && +getComputedStyle(c).opacity < 1) x = setTimeout(() => there(tries + 1), 16);
+      else setAsksBack("back");
+    };
+    x = asksBack === "comes" ? setTimeout(there, COMES) : setTimeout(stands, settles + 8);
     return () => clearTimeout(x);
   }, [over, asksBack]);
   const houseOf = (id: string) => [...things.values()].find((x) => x.main === id || x.tasks.includes(id));

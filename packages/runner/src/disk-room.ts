@@ -118,6 +118,14 @@ export function createDiskRoom(d: DiskRoomDeps) {
   };
 }
 
+/** D1303: folders a task's container made as another user, which Ducter can't remove: said once, with the one command that hands them back. */
+export function notOursWords(lang: string | undefined, d: { name?: string; to: string; paths: string[]; bytes: number }): string {
+  const command = `sudo chown -R ${d.to} ${d.paths.map((p) => `'${p.replaceAll("'", "'\\''")}'`).join(" ")}`;
+  const n = d.paths.length;
+  if (/^zh/i.test(lang ?? ""))
+    return `${d.name ?? "这台电脑"} 上有 ${n} 个文件夹我删不掉，占 ${size(d.bytes)}：是任务用容器建的，归另一个用户。在那台电脑上运行下面这行，之后我会自己清掉；不管它也行，我不会再提。\n\n\`\`\`sh\n${command}\n\`\`\``;
+  return `${d.name ?? "This computer"} has ${n === 1 ? "a folder" : `${n} folders`} I can't remove, ${size(d.bytes)} in all: a task's container made ${n === 1 ? "it" : "them"} as another user. Run this line on that computer and I'll clear ${n === 1 ? "it" : "them"} by myself. You can also leave it; I won't bring it up again.\n\n\`\`\`sh\n${command}\n\`\`\``;
+}
 const size = (n: number) => `${(n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 1 : 0)} GB`;
 export function diskShortWords(lang: string | undefined, d: { name: string; free: number; ours?: number }): string {
   if (/^zh/i.test(lang ?? ""))

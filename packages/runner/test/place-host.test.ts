@@ -1,7 +1,7 @@
 // D1163: one computer as the runner uses it, asked both ways: the home's own code, and a worker's
 // through a link whose every request and answer is JSON text. The operations are read from the
 // interfaces themselves: a new one without a case here fails, and so does one that answers differently.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -41,7 +41,7 @@ afterAll(() => {
 });
 let root: string;
 beforeEach(() => void (root = realpathSync(mkdtempSync(join(tmpdir(), "ducter-place-")))));
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => (setSystemTime(), rmSync(root, { recursive: true, force: true })));
 
 function sh(cwd: string, ...args: string[]): string {
   const p = Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
@@ -476,12 +476,13 @@ const CASES: Record<string, Case> = {
   async leftTidy(s) {
     const at = join(s.data, "scratch", "t1", "a.bin");
     put(dirname(at), "a.bin", "x".repeat(51 * 1024 ** 2));
-    const old = new Date("2020-01-01");
-    utimesSync(at, old, old);
+    setSystemTime(new Date(Date.now() + 9 * 24 * 3600_000)); // a file's own dates say it was made now
     const files = (await s.ops.scratchSizes(0))!.flatMap((x) => x.big.map((f) => ({ task: x.task, ...f })));
     const r = await s.ops.leftTidy({ files, ended: ["t1"] });
     expect([r!.would.map((f) => f.path), r!.gone, existsSync(at)]).toEqual([["a.bin"], [], true]);
-    return [r!.would.map((f) => f.path), (await s.ops.leftTidy({ files: [{ ...files[0]!, path: "../t2/a.bin" }] }))!.would];
+    const out = (await s.ops.leftTidy({ files: [{ ...files[0]!, path: "../t2/a.bin" }] }))!.would;
+    setSystemTime();
+    return [r!.would.map((f) => f.path), out];
   },
   async scratchTidy(s) {
     const t = join(s.data, "scratch", "t1", "app");

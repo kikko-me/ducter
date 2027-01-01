@@ -10,6 +10,7 @@ import { join, relative } from "node:path";
 import { diskKeep } from "@ducter/protocol/src/room.ts";
 import { asksNow, SAVED_KEEP_MS, savedCopies, savedDir, type SavedCopy, savedHadWork, takeSaved } from "./copy-tidy.ts";
 import { sh } from "./run-git.ts";
+import { forget, sharedStores } from "./save-store.ts";
 import { book, mayGo, readClock, type Went, withBook } from "./tidy-book.ts";
 
 const DAY = 24 * 3600_000;
@@ -54,7 +55,6 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
   const now = o.now ?? Date.now();
   const began = asksNow();
   const dir = savedDir(dataDir);
-  const bare = join(dir, "copies.git");
   const names = await readdir(dir).catch(() => [] as string[]);
   if (!names.length) return {};
   // A save that didn't finish: its copy is still there. Or one that was on its way out.
@@ -98,12 +98,11 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
     /** Takes one out: its names in the shared repository, then its folder, moved aside in one step. Never one a task just asked for. */
     const take = async (x: (typeof due)[number]): Promise<boolean> =>
       (await takeSaved(dataDir, x.s.task, began, async () => {
-        const refs = await sh(["git", "--git-dir", bare, "for-each-ref", "--format=delete %(refname)", `refs/keep/${x.s.id}/`]);
-        if (!refs.ok) return false;
+        for (const at of await sharedStores(dataDir)) if (!(await sh(["git", "--git-dir", at, "rev-parse", "--git-dir"])).ok) return false;
         // Its folder first, in one step: stopped after it, its names here are for nothing, never the other way round.
         const aside = join(dir, `${x.s.id}.new`);
         if (!(await rename(join(dir, x.s.id), aside).then(() => true, () => false))) return false;
-        if (refs.out.trim() && (await sh(["git", "--git-dir", bare, "update-ref", "--stdin"], { input: refs.out })).ok) shed = true;
+        if (await forget(dataDir, x.s.id)) shed = true;
         await rm(aside, { recursive: true, force: true }).catch(() => {});
         gone.add(x);
         // For the home's log and the task itself, whenever they next hear from here (left-tidy.ts).
@@ -111,7 +110,18 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
         if (worked(x)) await withBook(dataDir, (b) => void b.gone.push(went)).catch(() => {});
         return true;
       })) ?? false;
-    const shedNow = async () => ((shed = false), sh(["git", "--git-dir", bare, "gc", "--quiet", "--prune=now"], { ms: 10 * 60_000 }));
+    /** What all repositories take that saves share: an earlier Ducter's `copies.git` counts like the one that took over from it. */
+    const sharedBytes = async () => {
+      let n = 0;
+      for (const at of await sharedStores(dataDir)) n += await sizeOf(at);
+      return n;
+    };
+    const shedNow = async () => {
+      shed = false;
+      let ok = true;
+      for (const at of await sharedStores(dataDir)) ok = (await sh(["git", "--git-dir", at, "gc", "--quiet", "--prune=now"], { ms: 10 * 60_000 })).ok && ok;
+      return { ok };
+    };
     for (const x of due) if (ready.has(x)) await take(x);
     if (shed && !(await shedNow()).ok) return Object.assign(res, { savedBytes: await sizeOf(dir) });
     // What is missing now, and what was won since: a disk that says nothing of it (a snapshot holds it still) is no reason to go on.
@@ -122,10 +132,10 @@ export async function tidySaved(dataDir: string, o: SavedAsk = {}): Promise<Save
       if (!(await take(x))) continue;
       won += bytesOf(x);
       if (!shed || won >= want || !(await missing())) continue;
-      const was = await sizeOf(bare);
+      const was = await sharedBytes();
       // It needs room itself; where it fails, taking more would win nothing that can be told.
       if (!(await shedNow()).ok) break;
-      won += Math.max(0, was - (await sizeOf(bare)));
+      won += Math.max(0, was - (await sharedBytes()));
     }
     if (shed) await shedNow();
     const left = [...due, ...spare].filter((x) => !gone.has(x) && worked(x));

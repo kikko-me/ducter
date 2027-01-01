@@ -60,7 +60,7 @@ test("harness switches are written only in the registry and the adapter", () => 
       readFileSync(f, "utf8")
         .split("\n")
         .forEach((line, i) => {
-          const c = code(line).replace(/(?:"git", |gitWithin\(cwd, \[)"init"[^\]]*/, ""); // git's own --bare
+          const c = code(line).replace(/(?:"git", |gitWithin\(cwd, \[|must\(\w+, \[)"init"[^\]]*/, ""); // git's own --bare
           for (const p of PATTERNS) if (p.test(c)) hits.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`);
         });
     }

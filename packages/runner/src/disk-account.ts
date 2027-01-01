@@ -36,6 +36,8 @@ interface State {
   heard: string[];
   told: Record<string, number>;
   said: Record<string, string>;
+  /** Folders the person was asked to hand back, by computer and path. */
+  named?: string[];
   last: Record<string, DiskAccount>;
 }
 export interface DiskBooksDeps {
@@ -137,7 +139,7 @@ export function createDiskBooks(d: DiskBooksDeps) {
     const tidy = o.rows.filter((r) => r.verdict.tidy);
     if (tidy.length) goes.push({ what: "worktrees", n: tidy.length, bytes: tidy.reduce((n, r) => n + (r.bytes ?? 0), 0), from: new Date(now).toISOString() });
     const stays: DiskStay[] = [
-      ...(o.copies?.stays ?? []).map((s): DiskStay => ({ path: s.path, bytes: s.bytes, keep: s.keep, ...(s.why ? { why: s.why } : {}), since: s.since, taskId: s.task, ...(s.follows ? { follows: true as const } : {}) })),
+      ...(o.copies?.stays ?? []).map((s): DiskStay => ({ path: s.path, bytes: s.bytes, keep: s.keep, ...(s.why ? { why: s.why } : {}), since: s.since, taskId: s.task, ...(s.follows ? { follows: true as const } : {}), ...(s.giveTo ? { giveTo: s.giveTo } : {}) })),
       ...o.rows.flatMap((r): DiskStay[] => (!r.verdict.tidy && STUCK.includes(r.verdict.keep) && r.finishedAt !== undefined ? [{ path: r.path, bytes: r.bytes ?? 0, keep: r.verdict.keep, since: new Date(r.finishedAt).toISOString(), taskId: r.taskId }] : [])),
     ].sort((a, b) => b.bytes - a.bytes);
     const a: DiskAccount = {
@@ -178,13 +180,26 @@ export function createDiskBooks(d: DiskBooksDeps) {
   /** What has stayed over a week, when it is worth a look and this computer's week is over. Those whose task goes on go to it (`tell`). */
   function news(a: DiskAccount, tell: (s: DiskStay) => boolean): DiskStay[] {
     const now = d.now();
-    const old = a.stays.filter((s) => !s.follows && s.keep !== "in_use" && now - Date.parse(s.since) >= STAYS_MS);
+    const old = a.stays.filter((s) => !s.follows && !s.giveTo && s.keep !== "in_use" && now - Date.parse(s.since) >= STAYS_MS);
     if (sum(old) < WORTH || now - (st.told[a.device] ?? Number.NEGATIVE_INFINITY) < STAYS_MS) return [];
     st.told[a.device] = now;
     save();
     return old.filter((s) => !tell(s));
   }
-  return { left, account, say, news, last: () => Object.values(st.last), forget: (device: string) => void (delete st.last[device], save()) };
+  /** Folders only the person can hand back (a container made them as another user), after a week, when they are worth a look: each is named once, ever. */
+  function notOurs(a: DiskAccount): DiskStay[] {
+    const now = d.now();
+    const key = `${a.device}|owner`;
+    const named = new Set(st.named ?? []);
+    const old = a.stays.filter((s) => s.giveTo && now - Date.parse(s.since) >= STAYS_MS && !named.has(`${a.device}|${s.path}`));
+    if (sum(old) < WORTH || now - (st.told[key] ?? Number.NEGATIVE_INFINITY) < STAYS_MS) return [];
+    const some = old.slice(0, 20);
+    st.told[key] = now;
+    st.named = [...named, ...some.map((s) => `${a.device}|${s.path}`)].slice(-2000);
+    save();
+    return some;
+  }
+  return { left, account, say, news, notOurs, last: () => Object.values(st.last), forget: (device: string) => void (delete st.last[device], save()) };
 }
 
 /** The Log's own files, and the media kept beside it. */

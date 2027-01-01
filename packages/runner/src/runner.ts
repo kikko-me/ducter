@@ -25,7 +25,7 @@ import { PREVIEW_MAX, preview } from "./normalize.ts";
 import { diskLow } from "@ducter/protocol/src/room.ts";
 import { tidySize, type DiskAccount } from "@ducter/protocol/src/tidy.ts";
 import { copiesNote, SAVED_KEEP_MS, type CopiesBack, type CopiesTidied } from "./copy-tidy.ts";
-import { createDiskRoom, diskShortWords, type DiskSeen } from "./disk-room.ts";
+import { createDiskRoom, diskShortWords, notOursWords, type DiskSeen } from "./disk-room.ts";
 import { createDiskBooks } from "./disk-account.ts";
 import { ENDED, longOver } from "./left-over.ts";
 import { BIG_FILE, scratchNote, type ScratchSize } from "./scratch-size.ts";
@@ -4666,6 +4666,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const a = await books.account({ device: id, ...(name ? { name } : {}), ...(look?.diskFree !== undefined ? { free: look.diskFree } : {}), ...(look?.diskTotal !== undefined ? { total: look.diskTotal } : {}), sizes, ...(copies ? { copies } : {}), ...(left ? { left } : {}), rows: mine });
       books.say(a);
       out.push(a);
+      const theirs = books.notOurs(a);
+      if (theirs.length) core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: notOursWords(core.talkLang?.(), { ...(name ? { name } : {}), to: theirs[0]!.giveTo!, paths: theirs.map((s) => s.path), bytes: theirs.reduce((n, s) => n + s.bytes, 0) }) } });
       const rest = books.news(a, (s) => {
         const t = s.taskId ? tasks.get(s.taskId) : undefined;
         const c = t && core.tasks.get(t.id);

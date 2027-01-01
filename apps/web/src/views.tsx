@@ -21,6 +21,7 @@ import { HandsetAskBody, HandsetLine, handsetAskEnd, handsetAskTitle } from "./h
 import type { AgentUpdate, Attention, BgJob, Bodies, Candidate, CantStart, DeviceHarness, DeviceUpdate, DeviceView, EvidenceRef, FolderChange, FolderSummary, LivingItem, OoDetect, Reach } from "@ducter/protocol";
 import { Fragment, type ComponentChildren } from "preact";
 import { PARTNER_RESERVE } from "@ducter/protocol/src/loadout.ts";
+import { unsaidScope } from "@ducter/protocol/src/write-told.ts";
 import { stalledWords } from "@ducter/protocol/src/turn-end.ts";
 import { settlesByDefault } from "@ducter/protocol/src/open-asks.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
@@ -508,6 +509,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
   const ready = !lead && !d.asker && !d.deploys ? A.standInReady.get(id) : undefined;
   const sr = ready && !ready.only ? ready : undefined;
   const first = named && !go.go && !sr; // D1292 (2): the whole of it has to be read before there is a Go
+  const scope = d.always && go.go && !lead && !sr && !replying ? unsaidScope(A.L.lang, d.always.conn) : undefined;
   const change = () => {
     A.replyDraft.set(id, sr!.answer);
     toggleReply();
@@ -516,6 +518,8 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
     <div class="dk" ref={el} {...askMark(d, askOpened(id))}>
       {/* D601 (D61 GQ4): said go to this kind twice here: the offer leads, in one line. */}
       {d.always?.often && !replying && <div class="dl dk-often">{t("always.often")}</div>}
+      {/* D1301 (#1054): what Always do this would cover, and what the service doesn't say, before the press. */}
+      {scope && <div class="dk-scope" id={`scope-${id}`}>{scope}</div>}
       {replying ? (
         <AnswerBox value={draft} autoFocus sm={sm} label={t("decision.reply.placeholder")} about={about} onInput={(v) => (A.replyDraft.set(id, v), A.changed())} onSend={send} onCancel={close} />
       ) : (
@@ -528,7 +532,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
             {t("ask.rest.does", go.does)}
           </div>
         )}
-        <div class="dk-acts" role="group" aria-describedby={go.does ? `does-${id} ${lineId}` : lineId}>
+        <div class="dk-acts" role="group" aria-describedby={[go.does && `does-${id}`, scope && `scope-${id}`, lineId].filter(Boolean).join(" ")}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
           {first ? <Btn kind="primary" size={size} label={t("ask.rest.open")} about={about} onClick={() => (fold ? fold.toggle() : openAskWhole(id))} /> : typeof lead === "function" ? lead(go.label) : lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={go.label} about={about} onClick={() => giveAnswer(d, "go")} />)}
@@ -604,7 +608,7 @@ export function answeredWords(d: DecisionState): string {
   if (opt === "reply" && d.pending && A.formSent.has(d.decisionId)) return t("form.sent");
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
-  const holds = (d.stalled || d.keep) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
+  const holds = (d.stalled || d.keep || d.write?.more) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用; D1301: 先停下 / Stop here
   const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
   if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");

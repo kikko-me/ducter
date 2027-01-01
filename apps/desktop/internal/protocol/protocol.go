@@ -336,6 +336,19 @@ type WriteAsk struct {
 	Action     string   `json:"action"`
 	Ask        string   `json:"ask,omitempty"`
 	Goes       *GoesOut `json:"goes,omitempty"`
+	// More (D1301): the card lets this run of writes go on, up to UpTo more.
+	More *WriteMore `json:"more,omitempty"`
+}
+
+// WriteMore (D1301, #1054, packages/protocol/src/standing.ts): one run of
+// writes that go without asking, paused: how many it did, how many its Go lets it do.
+type WriteMore struct {
+	Standing string `json:"standing"`
+	Run      int64  `json:"run"`
+	Done     int    `json:"done"`
+	UpTo     int    `json:"upTo"`
+	Items    int    `json:"items,omitempty"`
+	Held     bool   `json:"held,omitempty"`
 }
 
 // Asked is the decision with its question apart from what goes out.
@@ -790,6 +803,8 @@ type AlwaysAsk struct {
 	Action string   `json:"action"`
 	Where  []string `json:"where"`
 	Often  bool     `json:"often,omitempty"`
+	// Conn (D774, D1301): the connection write a tap would keep, and where.
+	Conn *ConnGo `json:"conn,omitempty"`
 }
 
 // DeviceSignInAsk (D599, packages/protocol/src/device-signin.ts): a

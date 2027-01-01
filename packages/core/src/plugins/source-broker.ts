@@ -83,8 +83,8 @@ export function withSources(store: ConnectionsStore, sources: SourcesStore, log:
       const s = find(key);
       return s ? { ok: false, error: NEVER_WRITES(s.name) } : store.stage(key, action, input, decisionId, account, o);
     },
-    async facts(key, action) {
-      return find(key) ? undefined : store.facts?.(key, action);
+    async facts(key, action, fresh) {
+      return find(key) ? undefined : store.facts?.(key, action, fresh);
     },
     async runCovered(key, action, input, account, go, stream) {
       const s = find(key);
