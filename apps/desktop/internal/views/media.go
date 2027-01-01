@@ -657,6 +657,9 @@ func (a *App) colWidth() float32 {
 	if a.landOver() { // D1297: the panel over the map, not the window
 		w = min(w, panelRect(a.landWide(), a.winH).W-2*a.T.S5)
 	}
+	if a.land.card { // the map's card is narrower still: what fits in it, and what its Go has room to say, go by it
+		w = min(w, a.land.cardW+2*a.T.S5)
+	}
 	return max(w, 240)
 }
 

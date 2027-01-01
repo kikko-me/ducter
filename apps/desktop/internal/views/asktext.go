@@ -392,7 +392,7 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string, f askFold) 
 						if lines > 0 {
 							a.replyMenu(c, w.MaxLines(lines), rt, whole)
 						}
-					})
+					}).Shrink(1).Grow(1).Basis(0)
 					return
 				}
 				w := uiText(c, autospace(text)).Selectable().CopyData(autospaceCopy).FontSize(t.PartnerSize).
