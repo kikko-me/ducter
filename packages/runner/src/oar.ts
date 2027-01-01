@@ -323,8 +323,12 @@ export function codexOwnServers(servers: McpServer[], required: readonly string[
  * to initialize: ducter: …" (VERIFIED, codex-cli 0.175.0, scratch CODEX_HOME, a dead URL: about 2 s).
  */
 export const DUCTER_MCP_NAME = "ducter";
-/** How long Codex gives a required server of Ducter's to start (OAR's own for a host's server). */
-export const CODEX_OWN_STARTUP_S = 30;
+/**
+ * How long Codex gives a required server of Ducter's to start. A server that isn't there fails at once whatever this says; one that
+ * is slow is a home just started, holding its own loop for a while (hel 2027-01-01: three sessions given 30 s each failed there, were
+ * begun anew and took two minutes).
+ */
+export const CODEX_OWN_STARTUP_S = 120;
 /** Codex's own refusal of a start whose required server didn't come up (its words, 0.175). */
 export function toolsDown(message: string): boolean {
   return /required MCP servers? failed to initiali[sz]e/i.test(message);

@@ -1,3 +1,16 @@
+diff --git a/dist/runtimes/codex/open.js b/dist/runtimes/codex/open.js
+index 83fe5f4fb161da55bf39c631b28f51da202a3e8e..7bd84e24086b9dbb4197ebb93ca7bc4ff7b0d661 100644
+--- a/dist/runtimes/codex/open.js
++++ b/dist/runtimes/codex/open.js
+@@ -34,7 +34,7 @@ export function codexMcpServersConfig(servers) {
+     }
+     return Object.fromEntries(servers.map((server) => [server.name, isHttpMcpServer(server)
+             ? { url: server.url, ...(server.headers === undefined ? {} : { http_headers: server.headers }), enabled: true,
+-                ...(server.origin === "serveMcpTools" ? { required: true, startup_timeout_sec: 30 } : {}) }
++                ...(server.origin === "serveMcpTools" ? { required: true, startup_timeout_sec: 120 } : {}) }
+             : { command: server.command, args: server.args ?? [], ...(server.env === undefined ? {} : { env: server.env }), enabled: true }]));
+ }
+ /** A `config` param holding these overrides, or none when there are none. */
 diff --git a/dist/shared/executable/host-exit-guard.js b/dist/shared/executable/host-exit-guard.js
 index 7e035ae705d4ba0b09d282e9782d0cb5ea1727ae..0fdc54e1179e19570d2269487c5b83296d24a81f 100644
 --- a/dist/shared/executable/host-exit-guard.js
