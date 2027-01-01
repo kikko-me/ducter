@@ -654,6 +654,9 @@ func (a *App) colWidth() float32 {
 	if a.winW > 0 {
 		w = min(w, a.winW-2*a.T.S5)
 	}
+	if a.landOver() { // D1297: the panel over the map, not the window
+		w = min(w, panelRect(a.landWide(), a.winH).W-2*a.T.S5)
+	}
 	return max(w, 240)
 }
 

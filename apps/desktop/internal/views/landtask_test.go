@@ -309,3 +309,30 @@ func TestTaskOverTheMapCardWaits(t *testing.T) {
 		t.Error("it never came back")
 	}
 }
+
+// What a Go does is never cut (D1292), and the panel is narrower than the window: words that don't fit its button stand over it.
+func TestTaskOverTheMapGoFits(t *testing.T) {
+	app, tt, press := landOpen(t)
+	tt.SetSize(1000, 800) // the panel at its narrowest
+	tt.Advance(time.Second)
+	tt.Frame()
+	goal := "Send the 214 letters first, then publish the page tonight at 11"
+	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{
+		protocol.NewEvent(900, time.Now().UTC().Format(time.RFC3339), "default", "channel", protocol.OriginSystem, protocol.KindDecision, protocol.Decision{DecisionID: "d_go", TaskID: "b", Question: "Publish it now?", GoLabel: goal, DefaultOption: "hold"}),
+	}})
+	press("Pour the wax, " + app.L.T("land.st.working"))
+	for range 4 {
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	if !app.landOver() {
+		t.Fatalf("no panel in %q", spots(tt))
+	}
+	// Too long for one line there: it is said whole over a plain Go, never squeezed into the button.
+	if _, ok := tt.AccessByRole(ui.RoleButton, goal+", Publish it now?"); ok || !hasText(tt, app.L.T("ask.rest.does", goal)) {
+		t.Fatalf("its words squeezed into the button (%v) in %q", ok, spots(tt))
+	}
+	if x, ok := tt.AccessByRole(ui.RoleButton, app.L.T("decision.go")+", Publish it now?"); !ok || x.Bounds.X+x.Bounds.W > app.winW-8 {
+		t.Fatalf("its Go: %v, %v", ok, x.Bounds)
+	}
+}
