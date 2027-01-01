@@ -264,7 +264,7 @@ submodule's history in it keeps the worktree, or its record.
 
 **What a second repository costs (D1303).** Where `copies.git` is shallow (2 to 10 GB on three real homes), a project's history is stored once more in `copies-full.git`,
 until the last save resting on the first is gone: 90 days, 30 on a low disk. Measured on one project (a 211 MB history, copies of 375 to 469 MB): the first full
-copy added 209 MB, the next one nothing, a shallow one 122 MB of its own each. Three rules keep that from surprising a nearly full disk: a save starts only
+copy added 209 MB, the next one nothing, a shallow one 122 MB of its own each (before the pool, below). Three rules keep that from surprising a nearly full disk: a save starts only
 with twice what it adds free; what a pass gave back is counted less what its saves took, in either repository; and on a low disk a copy isn't saved before its ordinary time if
 its save would take as much as it gives. Letting the second borrow from the first was not taken: a cut history would be offered as whole.
 
@@ -428,7 +428,7 @@ tasks, scaled up). What was cleared comes from the home's log of six days, what 
 | Not a task's: the system, other programs, Ducter's Log and worktrees | 68 | about 637, Bazel's output in it |
 | Builds cleared, a day | 0.9 | 73, 13 of it Bazel's |
 | Copies cleared, a day | 3 | 47, two of three with work of their own |
-| A save, of such a copy | 3% | 18%: a shallow clone's own history, about 140 MB each |
+| A save, of such a copy | 3% | 18%: a shallow clone's own history, about 140 MB each (before the pool) |
 | Copies with a repository inside, a day | 0.4 | 1.6 |
 | Loose files over 50 MB: there now, and more a day | 23 and 1.8 | 34 and 3.3 |
 | Loose files under 50 MB: there now, and more a day | 25 and 1.5 | 37 and 3.8 |
