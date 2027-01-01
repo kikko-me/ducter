@@ -4,7 +4,7 @@
 
 <!-- whats-new
 zh: Mac 上，任务也在地图上面打开，关上就回到原处
-en: On the Mac too, a task opens over the map, and closing it leads back to the same spot
+en: On the Mac too, tasks open over the map; close one and you are where you were
 -->
 
 **On the Mac, a task opens over the map**
