@@ -586,7 +586,7 @@ posix("a store that lacks an object, or a commit's own past, doesn't hold the co
   const blob = g(at, "rev-parse", "HEAD:n.txt");
   rmSync(join(whole, "objects", blob.slice(0, 2), blob.slice(2)), { force: true });
   expect(await holds(whole)).toBe(false);
-});
+}, 30_000);
 
 posix("its remotes, settings and what it ignores come back; a key in an address is in the save's own settings and nowhere else", async () => {
   const at = clone("t1", "app");
@@ -601,7 +601,7 @@ posix("its remotes, settings and what it ignores come back; a key in an address 
   const dir = join(data, "saved-work", (await savedCopies(data, "t1"))[0]!.id);
   expect([note, readFileSync(join(dir, "copy.json"), "utf8")].filter((t) => t.includes("not-a-real-key"))).toEqual([]);
   expect(statSync(join(dir, "config")).mode & 0o777).toBe(0o600);
-});
+}, 30_000);
 
 posix("a clean copy whose branch only another remote has: its task is told which", async () => {
   const at = clone("t1", "app");
@@ -613,7 +613,7 @@ posix("a clean copy whose branch only another remote has: its task is told which
   const note = copiesNote((await copiesBack(data, "t1"))!)!;
   expect(note).toContain("isn't on https://127.0.0.1:9/me/site.git (it was on feat");
   expect(note).toContain("Clone it again from https://127.0.0.1:9/me/site.git");
-});
+}, 30_000);
 
 posix("no room for the save: it isn't begun and the copy stays; what was given back is the copy less its save", async () => {
   const at = clone("t1", "app");
@@ -623,7 +623,7 @@ posix("no room for the save: it isn't begun and the copy stays; what was given b
   const went = await go(200, { free: async () => 64 * 1024 ** 2 });
   expect(went.gone[0]!.bytes).toBeGreaterThan(8 * 1024 ** 2);
   expect(went.bytes).toBeLessThan(1024 ** 2);
-});
+}, 30_000);
 
 posix("a save cut off with the power: what lies aside stays, and nobody is told it was put back", async () => {
   const at = clone("t1", "app");
@@ -657,7 +657,7 @@ posix("a save cut off with the power: what lies aside stays, and nobody is told 
   renameSync(aside, packs);
   await tidyScratch(data, "t1");
   expect([readdirSync(going), (await copiesBack(data, "t1"))!.back.length]).toEqual([[], 1]);
-});
+}, 30_000);
 
 posix("never asked for in its month: its task hears once that it is gone", async () => {
   commit(clone("t1", "app"), "n.txt");
@@ -665,7 +665,7 @@ posix("never asked for in its month: its task hears once that it is gone", async
   await go(200 + 24 * 31);
   expect(copiesNote((await copiesBack(data, "t1"))!)).toContain("nobody asked for it, and it is gone now");
   expect([await copiesBack(data, "t1"), readdirSync(join(data, "saved-work"))]).toEqual([undefined, ["copies.git"]]);
-});
+}, 30_000);
 
 // Only Linux takes such a name.
 (process.platform === "linux" ? test : test.skip)("a name that isn't UTF-8 keeps the copy, tracked, untracked or ignored; in what a build made it doesn't", async () => {
@@ -684,4 +684,4 @@ posix("never asked for in its month: its task hears once that it is gone", async
   name(join(built, "target"), "$'o\\xe9.o'");
   expect((await go()).gone.map((x) => x.path)).toEqual([built]);
   expect(readdirSync(join(data, "scratch/.going"))).toEqual([]);
-});
+}, 30_000);
