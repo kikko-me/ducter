@@ -871,7 +871,7 @@ export function writeRunOf(t: Pick<TurnState, "triggers" | "readMore"> | null): 
   const goes = t.triggers.filter((e) => e.kind === "connection_call");
   const rest = t.triggers.filter((e) => e.kind !== "connection_call");
   const runs = new Set(goes.map((e) => (e.body as Bodies["connection_call"]).run));
-  if (goes.length && runs.has(undefined)) return { own: false };
+  if (goes.length && (runs.has(undefined) || goes.some((e) => (e.body as Bodies["connection_call"]).says))) return { own: false };
   // Another program's words (the CLI), or a small app's: enough for a write its service says is theirs, as before.
   const lent = rest.some((e) => e.kind === "user_msg" && ((b) => !!b.relayed || !!b.app?.ask)(e.body as Bodies["user_msg"])) ? { lent: true as const } : {};
   if (ownTurn({ triggers: rest })) return { own: true, ...lent, run: Math.max(...rest.filter((e) => e.kind === "user_msg").map((e) => e.seq)) };
@@ -7358,7 +7358,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (f.destructive && f.reach !== "unsaid") return { ok: false, error: "The service marks that action destructive (or doesn't say it isn't): it always asks. Nothing was kept; say so plainly." };
       if (f.reach === "people") return { ok: false, error: "That one reaches other people, or nothing shows that it doesn't: it keeps asking each time. Nothing was kept; say so plainly, in one line." };
       // D1301 (#1054): nobody vouches for that one, so only their own tap keeps it, on the card that shows the very call.
-      if (f.reach === "unsaid") return { ok: false, error: `${f.connection} doesn't say who can see that one or whether it can be undone, so words alone don't keep it: the card for the next one offers "Always do this" when it can be allowed (one place, the same kind of entry). Nothing was kept; say that plainly, in one line.` };
+      if (f.reach === "unsaid") return { ok: false, error: `${f.connection} doesn't say who can see that one or whether it can be undone, so words alone don't keep it: the card for the next one offers "Always do this" when it can be allowed (adding the same kind of entry in one place, never changing what is there). Nothing was kept; say that plainly, in one line.` };
       let inverse: { action: string; by: "service" | "you" } | undefined = f.inverse ? { action: f.inverse, by: "service" } : undefined;
       const undo = typeof args.undo === "string" ? args.undo.trim() : "";
       if (undo) {
@@ -7692,13 +7692,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const at = wholeOf(turn);
         const g: Awaited<ReturnType<NonNullable<typeof wg>["attempt"]>> = wg ? await wg.attempt({ connection, action, account, input: a.input ?? {}, ...writeRunOf(at), ...(at?.looks ? { looks: at.looks } : {}) }, doneWords(question) || goLabel) : {};
         let lead = "";
-        if (g.held === "stopped") return { ok: false, op: "write", error: "Paused: this run wrote many already, and whether it goes on is the user's to say (the card is open, or they said to stop). Nothing was written and no card was made. Write nothing more here until they say so; end your turn." };
+        if (g.held === "stopped") return { ok: false, op: "write", error: "Paused: this run wrote many already, and whether it goes on is the user's to say on the card that is open. Nothing was written and no card was made. Write nothing more here until they say so; end your turn." };
         if (g.covered && g.ran) {
           const go = g.covered;
           const r = g.ran;
           // #408: the line says it in the card's question words, never the button's verb.
           const what = doneWords(question) || goLabel;
-          if (at && "says" in r && r.says) at.readMore = true; // its answer held others' words
+          if (at && "says" in r && r.says) at.readMore = true; // its refusal is the service's own words
           if (g.stopped && turn) turn.stoppedGo = { why: g.stopped, what };
           if (r.ok) {
             if (turn) (turn.told ??= []).push({ what, standing: go.id });

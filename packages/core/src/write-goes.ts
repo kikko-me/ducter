@@ -10,22 +10,24 @@
 //   - a write the service declares stays in the person's own data; or (D1301, #1054) one whose service
 //     says nothing, which the person allowed by tapping on its card, knowing that. That one holds only
 //     for this same call with other words in it: the same fields, every value the same but the item's own
-//     words (write-reach.ts), in the same account, while the catalog says the same of the action. Its card
+//     plain words (write-reach.ts), in the same account, while the catalog says the same of the action, and
+//     only for an action that adds. Its card
 //     offers it only when the call goes to one place that can be read;
 //   - never one the service marks destructive, never one that reaches people, never the floor
 //     (paying, sign-ins, deleting), and never an input that names or mentions someone (write-reach.ts);
 //   - only on the person's own words, with nothing outside read before it (a mail, a page, another
 //     agent's message): a write such content asked for still gets a card. A look in the same service
 //     and account that brought back only names (titles, ids) is how a write finds its place, so it
-//     doesn't count (D1301). A write's own answer is weighed the same way;
+//     doesn't count (D1301). What a service nobody vouches for answers a write with is never handed on: its ids are;
 //   - a failed or unanswered write is never retried, and the same write asks next time;
-//   - a burst (WRITE_BURST_MAX since the run began, whoever wrote them) asks once whether to go on
-//     (D1301); the permission stays, and only their Hold stops the run. WRITE_ERRORS_STOP errors in a row
+//   - a burst (WRITE_BURST_MAX rows since the run began, or in the last ten minutes for a write the service
+//     vouches for, whoever wrote them) asks once whether to go on (D1301); the permission stays, and after
+//     their Hold every next one is that question again until they say Go. WRITE_ERRORS_STOP errors in a row
 //     still take it back, and the turn's one line says so.
 // A run is what came of one message of theirs: the turn it opened, the turns its own writes' Go's
 // woke, and the tasks it was passed on to. The brake reads the Log (the covered calls, by the go's id and the run), so it holds across
 // restarts and keeps no store of its own.
-import { WRITE_BURST_MAX, WRITE_BURST_MINUTES, WRITE_ERRORS_STOP, WRITE_RUN_MORE, type AlwaysAsk, type Bodies, type EventKind, type StandingView } from "@ducter/protocol";
+import { WRITE_BURST_MAX, WRITE_BURST_MINUTES, WRITE_ERRORS_STOP, WRITE_RUN_MORE, type AlwaysAsk, type Bodies, type EventKind, type StandingView, type WriteMore } from "@ducter/protocol";
 import type { ConnectionOutcome, ConnectionsApi, LogStore, WriteAsked, WriteChecked, WriteFacts, WriteLook } from "@ducter/protocol/src/internal.ts";
 import type { Always } from "./always.ts";
 import { standable, writeTarget } from "./connections.ts";
@@ -39,8 +41,12 @@ type Call = Bodies["connection_call"];
 
 /** What puts words from outside into a task: another agent's letter, another task's talk, a page looked up for it. */
 const INTO_TASK: EventKind[] = ["connection_call", "bridge_msg", "task_talk", "web_look", "chat_other", "source_seen", "phone_call", "task_event", "task_open"];
+/** What Ducter tells a task with nothing from outside in it: their words, their answers, the partner's own, its own work going on. */
+const THEIRS = new Set(["person", "answer", "partner", "goes_on", "background"]);
+/** What a check printed or a watch saw, as a round is told it (routines.ts, work.ts). */
+const OBSERVED = /<(observed|check-output)\b/i;
 /** Everything that brings words from outside into the conversation, whoever asked for it. */
-const OUTSIDE: EventKind[] = ["connection_call", "web_look", "bridge_msg", "chat_other", "user_msg", "report", "phone_call", "source_seen", "task_talk", "next_step", "keep_stuck", "mend", "until"];
+const OUTSIDE: EventKind[] = ["connection_call", "web_look", "bridge_msg", "chat_other", "user_msg", "report", "phone_call", "source_seen", "waiter", "owned_news", "task_talk", "next_step", "keep_stuck", "mend", "until"];
 
 export interface WriteGoes {
   check(q: WriteAsked): Promise<WriteChecked>;
@@ -92,11 +98,10 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     const looks = [...(q.looks ?? [])];
     let outside = false;
     let lent = !!q.lent;
-    /** What a call brought back: a look's names, or the words a write was answered with. */
+    /** What a call brought back: a look's names, or the words of a service nobody vouches for (a refusal, or what it said of a write they let go once). */
     const brought = (b: Call) => {
-      if (b.state !== "done") return;
-      if (b.op === "read" && b.action !== "search" && b.action !== "grant") looks.push(lookOf(b));
-      else if (b.op === "write" && b.says) outside = true;
+      if (b.op === "write") outside ||= !!b.says;
+      else if (b.state === "done" && b.action !== "search" && b.action !== "grant") looks.push(lookOf(b));
     };
     if (q.taskId)
       // One long job in one head: everything it ever read in the person's connections counts.
@@ -105,14 +110,14 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
         else if (e.kind === "bridge_msg") outside ||= (e.body as Bodies["bridge_msg"]).direction === "in";
         else if (e.kind === "task_event") {
           // What the partner had read when it wrote to the task, or words another program sent in (`carries`, `looks`);
-          // and what reached it by itself: work handed over, an answer from elsewhere, news.
+          // and what reached it by itself, unless it is known to hold only their words, their answer or Ducter's own.
           const b = e.body as Bodies["task_event"];
           const raw = b.raw as { carries?: unknown; looks?: WriteLook[]; cause?: string } | undefined;
-          if (raw?.carries || (b.role === "user" && b.from !== "user" && !b.conversation && ["handover", "result", "news"].includes(raw?.cause ?? ""))) outside = true;
+          if (raw?.carries || (b.role === "user" && (OBSERVED.test(b.text ?? "") || (b.from !== "user" && !b.conversation && !(raw?.cause === "rhythm" ? b.from === "ducter" : THEIRS.has(raw?.cause ?? "")))))) outside = true;
           if (raw?.looks) looks.push(...raw.looks);
         }
         // An Auto's round that started on what its watch or its check found: that is in its brief.
-        else if (e.kind === "task_open") outside ||= /<(observed|check-output)>/.test((e.body as Bodies["task_open"]).brief ?? "");
+        else if (e.kind === "task_open") outside ||= OBSERVED.test((e.body as Bodies["task_open"]).brief ?? "");
         else outside = true;
       }
     else if (q.chained && q.run !== undefined) {
@@ -135,29 +140,46 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     return { looks, outside, lent };
   };
 
-  /** The burst's questions this run was already asked: how many more each Go gave, and whether one still stops it: this asker's own, open, or their Hold on any of them. A card that ended any other way is asked again. */
-  const asked = (goId: string, run: number, taskId?: string): { more: number; stopped: boolean } => {
-    const open = new Map<string, { upTo: number; taskId?: string }>();
-    let more = 0;
-    let stopped = false;
-    for (const e of o.log.read({ fromSeq: run, limit: Number.MAX_SAFE_INTEGER, kinds: ["decision", "decision_resolved"] })) {
+  /**
+   * The burst's questions about this permission, and what they left. A Go lets so many rows go from where it
+   * was given, in its own run. Their Hold stands for every run, whoever writes, until a Go on a card; words of
+   * theirs don't lift it. One still open in this run stops its own asker; one that ended any other way is asked again.
+   */
+  const asked = (goId: string, q: { run?: number; taskId?: string }): { go?: { seq: number; at: number; run: number; left: number }; held: boolean; open: boolean } => {
+    const cards = new Map<string, { more: WriteMore; taskId?: string }>();
+    let go: { seq: number; at: number; run: number; left: number } | undefined;
+    let held = false;
+    const first = o.log.read({ kinds: ["decision"], text: goId, fromSeq: 0, limit: 1 })[0]?.seq;
+    if (first === undefined) return { held, open: false };
+    for (const e of o.log.read({ fromSeq: first, limit: Number.MAX_SAFE_INTEGER, kinds: ["decision", "decision_resolved"] })) {
       if (e.kind === "decision") {
         const d = e.body as Bodies["decision"];
-        const m = d.write?.more;
-        if (m?.standing === goId && m.run === run) open.set(d.decisionId, { upTo: m.upTo, ...(d.taskId ? { taskId: d.taskId } : {}) });
+        if (d.write?.more?.standing === goId) cards.set(d.decisionId, { more: d.write.more, ...(d.taskId ? { taskId: d.taskId } : {}) });
         continue;
       }
       const r = e.body as Bodies["decision_resolved"];
-      const q = open.get(r.decisionId);
-      if (!q) continue;
-      open.delete(r.decisionId);
-      if (r.option === "go" && r.by === "user") more += q.upTo - 1; // the one on the card is one of them
-      else if (r.option === "hold" && r.by === "user") stopped = true;
+      const c = cards.get(r.decisionId);
+      if (!c) continue;
+      cards.delete(r.decisionId);
+      if (r.by !== "user") continue;
+      if (r.option === "go") (held = false), (go = { seq: e.seq, at: Date.parse(e.ts), run: c.more.run, left: c.more.upTo - (c.more.items ?? 1) }); // the one on the card is among them
+      else if (r.option === "hold") held = true;
     }
-    return { more, stopped: stopped || [...open.values()].some((q) => q.taskId === taskId) };
+    return { ...(go ? { go } : {}), held, open: [...cards.values()].some((c) => c.more.run === q.run && c.taskId === q.taskId) };
   };
 
-  const check = async (q: WriteAsked): Promise<WriteChecked> => {
+  /** The run a message of theirs belongs to: one that answered a card goes on with what it answered, and never opens another. */
+  const rootOf = (run: number): { run: number; chained?: true } => {
+    const e = o.log.read({ fromSeq: run, limit: 1 })[0];
+    const reply = e?.seq === run && e.kind === "user_msg" ? (e.body as Bodies["user_msg"]).reply : undefined;
+    if (!e || !reply?.answers) return { run };
+    const more = reply.decisionId && o.log.read({ kinds: ["decision"], text: reply.decisionId, fromSeq: 0, limit: 50 }).map((x) => x.body as Bodies["decision"]).find((d) => d.decisionId === reply.decisionId)?.write?.more;
+    const was = more ? more.run : o.log.read({ beforeSeq: run, kinds: ["user_msg"], limit: 1 }).find((x) => x.persona === e.persona)?.seq;
+    return was === undefined ? { run } : { ...rootOf(was), chained: true };
+  };
+
+  const check = async (asks: WriteAsked): Promise<WriteChecked> => {
+    const q: WriteAsked = { ...asks, ...(asks.run !== undefined ? rootOf(asks.run) : {}) };
     const c = o.connections();
     let facts = await c?.facts?.(q.connection, q.action);
     // Nobody vouches for it but what the catalog says of it, so that is asked again each time.
@@ -204,18 +226,19 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     const target = writeTarget(q.input, q.account);
     const last = all.filter((r) => r.at >= o.now() - DAY_MS && (r.b.standing === go.id ? r.b.state !== "sending" : r.b.state === "done") && writeTarget(r.input, r.account) === target).at(-1);
     if (last?.b.state === "failed") return { facts, ...ran, held: last.b.lost || LOST.has(last.b.error ?? "") ? "lost" : "failed" };
-    // Every write under it since the run began counts, whoever made it: two tasks at once share the one brake.
-    const since = (r: Wrote) => (q.run !== undefined ? r.seq >= q.run : r.at >= o.now() - WRITE_BURST_MINUTES * 60_000);
-    const inRun = mine.filter(since).reduce((n, r) => n + (unsaid ? itemsIn(r.input) : 1), 0);
-    if (q.run !== undefined) {
-      const a = asked(go.id, q.run, q.taskId);
-      if (a.stopped) return { facts, ...ran, held: "stopped" };
-      if (inRun + (unsaid ? itemsIn(q.input) : 1) <= WRITE_BURST_MAX + a.more) return { facts, ...ran, covered: go };
-      const done = all.filter((r) => since(r) && r.b.state === "done");
-      return { facts, ...ran, held: "burst", more: { standing: go.id, run: q.run, done: done.length, upTo: WRITE_RUN_MORE }, where: go.conn?.at?.name ?? facts.connection, wrote: done.map((r) => r.b.what ?? "").filter(Boolean) };
-    }
-    if (inRun >= WRITE_BURST_MAX) return { facts, held: "burst" };
-    return { facts, ...ran, covered: go };
+    // Every row written under it counts, whoever wrote it, since the run began (where the service vouches for the
+    // write, every call in the last minutes); and since their last Go on the burst's question, if that came later.
+    const rows = (r: { input: unknown }) => (unsaid ? itemsIn(r.input) : 1);
+    const inWindow = (r: { seq: number; at: number }) => (unsaid && q.run !== undefined ? r.seq >= q.run : r.at >= o.now() - WRITE_BURST_MINUTES * 60_000);
+    const a = asked(go.id, q);
+    if (a.open) return { facts, ...ran, held: "stopped" };
+    const more = a.go && (unsaid ? a.go.run === q.run : inWindow(a.go)) ? a.go : undefined;
+    const used = mine.filter((r) => inWindow(r) && r.seq > (more?.seq ?? 0)).reduce((n, r) => n + rows(r), 0);
+    const items = rows(q);
+    if (!a.held && used + items <= (more?.left ?? WRITE_BURST_MAX)) return { facts, ...ran, covered: go };
+    if (q.run === undefined) return { facts, held: "burst" };
+    const done = all.filter((r) => inWindow(r) && r.b.state === "done");
+    return { facts, ...ran, held: "burst", more: { standing: go.id, run: q.run, done: done.reduce((n, r) => n + rows(r), 0), upTo: WRITE_RUN_MORE, ...(items > 1 ? { items } : {}) }, where: go.conn?.at?.name ?? facts.connection, wrote: done.map((r) => r.b.what ?? "") };
   };
 
   const ran = (go: StandingView, ok: boolean): { stopped?: "errors" } => {

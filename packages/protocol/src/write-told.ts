@@ -15,7 +15,11 @@ const TOLD = {
     sep: "、",
     join: "",
     first: "以后这类都直接做，做完告诉你一声；都在「替你做过的」里，想收回说一声。",
-    asks: "这次已经写了 {n} 个{list}。下一个：{next}\n\n还接着往「{where}」里写吗，最多再写 {upTo} 个，不逐个问你？",
+    asksSoFar: "这次已经写了 {n} 个{list}。",
+    asksHeld: "上次你让我先停下。",
+    asksNext: "下一个：{next}",
+    asksMany: "下一次要一起写 {m} 个：{next}",
+    asks: "还接着往「{where}」里写吗，最多再写 {upTo} 个，不逐个问你？",
     asksList: "（{list}）",
     asksMore: "还有 {n} 个",
     asksGo: "接着写",
@@ -37,7 +41,11 @@ const TOLD = {
     sep: ", ",
     join: " ",
     first: "From now on this kind goes without asking and I'll tell you after; it's all in Done for you, and you can take it back any time.",
-    asks: "{n} written so far{list}. Next: {next}\n\nKeep writing to “{where}”, up to {upTo} more without asking for each?",
+    asksSoFar: "{n} written so far{list}.",
+    asksHeld: "You told me to stop here last time.",
+    asksNext: "Next: {next}",
+    asksMany: "Next, {m} in one go: {next}",
+    asks: "Keep writing to “{where}”, up to {upTo} more without asking for each?",
     asksList: " ({list})",
     asksMore: "and {n} more",
     asksGo: "Keep going",
@@ -84,10 +92,13 @@ export function heldWords(lang: LangTag | undefined, why: "failed" | "lost", con
 /** D1301 (#1054): the burst's one question, whole: what this run wrote, what comes next, and what its Go lets it do. */
 export function moreAsk(lang: LangTag | undefined, v: { more: WriteMore; where: string; wrote: string[]; next: string }): { question: string; goLabel: string; holdLabel: string } {
   const w = words(TOLD, lang);
-  const last = v.wrote.slice(-SHOWN).map((x) => ([...x].length > 40 ? `${[...x].slice(0, 39).join("")}…` : x));
-  const list = last.length ? fill(w.asksList, { list: (v.more.done > last.length ? `${last.join(w.sep)}${w.sep}${fill(w.asksMore, { n: v.more.done - last.length })}` : last.join(w.sep)) }) : "";
+  const { done, items } = v.more;
+  const last = v.wrote.filter(Boolean).slice(-SHOWN).map((x) => ([...x].length > 40 ? `${[...x].slice(0, 39).join("")}…` : x));
+  const list = last.length ? fill(w.asksList, { list: (v.wrote.length > last.length ? `${last.join(w.sep)}${w.sep}${fill(w.asksMore, { n: v.wrote.length - last.length })}` : last.join(w.sep)) }) : "";
   // What a Go lets happen is the last thing said, and one sentence: a phone folds the rest and shows that, so it names where by itself (and no mark inside a name may end it early).
-  return { question: fill(w.asks, { n: v.more.done, list, upTo: v.more.upTo, where: v.where.replace(/[?？!！。]/g, " ").replace(/\s+/g, " ").trim(), next: v.next.trim().replace(/\s*[?？]$/, "") }), goLabel: w.asksGo, holdLabel: w.asksHold };
+  const so = done ? fill(w.asksSoFar, { n: done, list }) : items ? "" : w.asksHeld; // nothing yet: a large first one, or they had stopped it before
+  const next = fill(items ? w.asksMany : w.asksNext, { m: items ?? 1, next: v.next.trim().replace(/\s*[?？]$/, "") });
+  return { question: `${[so, next].filter(Boolean).join(w.join)}\n\n${fill(w.asks, { upTo: v.more.upTo, where: v.where.replace(/[?？!！。]/g, " ").replace(/\s+/g, " ").trim() })}`, goLabel: w.asksGo, holdLabel: w.asksHold };
 }
 
 /** D1301: that question's Hold, for a card made elsewhere. */

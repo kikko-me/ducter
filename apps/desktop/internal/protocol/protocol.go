@@ -347,6 +347,7 @@ type WriteMore struct {
 	Run      int64  `json:"run"`
 	Done     int    `json:"done"`
 	UpTo     int    `json:"upTo"`
+	Items    int    `json:"items,omitempty"`
 }
 
 // Asked is the decision with its question apart from what goes out.

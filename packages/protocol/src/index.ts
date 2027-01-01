@@ -1626,7 +1626,7 @@ export interface Bodies {
     /** D1301: a look whose whole answer was names (titles, ids, dates), measured by code, and the account it looked in (ConnGo.who). */
     names?: true;
     who?: string;
-    /** D1301: a write whose own answer held more than names: words from outside, as a read's. */
+    /** D1301: this write's outcome is in the words of a service that doesn't vouch for it (a refusal, or the answer to one that reaches people): words from outside, as a read's. */
     says?: boolean;
     /** D774 (#353): the Undo of a write done without asking (its callId): the inverse, run on the person's tap. */
     undoOf?: string;

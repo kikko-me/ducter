@@ -188,6 +188,8 @@ export interface WriteMore {
   /** How many this run wrote already. */
   done: number;
   upTo: number;
+  /** How many the one on this card writes at once, when more than one. */
+  items?: number;
 }
 
 /** D601 (D61 GQ4): Go's on one kind in one owner within GQ4_DAYS before the card offers to stop asking. */

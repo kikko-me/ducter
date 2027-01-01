@@ -144,7 +144,7 @@ export function createConnectionAsk(o: {
       const what = doneWords(question) || goLabel;
       const g: Awaited<ReturnType<NonNullable<CoreApi["writeGoes"]>["attempt"]>> = !wg ? {} : fileSpots(files.input).length ? without(await wg.check(asked)) : await wg.attempt(asked, what);
       if (g.ran?.ok) return `Done: Ducter ran ${action} on ${c.name}, once. The user lets this one go without asking, so there was no card. Go on, and say in your report what you wrote.\nIt answered: ${clip(JSON.stringify(g.ran.result), 2000)}`;
-      if (g.held === "stopped") return "Paused: this task wrote many already, and whether it goes on is the user's to say (the card is open, or they said to stop). Nothing was written and no card was made. Write nothing more here until they say so.";
+      if (g.held === "stopped") return "Paused: this task wrote many already, and whether it goes on is the user's to say on the card that is open. Nothing was written and no card was made. Write nothing more here until they say so.";
       const held = g.ran ? (g.ran.lost ? "lost" : "failed") : g.held === "failed" || g.held === "lost" ? g.held : undefined;
       const pause = g.held === "burst" && g.more ? moreAsk(o.lang() as never, { more: g.more, where: g.where ?? c.name, wrote: g.wrote ?? [], next: what }) : undefined;
       const shown = pause?.question ?? `${held ? heldWords(o.lang() as never, held, c.name) : ""}${question}`;
