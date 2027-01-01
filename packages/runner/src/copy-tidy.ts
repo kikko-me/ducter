@@ -131,12 +131,14 @@ async function usedPaths(): Promise<string[] | undefined> {
   return u && [...u.held, ...u.mounts];
 }
 
+/** What a copy is called while it is built again out of its save, beside its place. */
+const BACK = ".ducter-back";
 const SKIP = new Set([".git", "node_modules", "target", ".next"]);
 /** The copies under a folder: a folder holding `.git`. A copy inside a copy belongs to the outer one, and is found by `innerRepos`. */
 async function findCopies(dir: string, depth = 0, out: string[] = []): Promise<string[]> {
   const es = await readdir(dir, { withFileTypes: true }).catch(() => []);
   if (depth > 0 && es.some((e) => e.name === ".git")) return out.push(dir), out;
-  if (depth < DEPTH) for (const e of es) if (e.isDirectory() && !SKIP.has(e.name)) await findCopies(join(dir, e.name), depth + 1, out);
+  if (depth < DEPTH) for (const e of es) if (e.isDirectory() && !SKIP.has(e.name) && !e.name.endsWith(BACK)) await findCopies(join(dir, e.name), depth + 1, out);
   return out;
 }
 /** How git's own record of a copy (its reflog) begins the line of a commit made there; one that was fetched, pulled or checked out begins otherwise. */
@@ -713,7 +715,7 @@ export async function tidyCopies(dataDir: string, o: TidyCopiesOpts = {}): Promi
   const usedNow = o.used ?? usedPaths;
   const busy = new Set(o.busy ?? []);
   const res: CopiesTidied = { looked: 0, gone: [], kept: {}, bytes: 0 };
-  if (!o.plan) await partsBack(dataDir);
+  if (!o.plan) await partsBack(dataDir), await carryBack(dataDir, began);
   const left = o.plan ? [] : await leftOvers(dataDir, now);
   const found: { task: string; path: string }[] = [];
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) if (e.isDirectory() && /^[A-Za-z0-9_-]+$/.test(e.name)) for (const p of await findCopies(join(root, e.name))) found.push({ task: e.name, path: p });
@@ -1031,8 +1033,8 @@ async function settingsBack(dir: string, from: string): Promise<boolean> {
 /** In a save, while what was built out of it goes to its places. */
 const PUTTING = "putting";
 /** Builds the folders of a save again beside their old places, and then moves all of them in, or none. At those very places a worktree and its clone find each other. */
-async function foldersBack(dir: string, paths: string[]): Promise<boolean> {
-  const tmp = paths.map((p) => `${p}.ducter-back`);
+async function foldersBack(dir: string, paths: string[], keep = false): Promise<boolean> {
+  const tmp = paths.map((p) => `${p}${BACK}`);
   const mark = join(dir, PUTTING);
   if (!(await isThere(mark))) {
     for (const [n, t] of tmp.entries()) await sh(["chmod", "-R", "u+rwX", t]), await rm(t, { recursive: true, force: true }), await mkdir(dirname(paths[n]!), { recursive: true });
@@ -1055,8 +1057,25 @@ async function foldersBack(dir: string, paths: string[]): Promise<boolean> {
     await rm(mark, { force: true });
     return false;
   }
-  await rm(mark, { force: true }).catch(() => {});
+  if (!keep) await rm(mark, { force: true }).catch(() => {});
   return true;
+}
+/**
+ * Copies that were on their way back when Ducter stopped, and whose task didn't go on since. All of them go in, or none; the save keeps its mark, so
+ * that the task hears of it when it does go on. What was only half built goes: the save has all of it.
+ */
+async function carryBack(dataDir: string, since: number): Promise<void> {
+  for (const s of await savedCopies(dataDir)) {
+    const dir = join(savedDir(dataDir), s.id);
+    const paths = [s.path, ...(s.with ?? []).map((w) => w.path)];
+    try {
+      if (!(await each(paths, 4, (p) => isThere(`${p}${BACK}`))).some(Boolean)) continue;
+      await takeSaved(dataDir, s.task, since, async () => {
+        if (s.whole && (await isThere(join(dir, PUTTING)))) return foldersBack(dir, paths, true);
+        for (const p of paths) await sh(["chmod", "-R", "u+rwX", `${p}${BACK}`]), await rm(`${p}${BACK}`, { recursive: true, force: true });
+      });
+    } catch {} // the next pass tries again
+  }
 }
 /** Puts a task's copies that held work back where they were, before it goes on. A clean one it clones again itself. */
 export async function restoreCopies(dataDir: string, task: string): Promise<CopiesBack> {
@@ -1105,7 +1124,7 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
       (ok ? res.back : res.failed).push(s, ...(s.with ?? []).map((w) => ({ ...s, branch: undefined, ...w })));
       continue;
     }
-    const tmp = `${s.path}.ducter-back`;
+    const tmp = `${s.path}${BACK}`;
     await rm(tmp, { recursive: true, force: true });
     await mkdir(dirname(tmp), { recursive: true });
     let ok = s.partial ? await partialBack(s, tmp, join(dir, "work.bundle")) : (await sh(["git", "init", "-q", tmp])).ok;

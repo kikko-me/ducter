@@ -486,6 +486,33 @@ test("D1303: the same when somebody deleted its folder, and with no record kept;
   expect(held(b)).toBe(true);
 });
 
+test("D1303: a repository that keeps its refs in git's newer store: git is asked for the record; one that isn't there keeps the worktree", async () => {
+  const { repo, at, commit, held, go } = lines();
+  if (!Bun.spawnSync(["git", "-C", repo, "refs", "migrate", "--ref-format=reftable"]).success) {
+    // A git that has worktrees can't be moved over with them: made anew.
+    sh(repo, "worktree", "remove", at);
+    if (!Bun.spawnSync(["git", "-C", repo, "refs", "migrate", "--ref-format=reftable"]).success) return; // this git has none
+    sh(repo, "worktree", "add", "-q", at, "ducter/t");
+  }
+  sh(at, "checkout", "-q", "--detach");
+  const a = commit("a.txt");
+  sh(at, "checkout", "-q", "ducter/t");
+  expect(await go()).toMatchObject({ removed: true });
+  expect(held(a)).toBe(true);
+  sh(repo, "worktree", "add", "-q", at, "ducter/t");
+  sh(at, "checkout", "-q", "--detach");
+  const b = commit("b.txt");
+  rmSync(at, { recursive: true });
+  expect((await go()).gone).toBe(true);
+  expect(held(b)).toBe(true);
+});
+test("D1303: a worktree whose record is gone stays", async () => {
+  const { repo, at, go } = lines();
+  rmSync(join(repo, ".git/worktrees/t/logs/HEAD"));
+  expect(await go()).toMatchObject({ removed: false });
+  expect(existsSync(at)).toBe(true);
+});
+
 test("what git status doesn't say: a rebase halfway, another branch, hidden changes, a repository in an ignored folder", async () => {
   const repo = repoWithOrigin();
   const data = join(dir, "data");

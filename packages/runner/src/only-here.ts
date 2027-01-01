@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, open, readFile, readdir, readlink, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { rebuildable } from "./scratch-tidy.ts";
-import { each, git, isThere, must, names, type Ran, told, unpacks, Unsure, words, zs } from "./run-git.ts";
+import { each, git, gitAt, isThere, must, names, type Ran, told, unpacks, Unsure, words, zs } from "./run-git.ts";
 
 /** Why a copy stays: a word for the count in the home's log. */
 export type OnlyHere =
@@ -112,8 +112,22 @@ async function unsaid(common: string, refs: { id: string; name: string }[]): Pro
  */
 export async function keepLines(repo: string, own: string): Promise<void> {
   if ((await modulesIn(own)).length) throw new Unsure("a submodule's own history is in it");
-  const ids = await logged(join(own, "logs"), true);
-  const one = (text: string) => /^[0-9a-f]{40,64}$/.test(text.trim()) && ids.add(text.trim());
+  const ids = new Set<string>();
+  const one = (text: string) => /^[0-9a-f]{40,64}$/.test(text.trim()) && !/^0+$/.test(text.trim()) && ids.add(text.trim());
+  if (await isThere(join(own, "reftable"))) {
+    // Git's newer way to keep its refs and their records: no files to read, so git is asked, of this worktree's alone.
+    const ask = (args: string[]) => must(repo, ["--git-dir", own, ...args]);
+    const head = (await ask(["rev-parse", "--verify", "HEAD"])).trim();
+    const log = (await ask(["log", "-g", "--format=%H", "HEAD", "--"])).split("\n").filter(Boolean);
+    if (!log.length) throw new Unsure("its record can't be read");
+    for (const x of [head, ...log, ...(await ask(["for-each-ref", "--format=%(objectname)", "refs/worktree", "refs/bisect", "refs/rewritten"])).split("\n")]) one(x);
+    const first = await gitAt(own, ["rev-parse", "-q", "--verify", `HEAD@{${log.length}}`]); // what stood there before its oldest line
+    if (first.ok) one(first.out);
+  } else {
+    // A record that isn't where it is looked for is no empty one, unless git was told to keep none.
+    if (!(await isThere(join(own, "logs/HEAD"))) && (await git(repo, ["config", "--type=bool", "--get", "core.logAllRefUpdates"])).out.trim() !== "false") throw new Unsure("its record isn't there");
+    for (const x of await logged(join(own, "logs"), true)) ids.add(x);
+  }
   const head = await readFile(join(own, "HEAD"), "utf8");
   if (!head.startsWith("ref: ") && !one(head)) throw new Unsure("its HEAD can't be read");
   for (const f of ["MERGE_AUTOSTASH", "rebase-merge/autostash", "rebase-apply/autostash"]) one(await words(join(own, f)));

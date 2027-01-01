@@ -259,7 +259,7 @@ where an earlier Ducter made `copies.git` so, it stays for the saves that rest o
 each fetch: the same names, the same parents behind every commit, and a walk over every object.
 
 **A worktree Ducter made** (D514, `integrate.ts`) goes with git's record of it, which may be the only thing that names a commit: made on no branch, or left behind by a reset. So first every line of commits only that
-record names gets a ref in the repository, `refs/ducter/left/<number>`, whatever HEAD is on by then, pushed or not. The same before the record of a folder somebody deleted is cleared. A record that can't be read, a ref that can't be written, or a
+record names gets a ref in the repository, `refs/ducter/left/<number>`, whatever HEAD is on by then, pushed or not. The same before the record of a folder somebody deleted is cleared. Git's newer store of refs (`reftable`) has no files to read, so git is asked. A record that can't be read or isn't there, a ref that can't be written, or a
 submodule's history in it keeps the worktree, or its record.
 
 **What a second repository costs (D1303).** Where `copies.git` is shallow (2 to 10 GB on three real homes), a project's history is stored once more in `copies-full.git`,
@@ -287,7 +287,7 @@ alone. Where they lie in the same task's scratch, they go together:
   A worktree the usual save can carry still goes on its own before that.
 - **One save, an archive each,** under the clone's name; `folder.json` names the others (`with`). All are unpacked beside each other and compared as one folder is, and read again right before they go.
 - **All or none, whenever Ducter is stopped.** They are moved aside one by one into a folder called `….part`, which nothing removes; it gets its real name when the last is in it. What is found
-  in a `.part` later goes back to its place, and the save made of it is dropped. Putting back is the same: all are built beside their places, then a mark is set, then they move in, and a mark that is found is carried on from.
+  in a `.part` later goes back to its place, and the save made of it is dropped. Putting back is the same: all are built beside their places, then a mark is set, then they move in, and a mark that is found is carried on from, by the next pass when the task itself doesn't go on. What was only half built beside them goes: the save has it.
 - **Each at its old path,** so a worktree and its clone find each other by the links they had. If anything stands at one of those paths, none is put back, and the task is told where the save is.
 
 **What git has isn't packed twice.** In a folder's save, a file whose very bytes are in the history that goes along is only listed: path, rights, and the object. Git's word on which files is only where to
@@ -376,6 +376,8 @@ of a task finished at least 7 days ago, as old itself, outside any working copy.
   a file's name, or the name of anything else in there; a file with no word in its name (`0001.7z`) goes only if nothing was said at all. `clip-{1,2}`, "1 to 3", "the following parts": nobody
   can read for all of them. A folder with more than 200 names stays. On two real computers this costs nothing more: every such file stayed already (below).
 - Named once is named for good. Where a task's last words end at a folder or at its whole scratch, all of it stays. Only an agent's own steps don't count. The whole Log is read, in short stretches.
+- **Never where its task may have gone on unheard.** A backup put back brings an older Log: a task long finished in it may have gone on and handed a file over, and those words went with the old home. So whatever a task left whose
+  Log came back that way, or from a move (D1265's mark), stays for good; and so does all of a task's with a big file newer than its end as the Log has it, which also holds where nothing marks the copy. Its containers too. Saved work stays 30 days from then.
 - **Never while its task is held:** pinned, kept by an Auto, waiting, a PR open, its group not over, or a task opened from it still
   going or just finished. Its age is the newest of its three times, so a file copied in yesterday with its old date isn't old.
 - **Written down first** (`would go`, with its path and size), gone with a later sweep if it is the very same file: its place, its

@@ -26,6 +26,7 @@ import { diskLow } from "@ducter/protocol/src/room.ts";
 import { tidySize, type DiskAccount } from "@ducter/protocol/src/tidy.ts";
 import { copiesNote, SAVED_KEEP_MS, type CopiesBack, type CopiesTidied } from "./copy-tidy.ts";
 import { createDiskRoom, diskShortWords, notOursWords, type DiskSeen } from "./disk-room.ts";
+import { SAVED_LEAST_MS } from "./saved-tidy.ts";
 import { createDiskBooks } from "./disk-account.ts";
 import { ENDED, longOver } from "./left-over.ts";
 import { BIG_FILE, scratchNote, type ScratchSize } from "./scratch-size.ts";
@@ -4531,7 +4532,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       at.set(id, c);
     }
     // D1303: what was saved out of a task's copies stays until the task is long over and nothing holds it.
-    const open = [...tasks.keys()].filter((t) => !leftBehind(t));
+    // Of a Log that came back from a copy nobody knows which went on since: all of it stays 30 more days.
+    const upTo = core.lettersBefore?.() ?? 0;
+    const back = upTo ? core.log.read({ fromSeq: upTo + 1, limit: 1 })[0]?.ts : undefined;
+    const unsure = upTo > 0 && !(back && now().getTime() - Date.parse(back) >= SAVED_LEAST_MS);
+    const open = [...tasks.keys()].filter((t) => unsure || !leftBehind(t));
     for (const [id, { ops, busy }] of at) {
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
@@ -4619,6 +4624,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     ended: (device) => [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device && leftBehind(t.id)).map((t) => t.id),
     going: (id) => ((c) => !!c && !ENDED.includes(c.attention))(core.tasks.get(id)),
     endedAt: (id) => ((c) => (c ? Date.parse(c.updatedAt) : undefined))(core.tasks.get(id)),
+    lostUpTo: () => core.lettersBefore?.() ?? 0,
     went(g, computer) {
       const t = tasks.get(g.task);
       if (!t) return;

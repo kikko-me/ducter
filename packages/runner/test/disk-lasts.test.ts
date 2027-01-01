@@ -182,6 +182,23 @@ test("one way to turn clearing off: plan only names containers and files, off as
   expect([a.saved, a.goes]).toEqual([2 * GB, [{ what: "saved", n: 3, bytes: GB, from }]]);
 });
 
+test("a Log that came back from an older copy: what a task left that may have gone on since stays, its files and its containers", async () => {
+  const now = 40 * DAY;
+  const file = (path: string, at: number) => ({ path, bytes: GB, size: GB, ino: 1, mtimeMs: at, newest: at, idleMs: now - at, beside: [path] });
+  const box = { id: "c1", name: "db", task: "t1", bytes: 1, created: new Date(DAY).toISOString() };
+  const asked = async (big: object[], o: object = {}) => {
+    const b = books({ now: () => now, dataDir: dir, ...o });
+    let last: { files: unknown[]; boxes?: string[] } = { files: [] };
+    for (let i = 0; i < 2; i++) await b.left("w", "box", { leftTidy: async (a: never) => ((last = a), { would: [], gone: [], kept: {}, boxes: [box] }) } as never, [{ task: "t1", bytes: GB, big }] as never, "on");
+    rmSync(join(dir, "disk-account.json"), { force: true });
+    return [last.files.length, last.boxes?.length];
+  };
+  expect(await asked([file("old.bin", DAY)])).toEqual([1, 1]);
+  expect(await asked([file("old.bin", DAY), file("since.bin", 20 * DAY)])).toEqual([0, 0]); // made after its end: it went on, and may have named both
+  expect(await asked([file("old.bin", DAY), file("now.bin", now)])).toEqual([0, 0]);
+  expect(await asked([file("old.bin", DAY)], { lostUpTo: () => 1 })).toEqual([0, 0]); // nothing newer, and still nobody knows
+});
+
 test("folders a container left as another user: the person hears it once, after a week, with the one line that hands them back", async () => {
   let clock = 6 * DAY;
   const paths = (o: object[]) => books({ now: () => clock, dataDir: dir }).account({ device: "w", name: "box", sizes: [], copies: { looked: 1, gone: [], kept: {}, bytes: 0, stays: o } as never, rows: [] });

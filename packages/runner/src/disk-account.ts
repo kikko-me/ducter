@@ -50,6 +50,8 @@ export interface DiskBooksDeps {
   ended: (device: string) => string[];
   going: (task: string) => boolean;
   endedAt: (task: string) => number | undefined;
+  /** Up to this event the Log may be an older copy of one that went on (a backup put back): what was said of its tasks since is lost. 0: it is not. */
+  lostUpTo?: () => number;
   /** Into the task's stream, and to the task itself if it is at work. */
   went: (g: Went, computer: string) => void;
 }
@@ -90,8 +92,14 @@ export function createDiskBooks(d: DiskBooksDeps) {
     for (const { f, t } of files) st.files[key(f)] = { sig: sig(f), upto: t.upto, ...(t.named ? { named: true as const } : {}) };
     for (const { b, t } of boxes) st.boxes[`${device}|${b.id}`] = { upto: t.upto, ...(t.named ? { named: true as const } : {}) };
     const closed = new Map<string, boolean>();
+    /** It went on after the last this Log knows of it: a file of its is newer than its end. Or it may have, and nothing says so. What it said then, and named, is lost. */
+    const wentOn = (task: string) => {
+      const ended = d.endedAt(task);
+      const upTo = d.lostUpTo?.() ?? 0;
+      return ended === undefined || (upTo > 0 && (start(task)?.seq ?? 0) <= upTo) || list.some((s) => s.task === task && s.big.some((f) => Math.max(f.mtimeMs, f.newest ?? 0) > ended + SKEW_MS));
+    };
     /** Its last words name a folder, or an agent still at it was in its scratch. Reading took time: a task that went on meanwhile keeps everything. */
-    const whole = (task: string) => closed.get(task) ?? (closed.set(task, !read || !d.over(task) || endsAtFolder(d.log, task) || (st.visits.by[task] ?? []).some(d.going)), closed.get(task)!);
+    const whole = (task: string) => closed.get(task) ?? (closed.set(task, !read || !d.over(task) || wentOn(task) || endsAtFolder(d.log, task) || (st.visits.by[task] ?? []).some(d.going)), closed.get(task)!);
     const folder = (f: LeftFile) => `${f.task}/${f.path.slice(0, f.path.lastIndexOf("/") + 1)}`;
     /** One that is named keeps every one in its folder, and so does a folder too full to ask about. */
     const shared = new Set(all.filter((f) => was(f)?.named || !f.beside).map(folder));
