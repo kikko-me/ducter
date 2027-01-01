@@ -298,7 +298,7 @@ worker, 2027-01-01): such files are about three quarters of these copies, and a 
 (the person's own repository), and it is brought to the partner: 2 of 28 worktrees with 2.6 GB there, 1 on the home.
 
 **Histories are kept once (D1303,** `object-pool.ts`**).** Ten copies of one project hold nearly the same history. *Measured* on a worker, 2027-01-01: 158 repositories in the partial and shallow copies standing there
-held 15.7 GB of objects, and 1.7 GB of different ones; the newest day's 35 brought under 0.1 GB. So a save keeps objects, not repositories:
+held 15.7 GB of objects, and 1.7 GB of different ones. Packed for real for the four biggest projects, a project's first took up to 0.25 GB and each later one 18 MB on average (0 to 120). So a save keeps objects, not repositories:
 
 - **One pool per project** in `saved-work/pools`, and in the save the plain list of every object its repositories had (`ids-…`), beside their small files (refs, records, settings, where a shallow history ends). Saving adds only what the pool
   lacks. Putting back packs exactly the listed ones out again, and the ones a partial clone had from its remote are marked so again.
