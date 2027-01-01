@@ -1415,6 +1415,8 @@ export function createWsHandler(deps: WsDeps) {
             if (!r.ok) throw new Error(r.error ?? "That card was answered already.");
             return;
           }
+          // D1301: a permission is kept by the person's own tap, never through the CLI (a task can run that).
+          if (ws.data.client === "cli") throw new Error("Only the user's own tap on the card keeps this. Nothing changed; the card is still open in Ducter.");
           const r = deps.core.always?.tap(f.decisionId);
           if (!r) throw new Error("This one is asked each time.");
           if (!r.ok) throw new Error(r.error);

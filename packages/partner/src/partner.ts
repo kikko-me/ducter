@@ -74,7 +74,7 @@ import { reportMayWake } from "../../protocol/src/report-wake.ts";
 import { diskLow, loadFull, roomFor } from "../../protocol/src/room.ts";
 import { inTables } from "../../protocol/src/said-in.ts";
 import type { DeviceResources } from "../../protocol/src/index.ts";
-import type { CoreApi, HarnessEvent, HarnessSession, OpenStep, Partner, Runner, SendImage, ToolHandler, TurnEnded, WebLookPort, WorkingMemoryView } from "../../protocol/src/internal.ts";
+import type { CoreApi, HarnessEvent, HarnessSession, OpenStep, Partner, Runner, SendImage, ToolHandler, TurnEnded, WebLookPort, WorkingMemoryView, WriteLook } from "../../protocol/src/internal.ts";
 import { createDid } from "../../core/src/did.ts";
 import { causeOf } from "../../core/src/cause.ts";
 import { cacheTtlMs, harnessAsksOneHour, resolveWindows, WINDOW_MAX, WINDOW_MIN } from "../../protocol/src/harness-facts.ts";
@@ -97,7 +97,7 @@ import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folde
 import { hhmm, FILE_INLINE_CHARS, helpLine, lasting, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
-import { heldWords as writeHeldWords, retryWords, toldLine } from "../../protocol/src/write-told.ts";
+import { heldWords as writeHeldWords, moreAsk, retryWords, toldLine } from "../../protocol/src/write-told.ts";
 import { refusalTitled, type NoAgent } from "../../protocol/src/refusal.ts";
 import { parseRich, RICH_LIMITS, wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
 import { picksView, type PicksView } from "../../protocol/src/picks.ts";
@@ -373,7 +373,11 @@ interface TurnState {
   /** D774 (#353): writes done without asking this turn (their card words), said in one line at its end. */
   told?: { what: string; standing: string }[];
   /** D774 (#353): a kept go this turn stopped (a burst, or two errors in a row), said in that line. */
-  stoppedGo?: { why: "burst" | "errors"; what: string };
+  stoppedGo?: { why: "errors"; what: string };
+  /** D1301 (#1054): what it looked up in their connections this turn, as the next write weighs it. */
+  looks?: WriteLook[];
+  /** D1301: a page or another agent's message was read this turn: never just a look. */
+  readMore?: boolean;
   noted: { title: string; memoryId?: string; replaced?: Replaced; waiting?: string }[]; // memory_add successes, shown after the turn's text
   shows?: MediaRef[]; // D206: what the triggering reports showed, put under this turn's first message
   cal?: CalGlance; // D222: the day card calendar do=agenda show put under this turn's next message
@@ -846,7 +850,7 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
   for (const e of t.triggers) {
     if (e.kind === "user_msg" && e.origin === "user") {
       const b = e.body as Bodies["user_msg"];
-      if (b.forwarded || b.shared || b.thread || b.passed) return false;
+      if (b.forwarded || b.shared || b.thread || b.passed || b.relayed || b.app?.ask) return false; // D1301: nor another program's words, nor a small app's
       said = true;
       continue;
     }
@@ -854,6 +858,24 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
     return false;
   }
   return said;
+}
+
+/**
+ * D1301 (#1054): the run a write in this turn belongs to, and whether it is theirs. Their own message
+ * opens a run; the outcome of a write staged in it (its Go woke this turn) goes on with it, so fifteen
+ * entries they asked for once stay one piece of work. Anything else among what woke the turn: not theirs.
+ * Facts about the triggers; what was read is weighed with them (core's write-goes.ts).
+ */
+export function writeRunOf(t: Pick<TurnState, "triggers" | "readMore"> | null): { own: boolean; run?: number; chained?: boolean } {
+  if (!t || t.readMore || !t.triggers.length) return { own: false };
+  const goes = t.triggers.filter((e) => e.kind === "connection_call");
+  const rest = t.triggers.filter((e) => e.kind !== "connection_call");
+  const runs = new Set(goes.map((e) => (e.body as Bodies["connection_call"]).run));
+  if (goes.length && runs.has(undefined)) return { own: false };
+  if (ownTurn({ triggers: rest })) return { own: true, run: Math.max(...rest.filter((e) => e.kind === "user_msg").map((e) => e.seq)) };
+  const run = [...runs][0];
+  if (runs.size !== 1 || run === undefined || rest.some((e) => e.kind !== "decision_resolved" || e.origin !== "user")) return { own: false };
+  return { own: true, run, chained: true };
 }
 
 /** D1237: what a task's record says comes next, or two tasks' talk, wakes the partner to act on their words: those tasks. */
@@ -5841,7 +5863,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // The line before the look (if any) is said now; a short one after it is filler.
         flushPending();
         t.looked = true;
-        t.readOutside = true; // D774 (#353): a page was read
+        t.readOutside = t.readMore = true; // D774 (#353): a page was read
         (t.outside ??= new Set()).add("web"); // D780
 
         const lookId = newId("look");
@@ -7318,8 +7340,21 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       if (args.do !== "keep") return { ok: false, error: "connection_write takes keep, take_back or never." };
       if (f.floor) return { ok: false, error: "That one is paying, signing in or deleting: it always asks. Nothing was kept; say so plainly." };
-      if (f.destructive) return { ok: false, error: "The service marks that action destructive (or doesn't say it isn't): it always asks. Nothing was kept; say so plainly." };
-      if (f.reach !== "own") return { ok: false, error: "That one reaches other people, or the service doesn't say it stays in their own data: it keeps asking each time. Nothing was kept; say so plainly, in one line." };
+      if (f.destructive && f.reach !== "unsaid") return { ok: false, error: "The service marks that action destructive (or doesn't say it isn't): it always asks. Nothing was kept; say so plainly." };
+      if (f.reach === "people") return { ok: false, error: "That one reaches other people, or nothing shows that it doesn't: it keeps asking each time. Nothing was kept; say so plainly, in one line." };
+      // D1301 (#1054): its service says nothing: kept for the account it goes to now and, when one was written
+      // in this conversation, for the place that one went to; the words back say what isn't known.
+      let unsaid: Pick<import("../../protocol/src/index.ts").ConnGo, "unsaid" | "who" | "at"> | undefined;
+      if (f.reach === "unsaid") {
+        const now = await conns.accountNow?.(connection, write, account);
+        if (!now) return { ok: false, error: `Ducter can't tell which account of ${f.connection} that one goes to, so it keeps asking each time. Nothing was kept; say so plainly, in one line.` };
+        const latest = core.log
+          .read({ stream: "channel", kinds: ["decision"], limit: HEARD_MESSAGES })
+          .map((e) => (e.body as Bodies["decision"]).always?.conn)
+          .filter((x) => x?.unsaid && x.connectionId === f.connectionId && x.action === f.action && x.who === now.who)
+          .at(-1);
+        unsaid = { unsaid: true, who: now.who, ...(latest?.at ? { at: latest.at } : {}) };
+      }
       let inverse: { action: string; by: "service" | "you" } | undefined = f.inverse ? { action: f.inverse, by: "service" } : undefined;
       const undo = typeof args.undo === "string" ? args.undo.trim() : "";
       if (undo) {
@@ -7328,12 +7363,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         inverse = { action: u.action, by: "you" };
       }
       conns.setNever?.(f.connectionId, f.action, false);
-      const r = standingStore.hear(c.key, { kind: "grant", action: "connection_write", quote: c.quote, conn: { ...bound, connection: f.connection, ...(inverse ? { inverse } : {}), ...(f.title ? { title: f.title } : {}), kind: f.kind } }, c.at, c.seq);
+      const r = standingStore.hear(c.key, { kind: "grant", action: "connection_write", quote: c.quote, conn: { ...bound, connection: f.connection, ...(inverse ? { inverse } : {}), ...(f.title ? { title: f.title } : {}), kind: f.kind, ...unsaid } }, c.at, c.seq);
       if (!r?.kept) return { ok: false, error: "Nothing was kept." };
       return {
         ok: true,
         kept: { connection: f.connection, write: f.action, ...(account ? { account } : {}), undo: inverse ? inverse.action : "none" },
-        note: `Kept (Settings › Partner, Without asking): ${f.action} on ${f.connection} now runs with no card in their own turns, and Ducter tells them in one line after; each one is in Done for you${inverse ? "" : ", where it says it can't be undone here"}. Say it back in one short line, no card.`,
+        note: `Kept (Settings › Partner, Without asking): ${f.action} on ${f.connection} now runs with no card in their own turns, and Ducter tells them in one line after; each one is in Done for you${inverse ? "" : ", where it says it can't be undone here"}. ${unsaid ? `It covers ${unsaid.at ? `only the one place the last one went to${unsaid.at.name ? ` ("${unsaid.at.name}")` : ""}` : "everywhere in that account"}, and ${f.connection} doesn't say who can see it or whether it can be undone: say both plainly. ` : ""}Say it back in one short line, no card.`,
       };
     };
     tools.register(
@@ -7593,8 +7628,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const op = await conns.classify(connection, action);
         if (op === "read") {
           const r = await conns.read(P, connection, action, a.input ?? {}, s_(a.account) || undefined);
-          if (r.ok && turn) (turn.readOutside = true), (turn.outside ??= new Set()).add("account"); // D774 (#353): what it read may ask for a write; that write gets a card. D780: and marks a task opened after it
-          return r.ok ? { ...r, result: cutForHeadroom(r.result) } : r;
+          if (r.ok && turn) {
+            (turn.readOutside = true), (turn.outside ??= new Set()).add("account"); // D774 (#353): what it read may ask for a write; that write gets a card. D780: and marks a task opened after it
+            if (r.look) (turn.looks ??= []).push(r.look); // D1301: unless all it brought back was names
+            else turn.readMore = true;
+          }
+          return r.ok ? { ok: r.ok, op: r.op, result: cutForHeadroom(r.result) } : r;
         }
         // D222: a Google Calendar change is the calendar tool's own card, never a generic one,
         // also when the calendar tool can't read right now (hel, 2026-11-12).
@@ -7645,15 +7684,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           }
         }
         const wg = core.writeGoes;
-        const g = wg ? await wg.check({ connection, action, account, input: a.input ?? {}, own: ownTurn(turn) }) : {};
+        // D1301 (#1054): one function for check, run and brake (a task's write goes through it too).
+        const at = wholeOf(turn);
+        const g: Awaited<ReturnType<NonNullable<typeof wg>["attempt"]>> = wg ? await wg.attempt({ connection, action, account, input: a.input ?? {}, ...writeRunOf(at), ...(at?.looks ? { looks: at.looks } : {}) }, doneWords(question) || goLabel) : {};
         let lead = "";
-        if (g.covered && conns.runCovered) {
+        if (g.held === "again") return { ok: true, op: "write", already: true, note: "Ducter did this very one already for what they asked, so it was not done again. Go on with the next." };
+        if (g.held === "stopped") return { ok: false, op: "write", error: "Paused: this run wrote many already, and whether it goes on is the user's to say (the card is open, or they said to stop). Nothing was written and no card was made. Write nothing more here until they say so; end your turn." };
+        if (g.covered && g.ran) {
           const go = g.covered;
-          const r = await conns.runCovered(connection, action, a.input ?? {}, account, { standing: go.id, said: go.text, ...(go.by === "tap" ? { tapped: true } : {}), ...(go.conn?.inverse?.by === "you" ? { inverse: go.conn.inverse.action } : {}), what: goLabel });
-          const after = wg!.ran(go, r.ok);
+          const r = g.ran;
           // #408: the line says it in the card's question words, never the button's verb.
           const what = doneWords(question) || goLabel;
-          if (after.stopped && turn) turn.stoppedGo = { why: after.stopped, what };
+          if (g.stopped && turn) turn.stoppedGo = { why: g.stopped, what };
           if (r.ok) {
             if (turn) (turn.told ??= []).push({ what, standing: go.id });
             return {
@@ -7668,7 +7710,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           lead = writeHeldWords(turn?.lang, r.lost ? "lost" : "failed", connection);
           if (turn?.askedId) return { ok: false, op: "write", error: `${r.error} Nothing is retried. You already asked this turn, so tell them in one plain line what happened and stop.` };
         } else if (g.held === "failed" || g.held === "lost") lead = writeHeldWords(turn?.lang, g.held, connection);
-        else if (g.held === "burst" && turn) turn.stoppedGo = { why: "burst", what: goLabel };
+        // D1301: past the burst, one question in Ducter's own words: what was written, what comes, and what its Go lets go on.
+        const pause = g.held === "burst" && g.more ? moreAsk(turn?.lang ?? userLang(), { more: g.more, wrote: g.wrote ?? [], next: doneWords(question) || goLabel }) : undefined;
         // D659 (#257): no flushPending here. A line written before this call is a preamble:
         // the card is the message, and that line must not be sent before it.
         if (turn?.askedId) return { ok: false, error: "You already asked this turn; that card is on screen. End your turn." };
@@ -7677,14 +7720,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // clients fold the earlier card away, so the same question never stands twice.
         const retries = retriedCard(turn, connection, action);
         if (retries && !lead) lead = retryWords(turn?.lang);
-        const body: Bodies["decision"] = { decisionId: newId("d"), question: lead + stripDefault(question), goLabel, defaultOption: "hold", reversible: false, write: { connection, action }, ...(retries ? { retries } : {}), ...(g.always ? { always: g.always } : {}) };
-        const staged = conns.stage(connection, action, a.input ?? {}, body.decisionId, account);
+        const body: Bodies["decision"] = { decisionId: newId("d"), question: pause?.question ?? lead + stripDefault(question), goLabel: pause?.goLabel ?? goLabel, ...(pause ? { holdLabel: pause.holdLabel } : {}), defaultOption: "hold", reversible: false, write: { connection, action, ...(g.more ? { more: g.more } : {}) }, ...(retries ? { retries } : {}), ...(g.always ? { always: g.always } : {}) };
+        const staged = conns.stage(connection, action, a.input ?? {}, body.decisionId, account, { ...(g.run !== undefined ? { run: g.run } : {}), ...(g.more ? { more: true } : {}) });
         if (!staged.ok) return { ok: false, error: staged.error };
         if (staged.media) body.media = staged.media;
         // D1134: a message's exact words and who gets them, from the input itself, so what the question
         // leaves out (or claims: a file that isn't there) is seen before the Go.
         const goes = goesOut(a.input ?? {}, (turn?.lang ?? "en") as GoesLang, account);
-        if (isMessage(goes)) body.write = { connection, action, goes };
+        if (isMessage(goes)) body.write = { ...body.write!, goes };
         core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
         if (turn) (turn.asked = true), (turn.askedId = body.decisionId);
         return { ok: true, needsGo: true, decisionId: body.decisionId, note: "The user sees it with Go / Hold. End your turn now; nothing has been sent. On Go Ducter runs it itself and wakes you with the outcome; don't stage the same write again." };
@@ -10198,7 +10241,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (turn) {
           turn.triggers.push(...mine); // handled by this turn (a restart doesn't wake them again)
           for (const e of mine) turn.checked.add((e.body as Bodies["bridge_msg"]).messageId);
-          if (mine.length) (turn.readOutside = true), (turn.outside ??= new Set()).add("agent"); // D774 (#353): another agent's words were taken in
+          if (mine.length) (turn.readOutside = turn.readMore = true), (turn.outside ??= new Set()).add("agent"); // D774 (#353): another agent's words were taken in
         }
         const t = now();
         const clipTo = (s: string, n: number) => [...s.replace(/\s+/g, " ")].slice(0, n).join("");

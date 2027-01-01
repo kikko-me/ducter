@@ -262,7 +262,7 @@ own behind **More** — shown only once an AI agent is signed in.
   day. Say Go to the same kind twice in two weeks and the next question offers it first. A change in one of
   your accounts that stays in your own data (adding a to-do to your own list, say) works the same way, one
   action in one account at a time: it is then done, and one line afterwards tells you what was done. The row
-  says whether **Done for you** can undo it. Anything that reaches other people (a mail, a message, a post)
+  says whether **Done for you** can undo it, or that the service doesn't say, and the one place it holds for. Anything that reaches other people (a mail, a message, a post)
   keeps asking, and so does anything your partner was asked to do by something it read. You can also let
   your partner finish your own pull requests. Say it with the GitHub owner or repository, such as "my own pull
   requests in acme: once another task has reviewed them and the checks are green, merge them without asking me". A card

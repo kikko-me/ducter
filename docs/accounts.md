@@ -116,16 +116,21 @@ reply. It only reads them. You post and reply yourself; it never does.
 - **Sending, replying, drafting, labelling, archiving, deleting: your Go.** You see a
   card with what would happen; it waits on **Hold** until you decide. Through oo, anything
   Ducter can't tell is only a read counts as a change and asks you first.
-- **A change that stays in your own data can go without asking**, if the service says it stays
-  there and doesn't mark it as destructive. Tap **Always do this** on its card, or say so ("adding
-  to-dos to my list, don't ask me"). It holds for that one action in that one account. From then on
+- **A change that stays in your own data can go without asking.** Tap **Always do this** on its card, or say so ("adding
+  to-dos to my list, don't ask me"). It holds for that one action in that one account. Many services don't say
+  who can see a change or whether it can be undone. Then the card tells you so, and what you allow
+  holds only for the one place it goes to, such as the page or folder it adds to; where it names no place,
+  the card says it covers the whole account. From then on
   it is done and your partner tells you what came of it; the first time, one more line says it
-  went without asking. Every one is in Done for you. It still asks when something
-  it read (a mail, a page, another agent) asked for it, after a failure (it never tries again on
-  its own), and after an unusual run of them. Mail, messages and posts always ask. With more than
+  went without asking. Every one is in Done for you. Looking up the page's
+  name first is fine, but it still asks after it read anything longer (a mail, a page's text, another agent's
+  words), and after a failure (it never tries again on its own). A long run stops once to ask: **Keep going** lets this
+  run write up to 20 more, **Stop here** ends it, and what you allowed stays. Mail, messages, posts, comments, sharing and
+  deleting always ask, and so does anything the service marks as destructive. With more than
   one partner, what you allowed holds whichever partner does it, and you can say it to any of them.
   **Take back** is in Settings › Partner, under **Without asking**.
-- **Tasks read only what your partner gives them**, and never change anything.
+- **Tasks read only what your partner gives them.** When one wants to change something, you get the same
+  card, and what you allowed holds for it too, unless the task began from something someone sent you.
 - **Where your mail goes.** Through oo or Hosted by OOMOL, your mail and sign-ins pass through
   OOMOL's servers. What your partner reads is shown to your AI account to understand it; no one
   else gets it.

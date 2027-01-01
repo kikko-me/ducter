@@ -94,14 +94,16 @@ test("doneWords: the card's question without its question mark", () => {
   expect(doneWords("Add “milk”?")).toBe("Add “milk”");
 });
 
-test("a write after something was read in the same turn gets its card, even with a go", async () => {
+test("a write after names were looked up in the same place goes; after anything else was read it gets its card, even with a go (D1301)", async () => {
   const { fc, srv, partner, say } = await rig(async (fc) => {
     await fc.callTool("connection_call", { connection: "Tasks", action: "list_tasks", input: "{}" });
-    const r = (await fc.callTool("connection_call", { connection: "Tasks", action: "add_task", input: JSON.stringify({ title: "from what it read" }), question: "加上？", goLabel: "加上" })) as { ok: boolean; needsGo?: boolean };
-    expect(r).toMatchObject({ ok: true, needsGo: true });
+    const add = (title: string) => fc.callTool("connection_call", { connection: "Tasks", action: "add_task", input: JSON.stringify({ title }), question: "加上？", goLabel: "加上" }) as Promise<{ ok: boolean; needsGo?: boolean; ran?: boolean }>;
+    expect(await add("a name it saw")).toMatchObject({ ok: true, ran: true });
+    await fc.callTool("connection_call", { connection: "Tasks", action: "read_note", input: "{}" });
+    expect(await add("from what it read")).toMatchObject({ ok: true, needsGo: true });
   });
   await say("看看清单，缺什么就加上");
-  expect(srv.executed.map((x) => x.name)).toEqual(["list_tasks"]);
+  expect(srv.executed.map((x) => x.name)).toEqual(["list_tasks", "add_task", "read_note"]);
   expect(cards(fc)).toHaveLength(1);
   expect(cards(fc)[0]!.always).toBeUndefined();
   await partner.close();

@@ -225,6 +225,9 @@ Every pane walked in the real Mac app (cua-driver, scratch bundle id and HOME) a
   does there by Done for you's classification (**在 {connection} 里改东西…**, **在 {connection} 发消息：从不做**). The three
   lists under 要不要先问 are groups: each header stands S6 off the list above it, on the web and the Mac.
   Shots `.shots/without-asking-writes/`.
+  D1301 (#1054): one whose service says nothing of itself adds its place (**只管「{place}」这一处 / Only in “{place}”**, **这个账号里的所有地方 /
+  Everywhere in this account**) and, as its own line in place of **这里撤不回**, **{connection} 没说谁能看到，也没说能不能撤回。 / {connection} doesn't
+  say who can see it or whether it can be undone.** Shots `.shots/many-writes/`.
 - The records switch speaks of the partner as 它 / it, like every Settings line; Passwords & cards' kept line
   says 解锁用的密钥在 Mac 的钥匙串里 (密钥 alone read as the API keys right above it).
 

@@ -38,9 +38,19 @@ export type StandingSaying =
   | { kind: "grant"; action: StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; conn?: ConnGo }
   | { kind: "revoke"; action: StandingAction; quote: string; taskId?: string; conn?: { connectionId: string; action: string; account?: string } };
 
-/** D774 (#353): the same bound: one connection, one action, the same account (or none). */
-const sameConn = (a: { connectionId: string; action: string; account?: string }, b: { connectionId: string; action: string; account?: string }) =>
-  a.connectionId === b.connectionId && a.action === b.action && (a.account ?? "") === (b.account ?? "");
+/** D774 (#353): the same bound: one connection, one action, the same account (or none); D1301: the same place and account behind it. */
+type ConnBound = Pick<ConnGo, "connectionId" | "action" | "account" | "unsaid" | "at" | "who">;
+const samePlace = (a?: { ids: string[] }, b?: { ids: string[] }) => (a?.ids ?? []).join("\n") === (b?.ids ?? []).join("\n");
+const sameConn = (a: ConnBound, b: ConnBound) =>
+  a.connectionId === b.connectionId && a.action === b.action && (a.account ?? "") === (b.account ?? "") && !!a.unsaid === !!b.unsaid && samePlace(a.at, b.at) && (a.who ?? "") === (b.who ?? "");
+
+/** D1301 (#1054): what else a kept go must fit: the write its service says nothing about, its place and its account. */
+export interface WriteFit {
+  unsaid?: boolean;
+  at?: string[];
+  who?: string;
+  taskId?: string;
+}
 
 export interface StandingStore {
   list(): StandingView[];
@@ -63,9 +73,11 @@ export interface StandingStore {
   tap(action: StandingAction, where: string[], at: string, label: string, opts?: { quiet?: boolean }): StandingView | undefined;
   /**
    * D774 (#353): the go that lets this write on this connection run without a card: one kept
-   * for this connection and action, for this account or for any account in it.
+   * for this connection and action, for this account or for any account in it. D1301: one kept
+   * for one place holds only there; a write its service says nothing about needs a go kept knowing
+   * that, for the same account as now. The narrowest one that fits.
    */
-  coversWrite(connectionId: string, action: string, account?: string): StandingView | undefined;
+  coversWrite(connectionId: string, action: string, account?: string, fit?: WriteFit): StandingView | undefined;
   /** D774 (#353): kept by a tap on a connection write's Always do this (by "tap", the label as its text). */
   tapWrite(conn: ConnGo, at: string, label: string): StandingView | undefined;
   /** D1120: this Auto's reviewed PRs in these repositories (owner/repo) may leave draft without asking. */
@@ -196,9 +208,17 @@ export function openStanding(o: {
       const mine = st.items.find((s) => fits(s) && s.taskId === at.taskId && live(s));
       return mine ?? st.items.find((s) => s.action === action && !s.taskId && !s.keepId && holds(s)) ?? st.items.find((s) => fits(s) && !s.taskId && holds(s));
     },
-    coversWrite(connectionId, action, account) {
-      if (asksFirst()) return undefined;
-      return st.items.find((s) => s.action === "connection_write" && s.conn?.connectionId === connectionId && s.conn.action === action && (!s.conn.account || s.conn.account === account));
+    coversWrite(connectionId, action, account, fit) {
+      if (asksFirst(fit?.taskId)) return undefined;
+      const hits = st.items.filter((s) => {
+        const c = s.conn;
+        if (s.action !== "connection_write" || !c || c.connectionId !== connectionId || c.action !== action) return false;
+        if (c.at && !samePlace(c.at, { ids: fit?.at ?? [] })) return false;
+        // One kept by who it is for holds by that, whatever it was called then.
+        if (c.who ? c.who !== fit?.who : !!c.account && c.account !== account) return false;
+        return !fit?.unsaid || (!!c.unsaid && !!c.who);
+      });
+      return hits.find((s) => s.conn!.at) ?? hits[0];
     },
     tapWrite(conn, at, label) {
       if (!conn.connectionId || !conn.action) return undefined;

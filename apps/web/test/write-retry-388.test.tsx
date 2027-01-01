@@ -231,7 +231,7 @@ const events = (retry: boolean) => [
   },
 ];
 
-async function draw(retry: boolean) {
+async function draw(retry: boolean, log: unknown[] = events(retry), lang: "zh" | "en" = "zh") {
   const { A } = await import("../src/app.ts");
   const { Store } = await import("../src/store.ts");
   const { strings } = await import("../src/i18n.ts");
@@ -239,11 +239,11 @@ async function draw(retry: boolean) {
   const { render, h } = await import("preact");
   const S = new Store();
   A.S = S;
-  A.L = strings("zh");
+  A.L = strings(lang);
   A.base = "http://127.0.0.1/";
   A.send = (() => true) as never;
   A.route = { name: "conv" };
-  S.apply({ t: "events", events: events(retry) } as never);
+  S.apply({ t: "events", events: log } as never);
   const d1 = S.decisions.get("d1")!;
   const d2 = S.decisions.get("d2")!;
   const conv = new El("div");
@@ -265,4 +265,24 @@ test("#388: without a retry both cards stand, as before", async () => {
   const { S, folded } = await draw(false);
   expect(S.retriedBy.size).toBe(0);
   expect(folded).toEqual([false, false]);
+});
+
+// D1301 (#1054): a write whose service says nothing of itself: the card says, before the press, what Always
+// do this would cover and what isn't known; a run's pause is held and answered in its own words.
+test("D1301: Always do this on an undeclared write says its one place and what the service left unsaid; a pause has its own two words", async () => {
+  const { answeredWords } = await import("../src/views.tsx");
+  const conn = (more: object) => ({ connectionId: "k1", connection: "OOMOL", action: "notion.create_page", unsaid: true, who: "w", ...more });
+  const card = (more: object, id = "d2") => [...events(false).slice(0, 4), { seq: 5, ts: at(-4), persona: "default", stream: "channel", origin: "partner", kind: "decision", body: { decisionId: id, question: Q, goLabel: "记上", defaultOption: "hold", reversible: false, write, ...more } }];
+  const always = (more: object) => ({ always: { action: "connection_write", where: ["x"], conn: conn(more) } });
+  expect((await draw(false, card(always({ at: { ids: ["p"], name: "读书清单" } })))).text).toContain("「以后这类直接做」只管「读书清单」这一处。OOMOL 没说谁能看到，也没说能不能撤回。");
+  expect((await draw(false, card(always({ at: { ids: ["p"] } })), "en")).text).toContain("covers only the place this one goes to. OOMOL doesn't say who can see it or whether it can be undone.");
+  expect((await draw(false, card(always({})), "en")).text).toContain("covers everywhere in this account.");
+  expect((await draw(false, card({ always: { action: "connection_write", where: ["x"], conn: { ...conn({}), unsaid: undefined } } }))).text).not.toContain("没说");
+  const pause = { goLabel: "接着写", holdLabel: "先停下", write: { ...write, more: { standing: "s", run: 1, done: 7, upTo: 20 } } };
+  const { S, text } = await draw(false, card(pause));
+  expect(text).toContain("接着写");
+  expect(text).toContain("先停下");
+  expect(text).not.toContain("以后这类直接做");
+  S.apply({ t: "events", events: [{ seq: 6, ts: at(-3), persona: "default", stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d2", option: "hold", by: "user" } }] } as never);
+  expect(answeredWords(S.decisions.get("d2")!)).toContain("先停下");
 });

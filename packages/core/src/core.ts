@@ -2289,6 +2289,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     decisions,
     tasks,
     connections,
+    writeGoes: () => api.writeGoes,
     calendars: () => (calendarRef?.accounts().length ?? 0) > 0,
     media: () => mediaRef.store,
     call: opts.bringCall ?? computerCall(() => workersRef),

@@ -16,7 +16,8 @@ import { conversationOf, createReadPositions } from "./read-positions.ts";
 import { createReads, goAsk, silenceMay } from "./silent-go.ts";
 import { defaultText, standInDefaultText } from "@ducter/protocol/src/by-default.ts";
 import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
-import { alwaysForward } from "./always.ts";
+import { alwaysForward, plainWrite } from "./always.ts";
+import { moreHold } from "@ducter/protocol/src/write-told.ts";
 import { codeExpired, deviceNewCodeText, deviceSaidInText, deviceSignedInText } from "@ducter/protocol/src/device-signin.ts";
 import { computeBackstory } from "./backstory.ts";
 import { createGoStands, goOver, onCard, sameTarget, targetOf, type Target } from "./go-stands.ts";
@@ -232,7 +233,8 @@ function answerText(d: Bodies["decision"], r: Bodies["decision_resolved"]): stri
   // D780: Ducter takes the step itself on this Go (takeStep); the task hears that now, and what came of it next.
   if (r.option === "go" && d.untrusted?.step) return untrustedGoText(d.goLabel, d.untrusted.step);
   // D601: Go with Always do this: the task goes, and hears that this kind goes without asking from now on.
-  if (r.option === "go" && r.always && d.always) return alwaysForward(d.goLabel, d.always);
+  // D1301: except a write, which Ducter makes itself: connection-ask.ts tells the task what came of it.
+  if (r.option === "go" && r.always && d.always && !d.write) return alwaysForward(d.goLabel, d.always);
   // D499: answered for the person by their own word: the task goes, and learns not to ask about it again.
   if (r.option === "go" && r.by === "said" && r.action)
     return `Go: ${d.goLabel}. Ducter answered this for the user: they already allowed ${STEP_WORDS[r.action]} ("${(r.said ?? "").slice(0, 200)}"). From now on in this task, do that without asking and say it in your report; anything else that reaches other people still asks.`;
@@ -547,7 +549,8 @@ export function createDecisions(opts: {
           // D1021: bring files from another of the person's computers: no default ever; only their own Go brings them.
           ...(q.bring ? { bring: q.bring, goLabel: q.bring.labels?.go ?? "Bring them", holdLabel: q.bring.labels?.hold ?? "Not now", defaultOption: "hold" as const, reversible: true, ...(tasks.get(r.taskId)?.untrusted ? {} : { always: { action: "bring_files" as const, where: [q.bring.from.name.trim().toLowerCase()] } }) } : {}),
           // D1134: a write in the person's connection: no default ever; only their own Go runs it, once.
-          ...(q.write ? { write: { connection: q.write.connection, action: q.write.action, ...(q.write.goes ? { ask: q.write.ask ?? "", goes: q.write.goes } : {}) }, direct: true as const, defaultOption: "hold" as const, reversible: false } : {}),
+          ...(q.write ? { write: { connection: q.write.connection, action: q.write.action, ...(q.write.goes ? { ask: q.write.ask ?? "", goes: q.write.goes } : {}), ...(q.write.more ? { more: q.write.more } : {}) }, direct: true as const, defaultOption: "hold" as const, reversible: false } : {}),
+          ...(q.write?.more ? { holdLabel: moreHold(langOf(r.taskId, q.text)) } : {}), // D1301
           // D217: a commit on Ducter's phone has no default (Go taps it once); the user's turn on it is Done.
           ...(q.phone ? { phone: q.phone, ...(q.phone.kind === "go" ? { goLabel: "Go", defaultOption: "hold" as const } : { goLabel: "Done", defaultOption: "hold" as const }) } : {}),
           // D235: the same in the person's apps: Go does that one action; their own turn is Done.
@@ -593,6 +596,8 @@ export function createDecisions(opts: {
         }
         const from = q.write ? tasks.get(r.taskId)?.untrusted?.from : undefined;
         if (from) body.untrusted = { from };
+        // D1301: a write its tap may keep (write-goes.ts said so), never on a marked task's card.
+        if (q.write?.always && !from && plainWrite({ ...body, always: q.write.always })) body.always = q.write.always;
         if (q.reversible && hasDefault && !q.write && !q.deviceSignIn && !q.form && !body.untrusted) body.defaultAt = new Date(clock.now() + delay()).toISOString();
         // D601: a step a tap may keep: its second choice; one the person already let go: Go for them.
         const dressed = opts.dress?.(body, q.step);
@@ -1088,6 +1093,8 @@ export function createDecisions(opts: {
       if (option === "go" && extra?.relayed && ["words", "set", "cap"].includes(all.get(decisionId)!.keep?.ask ?? "")) throw new Error("This changes what an Auto may do, so only the user's own tap on the card counts. Nothing changed; the card is still open in Ducter.");
       // D1227: so is what Ducter may merge without asking.
       if (option === "go" && extra?.relayed && (all.get(decisionId)!.finish || all.get(decisionId)!.deploys)) throw new Error("This lets Ducter merge the user's pull requests without asking, so only the user's own tap on the card counts. Nothing changed; the card is still open in Ducter.");
+      // D1301: and letting a run of writes go on without asking.
+      if (option === "go" && extra?.relayed && (extra.always || all.get(decisionId)!.write?.more)) throw new Error("This lets more writes go without asking, so only the user's own tap on the card counts. Nothing changed; the card is still open in Ducter.");
       if (dropped(all.get(decisionId)!.taskId)) throw new Error("That task was dropped. Undo the drop first, then answer.");
       // D539: a copy card's Go is the person's tap on that card, after the copy ran (key-copy.ts): never another path.
       if (option === "go" && all.get(decisionId)!.copyKey && !extra?.copied) throw new Error("a copy card is answered on the card itself");
