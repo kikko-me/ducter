@@ -1678,7 +1678,7 @@ fact wrong.
 
 - [x] **Cursor: install the SDK on demand and give it a subprocess child.** (D630.) OAR
   0.137.0's `childProcess` + `runCursorChild` run the SDK in a child of Ducter's own binary;
-  `@cursor/sdk@1.4.1` is installed from the card into `<data>/tools/node` and passed as
+  `@cursor/sdk` (OAR's pin, D1299) is installed from the card into `<data>/tools/node` and passed as
   `sdkModule`; the session env is the D102 overlay. Checked without a live Cursor call: the child
   wiring, the env overlay, and installation states (SDK missing, Node too old, ready).
 - [ ] **Cursor's sign-in, live.** The OAR login link is built (not `agent login`: a different
@@ -1708,6 +1708,25 @@ fact wrong.
 - [ ] **The cards and the picker, with art.** Cursor's coin exists; Devin, Kimi and OpenCode still
   show the generic clay token. Take shots of a device card and the New task picker with each
   installed and signed in, zh and en, both themes, before calling the visible change done.
+
+## Grok Build, live (D1299)
+
+Built from OAR 0.161's code and notes and Grok's docs; no real one has been run.
+
+- [ ] **What 2.x says of itself.** `grok --version` must read `grok 2.x.y`: another wording, or the
+  public 1.0.x number, and the row would call a new copy too old. Look at this first.
+- [ ] **The two moves.** `grok update --channel unified` on a 1.x and `cursor-agent update --channel
+  grok` on Cursor's old command line, from the card: no question asked on a closed stdin, and `grok`
+  found afterwards.
+- [ ] **Sign-in.** 2.x has a chooser in `grok login`: does `--device-auth` still print the link with
+  its code; does the card turn ready; does sign-out hold; does `BROWSER` matter on Windows.
+- [ ] **One task.** Opens, reaches Ducter's MCP, takes a picture and a word mid-turn, runs something
+  in the background, compacts, resumes after a restart with its instructions still there.
+- [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): run the D175 eval in the
+  same change.
+- [ ] **Mem.** Whether its own Nowledge Mem plugin loads in an ACP session; if not, `memSteps`
+  (`nmem t save --from grok` exists; the context's app name is not known).
+- [ ] **A coin of its own** (D183's pipeline); it shows the clay token now.
 
 ## Dim, live (D625, D637)
 
@@ -3835,7 +3854,7 @@ Codex first, once OAR is near 1.0. See `research/17`.
       without node that runs pi tasks.
 - [ ] Label the partner's Codex sessions (`SessionOptions.name`) so they read as Ducter's in the
       user's Codex history. Trigger: a user asks what they are.
-- [ ] Qwen Code, Qoder, Grok as the next harnesses (cheapest per research/34). Trigger: a user
+- [ ] Qwen Code, Qoder as the next harnesses (cheapest per research/34). Trigger: a user
       asks.
 
 ## Before the repo goes public

@@ -16,7 +16,7 @@ you down to the computer the work runs on.
     partner wherever you open it.
     - Small things it does itself: an answer, a look at your calendar, a reply drafted.
     - Anything bigger becomes a **task**. Each task is done by an **AI agent** you're already
-      signed in to (Claude Code, Codex, pi, DeepSeek Harness or Devin CLI, and Antigravity, Kimi
+      signed in to (Claude Code, Codex, pi, DeepSeek Harness, Grok Build or Devin CLI, and Antigravity, Kimi
       Code CLI or OpenCode when you ask for them by name), and it can run several side by side.
       - Each task runs on one of **your computers**: the one Ducter lives on, or another one you
         added (a Mac, a Linux machine or a Windows PC, in preview). A coding task gets its own copy

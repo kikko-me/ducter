@@ -15,12 +15,13 @@
 | pi | 1.4.0–1.5.1 | none per session | settings.json `compaction.reserveTokens` only (DOCUMENTED) | n/a |
 | Antigravity | 1.5.0–1.5.20, OAR's own range (D416, D739: OAR 0.141.2's CI pin; not run by Ducter) | none: the model's own (1M on a Gemini account) | none: agy's own | n/a |
 | DeepSeek Harness | 0.2.2-rc.1 (D177) | none: the model's window (1M for both official models) | profile layer `compaction-basic.thresholdRatio` (+ `retainTokens`), in a Ducter-owned home only; VERIFIED live | n/a |
-| Cursor | SDK 1.4.1 (D600; D630: installed on demand, run in a subprocess child) | none: tokens only, no window | none: Cursor's own | n/a |
+| Cursor | SDK 1.5.3, OAR 0.161's pin (D600; D630: installed on demand, run in a subprocess child) | none: tokens only, no window | none: Cursor's own | n/a |
 | Devin CLI | 3000.12.57–3000.14.30821 (D600; not run by Ducter) | none: no window reported | none: Devin's own | n/a |
 | Kimi Code CLI | 2.3.3–2.6.3 (D600; not run by Ducter) | none: the model's own (`usage_update.size`) | none: Kimi's own | n/a |
 | OpenCode | 2.2.7–2.3.0 (D600; not run by Ducter) | none: `usage_update.used` / `.size` | none per session: its config `compaction.buffer`; about 85% of the window by default | n/a |
 | Dim | `dimcode 0.1.0-alpha.29` (D625; OAR's community runtime since 0.138.0, not run live) | none: `usage_update.size` | none: Dim's own | n/a |
 | Bub | `bub 0.6.3` with bub-acp-server 0.1.0 (D996; OAR's community runtime since 0.148.0, not run by Ducter) | none: the provider's, else `BUB_ACP_SERVER_CONTEXT_WINDOW_SIZE` (128000) | none: Bub keeps its tapes | n/a |
+| Grok Build | 2.0.21 (D1299; OAR's notes, not run by Ducter); 2.0.5 is the floor | none: tokens only, no window | none: Grok's own | n/a |
 
 ## Cache TTL (D733)
 
@@ -126,6 +127,7 @@ unless the agent's own turn comes first.
 | OpenCode | v2 subagents as OAR tasks | unknown | DOCUMENTED, OAR 0.124 source |
 | Dim | none: the gateway serves the root session only (`attribution: "opaque"`) | unknown | DOCUMENTED, OAR commit c8792876 |
 | Bub | none read: subagent events are Lody extensions OAR does not read (`attribution: "opaque"`) | unknown | DOCUMENTED, OAR 0.148.0 docs/runtimes/bub.md |
+| Grok Build | background shells and subagents: OAR tasks | yes | DOCUMENTED, OAR 0.161.0 runtimes/grok/native-turns.js, docs/runtimes/grok.md |
 
 A Codex folder task runs under `workspace-write` (D142), where Codex 0.172 refuses every MCP call
 not marked read-only ("approval policy is never"); the person's servers in `config.toml` get
@@ -315,6 +317,32 @@ OAR verified the adapter against the real `bub acp` with a scripted provider and
   (uv, `~/.bub/.venv`, a link at `~/.local/bin/bub`, which the probe also looks at). Ducter does not
   run it; the card gives the line. No update check.
 
+## Grok Build, formerly Cursor (D1299): OAR's `runtimes/grok`
+
+On 2026-11-30 Cursor became Grok Build: `grok` 2.x carries Cursor's agent harness. OAR 0.161 drives
+it with `grok agent stdio` (ACP). Ducter has never run one; the facts are OAR's code and notes and
+Grok's own docs.
+
+- **Three things may be on a computer.** `grok` 2.0.5 or later is Grok Build. `grok` 1.x is what it
+  was before; `grok update --channel unified` moves it. A `cursor-agent` whose version is a date is
+  Cursor's old command line; `cursor-agent update --channel grok` moves it. The 2.x installer makes
+  a `cursor-agent` of its own, so `pickGrok` reads the version, never the name.
+- **The session.** Pictures, steer (`_x.ai/interject`, no sign that it was read), HTTP MCP with
+  headers on new and resume, no task stop, a volatile queue, nested attribution. The model reaches
+  MCP tools through its own `search_tool` and `use_tool`. Resume is by id in the same folder.
+- **Instructions** are appended natively on a new session (`_meta.rules`) and stay, also after a
+  compaction. A resume that sends them alone is refused, so `adaptSpec` leaves them out.
+- **Compaction** when asked for (`/compact`, while idle); its own automatic one isn't reported.
+- **Its own turns:** when a background shell or subagent ends, Grok starts a turn; OAR takes it on.
+- **Never the partner.** Tool denial and leaving the person's setup out are refused; no one-shot, no
+  web look, no web task.
+- **Sign-in.** `grok login --device-auth` prints an accounts.x.ai link with its code in it; nothing
+  is pasted back. It opens a browser unless `BROWSER` names a command, so Ducter passes `true`
+  (not on Windows). `grok models` is the check. `XAI_API_KEY` works; a saved sign-in wins over it.
+- **Install and updates.** Its own script (`https://x.ai/cli/unified/install.sh`; glibc 2.28 or
+  later on Linux), by the person. It updates itself; no address for its latest version was found,
+  so the card names none.
+
 ## Tool schemas, per model family (D479, research/207)
 
 Each agent names the model families it sends Ducter's tools to (`toolSchema` in
@@ -333,6 +361,7 @@ Ducter's tools are written inside all of them at once, never translated per agen
 | Devin CLI | anthropic, openai, gemini | INFERRED |
 | Kimi Code CLI | openai | DOCUMENTED |
 | OpenCode | anthropic, openai, gemini | INFERRED |
+| Grok Build | openai | INFERRED (xAI's own API shape) |
 | Dim | anthropic, openai, gemini | INFERRED (a catalog home can hold managed-vendor and OpenAI-compatible providers) |
 
 | Family | What a schema must be |
