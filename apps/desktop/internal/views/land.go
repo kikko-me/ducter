@@ -56,13 +56,21 @@ type landState struct {
 	stayed   bool            // the person has not looked away since the home was told
 	tip      string          // what the pointer or the keyboard is on
 	looked   bool
-	paints   int // for tests: how often it was drawn
+	paints   int  // how often it was drawn
+	calm     bool // under reduced motion
 	names    map[string][]string
 
 	m      landMoments
-	at     string      // the window it was last whole in
 	before *land.Scene // as it stood before what changed
-	whole  bool        // every picture it needs is here
+	whole  bool        // it stands: every shape of it can be drawn
+
+	packed, packing bool // the home's index was asked for
+	packFail        time.Time
+	awaits          time.Time // Show the map was pressed and its shapes aren't here yet
+	turned          time.Time // when the list became the map, or the map the list
+	left            time.Time // when the page was left
+	warmed          time.Time
+	warmFor         *protocol.LandView
 }
 
 const (
@@ -105,12 +113,93 @@ func (a *App) landTell(hidden bool) {
 		_ = a.Send(protocol.ThingsLook{T: "things_look", On: look, Again: look && a.land.stayed})
 	}
 	a.land.stayed = on && !hidden && (a.land.stayed || a.land.looked)
-	if !on && (a.land.art.pack != nil || a.land.scene != nil) {
+	a.landLeft(on)
+}
+
+// landHold is how long the map stands behind another page as it was left: the same place, the same pictures, the first frame.
+// Its pixels are only mapped from disk, so what that keeps is the arrangement and what the graphics card made of them.
+const landHold = 15 * time.Minute
+
+func (a *App) landLeft(on bool) {
+	l := &a.land
+	switch {
+	case on:
+		l.left = time.Time{}
+	case l.scene == nil || a.landTurning(a.Now()) > 0: // still going
+	case l.left.IsZero():
 		a.landKeepSeen(a.Now())
-		a.land.art.drop()
-		a.land.next, a.land.coming, a.land.up = nil, nil, ""
-		a.land = landState{art: a.land.art, kept: a.land.kept, looked: a.land.looked}
+		l.left = a.Now()
+		// What happens meanwhile is told on coming back, as after any absence.
+		l.m, l.next, l.coming, l.up, l.before, l.tip, l.pressed = landMoments{}, nil, nil, "", nil, "", ""
+		l.since = time.Time{}
+		if !a.Local.BoardLand() {
+			l.near, l.was, l.to = "", "", land.Cam{K: 1}
+		}
+	case a.Now().Sub(l.left) > landHold:
+		*l = landState{art: landArt{pack: l.art.pack, gen: l.art.gen + 1}, kept: l.kept, looked: l.looked, packed: l.packed, left: l.left}
 	}
+}
+
+// landWarm has the map's pictures ready before it is looked at: for who has the map on, on any page, once things are quiet.
+func (a *App) landWarm(c *ui.Context, w, h float32) {
+	l, now := &a.land, c.Now()
+	if a.S.OnHand == nil || a.S.OnHand.Land == nil || a.landShown() || a.Status != client.Connected || !a.landKnown() {
+		return
+	}
+	if !a.Local.BoardLand() {
+		if a.landHere() && l.art.pack == nil { // the way to it is offered here: its index and its shapes
+			l.art.sky(a.landSky())
+			a.landPack()
+			a.landSoft(&l.art)
+		}
+		return
+	}
+	if l.warmFor == a.S.OnHand.Land || l.scene != nil && !l.left.IsZero() && now.Sub(l.left) < 3*time.Second {
+		return
+	}
+	if l.warmed.IsZero() || now.Sub(l.warmed) > time.Minute {
+		l.warmed = now // from now on, two quiet seconds
+	}
+	if d := 2*time.Second - now.Sub(l.warmed); d > 0 {
+		c.After(d)
+		return
+	}
+	l.art.sky(a.landSky())
+	pack := a.landPack()
+	if pack == nil || !a.landSoft(&l.art) {
+		c.After(21 * time.Second)
+		return
+	}
+	l.warmFor, l.warmed = a.S.OnHand.Land, time.Time{}
+	if l.scene == nil {
+		a.landLay(w, h, nil, now, true)
+	}
+}
+
+// landWide is how wide All tasks' pane is, whatever page is shown.
+func (a *App) landWide() float32 {
+	if a.sidebarStands() {
+		return a.winW - a.sideW(a.winW)
+	}
+	return a.winW
+}
+
+func (a *App) landSky() string {
+	if a.T.Dark {
+		return "night"
+	}
+	return "day"
+}
+
+// landTurn is how long the list takes to become the map, and back.
+const landTurn = 300 * time.Millisecond
+
+// landTurning is how much of that is still to go, 0 when it is done.
+func (a *App) landTurning(now time.Time) float32 {
+	if a.land.turned.IsZero() {
+		return 0
+	}
+	return max(0, 1-float32(now.Sub(a.land.turned))/float32(landTurn))
 }
 
 // landSwitch is the way between the list and the map, in the bar.
@@ -122,10 +211,70 @@ func (a *App) landSwitch(c *ui.Context) {
 	if on {
 		word = "land.list"
 	}
-	if a.button(c, a.L.T(word), btnText, a.T.ControlSM, a.T.Bg) {
-		a.Local.SetBoardLand(!on)
-		a.land.art.fail = time.Time{}
+	l, now := &a.land, c.Now()
+	if !l.awaits.IsZero() {
+		// The press was heard; until the map's shapes are here the list stays whole. The app brings them, so only a set it
+		// doesn't know, or a build without one, comes by here.
+		a.busyButton(c, a.L.T(word), "", a.T.ControlSM, a.T.Bg)
+		l.art.sky(a.landSky())
+		switch pack := a.landPack(); {
+		case on:
+			l.awaits = time.Time{}
+		case pack != nil && a.landSoft(&l.art):
+			a.landTurnTo(c, true)
+		case !l.packFail.IsZero() && pack == nil || !l.art.fail.IsZero() || now.Sub(l.awaits) > 8*time.Second:
+			l.awaits = time.Time{}
+			a.toast(a.L.T("land.lost"))
+			c.Invalidate()
+		default:
+			c.After(8*time.Second + time.Millisecond - now.Sub(l.awaits))
+		}
+		return
 	}
+	if !a.button(c, a.L.T(word), btnText, a.T.ControlSM, a.T.Bg) {
+		return
+	}
+	l.art.fail, l.packFail = time.Time{}, time.Time{}
+	if !on {
+		l.art.sky(a.landSky())
+		if a.landPack() == nil || !a.landSoft(&l.art) {
+			l.awaits = now
+			c.Invalidate()
+			return
+		}
+	}
+	a.landTurnTo(c, !on)
+}
+
+func (a *App) landTurnTo(c *ui.Context, on bool) {
+	a.land.awaits = time.Time{}
+	a.Local.SetBoardLand(on)
+	if !c.Preferences().ReduceMotion {
+		a.land.turned = c.Now()
+	}
+	c.Invalidate()
+}
+
+// landGone is how long what leaves takes: it is gone before the other comes, so two titles are never in one frame.
+const landGone = 80 * time.Millisecond
+
+// landFaces is how much of the one that leaves and the one that comes is seen.
+func (a *App) landFaces(now time.Time) (out, in float32) {
+	turning := a.landTurning(now)
+	if turning == 0 {
+		return 0, 1
+	}
+	at, gone := (1-turning)*float32(landTurn), float32(landGone)
+	return max(0, 1-at/gone), landEase(max(0, (at-gone)/(float32(landTurn)-gone)))
+}
+
+// landList is how much of the list is seen.
+func (a *App) landList(now time.Time) float32 {
+	out, in := a.landFaces(now)
+	if a.landTurning(now) > 0 && a.landShown() {
+		return out
+	}
+	return in
 }
 
 type landAsk struct {
@@ -282,20 +431,19 @@ func (a *App) thingState(x *protocol.ThingView) string {
 	return a.L.T("land.st.done")
 }
 
-// landReady works the page out for a pane w by h, and says whether all it needs
-// is here. Until then All tasks is the list.
+// landReady works the page out for a pane w by h, and says whether it can stand: once its shapes are here, long before its
+// pictures are.
 func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool) bool {
-	l, view := &a.land, a.S.OnHand.Land
-	env := "day"
-	if a.T.Dark {
-		env = "night"
-	}
-	env = l.skyNow(env, now)
-	l.art.sky(env)
-	pack := a.landPack()
-	if view == nil || pack == nil || w < 300 || h < 200 {
+	l := &a.land
+	l.art.sky(l.skyNow(a.landSky(), now))
+	if a.S.OnHand.Land == nil || a.landPack() == nil || w < 300 || h < 200 {
 		return false
 	}
+	return a.landLay(w, h, asks, now, still)
+}
+
+func (a *App) landLay(w, h float32, asks []landAsk, now time.Time, still bool) bool {
+	l, view, pack, env := &a.land, a.S.OnHand.Land, a.land.art.pack, a.land.art.env
 	things, autos := map[string]*protocol.ThingView{}, map[string]string{}
 	for i := range a.S.OnHand.Things.List {
 		x := &a.S.OnHand.Things.List[i]
@@ -340,44 +488,51 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool)
 	if _, ok := l.scene.Boxes[l.near]; !ok {
 		l.near = "" // the place that was open has nothing left
 	}
-	order, grounds := l.order, l.grounds
-	var names map[string]bool
+	var names map[string]float64
 	l.order, l.grounds, names = l.needs(l.scene, pack, is.Env, float64(w))
-	ready := a.landWant(names)
-	l.whole = ready
-	if !ready {
-		if b := l.before; b != nil && len(l.art.pics) > 0 && time.Since(l.art.fail) > 20*time.Second && l.at == key {
-			l.scene, l.order, l.grounds = b, order, grounds // as it was, for the moment the new pictures take
-		}
-		return l.paints > 0 && len(l.art.pics) > 0
+	soft, all := a.landSoft(&l.art), a.landFetch(&l.art, names)
+	l.whole = soft || all
+	if !l.whole {
+		return false
 	}
-	l.at = key
 	rests := now.Sub(l.since) > landWay
 	if l.near != "" && rests {
-		full := map[string]bool{}
+		full := map[string]float64{}
 		for i := range l.scene.Sprites {
 			if x := &l.scene.Sprites[i]; x.Place == l.near && x.E.Full != nil {
-				full[l.fullSheet(pack, x)] = true
-				names[l.fullSheet(pack, x)] = true
+				full[l.fullSheet(pack, x)] = 0
+				names[l.fullSheet(pack, x)] = 0
 			}
 		}
-		a.landWant(full)
+		a.landFetch(&l.art, full)
 	}
-	if rests {
+	if rests && all {
 		l.art.settle(names)
 	}
 	return true
 }
 
 // needs is how a scene is drawn: its sprites from the back, the part of each ground that shows, and the sheets all that takes.
-func (l *landState) needs(s *land.Scene, pack *land.Pack, env string, w float64) (order []int, grounds []string, names map[string]bool) {
-	names = map[string]bool{}
-	for i, x := range s.Sprites {
-		order = append(order, i)
-		names[l.sheet(pack, &x)] = true
+func (l *landState) needs(s *land.Scene, pack *land.Pack, env string, w float64) (order []int, grounds []string, names map[string]float64) {
+	// How far each stands from what asks first: the order they are asked for in.
+	names = map[string]float64{}
+	eye := land.Point{X: w / 2, Y: float64(l.h) / 3}
+	if len(s.Bubbles) > 0 {
+		eye = land.Point{X: s.Bubbles[0].X, Y: s.Bubbles[0].Y}
 	}
-	for _, x := range s.Peek {
-		names[l.sheet(pack, &x)] = true
+	add := func(x *land.Sprite, d float64) {
+		n := l.sheet(pack, x)
+		if was, ok := names[n]; !ok || d < was {
+			names[n] = d
+		}
+	}
+	for i := range s.Sprites {
+		x := &s.Sprites[i]
+		order = append(order, i)
+		add(x, 1+math.Hypot(x.X-eye.X, x.Y-eye.Y))
+	}
+	for i := range s.Peek {
+		add(&s.Peek[i], 1)
 	}
 	near := pack.Ground["near"].File(env) // the one that is solid to its edges
 	for i, x := range s.Tiles {
@@ -385,8 +540,8 @@ func (l *landState) needs(s *land.Scene, pack *land.Pack, env string, w float64)
 		if !slices.ContainsFunc(s.Tiles[i+1:], func(o land.Tile) bool { // a later one hides it whole
 			return o.F == near && o.X <= 0 && o.Y <= 0 && o.X+o.W >= w && o.Y+o.H >= s.Height
 		}) {
-			n = groundName(x, w, s.Height)
-			names[n] = true
+			n = groundName(x, s.Height)
+			names[n] = 0
 		}
 		grounds = append(grounds, n)
 	}
@@ -459,19 +614,41 @@ func (a *App) landEsc() bool {
 
 // landPane is the map in All tasks' place; false: the list, until it is ready.
 func (a *App) landPane(c *ui.Context, w, h float32) bool {
-	if !a.landShown() {
+	// One goes, then the other comes: while they change both are on the page, never both to be seen.
+	turning := a.landTurning(c.Now())
+	if !a.landShown() && (turning == 0 || a.land.scene == nil || !a.landHere()) {
 		return false
 	}
+	out, in := a.landFaces(c.Now())
+	if !a.landShown() {
+		in = out
+	}
+	root := ui.Box(c.Key("land")).Clip()
+	if turning > 0 {
+		c.AnimationFrame()
+		root.Absolute().Left(a.winW-w).Top(0).Size(w, h).Opacity(in)
+	} else {
+		root.Grow(1).MinWidth(0).MinHeight(0)
+	}
+	return a.landStands(c, root, w, h) && turning == 0
+}
+
+func (a *App) landStands(c *ui.Context, root ui.Element, w, h float32) bool {
 	asks := a.landAsks()
 	pane := ui.Local(ui.Box(c.Key("land-size")).Height(0), "size", func() ui.Rect { return ui.Rect{W: w, H: h} })
 	if !a.landReady(pane.W, pane.H, asks, c.Now(), c.Preferences().ReduceMotion) {
 		*pane = ui.Rect{W: w, H: h}
-		if !a.land.art.fail.IsZero() {
+		if !a.land.packFail.IsZero() && a.land.art.pack == nil || !a.land.art.fail.IsZero() {
 			c.After(21 * time.Second) // the list meanwhile, and the pictures asked for again
+			return false
 		}
-		return false
+		a.landFirst(c, root, asks)
+		return true
 	}
-	root := ui.Box(c.Key("land")).Grow(1).MinWidth(0).MinHeight(0).Clip().Background(a.T.Bg)
+	if !a.land.art.fail.IsZero() {
+		c.After(21 * time.Second) // what didn't come stands out of focus, and is asked for again
+	}
+	root.Background(a.T.Bg)
 	if r := root.Bounds(); r.W > 0 && (absf(r.W-pane.W) > 0.5 || absf(r.H-pane.H) > 0.5) {
 		*pane = ui.Rect{W: r.W, H: r.H}
 		c.Invalidate()
@@ -479,6 +656,23 @@ func (a *App) landPane(c *ui.Context, w, h float32) bool {
 	a.landNews(c, asks)
 	a.toastsOver(root).Children(func() { a.landView(c, pane.W, pane.H, asks) })
 	return true
+}
+
+// landFirst is the ground and its light, before anything is known of what stands there.
+func (a *App) landFirst(c *ui.Context, root ui.Element, asks []landAsk) {
+	t := a.T
+	top, low := ui.Hex("#f3eee3"), ui.Hex("#b0ce99")
+	if t.Dark {
+		top, low = ui.Hex("#262b3e"), ui.Hex("#406473")
+	}
+	root.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, low, 0)
+		p.FillGradient(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H * 0.14}, ui.LinearGradient{From: top, To: low, Angle: 180}, 0)
+	}).Children(func() {
+		if len(asks) > 0 {
+			uiText(c, a.L.T("land.say.needs", strconv.Itoa(len(asks)))).Absolute().Left(t.S5).Top(t.S4).Font(t.Display).FontSize(t.XXL - 2).FontWeight(700).TextColor(t.Ink).SingleLine()
+		}
+	})
 }
 
 func absf(v float32) float32 { return float32(math.Abs(float64(v))) }
@@ -848,16 +1042,37 @@ func (l *landState) sprite(p *ui.Painter, x *land.Sprite, r ui.Rect, near bool, 
 		}
 	}
 	pic := l.art.pics[name]
+	at := ui.Rect{X: r.X + float32(x.X), Y: r.Y + float32(x.Y), W: float32(x.W), H: float32(x.H)}
+	f := pic.focus(p.Now(), l.calm)
+	if q := l.art.pack.Sheets[x.E.S].Q; f < 1 && len(q) == 2 {
+		k := l.art.pack.Soft.K
+		l.shape(p, x.Rest, ui.Rect{X: float32(q[0] + x.E.U/k), Y: float32(q[1] + x.E.V/k), W: float32(x.E.PW / k), H: float32(x.E.PW * x.E.H / x.E.W / k)}, at, alpha*under(f))
+	}
 	if pic == nil {
 		return
 	}
-	o := ui.ImageOptions{}
+	p.ImageRegion(pic.bm, ui.Rect{X: float32(u), Y: float32(v), W: float32(pw), H: float32(pw * e.H / e.W)}, at, tinted(alpha*f))
+}
+
+func tinted(alpha float32) (o ui.ImageOptions) {
 	if alpha < 0.999 {
 		o.Tint = ui.RGBA(255, 255, 255, alpha)
 	}
-	pic.drew = true
-	p.ImageRegion(pic.bm, ui.Rect{X: float32(u), Y: float32(v), W: float32(pw), H: float32(pw * e.H / e.W)},
-		ui.Rect{X: r.X + float32(x.X), Y: r.Y + float32(x.Y), W: float32(x.W), H: float32(x.H)}, o)
+	return o
+}
+
+// under is how much of a shape is still seen beneath its picture: all of it until that covers it.
+func under(f float32) float32 { return min(1, (1-f)*2.5) }
+
+// shape draws a part of the land out of focus.
+func (l *landState) shape(p *ui.Painter, rest bool, from, to ui.Rect, alpha float32) {
+	bm := l.art.soft[0]
+	if rest {
+		bm = l.art.soft[1]
+	}
+	if bm != nil {
+		p.ImageRegion(bm, from, to, tinted(alpha))
+	}
 }
 
 func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSay, still bool) {
@@ -865,7 +1080,8 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		return // left in this very frame
 	}
 	l.paints++
-	busy := l.world(p, r, still)
+	l.calm = still
+	busy := l.world(p, r, still) || !still && p.Now().Sub(l.art.came) < landFocus
 	if l.fading() {
 		return // the sky that comes and the names have their own layers over this
 	}
@@ -916,10 +1132,14 @@ func (l *landState) world(p *ui.Painter, r ui.Rect, still bool) (busy bool) {
 			if l.grounds[i] == "" {
 				continue
 			}
-			if n, pic := l.art.ground(l.grounds[i]); pic != nil {
-				pic.drew = true
-				x0, y0, x1, y1 := groundAt(n)
-				p.ImageRegion(pic.bm, ui.Rect{}, ui.Rect{X: r.X + float32(x.X+x0*x.W), Y: r.Y + float32(x.Y+y0*x.H), W: float32((x1 - x0) * x.W), H: float32((y1 - y0) * x.H)}, ui.ImageOptions{})
+			n, pic := l.art.ground(l.grounds[i])
+			f := pic.focus(now, still)
+			if q := l.art.pack.SoftGround(x.F); f < 1 && len(q) == 4 {
+				l.shape(p, false, ui.Rect{X: float32(q[0]), Y: float32(q[1]), W: float32(q[2]), H: float32(q[3])}, ui.Rect{X: r.X + float32(x.X), Y: r.Y + float32(x.Y), W: float32(x.W), H: float32(x.H)}, 1)
+			}
+			if pic != nil {
+				y0, y1 := groundAt(n)
+				p.ImageRegion(pic.bm, ui.Rect{}, ui.Rect{X: r.X + float32(x.X), Y: r.Y + float32(x.Y+y0*x.H), W: float32(x.W), H: float32((y1 - y0) * x.H)}, tinted(f))
 			}
 		}
 		for _, i := range l.order {

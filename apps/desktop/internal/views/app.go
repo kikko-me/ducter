@@ -66,6 +66,7 @@ type pendingMsg struct {
 
 // App is the window's state.
 type App struct {
+	laterBy func(work, done func()) // a test's own way of doing things behind the page (media.go later)
 	// richOpen (D1010): the task folds opened on this device, by message, block and label; nothing is sent.
 	richOpen map[string]bool
 	// aheadOwed (D1068): the likely tasks' newest windows are to be fetched ahead.
@@ -918,7 +919,8 @@ func (a *App) View(c *ui.Context) {
 	a.viewer(c)     // D206: a picture, over everything
 	a.fileViewer(c) // D239: a file a task showed
 	a.landTell(c.WindowHidden())
-	a.toastSlot(c) // D527: every toast, in the one slot over the place's own content
+	a.landWarm(c, a.landWide(), a.winH-ChromeH) // D1294
+	a.toastSlot(c)                              // D527: every toast, in the one slot over the place's own content
 }
 
 // shortcuts: Esc goes up one level, Cmd+1 the conversation, Cmd+2 On

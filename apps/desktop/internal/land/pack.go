@@ -55,6 +55,7 @@ type Ground struct {
 	S          float64
 	CX         *float64
 	Top        *float64
+	Q          []float64 // where it is out of focus
 }
 
 // Pack is the pictures as data: static/land/index.json, which comes from the home.
@@ -65,6 +66,12 @@ type Pack struct {
 	Sheets                               []struct {
 		F    string
 		W, H int
+		Q    []float64 // where it is out of focus (Soft)
+	}
+	// Soft is the whole land out of focus, one small picture a sky, K times smaller.
+	Soft struct {
+		K          float64
+		Day, Night struct{ F string }
 	}
 	Pieces map[string]map[string]Drawn
 	Ground map[string]Ground
@@ -88,6 +95,42 @@ func (g Ground) File(env string) string {
 		return g.Night
 	}
 	return g.Day
+}
+
+// SoftFile is the picture of the land out of focus for a sky, "" in a set without one.
+func (p *Pack) SoftFile(env string) string {
+	if p.Soft.K <= 0 {
+		return ""
+	}
+	if env == "night" {
+		return p.Soft.Night.F
+	}
+	return p.Soft.Day.F
+}
+
+// SoftGround is where a ground's picture is out of focus.
+func (p *Pack) SoftGround(file string) []float64 {
+	for _, g := range p.Ground {
+		if g.Day == file || g.Night == file {
+			return g.Q
+		}
+	}
+	return nil
+}
+
+// Files are the names of every picture in the set, each with its version.
+func (p *Pack) Files() map[string]bool {
+	out := map[string]bool{}
+	for _, s := range p.Sheets {
+		out[s.F] = true
+	}
+	for _, g := range p.Ground {
+		out[g.Day], out[g.Night] = true, true
+	}
+	if p.Soft.K > 0 {
+		out[p.Soft.Day.F], out[p.Soft.Night.F] = true, true
+	}
+	return out
 }
 
 func (p *Pack) body(name, env string) *Entry { return p.Pieces[name][env].Body }

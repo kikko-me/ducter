@@ -160,6 +160,10 @@ func (a *App) onUI(fn func()) {
 
 // later runs work off the UI thread, then done on it (both inline in tests).
 func (a *App) later(work func(), done func()) {
+	if a.laterBy != nil {
+		a.laterBy(work, done)
+		return
+	}
 	if a.Win == nil {
 		work()
 		done()
