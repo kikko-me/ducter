@@ -21,6 +21,10 @@ en: One odd folder no longer stops a computer's clean-up
 - Since 0.1.404, a single leftover folder that looked unreadable could keep Ducter from clearing any task's copies on that computer. Such folders are now read right, and the others are cleared again.
 - If a folder really can't be read, only the copies it may depend on stay. The log says which folder it is and why, and after a day your partner sees to it.
 
+**Less work for a computer where Claude Code is in use**
+
+- Ducter asked every agent on a computer whether it is signed in each time Claude Code wrote in its own settings file, which is every few seconds while it is used. It now asks when a sign-in really changed, and at most once a minute.
+
 **A task has its own place on other computers too**
 
 - A task that works on another of your computers over ssh is told which folder there is its own, so what it leaves is cleared like the rest.
