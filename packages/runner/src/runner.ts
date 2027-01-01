@@ -4625,7 +4625,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   });
   /** D1303: what went from a task's scratch since it last worked, said before its next words. */
   function leftGoneNote(t: TaskRt) {
-    const evs = core.log.read({ stream: stream(t.id), kinds: ["task_event"], has: ["leftGone"], limit: 200 });
+    const evs = core.log.read({ stream: stream(t.id), kinds: ["task_event"], has: ["leftGone"], limit: 200 }).filter((e) => {
+      const b = e.body as Bodies["task_event"];
+      return b.role === "system" && typeof (b.raw as { leftGone?: unknown } | undefined)?.leftGone === "string"; // a step's output may hold the word
+    });
     if (!evs.length) return;
     // Since its agent last did anything: the words that wake it now may be in the Log already.
     const worked = (e: LogEvent) => ["assistant", "tool"].includes((e.body as Bodies["task_event"]).role);
