@@ -96,7 +96,7 @@ func TestLandShows(t *testing.T) {
 			t.Errorf("nothing to press is called %q in:\n%s", want, all)
 		}
 	}
-	for _, want := range []string{app.L.T("land.say.needs", "1"), app.L.T("land.sub.working", "1"), app.L.T("land.sub.waiting", "1"), "Cotton or wood?"} {
+	for _, want := range []string{"1 needs you", app.L.T("land.sub.working", "1"), app.L.T("land.sub.waiting", "1"), "Cotton or wood?"} {
 		if !hasText(tt, want) {
 			t.Errorf("the page doesn't say %q", want)
 		}

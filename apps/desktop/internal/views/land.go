@@ -702,7 +702,7 @@ func (a *App) landFirst(c *ui.Context, root ui.Element, asks []landAsk) {
 		p.FillGradient(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H * 0.14}, ui.LinearGradient{From: top, To: low, Angle: 180}, 0)
 	}).Children(func() {
 		if len(asks) > 0 {
-			uiText(c, a.L.T("land.say.needs", strconv.Itoa(len(asks)))).Absolute().Left(t.S5).Top(t.S4).Font(t.Display).FontSize(t.XXL - 2).FontWeight(700).TextColor(t.Ink).SingleLine()
+			uiText(c, a.L.N("land.say.needs", len(asks), strconv.Itoa(len(asks)))).Absolute().Left(t.S5).Top(t.S4).Font(t.Display).FontSize(t.XXL - 2).FontWeight(700).TextColor(t.Ink).SingleLine()
 		}
 	})
 }
@@ -910,7 +910,7 @@ func (a *App) landHead(c *ui.Context, asks []landAsk, things map[string]*protoco
 	asks = a.landAsks() // said also while a task is open
 	say := a.L.T("land.say.none")
 	if len(asks) > 0 {
-		say = a.L.T("land.say.needs", strconv.Itoa(len(asks)))
+		say = a.L.N("land.say.needs", len(asks), strconv.Itoa(len(asks)))
 	} else if len(things) == 0 && len(a.S.OnHand.Land.Slope) == 0 {
 		say = a.L.T("land.say.empty")
 	}
