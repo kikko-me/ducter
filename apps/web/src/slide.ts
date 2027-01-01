@@ -54,7 +54,8 @@ export function slide(el: HTMLElement, o: {
     if (t.closest("input, textarea, select, [contenteditable]") || o.from?.(t) === false) return;
     let roll: HTMLElement | undefined;
     for (let n: Element | null = t; n && n !== el.parentElement; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) { roll = n as HTMLElement; break; }
-    const caught = run?.playState === "running", from = live();
+    // A press on a button is a press, also while the card settles; anywhere else it catches the card where it is.
+    const caught = run?.playState === "running" && !t.closest("button, a"), from = live();
     if (caught) run!.cancel(), put(from), e.type === "touchstart" && e.cancelable && e.preventDefault();
     hand = { y: at, from, on: caught, ...(roll ? { roll } : {}), seen: [[performance.now(), at]] };
   };
@@ -67,6 +68,8 @@ export function slide(el: HTMLElement, o: {
       // What scrolls inside it goes first, until it is at its own top; and up, when there is nowhere up to go.
       if (hand.roll && (hand.roll.scrollTop > 0 || (d < 0 && hand.from <= o.rest()[0]! + 1))) return ((hand = undefined), false);
       hand.on = true;
+      hand.from = live();
+      run?.cancel();
       hand.y += Math.sign(d) * MEANS;
     }
     const l = o.rest(), to = hand.from + at - hand.y, lo = l[0]!, hi = l.at(-1)!;

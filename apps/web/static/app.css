@@ -31794,12 +31794,19 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .line-edit-acts { display: flex; gap: 6px 10px; margin-inline-start: auto; }
 .line-edit-both { display: flex; flex-direction: column; gap: 6px; }
 .line-edit-both > p { margin: 0; padding-inline-start: 4px; color: var(--ink-soft); }
-.line-edit-code { margin: 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--ink); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; tab-size: 2; }
+.line-edit-code { margin: 0; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--ink); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; tab-size: 2; }
+.line-edit-code.numbered { display: flex; flex-direction: column; padding-inline-start: 0; }
+.line-edit-code.numbered > span { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 10px; }
+.line-edit-code.numbered i { font-style: normal; text-align: end; color: var(--ink-muted); user-select: none; font-variant-numeric: tabular-nums; }
+.line-edit-code.numbered > .near { color: var(--ink-muted); }
 .line-edit-said { display: flex; align-items: center; gap: 0 8px; min-height: 36px; color: var(--ink-muted); }
 .line-edit-said > b { flex: none; max-width: 60%; color: var(--ink); font-weight: 700; }
 .line-edit-said > span { min-width: 0; text-wrap: pretty; }
 .line-edit-said > button { flex: none; }
 .line-edit-said > code { flex: 0 1 auto; min-width: 3em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.92em; color: var(--ink-soft); }
+.wb-clashes { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.wb-file > .bench-note.warn { margin-block: 8px; }
+.wb-clashes > .line-edit { margin: 0; }
 .line-edit-loose { padding-bottom: 8px; }
 .line-edit-loose > .line-edit, .line-edit-loose > .line-edit-said { margin-inline: 14px; }
 .as-sheet .fc .line-edit, .as-sheet .fc .line-edit-said { margin-left: 12px; }
