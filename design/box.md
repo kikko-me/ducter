@@ -274,7 +274,8 @@ switch and the night are as they were with it. After three nights without the ne
 
 **Known limits.** To go back to the very version the image already is, `ducter update --to <version>` in the container: naming it in the
 compose file changes no image. Going back runs an older program on a newer Log, as on a server. For a second
-after the rename a line run in the container is already the new program while the old one ends. Where the folder's disk has no hard links, a
+after the rename a line run in the container is already the new program while the old one ends. A computer that does
+tasks says it is up once it has reached its home: with the home away for the first five minutes, it goes back, as elsewhere. Where the folder's disk has no hard links, a
 session's own process runs from the program's file, which is kept one version long.
 
 ## The updater beside it, for who has one (D1232)
