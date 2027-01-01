@@ -32293,13 +32293,31 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   inset: 0 auto auto 0;
   clip-path: inset(-200px -400px 0 -100px);
 }
-.land-card .land-peek {
-  transition: translate var(--t-land) var(--land-ease);
+/* On a tray it goes down behind the edge while a name or what asks is under it. */
+.land-peek .lp {
+  position: absolute;
+  top: 0;
 }
-/* Down, it ducks: only its eyes are over the edge, and the names behind it are read. */
-.land-card.folded .land-peek {
-  translate: 0 30px;
-  clip-path: inset(-200px -400px 30px -100px);
+.land.narrow .land-peek .lp {
+  translate: 0 130px;
+  transition: translate 220ms var(--land-ease);
+}
+.land.narrow .land-peek .lp.up {
+  translate: 0 0;
+}
+/* Its first line goes on where it can't be seen. */
+.lc-dots {
+  position: absolute;
+  z-index: 2;
+  background: var(--surface);
+  color: var(--ink);
+  font-style: normal;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+.folded > .lc-dots {
+  opacity: 1;
 }
 .land-peek i {
   position: absolute;
@@ -32494,10 +32512,11 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   position: absolute;
   inset: -8px 0; /* a finger's room */
 }
-.land-grip::after {
+.land-grip::after,
+.land-raise::after {
   content: "";
   position: absolute;
-  left: 30px;
+  left: calc(50% - 18px);
   top: 8px;
   width: 36px;
   height: 4px;
@@ -32614,10 +32633,11 @@ button.lc-name span {
   align-items: center;
   pointer-events: none;
 }
+/* It comes when the page's first words, which stood here, are gone. */
 .land > .land-head {
   z-index: 5;
   top: calc(var(--s2) + var(--bar));
-  animation: fade 220ms var(--land-ease) both;
+  animation: fade 200ms 130ms var(--land-ease) both;
 }
 .land.narrow .land-head {
   left: var(--s4);

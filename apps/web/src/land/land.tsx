@@ -425,7 +425,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     else if (lead) {
       if (M.playing) M.stop();
       const o = { id: lead.id, now, pack: pack!, env, world: world.current, then: settled };
-      if (lead.kind === "ask") M.ask({ ...o, was: was.at, card: card!, roll: roll.current!, sky });
+      if (lead.kind === "ask") edgeCard && look("left", true), M.ask({ ...o, was: was.at, card: card!, roll: roll.current!, sky });
       else if (!M.done({ ...o, was: was.at.get(`${lead.id}/t/body`)!, view: [roll.current!.scrollTop, h] })) settles.delete(lead.id);
       tell(l, l.length > 1 ? 3600 : 2600);
     } else if (l.length) tell(l, l.length > 1 ? 3600 : 2600);
@@ -732,6 +732,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const cardBox = useRef<HTMLDivElement>(null);
   // At a phone's edge the card is a tray with two places: up, and down to its name and the first line of what it asks.
   const isTray = edgeCard && pinned, tray = useRef<Slide>(), rests = useRef({ n: 0, h: 0 }), foldTo = useRef<(n: number) => void>();
+  const judged = useRef<string>();
   const fold = (n: number) => (near ? setUpNear(!n) : setDown(!!n));
   foldTo.current = (n) => ((rests.current.n = n), fold(n)); // a finger let go: it is on its way there already
   useLayoutEffect(() => {
@@ -746,24 +747,61 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     const n = cardBox.current?.offsetHeight, r = rests.current;
     if (n && Math.abs(n - cardH) > 2) setCardH(n);
     if (!tray.current || !n) return;
+    // One that would leave the land less than half of the page comes down to its first line; the land is what was opened.
+    if (judged.current !== firstKey && !near) (judged.current = firstKey), h - n < (h + sky) / 2 && !folded && setDown(true);
+    firstLine(cardBox.current!);
     const to = folded ? 1 : 0, by = r.h ? n - r.h : 0;
     r.h = n;
     if (r.n !== to) (r.n = to), tray.current.glide(to);
     else if (by) tray.current.glide(to, to ? { now: true } : { by });
   });
+  // ---------- the partner over the tray's edge: where the ground is open, at the left or the right; never before a name or what asks
+  const peeks = useRef<{ at: "" | "left" | "right"; busy: number[][]; t?: ReturnType<typeof setTimeout> }>({ at: "", busy: [] });
+  const hides = (at: "left" | "right") => {
+    const l = now!.peek, x0 = Math.min(...l.map((s) => s.x)), x1 = Math.max(...l.map((s) => s.x + s.w)), y0 = Math.min(...l.map((s) => s.y)), el = cardBox.current!;
+    const dx = at === "left" ? 0 : now!.card.w - x1 - x0, edge = h - (folded ? firstLine(el) : el.offsetHeight), y = roll.current!.scrollTop, left = now!.card.x + dx;
+    return { dx, by: peeks.current.busy.some(([a, b, c, d]) => a! < left + x1 && b! > left + x0 && c! - y < edge && d! - y > edge + y0) };
+  };
+  const look = (at: "" | "left" | "right", atOnce = false): void => {
+    const el = cardBox.current?.querySelector<HTMLElement>(".lp"), p = peeks.current;
+    if (!el || (p.at === at && el.classList.contains("up") === !!at)) return;
+    if (at && p.at && p.at !== at) return look(""), lookSoon(240); // it goes down here before it comes up there
+    p.at = at;
+    if (at) el.style.left = css(hides(at).dx);
+    if (atOnce) (el.style.transition = "none"), el.classList.toggle("up", !!at), el.offsetTop, (el.style.transition = "");
+    else el.classList.toggle("up", !!at);
+  };
+  const choose = useRef<() => void>();
+  choose.current = () => {
+    if (!isTray || !now || !ready || !cardBox.current || !words.current) return;
+    if (M.playing || moving) return lookSoon(300);
+    const o = words.current.getBoundingClientRect();
+    peeks.current.busy = [
+      ...[...words.current.querySelectorAll("[data-w]")].map((n) => n.getBoundingClientRect()).map((r) => [r.left - o.left, r.right - o.left, r.top - o.top, r.bottom - o.top]),
+      ...now.spots.filter((s) => s.kind === "thing" && things.get(s.id)?.state === "needs_you").map((s) => [s.x, s.x + s.w, s.y, s.y + s.h]),
+    ];
+    look((["left", "right"] as const).find((at) => !hides(at).by) ?? "");
+  };
+  const lookSoon = (ms: number): void => void (clearTimeout(peeks.current.t), (peeks.current.t = setTimeout(() => choose.current!(), ms)));
+  useEffect(() => (lookSoon(MOVE + 40), () => clearTimeout(peeks.current.t)), [now, folded, ready, moving, isTray]);
+  const glanced = useRef<() => void>();
+  glanced.current = () => (peeks.current.at && isTray && !M.playing && hides(peeks.current.at).by && look(""), lookSoon(180));
   // Last of all: where every name stands, for whatever moves next.
   useLayoutEffect(() => void (named.current = placed(words.current)));
   const card = first && now && pack && (pinned || (!near && !edgeCard)) && (
     <div ref={cardBox} key={isTray ? "tray" : `${first.key}${pinned}`} class={`land-card${pinned ? " pinned" : ""}${folded ? " folded" : ""}`} style={pinned ? { width: css(now.card.w), ...(isTray ? { left: css(now.card.x) } : {}) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
       {pinned && cardH < h - 110 && (
         <div class="land-peek" aria-hidden="true">
-          {now.peek.map((s) => (
-            <Pic key={s.key} s={s} pack={pack} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={false} far={false} fresh={false} />
-          ))}
+          <div class="lp">
+            {now.peek.map((s) => (
+              <Pic key={s.key} s={s} pack={pack} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={false} far={false} fresh={false} />
+            ))}
+          </div>
         </div>
       )}
       {isTray && !folded && <button type="button" class="land-grip" aria-label={t("land.fold")} onClick={() => fold(1)} />}
       {folded && <button type="button" class="land-raise" aria-label={spoken(A.L, t("land.asks", first.name), first.ask)} onClick={() => fold(0)} />}
+      {isTray && <i class="lc-dots" aria-hidden="true" hidden>…</i>}
       <div class="lc-in" key={first.key} inert={folded} style={{ maxHeight: css(h < 430 ? h - 60 : h * 0.66) }}>
         <p class="lc-who">
           {first.d ? (
@@ -792,7 +830,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
       <div
         class="land-roll"
         ref={roll}
-        onScroll={(e) => scrolled.current!(e.currentTarget.scrollTop)}
+        onScroll={(e) => (scrolled.current!(e.currentTarget.scrollTop), isTray && glanced.current!())}
         onWheel={(e) => ((touched.current = performance.now()), near) && pan(-e.deltaX, -e.deltaY)}
         onClick={onGround}
         onPointerDownCapture={press}
@@ -967,14 +1005,14 @@ interface Trip extends Cam {
 const soft = (c: number, from: number, to: number) => ((x) => x * x * (3 - 2 * x))(Math.max(0, Math.min(1, (c - from) / (to - from))));
 /** The meadow is the further one's all the way: the nearer brings only what stands on it, and is whole before that goes. */
 const shows = (c: number) => soft(c, 0.04, 0.36);
-/** What fades by itself on the way, and how. A name is never there twice: the far one is gone before the near one comes. */
+/** What fades by itself on the way, and how. Words go first and come last, so that none is there twice or drawn at a size between. */
 const fading = (t: Trip, live: HTMLElement): [HTMLElement, (c: number) => string][] => {
-  const [far, near] = t.toNear ? [t.copy, live] : [live, t.copy], of = CSS.escape(t.place);
+  const [far, near] = t.toNear ? [t.copy, live] : [live, t.copy];
   const all = (el: HTMLElement, q: string, f: (c: number) => number) => [...el.querySelectorAll<HTMLElement>(q)].map((n): [HTMLElement, (c: number) => string] => [n, (c) => f(c).toFixed(3)]);
   return [
-    ...all(far, ".lay:not(.soil), .land-words, .land-none", (c) => 1 - soft(c, 0.42, 0.94)),
-    ...all(far, `.land-head, .land-words > :is([data-w="${of}"], [data-of="${of}"])`, (c) => 1 - soft(c, 0.05, 0.24)), // the page's first words make way for the way back
-    ...all(near, ".land-words", (c) => soft(c, 0.16, 0.42)),
+    ...all(far, ".lay:not(.soil), .land-none", (c) => 1 - soft(c, 0.42, 0.94)),
+    ...all(far, ".land-head, .land-words", (c) => 1 - soft(c, 0, 0.12)),
+    ...all(near, ".land-words", (c) => soft(c, 0.85, 0.95)),
   ];
 };
 /** Where each of the two stands at `c`: one camera for both. */
@@ -1006,6 +1044,22 @@ const firstLine = (card: HTMLElement) => {
   const q = card.querySelector<HTMLElement>(".decision .q, .lc-ask") ?? card.querySelector<HTMLElement>(".lc-who"), top = card.getBoundingClientRect().top;
   const first = (q ? q.getBoundingClientRect().top - top + Number.parseFloat(getComputedStyle(q).lineHeight || "24") : 60) + 1;
   card.style.setProperty("--first", css(first)); // what comes after it is covered while the card is down
+  // And where more comes after it, it says so, at a word's end.
+  const dots = card.querySelector<HTMLElement>(".lc-dots"), words: [Text, number][] = [];
+  if (q && dots) {
+    const box = card.getBoundingClientRect(), r = q.getBoundingClientRect(), t = document.createRange(), walk = document.createTreeWalker(q, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) for (let i = 0; i < n.length; i++) words.push([n, i]);
+    const said = words.map(([n, i]) => n.data[i]!), at = (k: number) => (t.setStart(...words[k]!), t.setEnd(words[k]![0], words[k]![1] + 1), t.getBoundingClientRect());
+    let n = 0, x = r.left;
+    while (n < said.length && at(n).top < top + first - 6) n++;
+    dots.hidden = n === said.length;
+    const ends = (k: number) => /[\s\u200b\p{Script=Han}]/u.test(said[k] ?? " ") || /\p{Script=Han}/u.test(said[k - 1]!);
+    if (!dots.hidden) for (let k = n; k > 1; k--) if (!/[\s\u200b\u2060\p{P}]/u.test(said[k - 1]!) && ends(k) && (x = at(k - 1).right) + 20 < r.right) break;
+    dots.style.left = css(x - box.left);
+    dots.style.width = css(r.right - x + 8); // over what is left of the line
+    dots.style.top = css(r.top - top);
+    dots.style.font = getComputedStyle(q).font;
+  }
   return first + Number.parseFloat(getComputedStyle(card).getPropertyValue("--foot") || "0");
 };
 
@@ -1108,6 +1162,8 @@ function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states
     const next = el.querySelector<HTMLElement>("[data-next]"), head = el.closest(".land")?.querySelector(".land-say");
     if (next && head) {
       next.style.display = "";
+      const name = next.parentElement!.querySelector("b")!;
+      if (name.scrollWidth > name.clientWidth + 1 || next.scrollWidth > next.clientWidth + 1) next.style.display = "none"; // its name first
       const n = next.parentElement!.getBoundingClientRect();
       const words = document.createRange();
       words.selectNodeContents(head);
@@ -1133,7 +1189,7 @@ function Words({ box: ref, now, at, k, near, names, things, inPlace, tip, states
   });
   const ground = new Map((A.S.onHand?.land?.places ?? []).map((p) => [placeKey(p), p.ground]));
   const tag = (key: string, x: number, y: number, room: number, name: string, says: string, cls = "", state = "", place?: string) => (
-    <div key={key} data-w={key} data-of={place} data-ground={place && ground.get(place)} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
+    <div key={key} data-w={key} data-ground={place && ground.get(place)} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
       <span class="lt-n" data-cut={name}>{name}</span>
       {says && <span class="lt-s" data-says={says} data-state={state}>{says}</span>}
     </div>
