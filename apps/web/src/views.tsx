@@ -43,7 +43,7 @@ import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLin
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
 import { RenameLine } from "./rename-line.tsx";
-import { type AskFold, askOpened, openAskWhole, AskRest, AskSaid, goOffered, useAskFold } from "./ask-fold.tsx";
+import { type Again, type AskFold, askOpened, AskRest, AskSaid, goOffered, mayTurn, openAskWhole, widthAround, useAskFold, windowWidth } from "./ask-fold.tsx";
 import { askMark, askMarkAll } from "./ask-guard.ts";
 import { giveAnswer, useAskKeys } from "./ask-keys.ts";
 import { Keys } from "./keymap.tsx";
@@ -414,16 +414,20 @@ function useGoOffered(d: DecisionState, fold: AskFold | undefined, ref: { curren
   const plain = t("decision.go"), own = goLabel(d), bare = onlyAgrees(d.goLabel) && own === shortGo(d.goLabel);
   const l = bare ? plain : own, whole = bare ? "" : (d.goLabel ?? "").trim();
   const action = A.L.style.cased ? whole.charAt(0).toUpperCase() + whole.slice(1) : whole;
-  const seen = useRef({ key: "", long: false, shut: false }).current;
+  const seen = useRef<{ key: string; long: boolean; shut: boolean; again?: Again }>({ key: "", long: false, shut: false }).current;
   const [, redraw] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof getComputedStyle !== "function") return;
-    const key = `${action}:${l}:${el.clientWidth}:${getComputedStyle(el).fontSize}`;
+    // The width it stands in, never its own: with the line the card may scroll, without it not (ask-fold.tsx's widthAround).
+    const outside = `${action}:${l}:${windowWidth()}`, key = `${outside}:${widthAround(el)}:${getComputedStyle(el).fontSize}`;
     if (seen.key !== key) {
-      const was = seen.long || seen.shut;
-      Object.assign(seen, { key, long: false, shut: false });
-      if (was) return redraw((n) => n + 1);
+      const was = seen.long || seen.shut, again = was ? mayTurn(seen.again, outside, performance.now()) : undefined;
+      seen.key = key;
+      if (again) {
+        Object.assign(seen, { long: false, shut: false, again });
+        return redraw((n) => n + 1);
+      }
     }
     const lbl = el.querySelector<HTMLElement>(".dk-acts > .btn.primary .lbl"), does = el.querySelector<HTMLElement>(".dk-does");
     if (!seen.long && lbl && lbl.scrollHeight > lbl.clientHeight + 1) seen.long = true;

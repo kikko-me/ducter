@@ -1,9 +1,11 @@
 // D1292 (2): when a question is said short, and where one that is gone to stands.
 import { expect, test } from "bun:test";
-import { foldsAsk, goOffered, headFor, mostFor, seatOf } from "../src/ask-fold.tsx";
+import { type Again, foldsAsk, goOffered, headFor, mayTurn, mostFor, seatOf, TURNS } from "../src/ask-fold.tsx";
 import { lastQuestion, onlyAgrees } from "@ducter/protocol/src/ask-text.ts";
 import { askMark } from "../src/ask-guard.ts";
 import { TABLES } from "../src/i18n.ts";
+import { rendered, withChrome } from "./chrome-probe.ts";
+import { startDemo } from "./demo.ts";
 
 test("a question that fits is drawn as it always was; one that takes over is said short", () => {
   const at = { most: mostFor(844), lines: 4, extras: false };
@@ -70,3 +72,56 @@ test("a label that only agrees names nothing", () => {
   for (const l of ["Go", "好", "OK.", "好的！", "Yes", "go ahead", "", undefined]) expect(onlyAgrees(l)).toBe(true);
   for (const l of ["Publish", "上线", "Go live", "好，上线", "Continue the release"]) expect(onlyAgrees(l)).toBe(false);
 });
+
+test("a card is measured again a few times in a row at most, until something outside it changes or a second has gone by", () => {
+  let was: Again | undefined, n = 0;
+  for (; n < 100; n++) {
+    const next = mayTurn(was, "1400", 10 + n);
+    if (!next) break;
+    was = next;
+  }
+  expect(n).toBe(TURNS);
+  expect(mayTurn(was, "1400", 500)).toBeUndefined();
+  expect(mayTurn(was, "1000", 500)?.n).toBe(1);
+  expect(mayTurn(was, "1400", 2000)?.n).toBe(1);
+});
+
+// Said short, a card gives back the width a scrollbar took from it whole. Held to its own width, it was measured again at every
+// draw, inside one frame, and the page never answered again. With scrollbars that take their width, as a Mac with a mouse shows them.
+/** The conversation in a tall window: there it is the long question itself that makes it scroll. Beside it, the map. */
+const PLACES = [[1400, 900, "onhand/full", 1], [1400, 1400, "conv", 0], [1400, 900, "conv", 1], [1400, 900, "task=t_page/full", 0], [390, 900, "onhand", 1], [390, 1400, "conv", 0], [390, 900, "task=t_page", 0]] as const;
+for (const kase of ["huge", "goes", "shut"])
+  rendered(`a long question (${kase}) settles and the page goes on answering: on the map, in the conversation, in an opened task`, async () => {
+    const demo = await startDemo("demo-ask-long.ts", { DEMO_LANG: "zh", DEMO_CASE: kase, DEMO_GIST: "1", DUCTER_SAVED_KEY: "file" }), wrong: string[] = [];
+    try {
+      for (const [width, height, hash, land] of PLACES)
+        await withChrome(async (tab) => {
+          const answer = <T>(what: string, x: Promise<T>) => {
+            let late: ReturnType<typeof setTimeout>;
+            return Promise.race([x, new Promise<never>((_, no) => (late = setTimeout(() => no(new Error(`the page does not answer (${what})`)), 10_000)))]).finally(() => clearTimeout(late));
+          };
+          // Drawn whole to be measured it has no row for the rest, so each turn takes the row away and puts it back.
+          const turns = (what: string) => answer(what, tab.probe<number>(`new Promise((ok) => { let n = 0; const o = new MutationObserver((l) => (n += l.filter((m) => [...m.addedNodes, ...m.removedNodes].some((x) => x.matches?.(".ask-rest"))).length)); o.observe(document.body, { subtree: true, childList: true }); setTimeout(() => (o.disconnect(), ok(n)), 300); })`, { awaitPromise: true })).then((n) => {
+            if (n) throw new Error(`it goes on folding (${what})`);
+          });
+          const press = `(() => { const b = document.querySelector(".ask-rest > .tb"); b?.click(); return !!b; })()`;
+          await tab.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+          await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("ducter.lang","zh");localStorage.setItem("ducter.tasks.land","${land}")` });
+          try {
+            await answer("opened", tab.open(`${demo.url}/app#${hash}`, `!!document.querySelector(".askq, .decision")`));
+            await turns("at rest");
+            if (await answer("read it all", tab.probe<boolean>(press))) {
+              await Bun.sleep(120);
+              await answer("put away", tab.probe(press));
+              await Bun.sleep(400);
+              await turns("at rest again");
+            }
+          } catch (e) {
+            wrong.push(`#${hash} at ${width}: ${(e as Error).message}`);
+          }
+        }, { bars: true });
+      expect(wrong).toEqual([]);
+    } finally {
+      demo.stop();
+    }
+  });

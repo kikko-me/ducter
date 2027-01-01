@@ -51,7 +51,46 @@ export function goOffered(p: { action: string; label: string; plain: string; lon
 
 
 // Decided once for a question in a place at a width, so a keyboard, a tick or its answer never folds or opens it by itself.
-const decided = new Map<string, { key: string; fold: boolean; long?: boolean }>();
+interface Decided {
+  key: string;
+  fold: boolean;
+  long?: boolean;
+  /** How often it was measured again in a row, when last, and in what window (mayTurn). */
+  again?: Again;
+}
+const decided = new Map<string, Decided>();
+
+export interface Again {
+  n: number;
+  at: number;
+  outside: string;
+}
+/** How often in a row a card may be drawn whole to be measured again. */
+export const TURNS = 4;
+/**
+ * The hard stop: a card said short is drawn whole to be measured again only TURNS times in a row while nothing outside it changed
+ * (the window, the question, the language). Past that it stays as it is until a second has gone by. Each turn is two draws in one
+ * frame, so without an end to them the page never answers again. Undefined: not now. Pure.
+ */
+export function mayTurn(was: Again | undefined, outside: string, now: number): Again | undefined {
+  if (!was || was.outside !== outside || now - was.at > 1000) return { n: 1, at: now, outside };
+  return was.n < TURNS ? { n: was.n + 1, at: now, outside } : undefined;
+}
+
+/** The window's width; 0 where there is no window to measure (a page drawn without a browser). */
+export const windowWidth = (): number => (typeof innerWidth === "number" ? innerWidth : 0);
+
+/** The window's width; 0 where there is no window (a test's own page). */
+export const windowWide = () => (typeof innerWidth === "number" ? innerWidth : 0);
+/**
+ * The width a card stands in: what scrolls around it, edge to edge, its scrollbar included. Never the card's own, which its fold
+ * changes: whole it makes its holder scroll and loses the scrollbar's width, short it gets it back.
+ */
+export function widthAround(root: HTMLElement): number {
+  let el = root.parentElement;
+  while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+  return Math.round(el && el !== document.documentElement && el !== document.body ? el.offsetWidth : windowWidth());
+}
 const opened = new Set<string>();
 
 /** Opened from the button that stands for a Go, on a card that isn't folded. */
@@ -126,19 +165,22 @@ export function useAskFold(d: DecisionState, asks: boolean, place: string, most?
     const w = el.current;
     const root = w?.closest?.<HTMLElement>(".askq, .decision");
     if (!asks || !w || !root || opened.has(id) || typeof getComputedStyle !== "function") return;
-    const width = Math.round(root.clientWidth);
-    if (!width) return;
-    const key = `${width}:${(d.said || d.question).length}:${extras}:${A.L.lang}:${most ?? ""}`;
-    if (decided.get(slot)?.key === key) return;
+    if (!root.clientWidth) return; // not drawn
+    const outside = `${windowWidth()}:${(d.said || d.question).length}:${extras}:${A.L.lang}`;
+    const key = `${widthAround(root)}:${outside}:${most ?? ""}`;
+    const at = decided.get(slot);
+    if (at?.key === key) return;
     // Its whole height can only be read while it is drawn whole.
     if (fold) {
-      decided.delete(slot);
+      const again = mayTurn(at?.again, outside, performance.now());
+      if (!again) return;
+      decided.set(slot, { key: "", fold: false, again });
       return redraw((n) => n + 1);
     }
     const lh = Number.parseFloat(getComputedStyle(w).lineHeight) || 24;
     const lines = Math.round(w.scrollHeight / lh);
     const now = foldsAsk({ height: root.getBoundingClientRect().height, most: room(), lines, extras });
-    decided.set(slot, { key, fold: now, long: lines > headFor(room()) + TAIL });
+    decided.set(slot, { key, fold: now, long: lines > headFor(room()) + TAIL, ...(at?.again ? { again: at.again } : {}) });
     if (now) redraw((n) => n + 1);
   });
   return {
