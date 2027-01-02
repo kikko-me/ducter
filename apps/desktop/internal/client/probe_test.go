@@ -268,15 +268,16 @@ func TestLateFramesDontEndTheProbe(t *testing.T) {
 // D1129: a socket busy with a long answer is kept: each frame gives the pong behind it more time.
 func TestABusySocketIsKept(t *testing.T) {
 	slowSteady(t)
+	ProbeWait = 700 * time.Millisecond // a frame may come most of this late on a busy machine; together they outlast it
 	frames := make([]string, 11)
 	for i := range frames {
 		frames[i] = `{"t":"events","events":[]}`
 	}
 	frames[10] = `{"t":"pong"}`
-	url, dials := lateHome(t, 50*time.Millisecond, frames...)
+	url, dials := lateHome(t, 100*time.Millisecond, frames...)
 	c := welcomedClient(t, url)
 	c.Probe()
-	time.Sleep(time.Second)
+	time.Sleep(2 * time.Second) // past the last frame and a whole wait after it
 	if dials() != 1 {
 		t.Fatalf("a socket that was saying things was dialled again (dials %d)", dials())
 	}
