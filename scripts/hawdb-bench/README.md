@@ -19,6 +19,7 @@ ROUNDS=3 STEADY=1 FORGET=1 bash <repo>/scripts/hawdb-bench/run.sh work src.db ou
 | `bench.ts` | One phase on one store: `load open start reads append steady forget copy`, one JSON line |
 | `run.sh` | Every phase of every store, in rounds, cold and warm |
 | `kill.ts` | Kills the writer at a random moment again and again, and looks for acknowledged events that are gone |
+| `minkill.ts` | The smallest form of it, with the binding alone: whether the first read after a kill is refused, and when a retry works |
 | `probe.ts` | Which of the statements Ducter's Log uses HawDB takes |
 | `binding.ts` | How much of a read through Bun is the engine and how much is parsing its JSON |
 | `repro.ts` | Small cases with HawDB alone, for its issue tracker |
