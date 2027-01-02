@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { OnHand, ThingView } from "@ducter/protocol";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { FakeClock } from "../../../packages/core/src/clock.ts";
+import { SETTLE_MS } from "../../../packages/core/src/next-step.ts";
 import { startCore } from "../../../packages/core/src/core.ts";
 import { createLand } from "../../../packages/core/src/land.ts";
 import { tempDir } from "../../../packages/core/test/helpers.ts";
@@ -22,7 +23,7 @@ const flush = async () => {
 test("the list, the next one, the counts, the things and the land give one answer", async () => {
   const { dir, cleanup } = tempDir();
   const clock = new FakeClock(Date.now());
-  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, clock, nextAsk: async () => ({ steps: [] }), deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" } });
+  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, clock, nextAsk: async (f) => ({ steps: f.title === "The header" ? [{ who: "person", what: "pick one of the two headers" }] : [] }), deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" } });
   stops.push(cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
   core.setRunner({ async send() { return { delivered: "prompted" as const }; }, async interrupt() {} } as unknown as Runner);
@@ -51,6 +52,8 @@ test("the list, the next one, the counts, the things and the land give one answe
   open("parcel", "blocked"), waits("parcel", "the parcel", false);
   open("order", "needs_you", { forAuto: made.helper.id }), ask("d_order", "order"); // an Auto's own work
   ask("d_partner"); // the partner's own
+  await flush();
+  clock.advance(SETTLE_MS); // whose step it is has been read with the whole record (D1312)
   await flush();
 
   const o: OnHand = core.tasks.onHand();

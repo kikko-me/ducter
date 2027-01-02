@@ -2,7 +2,7 @@
 // several at once, Undo, Resume, an app from before), it comes here, and what it does depends only on how the task
 // stands: pressed twice, or on two devices, the second press finds nothing to do. The one Stop is the runner's
 // `interrupt`; words of theirs to the task are no Continue, they go as words (Runner.send).
-import type { Delivery } from "@ducter/protocol";
+import { words, type Delivery } from "@ducter/protocol";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { langOfText } from "./lang.ts";
 import type { CoreRegistry } from "./registry.ts";
@@ -23,8 +23,8 @@ export interface GoOnDeps {
 }
 
 const PRESSED = {
-  zh: "用户看到这个任务在等自己：「{what}」，点了「接着做」。这只说明用户希望它继续，不是批准，也不代表那一步已经做完。能做的现在就做。真要用户亲自做的，现在用 report_to_main 报 needs_input 问一个具体的问题，写清要用户做什么、为什么。其实是在等别人或等检查的，就报清楚等的是谁、等什么，别写成等用户。",
-  en: "The user saw this task waiting for them: \"{what}\", and pressed Continue. It means only that they want it to go on. It is no approval, and the step isn't done by it. Do now whatever you can. If something really is the user's to do, ask now with report_to_main needs_input, one concrete question: what they should do, and why. If it is someone else or a check you wait for, report who and what, and don't word it as waiting for the user.",
+  zh: { said: "用户看到这个任务在等自己：「{what}」，点了「接着做」。这只说明用户希望它继续，不是批准，也不代表那一步已经做完。能做的现在就做。真要用户亲自做的，现在用 report_to_main 报 needs_input 问一个具体的问题，写清要用户做什么、为什么。其实是在等别人或等检查的，就报清楚等的是谁、等什么，别写成等用户。" },
+  en: { said: "The user saw this task waiting for them: \"{what}\", and pressed Continue. It means only that they want it to go on. It is no approval, and the step isn't done by it. Do now whatever you can. If something really is the user's to do, ask now with report_to_main needs_input, one concrete question: what they should do, and why. If it is someone else or a check you wait for, report who and what, and don't word it as waiting for the user." },
 };
 
 /** back: the Stop is over, and nobody had to be told; told: the agent heard Continue; nothing: it already goes on. */
@@ -63,7 +63,7 @@ export function createGoOn(d: GoOnDeps) {
     // is written: they can do no more there. At work, or with its computer away, the screen doesn't say so for this.
     const rests = c.residency !== "hot" && c.residency !== "provisioning" && c.residency !== "offline" && c.attention !== "queued" && !FINISHED.has(c.attention);
     const needs = !st && !d.paused(taskId) && !d.asks?.(taskId) && rests ? d.needs?.(taskId) : undefined;
-    if (needs) return { ok: true, did: "told", ...(await r.send(taskId, PRESSED[langOfText(needs) === "zh" ? "zh" : "en"].replace("{what}", () => needs), undefined, "ducter", undefined, undefined, { cause: "person" })) };
+    if (needs) return { ok: true, did: "told", ...(await r.send(taskId, words(PRESSED, langOfText(needs)).said.replace("{what}", () => needs), undefined, "ducter", undefined, undefined, { cause: "person" })) };
     // Under the Stop it may be paused for stopping again and again as well: that ends only as it hears them.
     if (st?.why === "stop" && c.attention !== "dropped" && !d.paused(taskId)) {
       const over = c.attention === "done" || c.attention === "done_claimed";
