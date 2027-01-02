@@ -1130,6 +1130,36 @@ describe("ack and go (D120): open before the brief is written", () => {
   });
 });
 
+describe("ack and go (D120): a brief refused while the session is still starting", () => {
+  test("is no unhandled rejection: the task is dropped and the process lives", async () => {
+    // The partner's full call differs from the early open, so it refuses the brief while the
+    // session is still coming up, before the launch awaits it. Every promise open() derives
+    // from the brief (noMarks, skillCarry) rejects then too; none may be left unhandled.
+    let gate!: () => void;
+    const held = new Promise<void>((r) => (gate = r));
+    const fake = new FakePort();
+    const start = fake.start.bind(fake);
+    fake.start = async (spec) => (await held, start(spec));
+    const unhandled: unknown[] = [];
+    const seen = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", seen);
+    try {
+      const runner = createRunner(core, { harness: fake, newId: nextId });
+      let drop!: (e: Error) => void;
+      const card = await runner.openTaskEarly!({ persona: "p1", title: "t" }, new Promise<string>((_, r) => (drop = r)));
+      drop(new Error("the call names another place, agent or needs"));
+      await new Promise((r) => setTimeout(r, 50)); // a full turn of the loop while the start is held
+      gate();
+      await runner.whenStarted(card.taskId);
+      expect(unhandled).toEqual([]);
+      expect(core.tasks.get(card.taskId)).toMatchObject({ attention: "dropped", reason: "not started" });
+      await runner.dispose();
+    } finally {
+      process.off("unhandledRejection", seen);
+    }
+  });
+});
+
 describe("ack and go (D120): a replaced early open leaves nothing behind (research/108)", () => {
   test("its worktree and branch go, so the task opened instead gets the plain branch name", async () => {
     const repo = await makeRepo();

@@ -5361,15 +5361,25 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   async function open(input: Parameters<Runner["openTask"]>[0], briefIn: string | Promise<string>, mediaIn?: Promise<MediaRef[]>): Promise<TaskCard> {
+    // D120: an early open's brief is refused when the partner's full call differs, often before
+    // the launch awaits it (the place, the agent or the session still coming up). Each promise
+    // derived from it here carries its own catch, or that refusal is an unhandled rejection and
+    // ends the whole process. The launch still sees the rejection where it awaits the brief.
+    const then = (b: string | Promise<string>, f: (s: string) => string): string | Promise<string> => {
+      if (typeof b === "string") return f(b);
+      const next = b.then(f);
+      next.catch(() => {});
+      return next;
+    };
     // D1198: what a page, a comment or another agent wrote can't pass for the person's words.
-    if (!input.marked) briefIn = typeof briefIn === "string" ? noMarks(briefIn) : briefIn.then(noMarks);
+    if (!input.marked) briefIn = then(briefIn, noMarks);
     // D939 (research/304 row 16): an Auto's work never runs in the person's own copy of a
     // repository: it clones fresh in its scratch folder, and its brief's first line says so.
     if (input.forAuto && input.place?.kind === "repo") {
       const fresh = await autoFreshClone(input.place);
       const line = fresh.line;
       input = { ...input, place: fresh.place };
-      if (line) briefIn = typeof briefIn === "string" ? `${line}\n\n${briefIn}` : briefIn.then((b) => `${line}\n\n${b}`);
+      if (line) briefIn = then(briefIn, (b) => `${line}\n\n${b}`);
     }
     const asked = input; // D1266: what was asked for, before a computer and an agent were put to it
     const id = newId();
@@ -5423,7 +5433,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // #386: a skill reference's SKILL.md made readable on the computer it runs on now: its own
     // path there, or the home's text in the words (never a path that computer can't read).
     const carry = (s: string) => core.skillCarry?.(s, devOf(ops)) ?? s;
-    briefIn = typeof briefIn === "string" ? carry(briefIn) : briefIn.then(carry);
+    briefIn = then(briefIn, carry);
     const away = ops.device && !ops.device.online() ? ops.device : undefined;
     // D538: heavy work where there is no room now: it waits there, planned when it starts.
     const roomy = !away && pick?.waits === "room" && !!core.bodies?.room;
