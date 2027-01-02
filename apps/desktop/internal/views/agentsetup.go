@@ -379,12 +379,20 @@ func (a *App) agentLoginPanel(c *ui.Context, dv *protocol.DeviceView, h protocol
 				}
 			})
 		}
+		stop := func() {
+			ui.Row(c).Gap(t.S2).Wrap().Children(func() {
+				if a.buttonFor(c, a.L.T("ag.login.cancel"), name, btnText, t.ControlSM, t.Bg) {
+					a.agentSetupReq(dv, "cancel", protocol.AgentSetupReq{Harness: h.Harness, Slot: slotOf(h)})
+				}
+			})
+		}
 		switch l.State {
 		case "terminal":
 			line(a.L.T(terminalKey(h.Harness), a.deviceNameIn(dv)), t.Ink)
 			return
 		case "starting":
 			a.loginLive(c, key, h.Harness, a.L.T("ag.login.starting"), 0)
+			stop()
 			return
 		case "done":
 			line(a.L.T("ag.login.done"), t.Done.Ink)
@@ -406,6 +414,8 @@ func (a *App) agentLoginPanel(c *ui.Context, dv *protocol.DeviceView, h protocol
 		case "failed", "expired":
 			if k := loginTrouble(l); k == "ag.login.not_seen" || k == "ag.login.slow" || k == "ag.login.unreachable" {
 				line(a.L.T(k, name), t.Failed.Ink)
+			} else if k == "ag.login.no_link" {
+				line(a.L.T(k, name, l.Command), t.Failed.Ink)
 			} else {
 				line(a.L.T(k), t.Failed.Ink)
 			}
@@ -474,11 +484,7 @@ func (a *App) agentLoginPanel(c *ui.Context, dv *protocol.DeviceView, h protocol
 			}
 			a.loginLive(c, key, h.Harness, a.L.T(k), l.Until)
 		}
-		ui.Row(c).Gap(t.S2).Wrap().Children(func() {
-			if a.buttonFor(c, a.L.T("ag.login.cancel"), name, btnText, t.ControlSM, t.Bg) {
-				a.agentSetupReq(dv, "cancel", protocol.AgentSetupReq{Harness: h.Harness, Slot: slotOf(h)})
-			}
-		})
+		stop()
 	})
 }
 
@@ -499,6 +505,10 @@ func loginTrouble(l *protocol.AgentLoginState) string {
 	case "offline":
 		// D523: its sign-in ended well but its own check got no answer from its service.
 		return "ag.login.unreachable"
+	case "no_link":
+		if l.Command != "" {
+			return "ag.login.no_link" // D1313
+		}
 	}
 	return "ag.login.failed"
 }

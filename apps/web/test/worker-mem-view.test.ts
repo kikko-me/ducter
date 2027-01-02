@@ -78,6 +78,8 @@ test("D983: signed in with an agent left names it in the reader's words, with no
     expect(zh.split("%s").length).toBe(2);
     expect(workerMemWords.en[k]!.split("%s").length).toBe(2);
   }
-  // Never "That didn't work" for a sign-in that worked: the same words as a ready row with an agent left.
-  for (const l of ["zh", "en"] as const) expect(workerMemWords[l]["wmem.failed.tools"]).toBe(workerMemWords[l]["wmem.ready.left"]!);
+  // Never "That didn't work" for a sign-in that worked: the same words as a ready row with an agent left,
+  // after "tried" (D1314: a press on Connect that changed nothing is answered).
+  expect(workerMemWords.zh["wmem.failed.tools"]).toBe(`试过了，${workerMemWords.zh["wmem.ready.left"]}`);
+  expect(workerMemWords.en["wmem.failed.tools"]!.toLowerCase()).toBe(`tried, but ${workerMemWords.en["wmem.ready.left"]!.toLowerCase()}`);
 });

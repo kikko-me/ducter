@@ -113,6 +113,7 @@ var zhAgentSetup = Table{
 	"ag.login.slow":        "%s 说登录完了。那台电脑这会儿太慢，还没查出登上没有，过一会儿再看。",
 	"ag.login.unreachable": "%s 登录完了，但它连不上自己的服务来确认，多半是网络或代理。看看那台电脑的网络，再试一次。",
 	"ag.login.no_answer":   "粘贴的码一分半钟没有回应，停了。",
+	"ag.login.no_link":     "%s 没给出能打开的登录链接。在那台电脑的终端里运行 %s，登录好了这里会自己变。",
 }
 
 var enAgentSetup = Table{
@@ -224,6 +225,7 @@ var enAgentSetup = Table{
 	"ag.login.slow":        "%s said the sign-in finished. That computer is slow right now, so its own check hasn't answered yet. Look again in a while.",
 	"ag.login.unreachable": "%s finished signing in, but it can't reach its own service to check, most likely the network or a proxy. Check that computer's network, then try again.",
 	"ag.login.no_answer":   "The pasted code got no answer for a minute and a half, so it stopped.",
+	"ag.login.no_link":     "%s gave no link to open. Run %s in a terminal on that computer. This changes by itself once it is signed in.",
 }
 
 func init() {

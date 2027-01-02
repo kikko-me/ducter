@@ -416,6 +416,10 @@ func TestGrokBuildCard(t *testing.T) {
 		{"cursor", "", protocol.DeviceHarness{Version: "2026.03.20", Installable: true, Trouble: old("cursor")}},
 		{"signedout", "", protocol.DeviceHarness{Installed: true, Version: "2.0.21"}},
 		{"ready", "", protocol.DeviceHarness{Installed: true, LoggedIn: true, Version: "2.0.21"}},
+		// D1313: getting ready can be left, Cursor's own link and code are shown, and no link says where.
+		{"starting", "取消", protocol.DeviceHarness{Installed: true, Version: "2.0.31", Login: &protocol.AgentLoginState{State: "starting"}}},
+		{"through-cursor", "K7QM", protocol.DeviceHarness{Installed: true, Version: "2.0.31", Login: &protocol.AgentLoginState{State: "waiting", URL: "https://cursor.com/loginDeepControl?challenge=abc&uuid=1-2&mode=login&redirectTarget=cli&surface=grok-build", Code: "K7QM", Until: lendNow.Add(14 * time.Minute).UnixMilli()}}},
+		{"no-link", "再试一次", protocol.DeviceHarness{Installed: true, Version: "2.0.31", Login: &protocol.AgentLoginState{State: "failed", Reason: "no_link", Command: "grok login --device-auth"}}},
 	} {
 		app, _ := iaApp(t, i18n.ZH)
 		app.Now = func() time.Time { return lendNow }

@@ -99,6 +99,13 @@ export function doctorChecks(out: string): Check[] | undefined {
 }
 
 /**
+ * Is this agent connected, as Mem's doctor says it: the one reading for every place (D1314). nmem
+ * 0.10.13x warns "registration found, but its effective MCP endpoint cannot be verified here" for
+ * one that is connected (D1143): nothing Connect could do, so it counts as connected.
+ */
+export const memToolOn = (c: { status?: unknown; detail?: unknown }): boolean => c.status === "pass" || (typeof c.detail === "string" && /registration found/i.test(c.detail));
+
+/**
  * Mem's health from its doctor's run (undefined when nmem didn't run): what's wrong, in order of
  * what blocks the most, else {} (all well). `agents`: the agents installed on that computer
  * (harness ids), the only ones whose connection is worth a word. Undefined when it can't tell.
@@ -127,9 +134,7 @@ export function memHealthOf(run: { code: number; out: string; err?: string } | u
     if (!id) return false;
     const c = checks.find((x) => x.tool === id);
     // An agent Mem's doctor can't find there (not on its PATH) isn't one it failed to connect.
-    // D1143: nmem 0.10.13x warns "registration found, but its effective MCP endpoint cannot be verified
-    // here" for one that is connected: nothing Connect could do, so never an offer.
-    return !!c && c.status !== "pass" && !/not (installed|found)|registration found/i.test(text(c));
+    return !!c && !memToolOn(c) && !/not (installed|found)/i.test(text(c));
   });
   return left.length ? { issue: "plugin", agents: left, ...at } : { ...at };
 }

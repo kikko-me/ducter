@@ -406,6 +406,20 @@ describe("D684 Mem can't start the agent's command (Windows)", () => {
     expect(r.calls.some((c) => c[0] === "cmd")).toBe(false);
   });
 
+  test("D1314: registered is connected, as Mem's newer doctor words it, so there is nothing to press", async () => {
+    const found = "registration found, but its effective MCP endpoint cannot be verified here; run a Memory search in the host before treating it as connected";
+    const r = rig({ nmem: true, signedIn: true, doctor: DOCTOR_READY.replace('"status":"pass","detail":"","tool":"claude-code"', `"status":"warn","detail":"${found}","tool":"claude-code"`) });
+    await r.m.look();
+    expect(r.m.view()).toMatchObject({ state: "ready", agents: ["claude-code", "codex"] });
+  });
+
+  test("D1314: a press that Mem says went well, with one still not connected, says so", async () => {
+    const r = rig({ nmem: true, signedIn: true, doctor: DOCTOR_NO_CLAUDE, connect: { code: 0, out: "{}" } });
+    r.m.connect();
+    await until(() => !r.m.busy());
+    expect(r.m.view()).toMatchObject({ state: "ready", step: { phase: "failed", reason: "tools" } });
+  });
+
   test("D983: a marketplace already added (a second 接上) is not a failure", async () => {
     const r = rig({ nmem: true, platform: "win32", signedIn: true, doctor: DOCTOR_NO_CLAUDE, wireOk: "already", connect: { code: 1, out: CONNECT_TOOLS_FAILED } });
     expect(await r.m.connectTools(["claude-code"])).toEqual({ ok: true });

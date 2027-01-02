@@ -1752,15 +1752,15 @@ Built from OAR 0.161's code and notes and Grok's docs; no real one has been run.
 - [ ] **The two moves.** `grok update --channel unified` on a 1.x and `cursor-agent update --channel
   grok` on Cursor's old command line, from the card: no question asked on a closed stdin, and `grok`
   found afterwards.
-- [ ] **Sign-in.** 2.x has a chooser in `grok login`: does `--device-auth` still print the link with
-  its code; does the card turn ready; does sign-out hold; does `BROWSER` matter on Windows.
+- [ ] **Sign-in.** 2.0.31 can sign in through Cursor and then prints a cursor.com link, which left the
+  card at "getting ready" for good (D1313 reads it; seen in its own texts, the real card still to be seen); does the card turn ready; does sign-out hold; does `BROWSER` matter on Windows.
 - [ ] **One task.** Opens, reaches Ducter's MCP, takes a picture and a word mid-turn, runs something
   in the background, compacts, resumes after a restart with its instructions still there.
 - [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): run the D175 eval in the
   same change.
 - [ ] **Mem.** Whether its own Nowledge Mem plugin loads in an ACP session; if not, `memSteps`
   (`nmem t save --from grok` exists; the context's app name is not known).
-- [ ] **A coin of its own** (D183's pipeline); it shows the clay token now.
+- [x] **A coin of its own** (D1313).
 
 ## Dim, live (D625, D637)
 

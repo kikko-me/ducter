@@ -56,6 +56,7 @@ COINS = {
     "devin": 0.88,
     "kimi": 0.90,
     "opencode": 0.84,
+    "grok": 0.98,  # a thin ring whose two long tails set its size: full width, so the ring weighs like the rest
     "dim": 0.90,
     # The Agent Client Protocol's mark (D760), the fallback for an ACP plugin agent with no
     # icon of its own: a wide mark (about 2.5:1), so it fills the whole width to keep its height.
@@ -79,6 +80,7 @@ DARK = {
     "cursor": "#DCD4C8",  # its charcoal hexagon vanishes on the dark ground, like Codex's knot
     "kimi": "#DCD4C8",    # the K is ink black; the pale cast keeps the mark and its bubble
     "opencode": "#DCD4C8",  # ink-black frame; pale cast on the dark ground
+    "grok": "#DCD4C8",      # Grok's ink ring; pale cast on the dark ground
     "acp": "#DCD4C8",       # ACP's ink ribbon; pale cast on the dark ground
     "x": "#DCD4C8",         # X's ink mark; pale cast on the dark ground
 }

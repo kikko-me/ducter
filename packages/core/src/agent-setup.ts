@@ -77,7 +77,7 @@ export function agentPin(h: HarnessId): { pkg: string; version: string } | undef
   return pkg && (INSTALLABLE as readonly string[]).includes(h) ? { pkg, version: HARNESS_FACTS[h].verified.to } : undefined;
 }
 
-type Login = { view: AgentLoginState; proc?: LoginProc; timer?: unknown; check?: unknown; out: string; mark?: number };
+type Login = { view: AgentLoginState; proc?: LoginProc; timer?: unknown; check?: unknown; look?: unknown; out: string; mark?: number };
 /** D518: how long a pasted code may go unanswered before the sign-in says so and offers again. */
 export const LOGIN_CHECK_MS = 90_000;
 /** D371: how often a DeepSeek Harness sign-in made elsewhere (its app, a key saved by hand) is looked for. */
@@ -85,6 +85,10 @@ export const DSH_LOOK_MS = 3000;
 
 /** How long a sign-in waits for the person before it stops (Codex's device code lasts 15 min). */
 export const LOGIN_WAIT_MS = 15 * 60_000;
+/** D1313: a sign-in that printed a link Ducter doesn't know shows it anyway after this long... */
+export const LOGIN_ANY_LINK_MS = 12_000;
+/** ...and one that gave no link at all stops, and says where to sign in instead. */
+export const LOGIN_NO_LINK_MS = 90_000;
 /** How long a finished sign-in still says so. */
 export const LOGIN_DONE_SHOWN_MS = 60_000;
 
@@ -190,13 +194,26 @@ export function nodeFloor(packageJson: string | undefined): string | undefined {
   return floors.sort((a, b) => compareVersions(a, b) ?? 0)[0];
 }
 
-/** The link and code an agent's sign-in prints (Codex: link + XXXX-XXXXX; Claude: a long link). */
+/**
+ * The link and code an agent's sign-in prints (Codex: link + XXXX-XXXXX; Claude: a long link).
+ * Grok Build has two (D1313): x.ai's device link with its code in it, and, where it signs in
+ * through Cursor (2.0.31), "Open this URL in a browser to sign in:" with a cursor.com link, and the
+ * code the page should show on a line of its own.
+ */
 export function parseLogin(h: string, text: string): { url?: string; code?: string } {
   const plain = text.replace(ANSI, "");
   const urls = [...plain.matchAll(/https:\/\/[^\s"'<>]+/g)].map((m) => m[0].replace(/[).,]+$/, ""));
-  const url = h === "claude-code" ? urls.find((u) => /oauth|authorize|claude\.(ai|com)/.test(u)) : h === "antigravity" ? urls.find((u) => /^https:\/\/accounts\.google\.com\//.test(u)) : h === "grok" ? urls.find((u) => /^https:\/\/[a-z.]*\b(x\.ai|grok\.com)\/\S*user_code=/.test(u)) : h === "kimi" ? urls.find((u) => /kimi\.(com|moonshot)/.test(u)) ?? urls[0] : urls.find((u) => /auth\.openai\.com|chatgpt\.com|openai\.com/.test(u)) ?? urls[0];
-  const code = h === "codex" ? /\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/.exec(plain.split(url ?? "\u0000").slice(1).join(" ") || plain)?.[1] : h === "kimi" ? /enter code:\s*([A-Z0-9-]+)/i.exec(plain)?.[1] : h === "grok" && url ? (new URL(url).searchParams.get("user_code") ?? undefined) : undefined;
+  const url = h === "claude-code" ? urls.find((u) => /oauth|authorize|claude\.(ai|com)/.test(u)) : h === "antigravity" ? urls.find((u) => /^https:\/\/accounts\.google\.com\//.test(u)) : h === "grok" ? (urls.find((u) => /^https:\/\/[a-z.]*\b(x\.ai|grok\.com)\/\S*user_code=/.test(u)) ?? /\bOpen this URL\b[^\n]*:\s+(https:\/\/\S+)\s/i.exec(plain)?.[1]) : h === "kimi" ? urls.find((u) => /kimi\.(com|moonshot)/.test(u)) ?? urls[0] : urls.find((u) => /auth\.openai\.com|chatgpt\.com|openai\.com/.test(u)) ?? urls[0];
+  const code = h === "codex" ? /\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/.exec(plain.split(url ?? "\u0000").slice(1).join(" ") || plain)?.[1] : h === "kimi" ? /enter code:\s*([A-Z0-9-]+)/i.exec(plain)?.[1] : h === "grok" && url ? (new URL(url).searchParams.get("user_code") ?? /shows this code:\s*([A-Z0-9][A-Z0-9-]{2,15})\s/i.exec(plain)?.[1]) : undefined;
   return { ...(url ? { url } : {}), ...(code ? { code } : {}) };
+}
+
+/** D1313: the last whole link a sign-in printed that isn't there to be read (its docs, its terms, a loopback address). */
+function anyLink(text: string): string | undefined {
+  return [...text.replace(ANSI, "").matchAll(/https:\/\/[^\s"'<>]+(?=\s)/g)]
+    .map((m) => m[0].replace(/[).,]+$/, ""))
+    .filter((u) => URL.canParse(u) && !/^https:\/\/(docs|help|support|status)\.|^https:\/\/(localhost|127\.)|\/(docs|help|terms|legal|privacy|changelog|releases)\b/i.test(u))
+    .pop();
 }
 
 export function createAgentSetup(o: {
@@ -492,6 +509,7 @@ export function createAgentSetup(o: {
     const l = logins.get(h);
     if (l?.timer) clearTimer(l.timer);
     if (l?.check) clearTimer(l.check);
+    if (l?.look) clearTimer(l.look);
     if (view.state === "done") {
       logins.set(h, { view, out: "", timer: setTimer(() => (logins.get(h)?.view === view ? (logins.delete(h), o.changed()) : undefined), LOGIN_DONE_SHOWN_MS) });
     } else logins.set(h, { view, out: "" });
@@ -665,12 +683,39 @@ export function createAgentSetup(o: {
         entry.view = { ...entry.view, state: "waiting", reason: "wrong_code" };
         return o.changed();
       }
-      if (got.url && entry.view.state === "starting" && (!["codex", "kimi", "grok"].includes(agentOf(h)) || got.code)) {
+      if (got.url && entry.view.state === "starting" && (!["codex", "kimi"].includes(agentOf(h)) || got.code)) {
         note(h, "its link is out; waiting for the person");
         entry.view = { state: "waiting", url: got.url, ...(got.code ? { code: got.code } : {}), ...(agentOf(h) === "claude-code" || agentOf(h) === "antigravity" ? { paste: true } : {}), until };
+        return o.changed();
+      }
+      // Its code can come after its link (or the rest of a link cut between two reads).
+      if (entry.view.state === "waiting" && !entry.view.paste && got.url && ((got.code && !entry.view.code) || (got.url !== entry.view.url && got.url.startsWith(entry.view.url ?? "")))) {
+        entry.view = { ...entry.view, url: got.url, ...(got.code ? { code: got.code } : {}) };
         o.changed();
       }
     });
+    // D1313: what it prints is its own and changes with its versions, so a link Ducter can't read never leaves the
+    // person at "getting ready": any link it gave is shown; with none, it stops and says where to sign in.
+    entry.look = setTimer(() => {
+      if (logins.get(h) !== entry || entry.view.state !== "starting") return;
+      const url = anyLink(entry.out);
+      note(h, `no link Ducter knows after ${LOGIN_ANY_LINK_MS / 1000} s; ${url ? `shows the one it gave (${new URL(url).host})` : `it printed ${entry.out.length} characters and no link`}`);
+      if (url) {
+        entry.view = { state: "waiting", url, until };
+        return o.changed();
+      }
+      entry.look = setTimer(() => {
+        if (logins.get(h) !== entry || entry.view.state !== "starting") return;
+        const late = anyLink(entry.out);
+        if (late) entry.view = { state: "waiting", url: late, until };
+        else {
+          note(h, "still no link; stopped");
+          proc.kill();
+          endLogin(h, { state: "failed", reason: "no_link", command: cmdline.map((a, i) => (i ? a : (a.split(/[\\/]/).pop() ?? a).replace(/\.(exe|cmd)$/i, ""))).join(" ") });
+        }
+        o.changed();
+      }, LOGIN_NO_LINK_MS - LOGIN_ANY_LINK_MS);
+    }, LOGIN_ANY_LINK_MS);
     void proc.exited.then(async (code) => {
       if (logins.get(h) !== entry) return;
       const out = entry.out;

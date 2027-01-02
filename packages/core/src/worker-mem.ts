@@ -34,7 +34,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MEM_CONNECT_TOOLS, memHealthOf, nmemTooOld, type DeviceMemReason, type DeviceMemView } from "@ducter/protocol";
+import { MEM_CONNECT_TOOLS, memHealthOf, memToolOn, nmemTooOld, type DeviceMemReason, type DeviceMemView } from "@ducter/protocol";
 import { toolsOwnBin, toolsPreferBin } from "./agent-path.ts";
 import { realAgentSetupSys } from "./agent-setup.ts";
 import { connectLinkFrom } from "./mem-cli.ts";
@@ -273,7 +273,7 @@ export function connectReason(out: string): DeviceMemReason {
 
 /** Mem's own doctor, as the card needs it: signed in or not, and which of these agents it connected. */
 export function readDoctor(out: string): { ready: boolean; agents: string[] } | undefined {
-  let j: { checks?: { name?: unknown; status?: unknown; tool?: unknown }[] };
+  let j: { checks?: { name?: unknown; status?: unknown; tool?: unknown; detail?: unknown }[] };
   try {
     j = JSON.parse(out);
   } catch {
@@ -284,7 +284,7 @@ export function readDoctor(out: string): { ready: boolean; agents: string[] } | 
   // Signed in: the server answers and the key is good (a fresh computer's default is a local Mem that isn't there).
   const ready = by("server reachable") === "pass" && by("api key") === "pass";
   const tools = Object.entries(MEM_CONNECT_TOOLS);
-  const agents = j.checks.filter((c) => c.status === "pass" && typeof c.tool === "string").flatMap((c) => tools.filter(([, id]) => id === c.tool).map(([h]) => h));
+  const agents = j.checks.filter((c) => memToolOn(c) && typeof c.tool === "string").flatMap((c) => tools.filter(([, id]) => id === c.tool).map(([h]) => h));
   return { ready, agents };
 }
 
@@ -603,7 +603,10 @@ export function createWorkerMem(o: {
     }
     step = undefined;
     await look();
-    if (view.state === "ready") o.connected?.();
+    if (view.state !== "ready") return;
+    o.connected?.();
+    // D1314: Mem said it went well and one still isn't connected: said, never a press that changes nothing.
+    if (here.some((h) => !(view.agents ?? []).includes(h))) set({ phase: "failed", reason: "tools" });
   }
 
   const once = (fn: () => Promise<void>) => {
