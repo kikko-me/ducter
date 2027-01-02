@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.410 - 2027-01-02
+
+<!-- whats-new
+zh: 「需要你」更准了，点「接着做」不会再没反应
+en: Needs you is more accurate, and Continue always does something
+-->
+
+**Needs you means you**
+
+- A task that waited for someone else's approval could be counted as needing you, and come back each time a check ran. Ducter now reads the whole record before it calls you, and keeps to that answer until the task reports again.
+
+**Continue always reaches the task**
+
+- On a task that said it needed you but was also waiting for something else, *Continue* did nothing. The task now hears that you want it to go on. It does what it can, or asks you one concrete question. Your press never counts as approval.
+
 ## 0.1.409 - 2027-01-02
 
 <!-- whats-new

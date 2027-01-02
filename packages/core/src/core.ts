@@ -3812,6 +3812,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     bringBack: (id) => [ongoing.bringBack(id), browserMend.waits(id)].some(Boolean), // its browser wakes it by itself, once it starts
     paused: (id) => stalls.paused(id),
     asks: (id) => tasks.pendingDecisions(id).length > 0,
+    needs: owedOf,
   });
   api.goOn = goOn;
   // D511: 照看 / Looking after. Every routine, task in rounds and helper becomes a Keep on start (the
@@ -3906,6 +3907,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     tasks,
     runner: () => runner,
     clock: workClock,
+    changed: () => onHandChanged(),
     waitsForThem: (id) => ((r) => (r && waitWords.of(r)?.person ? r : undefined))(waitShown(work.waiters.views(), id, () => true)?.reason),
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
