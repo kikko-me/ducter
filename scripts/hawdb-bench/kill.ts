@@ -46,9 +46,10 @@ for (let i = 0; i < times; i++) {
   await p.exited;
   if (p.signalCode === "SIGKILL") killed++;
   else errors.add((await new Response(p.stderr).text()).split("\n").filter((l) => /rror: /.test(l))[0]?.slice(0, 200) ?? `exit ${p.exitCode}`);
+  let s: Awaited<ReturnType<typeof openStore>> | undefined;
   try {
     const t = performance.now();
-    const s = await openStore(name, { dir, search: false, fsync: false, lib });
+    s = await openStore(name, { dir, search: false, fsync: false, lib });
     const head = s.head();
     opens.push(performance.now() - t);
     if (head < said) (lost++, errors.add(`said ${said}, holds ${head}`));
@@ -58,10 +59,11 @@ for (let i = 0; i < times; i++) {
     if (got.length !== head - from || got.some((e, j) => e.seq !== from + 1 + j)) gaps++;
     if (got.some((e) => e.body !== words(e.seq))) wrong++;
     if (head < said) said = head;
-    s.close();
   } catch (err) {
     failed++;
     errors.add((err as Error).message.slice(0, 200));
+  } finally {
+    s?.close(); // left open after a refusal, it made every later open fail too
   }
 }
 opens.sort((x, y) => x - y);
