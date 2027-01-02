@@ -56,6 +56,8 @@ export const DAY_TOLD_MAX = 12;
 export const quietFor = (times: number) => Math.min(DAY_MS, HEARD_FOR_MS * 2 ** Math.min(times, 8));
 /** A reading that hasn't answered by then has failed: its place is free again, and what it says later counts for nothing. */
 export const READ_MAX_MS = 2 * 60_000;
+/** D1312: how long a report's one line waits for the reading with the whole record before it calls the person itself. */
+export const SOON_READ_MS = SETTLE_MS + READ_MAX_MS;
 /** Readings of the same facts, failed ones included. */
 export const TRIES_MAX = 3;
 /** Readings side by side, over all tasks. */
@@ -83,6 +85,8 @@ export interface NextStepDeps {
   onPr: (ref: string) => string[];
   /** D1259: the words of its own wait, when what they wait for is the person's (wait-words.ts). */
   waitsForThem?: (taskId: string) => string | undefined;
+  /** D1312: how a task stands may read otherwise now, with nothing new on the Log. */
+  changed?: () => void;
   /** What it is set to be woken for. */
   waits: (taskId: string) => { id: string; kind: string; reason: string; limit?: boolean; /** When its own timer comes. */ at?: string }[];
   said: (taskId: string) => { at: string; text: string; seq: number }[];
@@ -433,6 +437,18 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       ...(more.length ? [more] : []), // only when there is one: a task read before D1222 isn't read again for it
     ]);
   };
+  /**
+   * D1312: the reading of its last report. Whose step a report leaves is read once and stands until it reports again
+   * or they speak: a check, a wait or a first look at a pull request that came since changes nothing about it.
+   */
+  const standsOf = (taskId: string) => {
+    const l = reads.get(taskId);
+    if (!l || l.key === keyOf(taskId)) return l;
+    const a = acts.get(taskId);
+    return a?.key === l.key && a.report === (lastReport(taskId).at(-1)?.seq ?? 0) ? l : undefined;
+  };
+  /** D1312: its last report is about to be read: for these first minutes one line's guess calls nobody. */
+  const beingRead = (taskId: string) => !!ask && (timers.has(taskId) || reading.has(taskId)) && clock.now() - Date.parse(lastReport(taskId).at(-1)?.ts ?? "") < SOON_READ_MS;
   /** The person's step it would be: the pull requests by their commit, never by what flips on it (a check, a conflict that comes and goes). */
   const askOf = (taskId: string) => short([o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft]).sort(), lastWord(taskId)]);
   /** What of it anyone but its own computer has seen: a pushed commit, a review, the person's words. */
@@ -702,7 +718,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
 
   const onEvent = (e: LogEvent) => {
     // Its line came after the look at that stop: looked at again.
-    if (e.kind === "task_gist") return void (((e.body as Bodies["task_gist"]).left || (e.body as Bodies["task_gist"]).person) && again((e.body as Bodies["task_gist"]).taskId));
+    if (e.kind === "task_gist") {
+      const g = e.body as Bodies["task_gist"];
+      if (g.left || g.person) again(g.taskId);
+      if (g.person && o.changed) (clock.setTimeout(() => !stopped && o.changed?.(), SOON_READ_MS) as { unref?: () => void } | undefined)?.unref?.(); // no reading came: its line says it then
+      return;
+    }
     if (e.kind === "wait_said") return void ((e.body as Bodies["wait_said"]).person && again((e.body as Bodies["wait_said"]).taskId));
     if ((FOLDED as readonly string[]).includes(e.kind) || e.kind === "waiter" || e.kind === "task_event") return fold(e);
     // What was read of it, or ticked, may be the reason that was missing.
@@ -771,8 +792,15 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     theirs(taskId) {
       const what = awaitsOf(taskId);
       if (!what || (asides.has(taskId) && asides.get(taskId) === lastWord(taskId))) return undefined;
+      const held = (l: { read: NextRead } | undefined) => !l || (!l.read.aside && settled(taskId, l.read).steps.some((s) => s.who === "person"));
       const l = reads.get(taskId);
-      return !l || l.key !== keyOf(taskId) || (!l.read.aside && settled(taskId, l.read).steps.some((s) => s.who === "person")) ? what : undefined;
+      // The words of its report: what the reading of that same report says. A wait's own words may be newer than it.
+      if (gistWaits(taskId)) {
+        const stands = standsOf(taskId);
+        if (stands ? held(stands) : !beingRead(taskId)) return what;
+      }
+      const waits = o.waitsForThem?.(taskId);
+      return waits && held(l?.key === keyOf(taskId) ? l : undefined) ? waits : undefined;
     },
     comes(taskId, pr) {
       const l = reads.get(taskId);
@@ -781,11 +809,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       return settled(taskId, l.read).steps.some((s) => (s.pr ? s.pr.toLowerCase() === pr.toLowerCase() : only) && (s.who === "own" ? goingOn.get(taskId) === l.key : watched(taskId, { steps: [s] })));
     },
     turn(taskId) {
-      const l = reads.get(taskId);
+      const l = standsOf(taskId);
       if (!l) return undefined;
-      // A check or a wait that came since changes nothing about whose step its report left.
-      const a = acts.get(taskId);
-      if (l.key !== keyOf(taskId) && !(a?.key === l.key && a.report === (lastReport(taskId).at(-1)?.seq ?? 0))) return undefined;
       const yours = settled(taskId, l.read).steps.find((s) => s.who === "person")?.what;
       return yours ? { yours } : {};
     },

@@ -313,6 +313,10 @@ steps left, each with whose it is, or that this is standing work. It assumes no 
 | nobody's: nothing is left, no pull request is open, no wait is set, and it never said done (D1286) | asked once to say done, or what it waits for, or to ask the person its question. Resting again just so (a report or none): done, about ten minutes later, when every pull request it had is merged, it said done itself after the person's last words, and nothing of it is open (a step, a wait, a reminder, a hand-off, an item on its list, a change only in its copy); otherwise the partner looks, once, and it stays stopped |
 | nobody's | nothing is said; for an Auto that says done, this is its end |
 
+**One judge (D1312).** What a report's one line says of the person is a guess until this reading is there, and never outlives it: the
+reading stands for its report whatever a check, a wait or a look at a pull request does later. No reading within two and a half
+minutes, and the line counts. Continue on a task that says it needs them always reaches it, as their wish that it goes on, never as approval.
+
 **Done, and nothing open (D1237).** A done report is read too, in two steps. The line the small model writes for its row (`gists.ts`)
 also says which step of what was handed over the report leaves, if any. Only when it names one, the partner's own model reads it with the
 whole record, what the partner said and the tasks opened since (`when: "done"`). It copies the person's words that ask for that step and the
