@@ -79,6 +79,9 @@ import coinKimiDark from "../../../apps/web/static/art/coin_kimi_dark.webp" with
 import coinOpencode from "../../../apps/web/static/art/coin_opencode.webp" with { type: "file" };
 import coinOpencodeOff from "../../../apps/web/static/art/coin_opencode_off.webp" with { type: "file" };
 import coinOpencodeDark from "../../../apps/web/static/art/coin_opencode_dark.webp" with { type: "file" };
+import coinGrok from "../../../apps/web/static/art/coin_grok.webp" with { type: "file" };
+import coinGrokOff from "../../../apps/web/static/art/coin_grok_off.webp" with { type: "file" };
+import coinGrokDark from "../../../apps/web/static/art/coin_grok_dark.webp" with { type: "file" };
 import coinDim from "../../../apps/web/static/art/coin_dim.webp" with { type: "file" };
 import coinDimOff from "../../../apps/web/static/art/coin_dim_off.webp" with { type: "file" };
 import coinAcp from "../../../apps/web/static/art/coin_acp.webp" with { type: "file" };
@@ -192,6 +195,9 @@ const ASSETS: Record<string, [string, string]> = {
   "art/coin_opencode.webp": [coinOpencode, "image/webp"],
   "art/coin_opencode_off.webp": [coinOpencodeOff, "image/webp"],
   "art/coin_opencode_dark.webp": [coinOpencodeDark, "image/webp"],
+  "art/coin_grok.webp": [coinGrok, "image/webp"],
+  "art/coin_grok_off.webp": [coinGrokOff, "image/webp"],
+  "art/coin_grok_dark.webp": [coinGrokDark, "image/webp"],
   "art/coin_dim.webp": [coinDim, "image/webp"],
   "art/coin_dim_off.webp": [coinDimOff, "image/webp"],
   "art/coin_acp.webp": [coinAcp, "image/webp"],

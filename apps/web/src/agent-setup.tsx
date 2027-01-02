@@ -34,7 +34,12 @@ export function LoginPanel({ dv, h }: { dv: DeviceView; h: DeviceHarness }) {
   if (!l) return null;
   const again = <Btn kind="secondary" size="sm" label={t("ag.retry")} about={harnessName(h.harness)} onClick={() => A.agentSetup(dv.id, "login", { harness: h.harness, ...slotOf(h) })} />;
   if (l.state === "terminal") return <div class="ag-login"><p>{t(terminalKey(h.harness), dv.name)}</p></div>;
-  if (l.state === "starting") return <div class="ag-login"><LiveLine harness={h.harness} text={t("ag.login.starting")} checking /></div>;
+  const stop = (
+    <div class="ag-acts">
+      <Btn kind="text" size="sm" label={t("ag.login.cancel")} about={harnessName(h.harness)} onClick={() => A.agentSetup(dv.id, "cancel", { harness: h.harness, ...slotOf(h) })} />
+    </div>
+  );
+  if (l.state === "starting") return <div class="ag-login"><LiveLine harness={h.harness} text={t("ag.login.starting")} checking />{stop}</div>;
   if (l.state === "done") return <div class="ag-login"><p class="ok">{t("ag.login.done")}</p></div>;
   // D416: its own sign-out, running or refused.
   if (l.state === "signing_out") return <div class="ag-login"><p class="soft">{t("ag.signout.running")}</p></div>;
@@ -48,7 +53,7 @@ export function LoginPanel({ dv, h }: { dv: DeviceView; h: DeviceHarness }) {
   if (l.state === "failed" || l.state === "expired")
     return (
       <div class="ag-login">
-        <p class="warn" role="alert">{t(loginTrouble(l), harnessName(h.harness))}</p>
+        <p class="warn" role="alert">{t(loginTrouble(l), harnessName(h.harness), l.command ?? "")}</p>
         {again}
       </div>
     );
@@ -109,19 +114,18 @@ export function LoginPanel({ dv, h }: { dv: DeviceView; h: DeviceHarness }) {
         )}
       </ol>
       <LiveLine harness={h.harness} text={checking ? t("ag.login.confirming", harnessName(h.harness)) : t(l.paste ? "ag.login.wait.paste" : h.harness === "cursor" ? "ag.login.wait.cursor" : h.harness === "grok" ? "ag.login.wait.grok" : "ag.login.wait.self")} checking={checking} left={checking ? undefined : l.until} />
-      <div class="ag-acts">
-        <Btn kind="text" size="sm" label={t("ag.login.cancel")} about={harnessName(h.harness)} onClick={() => A.agentSetup(dv.id, "cancel", { harness: h.harness, ...slotOf(h) })} />
-      </div>
+      {stop}
     </div>
   );
 }
 
 /** D518: which words a failed or stopped sign-in says. */
-export function loginTrouble(l: { state: string; reason?: string }): string {
+export function loginTrouble(l: { state: string; reason?: string; command?: string }): string {
   if (l.state === "expired") return "ag.login.expired";
   if (l.reason === "device_off" || l.reason === "wrong_code" || l.reason === "not_seen" || l.reason === "slow" || l.reason === "no_answer") return `ag.login.${l.reason}`;
   // D523: its sign-in ended well but its own check got no answer from its service (agy's needs Google).
   if (l.reason === "offline") return "ag.login.unreachable";
+  if (l.reason === "no_link" && l.command) return "ag.login.no_link"; // D1313
   return "ag.login.failed";
 }
 

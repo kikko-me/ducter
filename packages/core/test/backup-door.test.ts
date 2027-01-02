@@ -337,6 +337,8 @@ test("a place where this Ducter goes on somewhere else: said, and a new passphra
   await two.door({ do: "written" });
   await until(async () => (await two.door()).backup.at === "on");
   const was = readConfig(join(root, "two"))!.on!.place.at;
+  // The first night says how it went when it ends: on a busy machine that came after the trouble written here, and wiped it.
+  await until(() => !!readStatus(join(root, "two")).last);
   writeStatus(join(root, "two"), { ...readStatus(join(root, "two")), trouble: { why: "another", since: "2026-12-01T00:00:00Z", days: [], tries: 1 }, tried: new Date().toISOString() });
   expect((await two.door({ do: "use", fresh: true })).backup).toMatchObject({ at: "passphrase", fresh: true, place: { name: "disk" } });
   // The first night may have the key files in hand at that moment: then whoever looks next makes the change (takeNext).

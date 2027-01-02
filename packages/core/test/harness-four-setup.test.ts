@@ -5,13 +5,13 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAgentSetup, parseLogin, type AgentSetupSys, type LoginProc } from "../src/agent-setup.ts";
+import { createAgentSetup, LOGIN_ANY_LINK_MS, LOGIN_NO_LINK_MS, parseLogin, type AgentSetupSys, type LoginProc } from "../src/agent-setup.ts";
 import { HARNESS_FACTS } from "@ducter/protocol/src/harness-facts.ts";
 import { HARNESSES } from "@ducter/protocol/src/harnesses.ts";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
-function rig(over: Partial<AgentSetupSys> = {}) {
+function rig(over: Partial<AgentSetupSys> = {}, opts: { setTimer?: (fn: () => void, ms: number) => unknown } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ducter-four-setup-"));
   const spawned: { argv: string[]; env: Record<string, string>; proc: FakeProc }[] = [];
   const said: string[] = [];
@@ -48,7 +48,7 @@ function rig(over: Partial<AgentSetupSys> = {}) {
     },
     ...over,
   };
-  const s = createAgentSetup({ dataDir: join(dir, "d"), sys, probe: async () => {}, changed: () => {}, signedIn: async () => true, waitMs: 60_000, setTimer: () => 0, clearTimer: () => {} });
+  const s = createAgentSetup({ dataDir: join(dir, "d"), sys, probe: async () => {}, changed: () => {}, signedIn: async () => true, waitMs: 60_000, setTimer: () => 0, clearTimer: () => {}, ...opts });
   return { s, spawned, said, logins, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -113,6 +113,59 @@ test("D1299: Grok Build's sign-in shows its link and code, opens no browser ther
     expect(r.s.state("grok").login?.paste).toBeUndefined();
   } finally {
     r.done();
+  }
+});
+
+/** A rig whose timers run when told: [ms, fn] as they were set. */
+const timed = (which: (c: string) => string | null) => {
+  const timers: { ms: number; fn: () => void }[] = [];
+  const r = rig({ which }, { setTimer: (fn: () => void, ms: number) => timers.push({ ms, fn }) });
+  return { ...r, fire: (ms: number) => timers.filter((t) => t.ms === ms).forEach((t) => t.fn()) };
+};
+const GROK = (c: string) => (c === "grok" ? "/home/w/.grok/bin/grok" : null);
+
+test("D1313: Grok Build signing in through Cursor shows that link and the code its page shows, in any order and in pieces", async () => {
+  const code = "Make sure your browser shows this code: K7QM\n\n";
+  const url = "https://cursor.com/loginDeepControl?challenge=abc&uuid=1-2&mode=login&redirectTarget=cli&surface=grok-build";
+  const link = `Open this URL in a browser to sign in:\n\n  ${url}\n\n`;
+  const wait = "Waiting for the sign-in to finish...\n";
+  for (const parts of [[code, link, wait], [link, code, wait], [link.slice(0, 70), link.slice(70) + code + wait], [link, wait]]) {
+    const r = timed(GROK);
+    try {
+      r.s.login("grok");
+      for (const p of parts) r.spawned[0]!.proc.say(p);
+      await tick();
+      expect(r.s.state("grok").login).toMatchObject({ state: "waiting", url });
+      expect(r.s.state("grok").login?.code).toBe(parts.join("").includes("K7QM") ? "K7QM" : undefined);
+      expect(r.s.state("grok").login?.paste).toBeUndefined();
+    } finally {
+      r.done();
+    }
+  }
+});
+
+test("D1313: a sign-in never stays at getting ready: an unknown link is shown, and with none it stops and says where", async () => {
+  const r = timed(GROK);
+  try {
+    r.s.login("grok");
+    r.spawned[0]!.proc.say("Read https://docs.grok.com/build/enterprise first.\nGo to https://id.example.com/start?x=1 to go on\n");
+    expect(r.s.state("grok").login?.state).toBe("starting");
+    r.fire(LOGIN_ANY_LINK_MS);
+    expect(r.s.state("grok").login).toMatchObject({ state: "waiting", url: "https://id.example.com/start?x=1" });
+  } finally {
+    r.done();
+  }
+  const q = timed(GROK);
+  try {
+    q.s.login("grok");
+    q.spawned[0]!.proc.say("Read https://docs.grok.com/build/enterprise\n");
+    q.fire(LOGIN_ANY_LINK_MS);
+    expect(q.s.state("grok").login?.state).toBe("starting");
+    q.fire(LOGIN_NO_LINK_MS - LOGIN_ANY_LINK_MS);
+    expect(q.s.state("grok").login).toEqual({ state: "failed", reason: "no_link", command: "grok login --device-auth" });
+    expect(q.spawned[0]!.proc.killed).toBe(true);
+  } finally {
+    q.done();
   }
 });
 

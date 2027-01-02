@@ -3750,8 +3750,8 @@ export interface AgentLoginState {
   key?: boolean;
   app?: string;
   /** wrong_key: DeepSeek didn't take the key; no_balance: it did, with nothing left; offline: DeepSeek couldn't be reached from there. */
-  /** D416: signout_failed: its own sign-out ran and it still reads signed in. D1247: slow: its own check didn't answer in time. */
-  reason?: "device_off" | "wrong_code" | "wrong_key" | "no_balance" | "offline" | "failed" | "signout_failed" | "not_seen" | "slow" | "no_answer";
+  /** D416: signout_failed: its own sign-out ran and it still reads signed in. D1247: slow: its own check didn't answer in time. D1313: no_link: it gave no link to open (`command`: what to run there). */
+  reason?: "device_off" | "wrong_code" | "wrong_key" | "no_balance" | "offline" | "failed" | "signout_failed" | "not_seen" | "slow" | "no_answer" | "no_link";
   command?: string;
   until?: number;
 }

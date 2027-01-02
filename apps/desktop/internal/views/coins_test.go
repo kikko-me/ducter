@@ -23,6 +23,7 @@ func TestCoinArt(t *testing.T) {
 		{"kimi", false, "coin_kimi"},
 		{"opencode", false, "coin_opencode"},
 		{"opencode", true, "coin_opencode_off"},
+		{"grok", false, "coin_grok"},
 		{"dim", false, "coin_dim"},
 		{"dim", true, "coin_dim_off"},
 		{"acp", false, "coin_acp"},
@@ -43,7 +44,7 @@ func TestCoinArt(t *testing.T) {
 		}
 	}
 	// The dark casts whose clay would vanish on the dark ground (D213).
-	for _, id := range []string{"codex", "cursor", "kimi", "opencode", "acp"} {
+	for _, id := range []string{"codex", "cursor", "kimi", "opencode", "grok", "acp"} {
 		if theme.Clay("coin_"+id+"_dark") == nil {
 			t.Errorf("no dark clay art for coin_%s", id)
 		}
