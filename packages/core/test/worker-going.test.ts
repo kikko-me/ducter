@@ -26,12 +26,14 @@ async function pair(answer: (f: any, send: (x: object) => void) => void) {
   return core.workers.link(w.device.id)!;
 }
 
+// Over a second of real time: the socket, the worker's word and the deadline together; a deadline that word doesn't move fails it.
 test("word that it is getting somewhere starts the wait again; no word ends it", async () => {
   const told = await pair(async (f, send) => {
-    for (let i = 0; i < 6; i++) await Bun.sleep(100), send({ t: "going", id: f.id });
+    // Word every 50 ms for longer than the wait: a busy machine may hold any one of them back for most of it.
+    for (const end = Date.now() + 1100; Date.now() < end; ) await Bun.sleep(50), send({ t: "going", id: f.id });
     send({ t: "res", id: f.id, ok: true, result: "made" });
   });
-  expect(await told.call<string>("provision", {}, 300)).toBe("made");
+  expect(await told.call<string>("provision", {}, 800)).toBe("made");
   const quiet = await pair(() => {});
   await expect(quiet.call("provision", {}, 200)).rejects.toThrow("didn't answer provision");
 });
